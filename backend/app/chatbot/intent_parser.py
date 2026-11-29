@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Literal
 
 from app.chatbot.prompts import WHAT_IF_SYSTEM_PROMPT
 from app.config import get_settings
@@ -234,32 +233,22 @@ async def parse_what_if_intent(
             request.override_away_reds,
         )
     ):
-        t_min = float(
-            request.override_minute if request.override_minute is not None else current_minute
-        )
+        t_min = float(request.override_minute if request.override_minute is not None else current_minute)
         t_hg = max(
             current_state.home_goals,
-            request.override_home_goals
-            if request.override_home_goals is not None
-            else current_state.home_goals,
+            request.override_home_goals if request.override_home_goals is not None else current_state.home_goals,
         )
         t_ag = max(
             current_state.away_goals,
-            request.override_away_goals
-            if request.override_away_goals is not None
-            else current_state.away_goals,
+            request.override_away_goals if request.override_away_goals is not None else current_state.away_goals,
         )
         t_hr = max(
             current_state.home_reds,
-            request.override_home_reds
-            if request.override_home_reds is not None
-            else current_state.home_reds,
+            request.override_home_reds if request.override_home_reds is not None else current_state.home_reds,
         )
         t_ar = max(
             current_state.away_reds,
-            request.override_away_reds
-            if request.override_away_reds is not None
-            else current_state.away_reds,
+            request.override_away_reds if request.override_away_reds is not None else current_state.away_reds,
         )
         same_state = (
             t_hg == current_state.home_goals
@@ -457,7 +446,14 @@ async def parse_what_if_intent(
         if score_m:
             s1, s2 = int(score_m.group(1)), int(score_m.group(2))
             # If away team is subject of "nâng tỉ số lên 2-0" while leading 0-1, orient if needed
-            if active_team == "away" and s1 > s2 and current_state.away_goals >= current_state.home_goals and s2 >= current_state.home_goals and s1 >= current_state.away_goals and s1 < current_state.home_goals:
+            if (
+                active_team == "away"
+                and s1 > s2
+                and current_state.away_goals >= current_state.home_goals
+                and s2 >= current_state.home_goals
+                and s1 >= current_state.away_goals
+                and s1 < current_state.home_goals
+            ):
                 t_hg, t_ag = max(t_hg, s2), max(t_ag, s1)
             else:
                 if s1 >= current_state.home_goals and s2 >= current_state.away_goals:
@@ -556,11 +552,7 @@ async def parse_what_if_intent(
         return llm_spec
 
     # 7. Graceful time-projection fallback if user only asked about a future minute ("Còn phút 80 thì sao?")
-    eff_min = (
-        target_min
-        if explicit_min
-        else min(float(total_minutes + added_time), current_minute + 15.0)
-    )
+    eff_min = target_min if explicit_min else min(float(total_minutes + added_time), current_minute + 15.0)
     return ScenarioSpec(
         intent_type="hold_score",
         target_minute=eff_min,

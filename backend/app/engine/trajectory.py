@@ -204,10 +204,7 @@ class TrajectoryEngine:
         probs = aggregate_match_probabilities(matrix_11x11)
         top_scores = extract_top_exact_scores(matrix_11x11, top_k=top_k_scores)
 
-        rounded_matrix = [
-            [round(float(val), 6) for val in row]
-            for row in matrix_11x11
-        ]
+        rounded_matrix = [[round(float(val), 6) for val in row] for row in matrix_11x11]
 
         return TrajectoryQueryResult(
             minute=round(t, 2),

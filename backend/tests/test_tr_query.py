@@ -96,12 +96,8 @@ def test_odds_solver_round_trip_and_query_speed() -> None:
     converted = solve_lambdas_from_1x2_odds(odds_home=2.05, odds_draw=3.50, odds_away=3.60)
     assert converted.overround_pct > 0.0
     assert converted.lambda_home_pre > converted.lambda_away_pre
-    assert converted.fitted_probabilities.home_win == pytest.approx(
-        converted.fair_probabilities.home_win, abs=0.015
-    )
-    assert converted.fitted_probabilities.draw == pytest.approx(
-        converted.fair_probabilities.draw, abs=0.015
-    )
+    assert converted.fitted_probabilities.home_win == pytest.approx(converted.fair_probabilities.home_win, abs=0.015)
+    assert converted.fitted_probabilities.draw == pytest.approx(converted.fair_probabilities.draw, abs=0.015)
 
     # Benchmark: average tr.query() must execute well under 2ms
     tr = TrajectoryEngine(

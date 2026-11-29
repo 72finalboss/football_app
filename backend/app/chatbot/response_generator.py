@@ -45,8 +45,16 @@ def generate_bilingual_response(
         counterfactual.probabilities.away_win,
     )
     top1 = counterfactual.top_exact_scores[0] if counterfactual.top_exact_scores else None
-    top_vi = f" Tỉ số chung cuộc sáng nhất trên bảng nhiệt 11×11 lúc đó là **{top1.score}** (**{_fmt_pct(top1.probability)}**)." if top1 else ""
-    top_en = f" The most likely full-time score on the 11×11 matrix becomes **{top1.score}** (**{_fmt_pct(top1.probability)}**)." if top1 else ""
+    top_vi = (
+        f" Tỉ số chung cuộc sáng nhất trên bảng nhiệt 11×11 lúc đó là **{top1.score}** (**{_fmt_pct(top1.probability)}**)."
+        if top1
+        else ""
+    )
+    top_en = (
+        f" The most likely full-time score on the 11×11 matrix becomes **{top1.score}** (**{_fmt_pct(top1.probability)}**)."
+        if top1
+        else ""
+    )
 
     # 1. Inverse Goals Solution
     if scenario.intent_type == "inverse_goals" and inverse_solution is not None:
@@ -172,14 +180,10 @@ def generate_bilingual_response(
         red_note_en = f" with **{' & '.join(parts_en)}**"
 
     score_transition_vi = (
-        f"tỉ số chuyển từ **{base_score} → {sim_score}**"
-        if sim_score != base_score
-        else f"tỉ số **{sim_score}**"
+        f"tỉ số chuyển từ **{base_score} → {sim_score}**" if sim_score != base_score else f"tỉ số **{sim_score}**"
     )
     score_transition_en = (
-        f"score shifts **{base_score} → {sim_score}**"
-        if sim_score != base_score
-        else f"score **{sim_score}**"
+        f"score shifts **{base_score} → {sim_score}**" if sim_score != base_score else f"score **{sim_score}**"
     )
 
     vi = (

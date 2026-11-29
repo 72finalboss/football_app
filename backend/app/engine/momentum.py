@@ -34,7 +34,7 @@ def build_ribbon_and_markers(
     end_min = max(0.0, float(current_minute))
     sorted_events: list[MatchEvent] = [
         ev
-        for ev in sorted(engine.events, key=lambda e: (e.minute + e.added_minute))
+        for ev in sorted(engine.events, key=lambda e: e.minute + e.added_minute)
         if (ev.minute + ev.added_minute) <= end_min + 1e-9
     ]
 
@@ -59,11 +59,7 @@ def build_ribbon_and_markers(
         evs_here = event_by_minute.get(round(t, 2), [])
         if not evs_here:
             # Apply final override at current_minute when custom match started mid-game without event list
-            if (
-                current_override is not None
-                and abs(t - end_min) <= 1e-6
-                and not sorted_events
-            ):
+            if current_override is not None and abs(t - end_min) <= 1e-6 and not sorted_events:
                 running_h_goals = current_override.home_goals
                 running_a_goals = current_override.away_goals
                 running_h_reds = current_override.home_reds
@@ -296,8 +292,7 @@ def build_ghost_ribbon(
 
     # Segment 2: target_minute -> full_end under counterfactual target_state
     post_minutes = sorted(
-        {round(sim_m, 2), round(full_end, 2)}
-        | {float(k) for k in range(int(sim_m) + 1, int(full_end) + 1, 2)}
+        {round(sim_m, 2), round(full_end, 2)} | {float(k) for k in range(int(sim_m) + 1, int(full_end) + 1, 2)}
     )
     for idx, m in enumerate(post_minutes):
         q_post = engine.query(

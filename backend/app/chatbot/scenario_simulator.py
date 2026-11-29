@@ -201,10 +201,7 @@ async def run_what_if_simulation(
     )
 
     delta_matrix_11x11 = [
-        [
-            round(counterfactual.score_matrix_11x11[i][j] - baseline.score_matrix_11x11[i][j], 6)
-            for j in range(11)
-        ]
+        [round(counterfactual.score_matrix_11x11[i][j] - baseline.score_matrix_11x11[i][j], 6) for j in range(11)]
         for i in range(11)
     ]
 
