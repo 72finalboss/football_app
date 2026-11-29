@@ -59,7 +59,7 @@ export function MatchDashboardClient({
         </div>
 
         <div className="hidden lg:block lg:col-span-5 xl:col-span-4 lg:sticky lg:top-4">
-          <WhatIfChatWidget match={fullState.match} />
+          <WhatIfChatWidget match={fullState.match} idPrefix="desktop" />
         </div>
       </div>
 
@@ -82,6 +82,7 @@ export function MatchDashboardClient({
           <div className="max-h-[86vh] overflow-y-auto rounded-t-2xl">
             <WhatIfChatWidget
               match={fullState.match}
+              idPrefix="mobile"
               onCloseMobile={() => setMobileWhatIfOpen(false)}
             />
           </div>

@@ -13,11 +13,13 @@ import type { MatchSummary } from "@/types/match";
 interface WhatIfChatWidgetProps {
   match: MatchSummary;
   onCloseMobile?: () => void;
+  idPrefix?: string;
 }
 
 export function WhatIfChatWidget({
   match,
   onCloseMobile,
+  idPrefix = "desktop",
 }: WhatIfChatWidgetProps) {
   const lang = useMatchStore((s) => s.lang);
   const copy = t(lang);
@@ -74,7 +76,7 @@ export function WhatIfChatWidget({
       <div className="grid grid-cols-2 gap-1 p-1 rounded-xl surface-subtle text-xs">
         <button
           type="button"
-          id="whatif-tab-chat"
+          id={`${idPrefix}-whatif-tab-chat`}
           onClick={() => setTab("chat")}
           className={`py-2 px-3 rounded-lg font-semibold inline-flex items-center justify-center gap-1.5 transition ${
             tab === "chat"
@@ -87,7 +89,7 @@ export function WhatIfChatWidget({
         </button>
         <button
           type="button"
-          id="whatif-tab-sliders"
+          id={`${idPrefix}-whatif-tab-sliders`}
           onClick={() => setTab("sliders")}
           className={`py-2 px-3 rounded-lg font-semibold inline-flex items-center justify-center gap-1.5 transition ${
             tab === "sliders"
@@ -115,7 +117,7 @@ export function WhatIfChatWidget({
           <form onSubmit={(e) => void handleSubmit(e)} className="flex gap-2">
             <input
               type="text"
-              id="whatif-chat-input"
+              id={`${idPrefix}-whatif-chat-input`}
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
               placeholder={copy.chatPlaceholder}
@@ -123,7 +125,7 @@ export function WhatIfChatWidget({
             />
             <button
               type="submit"
-              id="whatif-chat-submit-btn"
+              id={`${idPrefix}-whatif-chat-submit-btn`}
               disabled={loading || !inputText.trim()}
               className="px-3.5 py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs inline-flex items-center gap-1.5 hover:bg-emerald-400 transition disabled:opacity-40 shrink-0"
             >
@@ -137,6 +139,7 @@ export function WhatIfChatWidget({
           match={match}
           loading={loading}
           onSimulate={simulateSliders}
+          idPrefix={idPrefix}
         />
       )}
 

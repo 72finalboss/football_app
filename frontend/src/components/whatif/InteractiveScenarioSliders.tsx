@@ -11,12 +11,14 @@ interface InteractiveScenarioSlidersProps {
   match: MatchSummary;
   loading: boolean;
   onSimulate: (overrides: Omit<WhatIfQueryRequest, "lang">) => Promise<unknown>;
+  idPrefix?: string;
 }
 
 export function InteractiveScenarioSliders({
   match,
   loading,
   onSimulate,
+  idPrefix = "desktop",
 }: InteractiveScenarioSlidersProps) {
   const lang = useMatchStore((s) => s.lang);
   const copy = t(lang);
@@ -75,7 +77,7 @@ export function InteractiveScenarioSliders({
         </div>
         <input
           type="range"
-          id="whatif-slider-minute"
+          id={`${idPrefix}-whatif-slider-minute`}
           min={Math.round(match.current_minute)}
           max={maxMin}
           step={1}
@@ -237,7 +239,7 @@ export function InteractiveScenarioSliders({
 
       <button
         type="button"
-        id="apply-slider-whatif-btn"
+        id={`${idPrefix}-apply-slider-whatif-btn`}
         disabled={loading}
         onClick={() => triggerSim({})}
         className="w-full py-2.5 px-4 rounded-xl bg-emerald-500 text-slate-950 font-bold inline-flex items-center justify-center gap-2 hover:bg-emerald-400 transition disabled:opacity-50"
