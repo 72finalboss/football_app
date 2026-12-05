@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
-import { MessageSquare, Send, Sliders, Sparkles, X } from "lucide-react";
+import { GitBranch, MessageSquare, Send, Sliders, Sparkles, X } from "lucide-react";
+import { ChainedWhatIfBuilder } from "@/components/whatif/ChainedWhatIfBuilder";
 import { InteractiveScenarioSliders } from "@/components/whatif/InteractiveScenarioSliders";
 import { ProbabilitySwingCard } from "@/components/whatif/ProbabilitySwingCard";
 import { QuickScenarioChips } from "@/components/whatif/QuickScenarioChips";
@@ -33,7 +34,7 @@ export function WhatIfChatWidget({
     pinWhatIfToCharts,
   } = useWhatIfSimulator();
 
-  const [tab, setTab] = useState<"chat" | "sliders">("chat");
+  const [tab, setTab] = useState<"chat" | "sliders" | "chain">("chat");
   const [inputText, setInputText] = useState("");
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -53,9 +54,7 @@ export function WhatIfChatWidget({
             <Sparkles className="w-4 h-4" />
           </div>
           <div>
-            <h2 className="text-base font-bold text-white">
-              {copy.whatIfTitle}
-            </h2>
+            <h2 className="text-base font-bold text-white">{copy.whatIfTitle}</h2>
             <p className="text-xs text-slate-400">{copy.whatIfSubtitle}</p>
           </div>
         </div>
@@ -72,39 +71,51 @@ export function WhatIfChatWidget({
         )}
       </div>
 
-      {/* Mode Switcher Tabs: AI Analyst Chat vs Interactive Scenario Sliders */}
-      <div className="grid grid-cols-2 gap-1 p-1 rounded-xl surface-subtle text-xs">
+      {/* 3-Mode Switcher: AI Chat / Sliders / Multi-Step Event Chain */}
+      <div className="grid grid-cols-3 gap-1 p-1 rounded-xl surface-subtle text-[11px]">
         <button
           type="button"
           id={`${idPrefix}-whatif-tab-chat`}
           onClick={() => setTab("chat")}
-          className={`py-2 px-3 rounded-lg font-semibold inline-flex items-center justify-center gap-1.5 transition ${
+          className={`py-2 px-2 rounded-lg font-semibold inline-flex items-center justify-center gap-1 transition ${
             tab === "chat"
               ? "bg-slate-800 text-white shadow-sm"
               : "text-slate-400 hover:text-white"
           }`}
         >
-          <MessageSquare className="w-3.5 h-3.5" />
-          <span>{copy.tabChat}</span>
+          <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">{copy.tabChat}</span>
         </button>
         <button
           type="button"
           id={`${idPrefix}-whatif-tab-sliders`}
           onClick={() => setTab("sliders")}
-          className={`py-2 px-3 rounded-lg font-semibold inline-flex items-center justify-center gap-1.5 transition ${
+          className={`py-2 px-2 rounded-lg font-semibold inline-flex items-center justify-center gap-1 transition ${
             tab === "sliders"
               ? "bg-slate-800 text-white shadow-sm"
               : "text-slate-400 hover:text-white"
           }`}
         >
-          <Sliders className="w-3.5 h-3.5" />
-          <span>{copy.tabSliders}</span>
+          <Sliders className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">{copy.tabSliders}</span>
+        </button>
+        <button
+          type="button"
+          id={`${idPrefix}-whatif-tab-chain`}
+          onClick={() => setTab("chain")}
+          className={`py-2 px-2 rounded-lg font-semibold inline-flex items-center justify-center gap-1 transition ${
+            tab === "chain"
+              ? "bg-slate-800 text-white shadow-sm"
+              : "text-slate-400 hover:text-white"
+          }`}
+        >
+          <GitBranch className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">{copy.tabChain}</span>
         </button>
       </div>
 
-      {tab === "chat" ? (
+      {tab === "chat" && (
         <>
-          {/* Context-Aware 1-Tap Quick Scenario Chips */}
           <QuickScenarioChips
             match={match}
             disabled={loading}
@@ -113,7 +124,6 @@ export function WhatIfChatWidget({
             }}
           />
 
-          {/* Natural Language Input Form */}
           <form onSubmit={(e) => void handleSubmit(e)} className="flex gap-2">
             <input
               type="text"
@@ -134,7 +144,9 @@ export function WhatIfChatWidget({
             </button>
           </form>
         </>
-      ) : (
+      )}
+
+      {tab === "sliders" && (
         <InteractiveScenarioSliders
           match={match}
           loading={loading}
@@ -143,45 +155,45 @@ export function WhatIfChatWidget({
         />
       )}
 
-      {/* Results Stream */}
-      <div className="space-y-3 overflow-y-auto max-h-[520px] pr-0.5">
-        {whatIfHistory.length === 0 ? (
-          <div className="rounded-xl p-4 surface-subtle text-xs text-slate-400 leading-relaxed">
-            {lang === "vi" ? (
-              <>
-                Chọn nhanh một gợi ý phía trên hoặc nhập câu hỏi bất kỳ — ví dụ:{" "}
-                <span className="text-slate-200 italic">
-                  “Nếu đội khách gỡ hòa ở phút 65 thì cán cân đảo chiều bao nhiêu %?”
-                </span>{" "}
-                để xem ngay đường nét đứt What-If trên biểu đồ Ribbon và ma trận
-                biến thiên Δ% 11×11.
-              </>
-            ) : (
-              <>
-                Tap a quick scenario chip above or ask any counterfactual question —
-                for example:{" "}
-                <span className="text-slate-200 italic">
-                  “What if the away team equalizes at minute 65?”
-                </span>{" "}
-                to project the dashed Ghost Trajectory and 11×11 Delta Heatmap.
-              </>
-            )}
-          </div>
-        ) : (
-          whatIfHistory.map((item, idx) => (
-            <ProbabilitySwingCard
-              key={`${item.question}-${idx}`}
-              result={item}
-              homeTeam={match.home_team}
-              awayTeam={match.away_team}
-              isPinned={activeWhatIf === item}
-              onPin={() =>
-                pinWhatIfToCharts(activeWhatIf === item ? null : item)
-              }
-            />
-          ))
-        )}
-      </div>
+      {tab === "chain" && (
+        <ChainedWhatIfBuilder match={match} idPrefix={idPrefix} />
+      )}
+
+      {/* Results Stream for Chat / Sliders */}
+      {tab !== "chain" && (
+        <div className="space-y-3 overflow-y-auto max-h-[500px] pr-0.5">
+          {whatIfHistory.length === 0 ? (
+            <div className="rounded-xl p-4 surface-subtle text-xs text-slate-400 leading-relaxed">
+              {lang === "vi" ? (
+                <>
+                  Chọn nhanh gợi ý, nhập câu hỏi hoặc chuyển sang tab{" "}
+                  <strong className="text-slate-200">Chuỗi Kịch Bản</strong> để ghép nhiều
+                  biến cố liên tiếp (VD: gỡ hòa phút 65&apos; → thẻ đỏ phút 72&apos;).
+                </>
+              ) : (
+                <>
+                  Tap a quick chip, ask any question, or switch to{" "}
+                  <strong className="text-slate-200">Event Chain</strong> to cascade
+                  multiple sequential future events onto the Ghost Ribbon.
+                </>
+              )}
+            </div>
+          ) : (
+            whatIfHistory.map((item, idx) => (
+              <ProbabilitySwingCard
+                key={`${item.question}-${idx}`}
+                result={item}
+                homeTeam={match.home_team}
+                awayTeam={match.away_team}
+                isPinned={activeWhatIf === item}
+                onPin={() =>
+                  pinWhatIfToCharts(activeWhatIf === item ? null : item)
+                }
+              />
+            ))
+          )}
+        </div>
+      )}
     </aside>
   );
 }

@@ -4,6 +4,7 @@ import { MatchDashboardClient } from "@/components/match/MatchDashboardClient";
 export function generateStaticParams() {
   return [
     { matchId: "live-epl-clash" },
+    { matchId: "replay-ucl-knockout-2leg" },
     { matchId: "replay-redcard-siege" },
     { matchId: "replay-asean-finale" },
     { matchId: "replay-istanbul-comeback" },

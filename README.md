@@ -1,68 +1,55 @@
-# ⚽ LiveProb Football — Live Match Win-Probability & "What-If" Simulator
+# ⚽ LiveProb Pro (v2) — Live Match Win-Probability, +EV Markets & "What-If" Terminal
 
-> **Ứng dụng phân tích xác suất thắng sống từng phút (`0' → 90'+`), bản đồ nhiệt tỉ số chính xác 11×11 và Chatbot giả lập kịch bản tương lai ("What-If" Simulator) song ngữ Việt / Anh trên Web, PWA & Android APK.**
+> **Nền tảng phân tích định lượng bóng đá trực tiếp thế hệ mới (`0' → 90'+`): Cập nhật cường độ Bayesian theo xG/áp lực sân, Bản đồ nhiệt tỉ số chính xác 11×11, Bảng kèo Fair Odds & +EV/Kelly, Bản đồ sút xG, WPA cầu thủ, Loại trực tiếp 2 lượt (Hiệp phụ + Luân lưu) và Chuỗi What-If đa bước trên Web, PWA & Android APK.**
 
 ---
 
-## ✨ Tính Năng Nổi Bật / Core Capabilities
+## ✨ Tính Năng Nổi Bật / Pro Capabilities (v2.0)
 
-1. **Quantitative Core Engine (`tr.query(minute)`)**
-   - Mô hình **Time-Inhomogeneous Bivariate Poisson + Dixon-Coles ($\tau_\rho$) + Red-Card Markov Modulator ($\gamma^{\text{red}}$) + Dixon-Robinson Game-State ($\psi^{\text{score}}$)**.
-   - Đường cong trọng số thời gian thực nghiệm 6 phân đoạn 15 phút ($\phi_{\text{time}}(0,90)=1.0$, $\phi_{\text{time}}(45,90)=0.55$, cao trào phút $75'\text{–}90'+$).
-   - Bộ giải ngược **1X2 Bookmaker Odds $\to (\lambda_H^0, \lambda_A^0)$** bằng `scipy.optimize.least_squares` tự động khử biên lợi nhuận nhà cái (overround).
-   - Độ trễ trung bình `< 0.5ms` cho mỗi lệnh gọi `tr.query()`.
+1. **Quantitative Engine v2 (`tr.query(minute)` + Empirical-Bayes Live Stats)**
+   - **Time-Inhomogeneous Bivariate Poisson + Dixon-Coles ($\tau_\rho$) + Red-Card Markov ($\gamma^{\text{red}}$) + Dixon-Robinson Game-State ($\psi^{\text{score}}$)**.
+   - **Empirical-Bayes Gamma-Poisson Live Updater**: Tự động cập nhật cường độ ghi bàn hậu nghiệm $(\lambda_H^{\text{post}}, \lambda_A^{\text{post}})$ dựa trên xG trực tiếp, cú sút trúng đích, cơ hội rõ rệt, kiểm soát bóng và tấn công nguy hiểm.
+   - **Knockout & 2-Leg Aggregate Engine**: Mô phỏng trực tiếp thể thức loại trực tiếp 1 lượt / 2 lượt, tính xác suất **Đi tiếp trong 90'**, **Hiệp phụ 30'**, và **Loạt luân lưu (Penalties)**.
+   - **1X2 Bookmaker Odds $\to (\lambda_H^0, \lambda_A^0)$ Solver**: Tự động khử biên lợi nhuận nhà cái bằng `scipy.optimize.least_squares`.
 
-2. **Live Probability Ribbon (`0' → 90'+`)**
-   - Biểu đồ 3 đường **Chủ thắng (`#10B981`) – Hòa (`#94A3B8`) – Khách thắng (`#F97316`)** tổng luôn bằng **100%**.
-   - Ghim trực tiếp các mốc `⚽` Bàn thắng & `🟥` Thẻ đỏ kèm Popover bước nhảy xác suất ($\Delta \%$).
-   - Phóng chiếu **What-If Ghost Trajectory** (đường nét đứt tương lai) và thanh trượt **Historical Time Scrubber**.
+2. **Live Probability Ribbon + Attack Momentum Wave + 11×11 Heatmap**
+   - Biểu đồ 3 đường **Chủ (`#10B981`) – Hòa (`#94A3B8`) – Khách (`#F97316`)** đồng bộ trực tiếp với **Sóng Áp Lực Tấn Công (Attack Momentum Wave)** phía dưới và Popover bước nhảy sự kiện (`⚽` / `🟥`).
+   - **Bản đồ nhiệt 11×11 ($0\text{–}10+ \times 0\text{–}10+$)**: Chế độ **Full 11×11**, **Focus 6×6**, khóa các ô bất khả thi, và chế độ **Delta ($\Delta\%$)** khi bật giả lập What-If.
 
-3. **11×11 Exact Score Matrix Heatmap (`0–10+ × 0–10+`)**
-   - Ma trận 121 ô tỉ số chính xác (gom phần đuôi $\ge 10$ vào biên `10+`), khóa các tỉ số không còn khả thi ($i < g_H$ hoặc $j < g_A$).
-   - Hỗ trợ chuyển đổi **Full 11×11** / **Compact 6×6 Focus Zoom**, **Live Matrix** / **What-If Matrix** / **Delta Swing ($\Delta\%$)**.
+3. **Derived Markets, Fair Odds, +EV Edge Scanner & Paper-Trading Portfolio (`/portfolio`)**
+   - Định giá tức thì **1X2, Double Chance, Draw No Bet, Tài/Xỉu (`0.5–5.5`), BTTS, Clean Sheet, Kèo Chấp Châu Á (cả kèo phần tư `-0.25/-0.75`), Bàn Kế Tiếp và Nguy cơ có bàn trong 5'/10'/15' tới**.
+   - Nhập Odds nhà cái bất kỳ để đo **+EV%**, cỡ lệnh **Fractional Kelly (`¼ / ½ / Full`)**, và bấm **1 chạm Ghi Kèo Ảo** theo dõi **Equity Curve, ROI% & Brier Score** (so sánh độ chuẩn xác của người dùng vs mô hình).
 
-4. **Song Ngữ Việt – Anh "What-If Simulator" (NLP + Sliders)**
-   - Hiểu tức thì câu hỏi Tiếng Việt & Tiếng Anh: *gỡ hòa*, *giữ nguyên tỉ số (kèm xác suất giữ sạch lưới $\exp(-\Delta\Lambda)$)*, *thẻ đỏ*, *kịch bản kép (vừa thẻ đỏ vừa thủng lưới)*, và *bài toán ngược (cần ghi mấy bàn / giữ đến phút mấy để vượt $X\%$ thắng)*.
-   - Tích hợp **Thanh Trượt Kịch Bản (Scenario Sliders)** đồng bộ trực tiếp với biểu đồ và tùy chọn LLM Fallback (`GEMINI_API_KEY` / `OPENAI_API_KEY`).
+4. **Tactical Pitch xG Shot-Map, Player WPA MVP & PNG Match Card Export**
+   - **Bản đồ dứt điểm sân bóng SVG (Pitch xG Shot-Map)** tương tác từng cú sút theo tỉ lệ xG, đi kèm bảng **Player Win-Probability Added (WPA)** vinh danh cầu thủ xoay chuyển thế trận nhất (**Probability MVP**).
+   - **Xuất ảnh PNG Opta-style (`1200×675`)** 1 chạm sẵn sàng chia sẻ lên mạng xã hội / Discord / Zalo.
 
-5. ** Đa Chế Độ Trận Đấu & Đóng Gói Mobile (PWA + Android `.APK`)**
-   - 4 trận đấu Live & Kịch bản kinh điển có sẵn (`1x`, `5x`, `10x`, Pause, Reset), công cụ **Tạo Trận Đấu Thực Tế (Custom Match Tracker)** kèm ghi nhận bàn thắng/thẻ đỏ trực tiếp, và bộ kết nối **API-Football / Public Live Feed**.
-   - Cài đặt **PWA** 1 chạm lên màn hình chính iOS/Android hoặc tải trực tiếp file **`football-live-prob.apk`**.
+5. **Song Ngữ Việt – Anh What-If Simulator (AI Chat · Sliders · Multi-Step Event Chain)**
+   - Hỗ trợ hỏi đáp tự nhiên (gỡ hòa, giữ tỉ số kèm xác suất giữ sạch lưới $\exp(-\Delta\Lambda)$, thẻ đỏ, kịch bản kép, bài toán ngược), **Thanh trượt kịch bản**, và **Ghép Chuỗi 2–4 Biến Cố (Causal Waterfall + Multi-Kink Ghost Ribbon)**.
+
+6. **Match-Day Command Center, Smart Live Alerts & Mobile Distribution (PWA + Android `.APK`)**
+   - **Chaos & Upset Radar**, bộ lọc 5 trận cờ đầu (bao gồm **Tứ kết C1 lượt về Man City vs Real Madrid — Tổng 4–4**), đồng bộ 5 giải VĐQG hàng đầu, **Cảnh báo ngưỡng xác suất (Smart Alerts)**, cài đặt **PWA** 1 chạm và tải trực tiếp file **`football-live-prob.apk`**.
 
 ---
 
 ## 🚀 Khởi Chạy Nhanh / Quick Start
 
-### Cách 1: Chạy bằng Docker Compose (1 lệnh)
+### Docker Compose (1 lệnh)
 ```bash
 docker compose up --build -d
 ```
-- **Web & PWA App**: `http://localhost:3000`
+- **Web & PWA App**: `http://localhost:3000` (`/portfolio` cho Danh mục & Brier Score)
 - **FastAPI Swagger Docs**: `http://localhost:8000/docs`
 
-### Cách 2: Chạy môi trường phát triển (Local Dev)
+### Local Development & Tests
 ```bash
-# 1. Backend FastAPI (Port 8000)
-cd backend
-pip install -r requirements.txt
+# Backend (30/30 tests + ruff)
+cd backend && pip install -r requirements.txt && pytest -v && ruff check .
 uvicorn app.main:app --reload --port 8000
 
-# 2. Frontend Next.js (Port 3000)
-cd frontend
-npm install
-npm run dev
-```
+# Frontend (TypeScript + Next.js)
+cd frontend && npm install && npm run lint && npm run dev
 
-### Kiểm thử / Run Automated Tests
-```bash
-cd backend && pytest -v && ruff check .
-cd frontend && npm run lint && npm run build
-```
-
-### Đóng gói Android `.APK` bằng Capacitor
-```bash
-cd frontend
-CAPACITOR_BUILD=true npm run build
-npx cap sync android
-cd android && ./gradlew assembleDebug
+# Build Android .APK (Capacitor + Gradle)
+cd frontend && CAPACITOR_BUILD=true npm run build && npx cap sync android && cd android && ./gradlew assembleDebug
 ```

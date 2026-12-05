@@ -2,17 +2,22 @@
 
 import React, { useEffect, useMemo, useRef } from "react";
 import * as echarts from "echarts";
+import { AttackMomentumWave } from "@/components/charts/AttackMomentumWave";
 import { EventTimelineMarkers } from "@/components/match/EventTimelineMarkers";
 import { t } from "@/lib/i18n";
 import { formatMinuteDisplay } from "@/lib/probabilityFormatters";
 import { useMatchStore } from "@/store/useMatchStore";
-import type { MatchFullStateResponse } from "@/types/match";
+import type { MatchFullStateResponse, MomentumBarPoint } from "@/types/match";
 
 interface LiveProbabilityRibbonProps {
   data: MatchFullStateResponse;
+  momentumWave?: MomentumBarPoint[];
 }
 
-export function LiveProbabilityRibbon({ data }: LiveProbabilityRibbonProps) {
+export function LiveProbabilityRibbon({
+  data,
+  momentumWave = [],
+}: LiveProbabilityRibbonProps) {
   const chartContainerRef = useRef<HTMLDivElement | null>(null);
   const chartInstanceRef = useRef<echarts.ECharts | null>(null);
 
@@ -286,8 +291,18 @@ export function LiveProbabilityRibbon({ data }: LiveProbabilityRibbonProps) {
       <div
         ref={chartContainerRef}
         id="live-probability-ribbon-chart"
-        className="w-full h-[250px] sm:h-[290px]"
+        className="w-full h-[240px] sm:h-[275px]"
       />
+
+      {/* Synchronized Attack Momentum Wave */}
+      {momentumWave.length > 0 && (
+        <AttackMomentumWave
+          wave={momentumWave}
+          homeTeam={match.home_team}
+          awayTeam={match.away_team}
+          maxAxisMinute={maxAxisMinute}
+        />
+      )}
 
       {/* Event Timeline Markers & Popover */}
       <EventTimelineMarkers

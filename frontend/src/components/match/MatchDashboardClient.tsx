@@ -1,13 +1,32 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Sparkles } from "lucide-react";
+import {
+  Activity,
+  Crosshair,
+  Sparkles,
+  TrendingUp,
+  Trophy,
+} from "lucide-react";
+import { KnockoutAlertsPanel } from "@/components/analytics/KnockoutAlertsPanel";
+import { MarketsEdgePanel } from "@/components/analytics/MarketsEdgePanel";
+import { TacticalShotMapPanel } from "@/components/analytics/TacticalShotMapPanel";
 import { LiveProbabilityRibbon } from "@/components/charts/LiveProbabilityRibbon";
 import { ScoreMatrixHeatmap11x11 } from "@/components/charts/ScoreMatrixHeatmap11x11";
 import { MatchHeader } from "@/components/match/MatchHeader";
 import { WhatIfChatWidget } from "@/components/whatif/WhatIfChatWidget";
 import { useLiveMatchSocket } from "@/hooks/useLiveMatchSocket";
+import {
+  fetchAlerts,
+  fetchMatchAnalytics,
+  fetchMatchMarkets,
+} from "@/lib/apiClient";
+import { t } from "@/lib/i18n";
+import {
+  useMatchStore,
+  type DashboardWorkspaceTab,
+} from "@/store/useMatchStore";
 
 interface MatchDashboardClientProps {
   routeMatchId: string;
@@ -25,45 +44,157 @@ export function MatchDashboardClient({
   const { fullState, connected, sendPlaybackCommand } =
     useLiveMatchSocket(effectiveMatchId);
 
+  const lang = useMatchStore((s) => s.lang);
+  const workspaceTab = useMatchStore((s) => s.workspaceTab);
+  const setWorkspaceTab = useMatchStore((s) => s.setWorkspaceTab);
+  const markets = useMatchStore((s) => s.markets);
+  const setMarkets = useMatchStore((s) => s.setMarkets);
+  const analytics = useMatchStore((s) => s.analytics);
+  const setAnalytics = useMatchStore((s) => s.setAnalytics);
+  const alerts = useMatchStore((s) => s.alerts);
+  const setAlerts = useMatchStore((s) => s.setAlerts);
+
+  const [kellyFraction, setKellyFraction] = useState(0.25);
   const [mobileWhatIfOpen, setMobileWhatIfOpen] = useState(false);
+
+  const copy = t(lang);
+
+  const refreshSupplementalData = useCallback(async () => {
+    if (!fullState) return;
+    const [mData, aData, alData] = await Promise.all([
+      fetchMatchMarkets(fullState, kellyFraction),
+      fetchMatchAnalytics(fullState),
+      fetchAlerts(fullState.match.match_id),
+    ]);
+    setMarkets(mData);
+    setAnalytics(aData);
+    setAlerts(alData);
+  }, [fullState, kellyFraction, setMarkets, setAnalytics, setAlerts]);
+
+  useEffect(() => {
+    void refreshSupplementalData();
+  }, [
+    fullState?.match.match_id,
+    fullState?.match.current_minute,
+    fullState?.events.length,
+    fullState?.match.live_stats.home_xg,
+    fullState?.match.live_stats.away_xg,
+    fullState?.match.knockout.enabled,
+    kellyFraction,
+    refreshSupplementalData,
+  ]);
 
   if (!fullState) {
     return (
       <main className="max-w-7xl mx-auto px-4 py-10">
         <div className="surface-card rounded-2xl p-8 text-center text-sm text-slate-400 animate-pulse">
-          Loading quantitative trajectory engine & 11×11 score matrix...
+          Loading LiveProb Pro quantitative engine & 11×11 score matrix...
         </div>
       </main>
     );
   }
 
+  const tabs: { id: DashboardWorkspaceTab; label: string; icon: React.ReactNode }[] = [
+    { id: "overview", label: copy.wsOverview, icon: <Activity className="w-3.5 h-3.5" /> },
+    { id: "markets", label: copy.wsMarkets, icon: <TrendingUp className="w-3.5 h-3.5" /> },
+    { id: "tactics", label: copy.wsTactics, icon: <Crosshair className="w-3.5 h-3.5" /> },
+    { id: "knockout", label: copy.wsKnockout, icon: <Trophy className="w-3.5 h-3.5" /> },
+  ];
+
   return (
     <main className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-4 sm:space-y-5 pb-20 lg:pb-8">
       <h1 className="sr-only">
-        {fullState.match.home_team} vs {fullState.match.away_team} — Live Match
-        Win-Probability & What-If Simulator
+        {fullState.match.home_team} vs {fullState.match.away_team} — LiveProb Pro Analytics
       </h1>
 
       <MatchHeader
         data={fullState}
+        markets={markets}
+        analytics={analytics}
+        alerts={alerts}
         connected={connected}
         onControl={sendPlaybackCommand}
         onOpenMobileWhatIf={() => setMobileWhatIfOpen(true)}
+        onJumpToAlerts={() => setWorkspaceTab("knockout")}
       />
 
-      {/* Responsive Split Dashboard: Left = Ribbon + 11x11 Heatmap, Right = Sticky What-If Simulator */}
+      {/* Responsive Split: Left = Clean 4-Tab Pro Workspace, Right = Sticky What-If Command Rail */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start">
-        <div className="lg:col-span-7 xl:col-span-8 space-y-4 sm:space-y-5 min-w-0">
-          <LiveProbabilityRibbon data={fullState} />
-          <ScoreMatrixHeatmap11x11 data={fullState} />
+        <div className="lg:col-span-7 xl:col-span-8 space-y-4 min-w-0">
+          {/* Segmented 4-Tab Workspace Navigation */}
+          <nav
+            aria-label="Analytics Workspace Tabs"
+            className="flex items-center gap-1.5 overflow-x-auto p-1.5 rounded-2xl surface-card"
+          >
+            {tabs.map((tb) => {
+              const active = workspaceTab === tb.id;
+              return (
+                <button
+                  key={tb.id}
+                  type="button"
+                  id={`workspace-tab-${tb.id}`}
+                  onClick={() => setWorkspaceTab(tb.id)}
+                  className={`shrink-0 flex-1 py-2 px-3 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition ${
+                    active
+                      ? "bg-emerald-500 text-slate-950 shadow-sm"
+                      : "text-slate-400 hover:text-white hover:bg-slate-800/70"
+                  }`}
+                >
+                  {tb.icon}
+                  <span className="whitespace-nowrap">{tb.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Tab 1: Overview — Live Probability Ribbon + Attack Momentum Wave + 11x11 Heatmap */}
+          {workspaceTab === "overview" && (
+            <div className="space-y-4 sm:space-y-5">
+              <LiveProbabilityRibbon
+                data={fullState}
+                momentumWave={analytics?.momentum_wave ?? []}
+              />
+              <ScoreMatrixHeatmap11x11 data={fullState} />
+            </div>
+          )}
+
+          {/* Tab 2: Derived Markets, +EV Scanner, Asian Handicap & Paper-Trade Slip */}
+          {workspaceTab === "markets" && markets && (
+            <MarketsEdgePanel
+              match={fullState.match}
+              markets={markets}
+              kellyFraction={kellyFraction}
+              onChangeKellyFraction={setKellyFraction}
+            />
+          )}
+
+          {/* Tab 3: Pitch xG Shot-Map, Live Bayesian Stats Updater & Player WPA MVP */}
+          {workspaceTab === "tactics" && analytics && (
+            <TacticalShotMapPanel
+              match={fullState.match}
+              analytics={analytics}
+              onStatsUpdated={refreshSupplementalData}
+            />
+          )}
+
+          {/* Tab 4: 2-Leg Knockout / Extra Time / Penalties & Smart Alerts */}
+          {workspaceTab === "knockout" && analytics && (
+            <KnockoutAlertsPanel
+              match={fullState.match}
+              knockout={analytics.knockout}
+              alerts={alerts}
+              onRefresh={refreshSupplementalData}
+            />
+          )}
         </div>
 
+        {/* Sticky Desktop What-If Rail */}
         <div className="hidden lg:block lg:col-span-5 xl:col-span-4 lg:sticky lg:top-4">
           <WhatIfChatWidget match={fullState.match} idPrefix="desktop" />
         </div>
       </div>
 
-      {/* Floating Mobile Bottom Action Button */}
+      {/* Floating Mobile What-If Trigger */}
       <div className="fixed bottom-4 inset-x-4 z-30 lg:hidden flex justify-center pointer-events-none">
         <button
           type="button"
@@ -76,7 +207,7 @@ export function MatchDashboardClient({
         </button>
       </div>
 
-      {/* Mobile Bottom Sheet Drawer for What-If Simulator */}
+      {/* Mobile Bottom Sheet Drawer */}
       {mobileWhatIfOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex flex-col justify-end bg-black/75 backdrop-blur-sm">
           <div className="max-h-[86vh] overflow-y-auto rounded-t-2xl">

@@ -48,6 +48,7 @@ jobs:
         run: |
           npm ci --no-audit --no-fund || npm install --no-audit --no-fund
           CAPACITOR_BUILD=true npm run build
+          rm -rf out/downloads
 
       - name: Initialize & Sync Capacitor Android
         working-directory: frontend

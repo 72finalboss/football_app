@@ -37,6 +37,9 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
   const [homeGoals, setHomeGoals] = useState("1");
   const [awayGoals, setAwayGoals] = useState("0");
   const [addedTime, setAddedTime] = useState("4");
+  const [koEnabled, setKoEnabled] = useState(false);
+  const [koLeg1H, setKoLeg1H] = useState("1");
+  const [koLeg1A, setKoLeg1A] = useState("1");
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -84,6 +87,15 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
         away_reds: 0,
         added_time: Math.max(0, Number(addedTime) || 4),
         auto_tick: false,
+        knockout: koEnabled
+          ? {
+              enabled: true,
+              is_two_leg: true,
+              first_leg_home_goals: Math.max(0, Number(koLeg1H) || 0),
+              first_leg_away_goals: Math.max(0, Number(koLeg1A) || 0),
+              home_penalty_skill: 0.515,
+            }
+          : undefined,
       });
       setFullState(created);
       onClose();
@@ -319,6 +331,53 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
                 className="w-full rounded-lg px-2.5 py-1.5 bg-slate-950 border border-slate-800 font-mono text-white"
               />
             </label>
+          </div>
+
+          {/* Optional 2-Leg Knockout Mode */}
+          <div className="rounded-xl p-3 surface-subtle space-y-2">
+            <label className="inline-flex items-center gap-2 text-slate-200 font-semibold cursor-pointer">
+              <input
+                type="checkbox"
+                checked={koEnabled}
+                onChange={(e) => setKoEnabled(e.target.checked)}
+                className="accent-emerald-500 w-4 h-4"
+              />
+              <span>
+                {lang === "vi"
+                  ? "Thể thức Loại trực tiếp 2 lượt (Tính Hiệp phụ & Luân lưu)"
+                  : "2-Leg Knockout Tie (Extra Time & Penalties)"}
+              </span>
+            </label>
+            {koEnabled && (
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <label className="space-y-1">
+                  <span className="text-emerald-300">
+                    {lang === "vi" ? "Tỉ số Lượt đi — Chủ" : "1st Leg — Home"}
+                  </span>
+                  <input
+                    type="number"
+                    min="0"
+                    max="10"
+                    value={koLeg1H}
+                    onChange={(e) => setKoLeg1H(e.target.value)}
+                    className="w-full rounded-lg px-2.5 py-1.5 bg-slate-950 border border-slate-800 font-mono text-white"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-orange-300">
+                    {lang === "vi" ? "Tỉ số Lượt đi — Khách" : "1st Leg — Away"}
+                  </span>
+                  <input
+                    type="number"
+                    min="0"
+                    max="10"
+                    value={koLeg1A}
+                    onChange={(e) => setKoLeg1A(e.target.value)}
+                    className="w-full rounded-lg px-2.5 py-1.5 bg-slate-950 border border-slate-800 font-mono text-white"
+                  />
+                </label>
+              </div>
+            )}
           </div>
 
           <div className="flex items-center justify-end gap-2 pt-2">
