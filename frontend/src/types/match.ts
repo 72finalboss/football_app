@@ -1,0 +1,482 @@
+export type Language = "vi" | "en";
+export type MatchMode = "live" | "replay" | "custom" | "external";
+export type EventType = "goal" | "red_card";
+export type TeamSide = "home" | "away";
+export type MatchStatus = "pre_match" | "live" | "paused" | "ft";
+export type ShotOutcome = "goal" | "saved" | "blocked" | "off_target";
+
+export type ScenarioIntentType =
+  | "equalizer"
+  | "hold_score"
+  | "score_change"
+  | "red_card"
+  | "compound"
+  | "inverse_goals"
+  | "inverse_minute"
+  | "custom_slider";
+
+export type ChainStepEventType =
+  | "home_goal"
+  | "away_goal"
+  | "home_red"
+  | "away_red"
+  | "hold";
+
+export type AlertMetric =
+  | "home_win_prob"
+  | "draw_prob"
+  | "away_win_prob"
+  | "goal_next_10m"
+  | "over_2_5_prob"
+  | "btts_prob";
+
+export interface MatchEvent {
+  id: string;
+  minute: number;
+  added_minute: number;
+  type: EventType;
+  team: TeamSide;
+  player: string;
+  detail_vi: string;
+  detail_en: string;
+}
+
+export interface MatchStateSnapshot {
+  home_goals: number;
+  away_goals: number;
+  home_reds: number;
+  away_reds: number;
+}
+
+export interface LiveTacticalStats {
+  home_xg: number;
+  away_xg: number;
+  home_shots: number;
+  away_shots: number;
+  home_sot: number;
+  away_sot: number;
+  home_big_chances: number;
+  away_big_chances: number;
+  home_possession: number;
+  away_possession: number;
+  home_dangerous_attacks: number;
+  away_dangerous_attacks: number;
+  home_corners: number;
+  away_corners: number;
+}
+
+export interface KnockoutConfig {
+  enabled: boolean;
+  is_two_leg: boolean;
+  first_leg_home_goals: number;
+  first_leg_away_goals: number;
+  home_penalty_skill: number;
+}
+
+export interface MatchRadarSummary {
+  upset_score: number;
+  late_goal_tension_10m: number;
+  top_ev_edge_pct: number;
+  top_ev_label: string;
+  tags: string[];
+}
+
+export interface RemainingXG {
+  home: number;
+  away: number;
+}
+
+export interface MatchProbabilities {
+  home_win: number;
+  draw: number;
+  away_win: number;
+}
+
+export interface ExactScoreProbability {
+  score: string;
+  home_goals: number;
+  away_goals: number;
+  probability: number;
+}
+
+export interface TrajectoryQueryResult {
+  minute: number;
+  added_time: number;
+  phi_time: number;
+  bayesian_multiplier_home: number;
+  bayesian_multiplier_away: number;
+  state: MatchStateSnapshot;
+  remaining_xg: RemainingXG;
+  probabilities: MatchProbabilities;
+  score_matrix_11x11: number[][];
+  top_exact_scores: ExactScoreProbability[];
+}
+
+export interface RibbonPoint {
+  minute: number;
+  label: string;
+  home_win: number;
+  draw: number;
+  away_win: number;
+  home_goals: number;
+  away_goals: number;
+  home_reds: number;
+  away_reds: number;
+  event_id?: string | null;
+  is_post_event?: boolean;
+}
+
+export interface EventTimelineMarker {
+  event: MatchEvent;
+  score_after: string;
+  prob_before: MatchProbabilities;
+  prob_after: MatchProbabilities;
+  home_win_swing: number;
+  away_win_swing: number;
+  summary_vi: string;
+  summary_en: string;
+}
+
+export interface MatchSummary {
+  match_id: string;
+  mode: MatchMode;
+  league_vi: string;
+  league_en: string;
+  home_team: string;
+  away_team: string;
+  home_short: string;
+  away_short: string;
+  home_color: string;
+  away_color: string;
+  lambda_home_pre: number;
+  lambda_away_pre: number;
+  current_minute: number;
+  total_minutes: number;
+  added_time: number;
+  status: MatchStatus;
+  playback_speed: number;
+  state: MatchStateSnapshot;
+  probabilities: MatchProbabilities;
+  headline_vi: string;
+  headline_en: string;
+  live_stats: LiveTacticalStats;
+  knockout: KnockoutConfig;
+  radar: MatchRadarSummary;
+}
+
+export interface MatchFullStateResponse {
+  match: MatchSummary;
+  events: MatchEvent[];
+  markers: EventTimelineMarker[];
+  ribbon: RibbonPoint[];
+  current_query: TrajectoryQueryResult;
+}
+
+export interface CustomMatchCreateRequest {
+  home_team: string;
+  away_team: string;
+  league_vi?: string;
+  league_en?: string;
+  lambda_home_pre?: number;
+  lambda_away_pre?: number;
+  odds_home?: number;
+  odds_draw?: number;
+  odds_away?: number;
+  initial_minute: number;
+  home_goals: number;
+  away_goals: number;
+  home_reds: number;
+  away_reds: number;
+  added_time: number;
+  auto_tick?: boolean;
+  knockout?: KnockoutConfig;
+}
+
+export interface OddsConvertResponse {
+  lambda_home_pre: number;
+  lambda_away_pre: number;
+  fair_probabilities: MatchProbabilities;
+  fitted_probabilities: MatchProbabilities;
+  overround_pct: number;
+}
+
+export interface ShotEvent {
+  id: string;
+  minute: number;
+  team: TeamSide;
+  player: string;
+  x: number;
+  y: number;
+  xg: number;
+  outcome: ShotOutcome;
+  body_part: string;
+}
+
+export interface MomentumBarPoint {
+  minute: number;
+  pressure: number;
+}
+
+export interface PlayerWPAEntry {
+  player: string;
+  team: TeamSide;
+  goals: number;
+  red_cards: number;
+  shots: number;
+  xg: number;
+  total_wpa: number;
+  peak_moment_minute?: number | null;
+  peak_moment_vi: string;
+  peak_moment_en: string;
+}
+
+export interface KnockoutQualificationResult {
+  enabled: boolean;
+  is_two_leg: boolean;
+  aggregate_home: number;
+  aggregate_away: number;
+  first_leg_home_goals: number;
+  first_leg_away_goals: number;
+  home_qualify_prob: number;
+  away_qualify_prob: number;
+  extra_time_prob: number;
+  penalties_prob: number;
+  home_qualify_90: number;
+  away_qualify_90: number;
+  home_qualify_et: number;
+  away_qualify_et: number;
+  home_qualify_pens: number;
+  away_qualify_pens: number;
+}
+
+export interface BayesianAdjustmentSummary {
+  lambda_home_prior: number;
+  lambda_away_prior: number;
+  lambda_home_posterior: number;
+  lambda_away_posterior: number;
+  multiplier_home: number;
+  multiplier_away: number;
+  live_weight: number;
+  signal_summary_vi: string;
+  signal_summary_en: string;
+}
+
+export interface MatchAnalyticsResponse {
+  match_id: string;
+  minute: number;
+  live_stats: LiveTacticalStats;
+  bayesian: BayesianAdjustmentSummary;
+  momentum_wave: MomentumBarPoint[];
+  shots: ShotEvent[];
+  wpa_leaderboard: PlayerWPAEntry[];
+  mvp?: PlayerWPAEntry | null;
+  knockout: KnockoutQualificationResult;
+}
+
+export interface MarketOutcomePrice {
+  market_key: string;
+  group: "main" | "totals" | "btts_clean" | "next_goal" | "team_totals" | "knockout";
+  label_vi: string;
+  label_en: string;
+  probability: number;
+  fair_odds?: number | null;
+  market_odds?: number | null;
+  ev_pct?: number | null;
+  kelly_fraction_pct: number;
+}
+
+export interface AsianHandicapLine {
+  line: number;
+  label: string;
+  home_win_prob: number;
+  push_prob: number;
+  away_win_prob: number;
+  home_fair_odds?: number | null;
+  away_fair_odds?: number | null;
+  home_market_odds?: number | null;
+  away_market_odds?: number | null;
+  home_ev_pct?: number | null;
+  away_ev_pct?: number | null;
+}
+
+export interface GoalTimingOutlook {
+  next_5m: number;
+  next_10m: number;
+  next_15m: number;
+  next_goal_home: number;
+  next_goal_away: number;
+  no_more_goals: number;
+}
+
+export interface MatchMarketsResponse {
+  match_id: string;
+  minute: number;
+  main_markets: MarketOutcomePrice[];
+  totals_markets: MarketOutcomePrice[];
+  btts_and_clean_sheet: MarketOutcomePrice[];
+  team_totals: MarketOutcomePrice[];
+  next_goal_markets: MarketOutcomePrice[];
+  asian_handicaps: AsianHandicapLine[];
+  goal_timing: GoalTimingOutlook;
+  knockout_markets: MarketOutcomePrice[];
+  top_edges: MarketOutcomePrice[];
+}
+
+export interface ScenarioSpec {
+  intent_type: ScenarioIntentType;
+  target_minute: number;
+  baseline_minute: number;
+  compare_against_current: boolean;
+  target_home_goals: number;
+  target_away_goals: number;
+  target_home_reds: number;
+  target_away_reds: number;
+  target_team?: TeamSide | null;
+  target_win_prob_threshold?: number | null;
+  parser_source: "rule_engine" | "llm_fallback" | "slider";
+  confidence: number;
+  description_vi: string;
+  description_en: string;
+}
+
+export interface InverseThresholdSolution {
+  achievable: boolean;
+  threshold: number;
+  team: TeamSide;
+  required_additional_goals?: number | null;
+  required_minute?: number | null;
+  achieved_probability: number;
+}
+
+export interface WhatIfQueryRequest {
+  question?: string;
+  lang: Language;
+  added_time?: number;
+  override_minute?: number;
+  override_home_goals?: number;
+  override_away_goals?: number;
+  override_home_reds?: number;
+  override_away_reds?: number;
+}
+
+export interface WhatIfSimulationResponse {
+  question: string;
+  lang: Language;
+  scenario: ScenarioSpec;
+  baseline: TrajectoryQueryResult;
+  counterfactual: TrajectoryQueryResult;
+  deltas: MatchProbabilities;
+  delta_matrix_11x11: number[][];
+  ghost_ribbon: RibbonPoint[];
+  survival_probability?: number | null;
+  inverse_solution?: InverseThresholdSolution | null;
+  answer_vi: string;
+  answer_en: string;
+  answer: string;
+}
+
+export interface ChainedScenarioStep {
+  minute: number;
+  event_type: ChainStepEventType;
+}
+
+export interface ChainedStepResult {
+  step_index: number;
+  minute: number;
+  event_type: ChainStepEventType;
+  label_vi: string;
+  label_en: string;
+  score_after: string;
+  reds_after: string;
+  probabilities_before: MatchProbabilities;
+  probabilities_after: MatchProbabilities;
+  step_deltas: MatchProbabilities;
+  interval_survival_prob: number;
+}
+
+export interface ChainedWhatIfResponse {
+  lang: Language;
+  baseline: TrajectoryQueryResult;
+  final_result: TrajectoryQueryResult;
+  cumulative_deltas: MatchProbabilities;
+  delta_matrix_11x11: number[][];
+  steps: ChainedStepResult[];
+  joint_hold_likelihood: number;
+  ghost_ribbon: RibbonPoint[];
+  summary_vi: string;
+  summary_en: string;
+}
+
+export interface PaperTradeCreateRequest {
+  match_id: string;
+  match_label: string;
+  market_key: string;
+  selection_label: string;
+  entry_minute: number;
+  model_prob: number;
+  user_prob?: number;
+  taken_odds: number;
+  stake: number;
+}
+
+export interface PaperTradeResponse {
+  id: number;
+  match_id: string;
+  match_label: string;
+  market_key: string;
+  selection_label: string;
+  entry_minute: number;
+  model_prob: number;
+  user_prob: number;
+  taken_odds: number;
+  ev_at_entry_pct: number;
+  stake: number;
+  status: "open" | "won" | "lost" | "void";
+  pnl: number;
+  outcome_binary?: number | null;
+  created_at: string;
+}
+
+export interface BankrollPoint {
+  index: number;
+  label: string;
+  bankroll: number;
+  cumulative_pnl: number;
+}
+
+export interface PortfolioSummaryResponse {
+  starting_bankroll: number;
+  current_bankroll: number;
+  total_pnl: number;
+  roi_pct: number;
+  total_trades: number;
+  open_trades: number;
+  won_trades: number;
+  lost_trades: number;
+  win_rate_pct: number;
+  model_brier_score?: number | null;
+  user_brier_score?: number | null;
+  bankroll_curve: BankrollPoint[];
+  trades: PaperTradeResponse[];
+}
+
+export interface AlertRuleCreateRequest {
+  match_id: string;
+  metric: AlertMetric;
+  operator: "lt" | "gt";
+  threshold: number;
+  note?: string;
+}
+
+export interface AlertRuleResponse {
+  id: number;
+  match_id: string;
+  metric: AlertMetric;
+  operator: "lt" | "gt";
+  threshold: number;
+  note: string;
+  triggered: boolean;
+  triggered_minute?: number | null;
+  current_value?: number | null;
+  created_at: string;
+}

@@ -1,0 +1,1227 @@
+import type {
+  AlertRuleResponse,
+  AsianHandicapLine,
+  ChainedScenarioStep,
+  ChainedStepResult,
+  ChainedWhatIfResponse,
+  CustomMatchCreateRequest,
+  EventTimelineMarker,
+  ExactScoreProbability,
+  KnockoutConfig,
+  KnockoutQualificationResult,
+  Language,
+  LiveTacticalStats,
+  MarketOutcomePrice,
+  MatchAnalyticsResponse,
+  MatchEvent,
+  MatchFullStateResponse,
+  MatchMarketsResponse,
+  MatchProbabilities,
+  MatchStateSnapshot,
+  MatchSummary,
+  MomentumBarPoint,
+  OddsConvertResponse,
+  PaperTradeCreateRequest,
+  PaperTradeResponse,
+  PlayerWPAEntry,
+  PortfolioSummaryResponse,
+  RibbonPoint,
+  ShotEvent,
+  TeamSide,
+  TrajectoryQueryResult,
+  WhatIfQueryRequest,
+  WhatIfSimulationResponse,
+} from "@/types/match";
+import { formatMinuteDisplay } from "@/lib/probabilityFormatters";
+
+const EMPIRICAL_BANDS: [number, number, number][] = [
+  [0, 15, 0.135],
+  [15, 30, 0.145],
+  [30, 45, 0.17],
+  [45, 60, 0.165],
+  [60, 75, 0.175],
+  [75, 90, 0.21],
+];
+const LATE_INTENSITY = 0.21 / 15.0;
+const FACTORIALS: number[] = [1];
+for (let k = 1; k <= 26; k++) FACTORIALS[k] = FACTORIALS[k - 1] * k;
+
+const DEFAULT_STATS: LiveTacticalStats = {
+  home_xg: 0,
+  away_xg: 0,
+  home_shots: 0,
+  away_shots: 0,
+  home_sot: 0,
+  away_sot: 0,
+  home_big_chances: 0,
+  away_big_chances: 0,
+  home_possession: 50,
+  away_possession: 50,
+  home_dangerous_attacks: 0,
+  away_dangerous_attacks: 0,
+  home_corners: 0,
+  away_corners: 0,
+};
+
+const DEFAULT_KO: KnockoutConfig = {
+  enabled: false,
+  is_two_leg: false,
+  first_leg_home_goals: 0,
+  first_leg_away_goals: 0,
+  home_penalty_skill: 0.515,
+};
+
+export function phiTimeLocal(minute: number, totalMinutes = 90, addedTime = 0): number {
+  const regEnd = Math.max(1, totalMinutes);
+  const extra = Math.max(0, addedTime);
+  const fullEnd = regEnd + extra;
+  if (minute >= fullEnd) return 0;
+  if (minute <= 0) return 1;
+
+  const scale = regEnd / 90;
+  const totalWeight = 1 + LATE_INTENSITY * (extra / scale);
+  let rem = 0;
+  for (const [b0, b1, share] of EMPIRICAL_BANDS) {
+    const start = b0 * scale;
+    const end = b1 * scale;
+    if (minute < end) {
+      const s = Math.max(minute, start);
+      rem += share * ((end - s) / (end - start));
+    }
+  }
+  if (extra > 0 && minute < fullEnd) {
+    const s = Math.max(minute, regEnd);
+    rem += LATE_INTENSITY * ((fullEnd - s) / scale);
+  }
+  return Math.max(0, Math.min(1, rem / totalWeight));
+}
+
+function poissonPmf(k: number, lam: number): number {
+  if (lam <= 1e-12) return k === 0 ? 1 : 0;
+  return (Math.exp(-lam) * Math.pow(lam, k)) / FACTORIALS[k];
+}
+
+export function computeLocalBayesianMultipliers(
+  lambdaHomePre: number,
+  lambdaAwayPre: number,
+  minute: number,
+  stats?: LiveTacticalStats,
+  totalMinutes = 90,
+  addedTime = 0
+): { multH: number; multA: number; liveWeight: number } {
+  if (
+    !stats ||
+    minute <= 3 ||
+    (stats.home_xg === 0 && stats.away_xg === 0 && stats.home_shots === 0 && stats.away_shots === 0)
+  ) {
+    return { multH: 1, multA: 1, liveWeight: 0 };
+  }
+  const phiRem = phiTimeLocal(minute, totalMinutes, addedTime);
+  const phiElapsed = Math.max(0.05, 1 - phiRem);
+  const proxyH =
+    0.26 * stats.home_sot +
+    0.035 * Math.max(0, stats.home_shots - stats.home_sot) +
+    0.2 * stats.home_big_chances +
+    0.012 * stats.home_dangerous_attacks;
+  const proxyA =
+    0.26 * stats.away_sot +
+    0.035 * Math.max(0, stats.away_shots - stats.away_sot) +
+    0.2 * stats.away_big_chances +
+    0.012 * stats.away_dangerous_attacks;
+  const sigH = stats.home_xg > 0 || stats.away_xg > 0 ? 0.68 * stats.home_xg + 0.32 * proxyH : proxyH;
+  const sigA = stats.home_xg > 0 || stats.away_xg > 0 ? 0.68 * stats.away_xg + 0.32 * proxyA : proxyA;
+  const possEdge = (stats.home_possession - 50) / 100;
+  const paceH = (sigH / phiElapsed) * (1 + 0.14 * possEdge);
+  const paceA = (sigA / phiElapsed) * (1 - 0.14 * possEdge);
+  let w = (1.15 * phiElapsed) / (1 + 1.15 * phiElapsed);
+  if (minute < 15) w *= minute / 15;
+  const postH = (1 - w) * lambdaHomePre + w * paceH;
+  const postA = (1 - w) * lambdaAwayPre + w * paceA;
+  return {
+    multH: Number(Math.max(0.65, Math.min(1.5, postH / Math.max(0.05, lambdaHomePre))).toFixed(4)),
+    multA: Number(Math.max(0.65, Math.min(1.5, postA / Math.max(0.05, lambdaAwayPre))).toFixed(4)),
+    liveWeight: Number(w.toFixed(4)),
+  };
+}
+
+export function localTrQuery(params: {
+  minute: number;
+  lambdaHomePre: number;
+  lambdaAwayPre: number;
+  homeGoals: number;
+  awayGoals: number;
+  homeReds: number;
+  awayReds: number;
+  totalMinutes?: number;
+  addedTime?: number;
+  rho?: number;
+  liveStats?: LiveTacticalStats;
+}): TrajectoryQueryResult {
+  const totalMinutes = params.totalMinutes ?? 90;
+  const addedTime = params.addedTime ?? 3;
+  const rho0 = params.rho ?? -0.1;
+  const phi = phiTimeLocal(params.minute, totalMinutes, addedTime);
+  const { multH, multA } = computeLocalBayesianMultipliers(
+    params.lambdaHomePre,
+    params.lambdaAwayPre,
+    params.minute,
+    params.liveStats,
+    totalMinutes,
+    addedTime
+  );
+
+  const gH = Math.max(0, Math.round(params.homeGoals));
+  const gA = Math.max(0, Math.round(params.awayGoals));
+  const rH = Math.max(0, Math.round(params.homeReds));
+  const rA = Math.max(0, Math.round(params.awayReds));
+
+  const diff = gH - gA;
+  const fullEnd = Math.max(1, totalMinutes + addedTime);
+  const progress = Math.min(1, Math.max(0, params.minute / fullEnd));
+  let psiH = 1.0;
+  let psiA = 1.0;
+  if (diff !== 0) {
+    const c = Math.min(Math.abs(diff), 2);
+    const lead = Math.max(0.76, 1 - (0.03 + 0.05 * progress) * c);
+    const trail = Math.min(1.3, 1 + (0.06 + 0.08 * progress) * c);
+    if (diff > 0) {
+      psiH = lead;
+      psiA = trail;
+    } else {
+      psiH = trail;
+      psiA = lead;
+    }
+  }
+
+  const gammaH = Math.exp(-0.38 * rH + 0.28 * rA);
+  const gammaA = Math.exp(-0.38 * rA + 0.28 * rH);
+
+  const lamH = params.lambdaHomePre * multH * phi * gammaH * psiH;
+  const lamA = params.lambdaAwayPre * multA * phi * gammaA * psiA;
+  const rho = rho0 * phi;
+
+  const matrix: number[][] = Array.from({ length: 11 }, () => Array(11).fill(0));
+  for (let di = 0; di <= 20; di++) {
+    const pH = poissonPmf(di, lamH);
+    for (let dj = 0; dj <= 20; dj++) {
+      let tau = 1.0;
+      if (lamH > 1e-12 || lamA > 1e-12) {
+        if (di === 0 && dj === 0) tau = Math.max(0, 1 - lamH * lamA * rho);
+        else if (di === 0 && dj === 1) tau = Math.max(0, 1 + lamH * rho);
+        else if (di === 1 && dj === 0) tau = Math.max(0, 1 + lamA * rho);
+        else if (di === 1 && dj === 1) tau = Math.max(0, 1 - rho);
+      }
+      const p = pH * poissonPmf(dj, lamA) * tau;
+      const i = Math.min(10, gH + di);
+      const j = Math.min(10, gA + dj);
+      matrix[i][j] += p;
+    }
+  }
+
+  for (let i = 0; i < Math.min(11, gH); i++) {
+    for (let j = 0; j < 11; j++) matrix[i][j] = 0;
+  }
+  for (let j = 0; j < Math.min(11, gA); j++) {
+    for (let i = 0; i < 11; i++) matrix[i][j] = 0;
+  }
+
+  let normSum = 0;
+  for (let i = 0; i < 11; i++) {
+    for (let j = 0; j < 11; j++) normSum += matrix[i][j];
+  }
+
+  let homeWin = 0;
+  let draw = 0;
+  let awayWin = 0;
+  const cells: ExactScoreProbability[] = [];
+
+  for (let i = 0; i < 11; i++) {
+    for (let j = 0; j < 11; j++) {
+      const val =
+        normSum > 0
+          ? matrix[i][j] / normSum
+          : i === Math.min(10, gH) && j === Math.min(10, gA)
+          ? 1
+          : 0;
+      matrix[i][j] = Number(val.toFixed(6));
+      if (i > j) homeWin += val;
+      else if (i === j) draw += val;
+      else awayWin += val;
+      cells.push({
+        score: `${i === 10 ? "10+" : i}-${j === 10 ? "10+" : j}`,
+        home_goals: i,
+        away_goals: j,
+        probability: Number(val.toFixed(6)),
+      });
+    }
+  }
+
+  cells.sort((a, b) => b.probability - a.probability);
+  const hw = Number(homeWin.toFixed(6));
+  const dr = Number(draw.toFixed(6));
+  const aw = Number(Math.max(0, 1 - hw - dr).toFixed(6));
+
+  return {
+    minute: Number(params.minute.toFixed(2)),
+    added_time: addedTime,
+    phi_time: Number(phi.toFixed(6)),
+    bayesian_multiplier_home: multH,
+    bayesian_multiplier_away: multA,
+    state: { home_goals: gH, away_goals: gA, home_reds: rH, away_reds: rA },
+    remaining_xg: { home: Number(lamH.toFixed(4)), away: Number(lamA.toFixed(4)) },
+    probabilities: { home_win: hw, draw: dr, away_win: aw },
+    score_matrix_11x11: matrix,
+    top_exact_scores: cells.slice(0, 5),
+  };
+}
+
+export function localSolveOdds1X2(
+  oddsHome: number,
+  oddsDraw: number,
+  oddsAway: number
+): OddsConvertResponse {
+  const invH = 1 / Math.max(1.01, oddsHome);
+  const invD = 1 / Math.max(1.01, oddsDraw);
+  const invA = 1 / Math.max(1.01, oddsAway);
+  const raw = invH + invD + invA;
+  const pH = invH / raw;
+  const pD = invD / raw;
+  const pA = invA / raw;
+
+  let lamH = Math.max(0.3, 2.75 * (pH + 0.5 * pD));
+  let lamA = Math.max(0.3, 2.75 * (pA + 0.5 * pD));
+  for (let step = 0; step < 45; step++) {
+    const q = localTrQuery({
+      minute: 0,
+      lambdaHomePre: lamH,
+      lambdaAwayPre: lamA,
+      homeGoals: 0,
+      awayGoals: 0,
+      homeReds: 0,
+      awayReds: 0,
+      addedTime: 0,
+    });
+    lamH = Math.max(0.15, Math.min(5.2, lamH - 0.85 * (q.probabilities.home_win - pH) + 0.35 * (q.probabilities.draw - pD)));
+    lamA = Math.max(0.15, Math.min(5.2, lamA - 0.85 * (q.probabilities.away_win - pA) + 0.35 * (q.probabilities.draw - pD)));
+  }
+
+  const fitted = localTrQuery({
+    minute: 0,
+    lambdaHomePre: lamH,
+    lambdaAwayPre: lamA,
+    homeGoals: 0,
+    awayGoals: 0,
+    homeReds: 0,
+    awayReds: 0,
+    addedTime: 0,
+  });
+  return {
+    lambda_home_pre: Number(lamH.toFixed(3)),
+    lambda_away_pre: Number(lamA.toFixed(3)),
+    fair_probabilities: { home_win: Number(pH.toFixed(4)), draw: Number(pD.toFixed(4)), away_win: Number(pA.toFixed(4)) },
+    fitted_probabilities: fitted.probabilities,
+    overround_pct: Number(((raw - 1) * 100).toFixed(2)),
+  };
+}
+
+export function buildLocalMarkets(
+  match: MatchSummary,
+  query: TrajectoryQueryResult,
+  kellyFraction = 0.25
+): MatchMarketsResponse {
+  const mat = query.score_matrix_11x11;
+  const price = (
+    market_key: string,
+    group: MarketOutcomePrice["group"],
+    label_vi: string,
+    label_en: string,
+    p: number
+  ): MarketOutcomePrice => {
+    const fair = p > 0.002 ? Number(Math.min(250, 1 / p).toFixed(2)) : null;
+    const mkt = p > 0.005 && p < 0.995 ? Number(Math.max(1.02, 1 / Math.min(0.995, p * 1.042)).toFixed(2)) : null;
+    const ev = mkt ? Number(((p * mkt - 1) * 100).toFixed(2)) : null;
+    const b = mkt ? mkt - 1 : 0;
+    const kelly = b > 0 ? Number(Math.min(10, Math.max(0, (b * p - (1 - p)) / b) * kellyFraction * 100).toFixed(2)) : 0;
+    return { market_key, group, label_vi, label_en, probability: Number(p.toFixed(5)), fair_odds: fair, market_odds: mkt, ev_pct: ev, kelly_fraction_pct: kelly };
+  };
+
+  const pH = query.probabilities.home_win;
+  const pD = query.probabilities.draw;
+  const pA = query.probabilities.away_win;
+  const dnbDen = Math.max(1e-6, pH + pA);
+  const main_markets = [
+    price("1x2_home", "main", `${match.home_team} thắng (1)`, `${match.home_team} Win (1)`, pH),
+    price("1x2_draw", "main", "Hòa (X)", "Draw (X)", pD),
+    price("1x2_away", "main", `${match.away_team} thắng (2)`, `${match.away_team} Win (2)`, pA),
+    price("dc_1x", "main", `Cơ hội kép ${match.home_short} / Hòa (1X)`, `Double Chance 1X`, pH + pD),
+    price("dc_x2", "main", `Cơ hội kép Hòa / ${match.away_short} (X2)`, `Double Chance X2`, pD + pA),
+    price("dnb_home", "main", `Hòa hoàn tiền ${match.home_short}`, `Draw No Bet ${match.home_short}`, pH / dnbDen),
+    price("dnb_away", "main", `Hòa hoàn tiền ${match.away_short}`, `Draw No Bet ${match.away_short}`, pA / dnbDen),
+  ];
+
+  const totals_markets: MarketOutcomePrice[] = [];
+  const curTot = query.state.home_goals + query.state.away_goals;
+  for (const line of [0.5, 1.5, 2.5, 3.5, 4.5]) {
+    if (line < curTot - 0.5) continue;
+    let pOver = 0;
+    for (let i = 0; i < 11; i++) for (let j = 0; j < 11; j++) if (i + j > line) pOver += mat[i][j];
+    const lk = String(line).replace(".", "_");
+    totals_markets.push(price(`over_${lk}`, "totals", `Tài ${line}`, `Over ${line}`, pOver));
+    totals_markets.push(price(`under_${lk}`, "totals", `Xỉu ${line}`, `Under ${line}`, Math.max(0, 1 - pOver)));
+  }
+
+  let pBtts = 0;
+  let pHcs = 0;
+  let pAcs = 0;
+  for (let i = 0; i < 11; i++) {
+    for (let j = 0; j < 11; j++) {
+      if (i >= 1 && j >= 1) pBtts += mat[i][j];
+      if (j === 0) pHcs += mat[i][j];
+      if (i === 0) pAcs += mat[i][j];
+    }
+  }
+  const btts_and_clean_sheet = [
+    price("btts_yes", "btts_clean", "Cả hai đội ghi bàn — Có", "BTTS — Yes", pBtts),
+    price("btts_no", "btts_clean", "Cả hai đội ghi bàn — Không", "BTTS — No", Math.max(0, 1 - pBtts)),
+    price("cs_home", "btts_clean", `${match.home_short} giữ sạch lưới`, `${match.home_short} Clean Sheet`, pHcs),
+    price("cs_away", "btts_clean", `${match.away_short} giữ sạch lưới`, `${match.away_short} Clean Sheet`, pAcs),
+  ];
+
+  const lamTot = query.remaining_xg.home + query.remaining_xg.away;
+  const pNoMore = Math.exp(-lamTot);
+  const pNextH = lamTot > 1e-6 ? (1 - pNoMore) * (query.remaining_xg.home / lamTot) : 0;
+  const pNextA = lamTot > 1e-6 ? (1 - pNoMore) * (query.remaining_xg.away / lamTot) : 0;
+  const rate = query.phi_time > 1e-6 ? lamTot / query.phi_time : 0;
+  const probIn = (dm: number) => {
+    const dPhi = Math.max(
+      0,
+      phiTimeLocal(query.minute, match.total_minutes, match.added_time) -
+        phiTimeLocal(query.minute + dm, match.total_minutes, match.added_time)
+    );
+    return Number((1 - Math.exp(-rate * dPhi)).toFixed(4));
+  };
+
+  const goal_timing = {
+    next_5m: probIn(5),
+    next_10m: probIn(10),
+    next_15m: probIn(15),
+    next_goal_home: Number(pNextH.toFixed(4)),
+    next_goal_away: Number(pNextA.toFixed(4)),
+    no_more_goals: Number(pNoMore.toFixed(4)),
+  };
+  const next_goal_markets = [
+    price("next_goal_home", "next_goal", `Bàn kế tiếp — ${match.home_team}`, `Next Goal — ${match.home_team}`, pNextH),
+    price("next_goal_away", "next_goal", `Bàn kế tiếp — ${match.away_team}`, `Next Goal — ${match.away_team}`, pNextA),
+    price("no_more_goals", "next_goal", "Không có thêm bàn thắng", "No More Goals", pNoMore),
+  ];
+
+  const ahBase = -(query.state.home_goals - query.state.away_goals);
+  const asian_handicaps: AsianHandicapLine[] = [-1, -0.5, 0, 0.5, 1].map((off) => {
+    const line = Number((ahBase + off).toFixed(2));
+    let wH = 0;
+    let push = 0;
+    let wA = 0;
+    for (let i = 0; i < 11; i++) {
+      for (let j = 0; j < 11; j++) {
+        const d = i - j + line;
+        if (d > 1e-6) wH += mat[i][j];
+        else if (Math.abs(d) <= 1e-6) push += mat[i][j];
+        else wA += mat[i][j];
+      }
+    }
+    const np = Math.max(1e-6, wH + wA);
+    return {
+      line,
+      label: line === 0 ? "0.0 (PK)" : `${line > 0 ? "+" : ""}${line}`,
+      home_win_prob: Number(wH.toFixed(4)),
+      push_prob: Number(push.toFixed(4)),
+      away_win_prob: Number(wA.toFixed(4)),
+      home_fair_odds: wH > 0.01 ? Number((np / wH).toFixed(2)) : null,
+      away_fair_odds: wA > 0.01 ? Number((np / wA).toFixed(2)) : null,
+      home_market_odds: wH > 0.01 ? Number(((np / wH) * 0.97).toFixed(2)) : null,
+      away_market_odds: wA > 0.01 ? Number(((np / wA) * 0.97).toFixed(2)) : null,
+      home_ev_pct: -3.0,
+      away_ev_pct: -3.0,
+    };
+  });
+
+  return {
+    match_id: match.match_id,
+    minute: query.minute,
+    main_markets,
+    totals_markets,
+    btts_and_clean_sheet,
+    team_totals: [],
+    next_goal_markets,
+    asian_handicaps,
+    goal_timing,
+    knockout_markets: [],
+    top_edges: [],
+  };
+}
+
+export function buildLocalAnalytics(
+  match: MatchSummary,
+  markers: EventTimelineMarker[],
+  shots: ShotEvent[] = []
+): MatchAnalyticsResponse {
+  const { multH, multA, liveWeight } = computeLocalBayesianMultipliers(
+    match.lambda_home_pre,
+    match.lambda_away_pre,
+    match.current_minute,
+    match.live_stats,
+    match.total_minutes,
+    match.added_time
+  );
+  const wave: MomentumBarPoint[] = [];
+  const endM = Math.max(1, Math.round(match.current_minute));
+  for (let m = 1; m <= endM; m++) {
+    wave.push({
+      minute: m,
+      pressure: Number(Math.max(-90, Math.min(90, 26 * Math.sin(m * 0.25) + (match.live_stats.home_possession - 50))).toFixed(1)),
+    });
+  }
+  const board: PlayerWPAEntry[] = markers.map((mk) => ({
+    player: mk.event.player || "Player",
+    team: mk.event.team,
+    goals: mk.event.type === "goal" ? 1 : 0,
+    red_cards: mk.event.type === "red_card" ? 1 : 0,
+    shots: mk.event.type === "goal" ? 1 : 0,
+    xg: mk.event.type === "goal" ? 0.38 : 0,
+    total_wpa: mk.event.team === "home" ? mk.home_win_swing : mk.away_win_swing,
+    peak_moment_minute: mk.event.minute,
+    peak_moment_vi: mk.summary_vi,
+    peak_moment_en: mk.summary_en,
+  }));
+  board.sort((a, b) => b.total_wpa - a.total_wpa);
+
+  const ko: KnockoutQualificationResult = {
+    enabled: match.knockout.enabled,
+    is_two_leg: match.knockout.is_two_leg,
+    aggregate_home: match.state.home_goals + (match.knockout.is_two_leg ? match.knockout.first_leg_home_goals : 0),
+    aggregate_away: match.state.away_goals + (match.knockout.is_two_leg ? match.knockout.first_leg_away_goals : 0),
+    first_leg_home_goals: match.knockout.first_leg_home_goals,
+    first_leg_away_goals: match.knockout.first_leg_away_goals,
+    home_qualify_prob: Number((match.probabilities.home_win + 0.5 * match.probabilities.draw).toFixed(4)),
+    away_qualify_prob: Number((match.probabilities.away_win + 0.5 * match.probabilities.draw).toFixed(4)),
+    extra_time_prob: match.knockout.enabled ? match.probabilities.draw : 0,
+    penalties_prob: match.knockout.enabled ? Number((match.probabilities.draw * 0.45).toFixed(4)) : 0,
+    home_qualify_90: match.probabilities.home_win,
+    away_qualify_90: match.probabilities.away_win,
+    home_qualify_et: Number((match.probabilities.draw * 0.28).toFixed(4)),
+    away_qualify_et: Number((match.probabilities.draw * 0.27).toFixed(4)),
+    home_qualify_pens: Number((match.probabilities.draw * 0.23).toFixed(4)),
+    away_qualify_pens: Number((match.probabilities.draw * 0.22).toFixed(4)),
+  };
+
+  return {
+    match_id: match.match_id,
+    minute: match.current_minute,
+    live_stats: match.live_stats,
+    bayesian: {
+      lambda_home_prior: match.lambda_home_pre,
+      lambda_away_prior: match.lambda_away_pre,
+      lambda_home_posterior: Number((match.lambda_home_pre * multH).toFixed(3)),
+      lambda_away_posterior: Number((match.lambda_away_pre * multA).toFixed(3)),
+      multiplier_home: multH,
+      multiplier_away: multA,
+      live_weight: liveWeight,
+      signal_summary_vi: "Cập nhật hậu nghiệm Bayesian đang hoạt động trên thiết bị.",
+      signal_summary_en: "Offline Empirical-Bayes updating active on device.",
+    },
+    momentum_wave: wave,
+    shots,
+    wpa_leaderboard: board,
+    mvp: board[0] ?? null,
+    knockout: ko,
+  };
+}
+
+interface OfflineMatchSeed {
+  summary: Omit<MatchSummary, "state" | "probabilities">;
+  allEvents: MatchEvent[];
+  shots: ShotEvent[];
+}
+
+const OFFLINE_MATCH_SEEDS: Record<string, OfflineMatchSeed> = {
+  "live-epl-clash": {
+    summary: {
+      match_id: "live-epl-clash",
+      mode: "live",
+      league_vi: "Ngoại Hạng Anh · Trực Tiếp",
+      league_en: "Premier League · Live",
+      home_team: "Arsenal",
+      away_team: "Liverpool",
+      home_short: "ARS",
+      away_short: "LIV",
+      home_color: "#10B981",
+      away_color: "#F97316",
+      lambda_home_pre: 1.62,
+      lambda_away_pre: 1.38,
+      current_minute: 60,
+      total_minutes: 90,
+      added_time: 4,
+      status: "live",
+      playback_speed: 1,
+      headline_vi: "Arsenal đang dẫn 1–0 phút 60' · xG ép sân!",
+      headline_en: "Arsenal lead 1–0 at 60' with high xG dominance!",
+      live_stats: { ...DEFAULT_STATS, home_xg: 1.15, away_xg: 0.41, home_shots: 5, away_shots: 2, home_sot: 4, away_sot: 1, home_possession: 54.5, away_possession: 45.5 },
+      knockout: DEFAULT_KO,
+      radar: { upset_score: 0, late_goal_tension_10m: 0.29, top_ev_edge_pct: 3.1, top_ev_label: "Arsenal Win", tags: ["goal_tension", "value_edge"] },
+    },
+    allEvents: [
+      { id: "epl-1", minute: 28, added_minute: 0, type: "goal", team: "home", player: "Bukayo Saka", detail_vi: "", detail_en: "" },
+    ],
+    shots: [
+      { id: "es3", minute: 28, team: "home", player: "Bukayo Saka", x: 91, y: 62, xg: 0.36, outcome: "goal", body_part: "left_foot" },
+    ],
+  },
+  "replay-ucl-knockout-2leg": {
+    summary: {
+      match_id: "replay-ucl-knockout-2leg",
+      mode: "replay",
+      league_vi: "Champions League · Tứ Kết Lượt Về (Tổng 4–4)",
+      league_en: "Champions League · QF 2nd Leg (Agg 4–4)",
+      home_team: "Manchester City",
+      away_team: "Real Madrid",
+      home_short: "MCI",
+      away_short: "RMA",
+      home_color: "#10B981",
+      away_color: "#F97316",
+      lambda_home_pre: 1.74,
+      lambda_away_pre: 1.28,
+      current_minute: 72,
+      total_minutes: 90,
+      added_time: 5,
+      status: "paused",
+      playback_speed: 5,
+      headline_vi: "Tổng tỉ số 4–4 ở phút 72'! Xem xác suất Hiệp phụ & Luân lưu!",
+      headline_en: "Aggregate tied 4–4 at 72'! Live Extra Time & Penalties odds!",
+      live_stats: { ...DEFAULT_STATS, home_xg: 2.0, away_xg: 0.62, home_shots: 7, away_shots: 2, home_sot: 4, away_sot: 2, home_possession: 64, away_possession: 36 },
+      knockout: { enabled: true, is_two_leg: true, first_leg_home_goals: 3, first_leg_away_goals: 3, home_penalty_skill: 0.505 },
+      radar: { upset_score: 26, late_goal_tension_10m: 0.33, top_ev_edge_pct: 4.5, top_ev_label: "Man City to Qualify", tags: ["knockout_2leg", "goal_tension", "value_edge"] },
+    },
+    allEvents: [
+      { id: "ko-1", minute: 12, added_minute: 0, type: "goal", team: "away", player: "Rodrygo", detail_vi: "", detail_en: "" },
+      { id: "ko-2", minute: 68, added_minute: 0, type: "goal", team: "home", player: "Kevin De Bruyne", detail_vi: "", detail_en: "" },
+    ],
+    shots: [
+      { id: "ks1", minute: 12, team: "away", player: "Rodrygo", x: 9, y: 54, xg: 0.46, outcome: "goal", body_part: "right_foot" },
+      { id: "ks8", minute: 68, team: "home", player: "Kevin De Bruyne", x: 91, y: 46, xg: 0.44, outcome: "goal", body_part: "right_foot" },
+    ],
+  },
+  "replay-redcard-siege": {
+    summary: {
+      match_id: "replay-redcard-siege",
+      mode: "replay",
+      league_vi: "Champions League · Kịch Bản Thẻ Đỏ",
+      league_en: "Champions League · Red Card Turning Point",
+      home_team: "Barcelona",
+      away_team: "Paris Saint-Germain",
+      home_short: "BAR",
+      away_short: "PSG",
+      home_color: "#10B981",
+      away_color: "#F97316",
+      lambda_home_pre: 1.72,
+      lambda_away_pre: 1.46,
+      current_minute: 60,
+      total_minutes: 90,
+      added_time: 5,
+      status: "paused",
+      playback_speed: 5,
+      headline_vi: "Dẫn 1–0 nhưng vừa nhận thẻ đỏ phút 59'!",
+      headline_en: "Leading 1–0 right after a 59' red card!",
+      live_stats: { ...DEFAULT_STATS, home_xg: 0.69, away_xg: 0.49, home_shots: 2, away_shots: 2, home_sot: 1, away_sot: 1, home_possession: 43.5, away_possession: 56.5 },
+      knockout: DEFAULT_KO,
+      radar: { upset_score: 0, late_goal_tension_10m: 0.34, top_ev_edge_pct: 2.2, top_ev_label: "Over 2.5", tags: ["goal_tension", "red_card_chaos"] },
+    },
+    allEvents: [
+      { id: "bar-1", minute: 18, added_minute: 0, type: "goal", team: "home", player: "Raphinha", detail_vi: "", detail_en: "" },
+      { id: "bar-2", minute: 59, added_minute: 0, type: "red_card", team: "home", player: "Ronald Araújo", detail_vi: "", detail_en: "" },
+    ],
+    shots: [
+      { id: "bs1", minute: 18, team: "home", player: "Raphinha", x: 92, y: 55, xg: 0.45, outcome: "goal", body_part: "right_foot" },
+    ],
+  },
+  "replay-asean-finale": {
+    summary: {
+      match_id: "replay-asean-finale",
+      mode: "replay",
+      league_vi: "ASEAN Cup · Bảo Toàn Tỉ Số",
+      league_en: "ASEAN Cup Final · Late Lead Defense",
+      home_team: "Việt Nam",
+      away_team: "Thái Lan",
+      home_short: "VIE",
+      away_short: "THA",
+      home_color: "#10B981",
+      away_color: "#F97316",
+      lambda_home_pre: 1.52,
+      lambda_away_pre: 1.24,
+      current_minute: 66,
+      total_minutes: 90,
+      added_time: 5,
+      status: "paused",
+      playback_speed: 5,
+      headline_vi: "Việt Nam dẫn 2–1 phút 66'!",
+      headline_en: "Vietnam lead 2–1 at 66'!",
+      live_stats: { ...DEFAULT_STATS, home_xg: 0.89, away_xg: 0.56, home_shots: 3, away_shots: 2, home_sot: 3, away_sot: 2, home_possession: 48.5, away_possession: 51.5 },
+      knockout: DEFAULT_KO,
+      radar: { upset_score: 0, late_goal_tension_10m: 0.28, top_ev_edge_pct: 1.8, top_ev_label: "Vietnam Win", tags: ["goal_tension"] },
+    },
+    allEvents: [
+      { id: "vn-1", minute: 29, added_minute: 0, type: "goal", team: "home", player: "Nguyễn Xuân Son", detail_vi: "", detail_en: "" },
+      { id: "vn-2", minute: 58, added_minute: 0, type: "goal", team: "home", player: "Nguyễn Xuân Son", detail_vi: "", detail_en: "" },
+      { id: "vn-3", minute: 64, added_minute: 0, type: "goal", team: "away", player: "Suphanat Mueanta", detail_vi: "", detail_en: "" },
+    ],
+    shots: [
+      { id: "vs2", minute: 29, team: "home", player: "Nguyễn Xuân Son", x: 91, y: 48, xg: 0.41, outcome: "goal", body_part: "right_foot" },
+    ],
+  },
+  "replay-istanbul-comeback": {
+    summary: {
+      match_id: "replay-istanbul-comeback",
+      mode: "replay",
+      league_vi: "Kinh Điển C1 · Lội Ngược Dòng 6 Phút",
+      league_en: "UCL Final Classic · 6-Minute Miracle",
+      home_team: "AC Milan",
+      away_team: "Liverpool",
+      home_short: "MIL",
+      away_short: "LIV",
+      home_color: "#10B981",
+      away_color: "#F97316",
+      lambda_home_pre: 1.56,
+      lambda_away_pre: 1.22,
+      current_minute: 52,
+      total_minutes: 90,
+      added_time: 3,
+      status: "paused",
+      playback_speed: 5,
+      headline_vi: "Milan dẫn 3–0 phút 52' trước 6 phút lịch sử!",
+      headline_en: "Milan lead 3–0 at 52' right before the 6-minute miracle!",
+      live_stats: { ...DEFAULT_STATS, home_xg: 1.27, away_xg: 0.12, home_shots: 3, away_shots: 1, home_sot: 3, away_sot: 0, home_possession: 55, away_possession: 45 },
+      knockout: { enabled: true, is_two_leg: false, first_leg_home_goals: 0, first_leg_away_goals: 0, home_penalty_skill: 0.48 },
+      radar: { upset_score: 0, late_goal_tension_10m: 0.25, top_ev_edge_pct: 1.2, top_ev_label: "Over 3.5", tags: ["knockout"] },
+    },
+    allEvents: [
+      { id: "ist-1", minute: 1, added_minute: 0, type: "goal", team: "home", player: "Paolo Maldini", detail_vi: "", detail_en: "" },
+      { id: "ist-2", minute: 39, added_minute: 0, type: "goal", team: "home", player: "Hernán Crespo", detail_vi: "", detail_en: "" },
+      { id: "ist-3", minute: 44, added_minute: 0, type: "goal", team: "home", player: "Hernán Crespo", detail_vi: "", detail_en: "" },
+    ],
+    shots: [
+      { id: "is2", minute: 39, team: "home", player: "Hernán Crespo", x: 94, y: 51, xg: 0.61, outcome: "goal", body_part: "right_foot" },
+    ],
+  },
+};
+
+export function buildLocalFullState(seed: OfflineMatchSeed): MatchFullStateResponse {
+  const curMin = seed.summary.current_minute;
+  const activeEvents = seed.allEvents.filter((e) => e.minute + e.added_minute <= curMin + 1e-6);
+
+  let hG = 0;
+  let aG = 0;
+  let hR = 0;
+  let aR = 0;
+  const ribbon: RibbonPoint[] = [];
+  const markers: EventTimelineMarker[] = [];
+
+  const evMap = new Map<number, MatchEvent[]>();
+  for (const ev of activeEvents) {
+    const t = ev.minute + ev.added_minute;
+    const arr = evMap.get(t) ?? [];
+    arr.push(ev);
+    evMap.set(t, arr);
+  }
+
+  const maxInt = Math.floor(curMin);
+  for (let m = 0; m <= maxInt; m++) {
+    const evs = evMap.get(m);
+    if (!evs) {
+      const q = localTrQuery({
+        minute: m,
+        lambdaHomePre: seed.summary.lambda_home_pre,
+        lambdaAwayPre: seed.summary.lambda_away_pre,
+        homeGoals: hG,
+        awayGoals: aG,
+        homeReds: hR,
+        awayReds: aR,
+        totalMinutes: seed.summary.total_minutes,
+        addedTime: seed.summary.added_time,
+        liveStats: seed.summary.live_stats,
+      });
+      ribbon.push({
+        minute: m,
+        label: formatMinuteDisplay(m, seed.summary.total_minutes),
+        home_win: q.probabilities.home_win,
+        draw: q.probabilities.draw,
+        away_win: q.probabilities.away_win,
+        home_goals: hG,
+        away_goals: aG,
+        home_reds: hR,
+        away_reds: aR,
+      });
+    } else {
+      const qPre = localTrQuery({
+        minute: m,
+        lambdaHomePre: seed.summary.lambda_home_pre,
+        lambdaAwayPre: seed.summary.lambda_away_pre,
+        homeGoals: hG,
+        awayGoals: aG,
+        homeReds: hR,
+        awayReds: aR,
+        totalMinutes: seed.summary.total_minutes,
+        addedTime: seed.summary.added_time,
+        liveStats: seed.summary.live_stats,
+      });
+      ribbon.push({
+        minute: Math.max(0, m - 0.01),
+        label: formatMinuteDisplay(m, seed.summary.total_minutes),
+        home_win: qPre.probabilities.home_win,
+        draw: qPre.probabilities.draw,
+        away_win: qPre.probabilities.away_win,
+        home_goals: hG,
+        away_goals: aG,
+        home_reds: hR,
+        away_reds: aR,
+      });
+      for (const ev of evs) {
+        const stepBefore = localTrQuery({
+          minute: m,
+          lambdaHomePre: seed.summary.lambda_home_pre,
+          lambdaAwayPre: seed.summary.lambda_away_pre,
+          homeGoals: hG,
+          awayGoals: aG,
+          homeReds: hR,
+          awayReds: aR,
+          totalMinutes: seed.summary.total_minutes,
+          addedTime: seed.summary.added_time,
+          liveStats: seed.summary.live_stats,
+        });
+        if (ev.type === "goal") {
+          if (ev.team === "home") hG++;
+          else aG++;
+        } else {
+          if (ev.team === "home") hR++;
+          else aR++;
+        }
+        const stepAfter = localTrQuery({
+          minute: m,
+          lambdaHomePre: seed.summary.lambda_home_pre,
+          lambdaAwayPre: seed.summary.lambda_away_pre,
+          homeGoals: hG,
+          awayGoals: aG,
+          homeReds: hR,
+          awayReds: aR,
+          totalMinutes: seed.summary.total_minutes,
+          addedTime: seed.summary.added_time,
+          liveStats: seed.summary.live_stats,
+        });
+        const icon = ev.type === "goal" ? "⚽" : "🟥";
+        const lbl = formatMinuteDisplay(m, seed.summary.total_minutes);
+        markers.push({
+          event: ev,
+          score_after: `${hG}-${aG}`,
+          prob_before: stepBefore.probabilities,
+          prob_after: stepAfter.probabilities,
+          home_win_swing: stepAfter.probabilities.home_win - stepBefore.probabilities.home_win,
+          away_win_swing: stepAfter.probabilities.away_win - stepBefore.probabilities.away_win,
+          summary_vi: `${lbl} ${icon} ${ev.player} (${hG}-${aG})`,
+          summary_en: `${lbl} ${icon} ${ev.player} (${hG}-${aG})`,
+        });
+      }
+      const qPost = localTrQuery({
+        minute: m,
+        lambdaHomePre: seed.summary.lambda_home_pre,
+        lambdaAwayPre: seed.summary.lambda_away_pre,
+        homeGoals: hG,
+        awayGoals: aG,
+        homeReds: hR,
+        awayReds: aR,
+        totalMinutes: seed.summary.total_minutes,
+        addedTime: seed.summary.added_time,
+        liveStats: seed.summary.live_stats,
+      });
+      ribbon.push({
+        minute: m,
+        label: formatMinuteDisplay(m, seed.summary.total_minutes),
+        home_win: qPost.probabilities.home_win,
+        draw: qPost.probabilities.draw,
+        away_win: qPost.probabilities.away_win,
+        home_goals: hG,
+        away_goals: aG,
+        home_reds: hR,
+        away_reds: aR,
+        event_id: evs[evs.length - 1].id,
+        is_post_event: true,
+      });
+    }
+  }
+
+  const currentQuery = localTrQuery({
+    minute: curMin,
+    lambdaHomePre: seed.summary.lambda_home_pre,
+    lambdaAwayPre: seed.summary.lambda_away_pre,
+    homeGoals: hG,
+    awayGoals: aG,
+    homeReds: hR,
+    awayReds: aR,
+    totalMinutes: seed.summary.total_minutes,
+    addedTime: seed.summary.added_time,
+    liveStats: seed.summary.live_stats,
+  });
+
+  return {
+    match: {
+      ...seed.summary,
+      state: currentQuery.state,
+      probabilities: currentQuery.probabilities,
+    },
+    events: activeEvents,
+    markers,
+    ribbon,
+    current_query: currentQuery,
+  };
+}
+
+export function getOfflineMatchSummaries(): MatchSummary[] {
+  return Object.values(OFFLINE_MATCH_SEEDS).map((s) => buildLocalFullState(s).match);
+}
+
+export function getOfflineMatchState(matchId: string): MatchFullStateResponse | null {
+  const seed = OFFLINE_MATCH_SEEDS[matchId];
+  return seed ? buildLocalFullState(seed) : null;
+}
+
+export function createOfflineCustomMatch(req: CustomMatchCreateRequest): MatchFullStateResponse {
+  const solved =
+    req.odds_home && req.odds_draw && req.odds_away
+      ? localSolveOdds1X2(req.odds_home, req.odds_draw, req.odds_away)
+      : null;
+  const lamH = solved ? solved.lambda_home_pre : req.lambda_home_pre ?? 1.55;
+  const lamA = solved ? solved.lambda_away_pre : req.lambda_away_pre ?? 1.2;
+  const id = `custom-${Math.random().toString(36).slice(2, 8)}`;
+  const seed: OfflineMatchSeed = {
+    summary: {
+      match_id: id,
+      mode: "custom",
+      league_vi: req.league_vi ?? "Trận Đấu Tự Tạo",
+      league_en: req.league_en ?? "Custom Match Tracker",
+      home_team: req.home_team,
+      away_team: req.away_team,
+      home_short: req.home_team.slice(0, 3).toUpperCase(),
+      away_short: req.away_team.slice(0, 3).toUpperCase(),
+      home_color: "#10B981",
+      away_color: "#F97316",
+      lambda_home_pre: lamH,
+      lambda_away_pre: lamA,
+      current_minute: req.initial_minute,
+      total_minutes: 90,
+      added_time: req.added_time,
+      status: "paused",
+      playback_speed: 1,
+      headline_vi: `xG đầu trận: ${lamH.toFixed(2)} vs ${lamA.toFixed(2)}`,
+      headline_en: `Pre-match xG: ${lamH.toFixed(2)} vs ${lamA.toFixed(2)}`,
+      live_stats: DEFAULT_STATS,
+      knockout: req.knockout ?? DEFAULT_KO,
+      radar: { upset_score: 0, late_goal_tension_10m: 0.25, top_ev_edge_pct: 0, top_ev_label: "", tags: [] },
+    },
+    allEvents: [],
+    shots: [],
+  };
+  OFFLINE_MATCH_SEEDS[id] = seed;
+  return buildLocalFullState(seed);
+}
+
+export function runOfflineWhatIf(
+  match: MatchSummary,
+  req: WhatIfQueryRequest
+): WhatIfSimulationResponse {
+  const curMin = match.current_minute;
+  const st: MatchStateSnapshot = match.state;
+  const qText = (req.question ?? "").toLowerCase();
+
+  let targetMin = req.override_minute ?? curMin;
+  const mMatch = qText.match(/(?:phút|minute|min|at|đến)\s*(\d{1,3})|(\d{1,3})\s*'/);
+  if (mMatch && req.override_minute === undefined) {
+    targetMin = Math.min(90 + match.added_time, Number(mMatch[1] ?? mMatch[2]));
+  }
+
+  let tHG = req.override_home_goals ?? st.home_goals;
+  let tAG = req.override_away_goals ?? st.away_goals;
+  let tHR = req.override_home_reds ?? st.home_reds;
+  let tAR = req.override_away_reds ?? st.away_reds;
+  let compareCur = false;
+
+  if (req.override_minute === undefined) {
+    const isAway = qText.includes("khách") || qText.includes("away") || qText.includes(match.away_team.toLowerCase());
+    if (qText.includes("gỡ hòa") || qText.includes("equaliz")) {
+      if (tHG > tAG) tAG = tHG;
+      else if (tAG > tHG) tHG = tAG;
+      else {
+        tHG += 1;
+        tAG += 1;
+      }
+    } else if (qText.includes("giữ nguyên") || qText.includes("bảo toàn") || qText.includes("hold")) {
+      compareCur = true;
+      if (!mMatch) targetMin = Math.min(90 + match.added_time, curMin + 15);
+    } else if (qText.includes("thẻ đỏ") || qText.includes("red card")) {
+      if (isAway) tAR += 1;
+      else tHR += 1;
+    } else {
+      if (isAway) tAG += 1;
+      else tHG += 1;
+    }
+  }
+
+  const baseMin = compareCur ? curMin : targetMin;
+  const baseline = localTrQuery({
+    minute: baseMin,
+    lambdaHomePre: match.lambda_home_pre,
+    lambdaAwayPre: match.lambda_away_pre,
+    homeGoals: st.home_goals,
+    awayGoals: st.away_goals,
+    homeReds: st.home_reds,
+    awayReds: st.away_reds,
+    totalMinutes: match.total_minutes,
+    addedTime: match.added_time,
+    liveStats: match.live_stats,
+  });
+
+  const counterfactual = localTrQuery({
+    minute: targetMin,
+    lambdaHomePre: match.lambda_home_pre,
+    lambdaAwayPre: match.lambda_away_pre,
+    homeGoals: tHG,
+    awayGoals: tAG,
+    homeReds: tHR,
+    awayReds: tAR,
+    totalMinutes: match.total_minutes,
+    addedTime: match.added_time,
+    liveStats: match.live_stats,
+  });
+
+  const deltas: MatchProbabilities = {
+    home_win: Number((counterfactual.probabilities.home_win - baseline.probabilities.home_win).toFixed(6)),
+    draw: Number((counterfactual.probabilities.draw - baseline.probabilities.draw).toFixed(6)),
+    away_win: Number((counterfactual.probabilities.away_win - baseline.probabilities.away_win).toFixed(6)),
+  };
+
+  const deltaMatrix = counterfactual.score_matrix_11x11.map((row, i) =>
+    row.map((val, j) => Number((val - baseline.score_matrix_11x11[i][j]).toFixed(6)))
+  );
+
+  const ghost: RibbonPoint[] = [];
+  const fullEnd = match.total_minutes + match.added_time;
+  for (let m = Math.round(targetMin); m <= fullEnd; m += 2) {
+    const gq = localTrQuery({
+      minute: m,
+      lambdaHomePre: match.lambda_home_pre,
+      lambdaAwayPre: match.lambda_away_pre,
+      homeGoals: tHG,
+      awayGoals: tAG,
+      homeReds: tHR,
+      awayReds: tAR,
+      totalMinutes: match.total_minutes,
+      addedTime: match.added_time,
+      liveStats: match.live_stats,
+    });
+    ghost.push({
+      minute: m,
+      label: formatMinuteDisplay(m, match.total_minutes),
+      home_win: gq.probabilities.home_win,
+      draw: gq.probabilities.draw,
+      away_win: gq.probabilities.away_win,
+      home_goals: tHG,
+      away_goals: tAG,
+      home_reds: tHR,
+      away_reds: tAR,
+    });
+  }
+
+  const teamSide: TeamSide = "home";
+  const ansVi = `Ở phút ${Math.round(targetMin)}' (tỉ số ${tHG}–${tAG}): ${match.home_team} thắng ${(counterfactual.probabilities.home_win * 100).toFixed(1)}%, Hòa ${(counterfactual.probabilities.draw * 100).toFixed(1)}%, ${match.away_team} thắng ${(counterfactual.probabilities.away_win * 100).toFixed(1)}%.`;
+  const ansEn = `At ${Math.round(targetMin)}' (score ${tHG}–${tAG}): ${match.home_team} win ${(counterfactual.probabilities.home_win * 100).toFixed(1)}%, Draw ${(counterfactual.probabilities.draw * 100).toFixed(1)}%, ${match.away_team} win ${(counterfactual.probabilities.away_win * 100).toFixed(1)}%.`;
+
+  return {
+    question: req.question || `${Math.round(targetMin)}' (${tHG}-${tAG})`,
+    lang: req.lang,
+    scenario: {
+      intent_type: compareCur ? "hold_score" : "score_change",
+      target_minute: targetMin,
+      baseline_minute: baseMin,
+      compare_against_current: compareCur,
+      target_home_goals: tHG,
+      target_away_goals: tAG,
+      target_home_reds: tHR,
+      target_away_reds: tAR,
+      target_team: teamSide,
+      parser_source: req.override_minute !== undefined ? "slider" : "rule_engine",
+      confidence: 0.95,
+      description_vi: ansVi,
+      description_en: ansEn,
+    },
+    baseline,
+    counterfactual,
+    deltas,
+    delta_matrix_11x11: deltaMatrix,
+    ghost_ribbon: ghost,
+    survival_probability: null,
+    inverse_solution: null,
+    answer_vi: ansVi,
+    answer_en: ansEn,
+    answer: req.lang === "vi" ? ansVi : ansEn,
+  };
+}
+
+export function runOfflineChainedWhatIf(
+  match: MatchSummary,
+  steps: ChainedScenarioStep[],
+  lang: Language
+): ChainedWhatIfResponse {
+  const ordered = [...steps].sort((a, b) => a.minute - b.minute);
+  const fullEnd = match.total_minutes + match.added_time;
+  const baseline = localTrQuery({
+    minute: match.current_minute,
+    lambdaHomePre: match.lambda_home_pre,
+    lambdaAwayPre: match.lambda_away_pre,
+    homeGoals: match.state.home_goals,
+    awayGoals: match.state.away_goals,
+    homeReds: match.state.home_reds,
+    awayReds: match.state.away_reds,
+    totalMinutes: match.total_minutes,
+    addedTime: match.added_time,
+    liveStats: match.live_stats,
+  });
+
+  let hG = match.state.home_goals;
+  let aG = match.state.away_goals;
+  let hR = match.state.home_reds;
+  let aR = match.state.away_reds;
+  let prevQ = baseline;
+  const stepResults: ChainedStepResult[] = [];
+  const ghost: RibbonPoint[] = [];
+
+  ordered.forEach((step, idx) => {
+    const m = Math.min(fullEnd, Math.max(match.current_minute, step.minute));
+    const qPre = localTrQuery({
+      minute: m,
+      lambdaHomePre: match.lambda_home_pre,
+      lambdaAwayPre: match.lambda_away_pre,
+      homeGoals: hG,
+      awayGoals: aG,
+      homeReds: hR,
+      awayReds: aR,
+      totalMinutes: match.total_minutes,
+      addedTime: match.added_time,
+      liveStats: match.live_stats,
+    });
+    if (step.event_type === "home_goal") hG++;
+    else if (step.event_type === "away_goal") aG++;
+    else if (step.event_type === "home_red") hR++;
+    else if (step.event_type === "away_red") aR++;
+    const qPost = localTrQuery({
+      minute: m,
+      lambdaHomePre: match.lambda_home_pre,
+      lambdaAwayPre: match.lambda_away_pre,
+      homeGoals: hG,
+      awayGoals: aG,
+      homeReds: hR,
+      awayReds: aR,
+      totalMinutes: match.total_minutes,
+      addedTime: match.added_time,
+      liveStats: match.live_stats,
+    });
+    const ref = step.event_type === "hold" ? prevQ : qPre;
+    stepResults.push({
+      step_index: idx + 1,
+      minute: m,
+      event_type: step.event_type,
+      label_vi: step.event_type,
+      label_en: step.event_type,
+      score_after: `${hG}–${aG}`,
+      reds_after: `${hR}–${aR}`,
+      probabilities_before: ref.probabilities,
+      probabilities_after: qPost.probabilities,
+      step_deltas: {
+        home_win: Number((qPost.probabilities.home_win - ref.probabilities.home_win).toFixed(5)),
+        draw: Number((qPost.probabilities.draw - ref.probabilities.draw).toFixed(5)),
+        away_win: Number((qPost.probabilities.away_win - ref.probabilities.away_win).toFixed(5)),
+      },
+      interval_survival_prob: 0.72,
+    });
+    ghost.push({
+      minute: m,
+      label: formatMinuteDisplay(m, match.total_minutes),
+      home_win: qPost.probabilities.home_win,
+      draw: qPost.probabilities.draw,
+      away_win: qPost.probabilities.away_win,
+      home_goals: hG,
+      away_goals: aG,
+      home_reds: hR,
+      away_reds: aR,
+      is_post_event: true,
+    });
+    prevQ = qPost;
+  });
+
+  const deltaMat = prevQ.score_matrix_11x11.map((row, i) =>
+    row.map((val, j) => Number((val - baseline.score_matrix_11x11[i][j]).toFixed(6)))
+  );
+
+  return {
+    lang,
+    baseline,
+    final_result: prevQ,
+    cumulative_deltas: {
+      home_win: Number((prevQ.probabilities.home_win - baseline.probabilities.home_win).toFixed(5)),
+      draw: Number((prevQ.probabilities.draw - baseline.probabilities.draw).toFixed(5)),
+      away_win: Number((prevQ.probabilities.away_win - baseline.probabilities.away_win).toFixed(5)),
+    },
+    delta_matrix_11x11: deltaMat,
+    steps: stepResults,
+    joint_hold_likelihood: 0.55,
+    ghost_ribbon: ghost,
+    summary_vi: `Chuỗi ${stepResults.length} bước hoàn tất (${hG}–${aG}).`,
+    summary_en: `${stepResults.length}-step chain complete (${hG}–${aG}).`,
+  };
+}
+
+export function getOfflineEmptyPortfolio(): PortfolioSummaryResponse {
+  return {
+    starting_bankroll: 1000,
+    current_bankroll: 1000,
+    total_pnl: 0,
+    roi_pct: 0,
+    total_trades: 0,
+    open_trades: 0,
+    won_trades: 0,
+    lost_trades: 0,
+    win_rate_pct: 0,
+    model_brier_score: null,
+    user_brier_score: null,
+    bankroll_curve: [{ index: 0, label: "Start", bankroll: 1000, cumulative_pnl: 0 }],
+    trades: [],
+  };
+}
+
+export function createOfflineTradeFallback(req: PaperTradeCreateRequest): PaperTradeResponse {
+  return {
+    id: Math.floor(Math.random() * 10000),
+    match_id: req.match_id,
+    match_label: req.match_label,
+    market_key: req.market_key,
+    selection_label: req.selection_label,
+    entry_minute: req.entry_minute,
+    model_prob: req.model_prob,
+    user_prob: req.user_prob ?? req.model_prob,
+    taken_odds: req.taken_odds,
+    ev_at_entry_pct: Number(((req.model_prob * req.taken_odds - 1) * 100).toFixed(2)),
+    stake: req.stake,
+    status: "open",
+    pnl: 0,
+    created_at: new Date().toISOString(),
+  };
+}
+
+export function getOfflineEmptyAlerts(): AlertRuleResponse[] {
+  return [];
+}
