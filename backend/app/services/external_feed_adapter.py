@@ -1,4 +1,4 @@
-"""Pluggable external live football feed adapter (API-Football + Public Scoreboard fallback)."""
+"""Pluggable external live football feed adapter (API-Football + 5-League Public Scoreboard)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,12 @@ from dataclasses import dataclass, field
 import httpx
 
 from app.config import get_settings
-from app.schemas.match_schema import MatchEvent, MatchStateSnapshot, MatchStatus
+from app.schemas.match_schema import (
+    LiveTacticalStats,
+    MatchEvent,
+    MatchStateSnapshot,
+    MatchStatus,
+)
 
 
 @dataclass
@@ -26,6 +31,7 @@ class ExternalFixtureData:
     lambda_home_pre: float = 1.50
     lambda_away_pre: float = 1.22
     events: list[MatchEvent] = field(default_factory=list)
+    live_stats: LiveTacticalStats = field(default_factory=LiveTacticalStats)
 
 
 def _abbr(team_name: str) -> str:
@@ -35,8 +41,8 @@ def _abbr(team_name: str) -> str:
 
 async def fetch_external_live_fixtures() -> list[ExternalFixtureData]:
     """
-    Fetch live matches from API-Football (when FOOTBALL_API_KEY is configured)
-    or public ESPN Soccer Scoreboard endpoints (best-effort, non-blocking).
+    Fetch live fixtures from API-Football (when FOOTBALL_API_KEY is configured)
+    or public ESPN Soccer Scoreboard across 5 top leagues (EPL, UCL, La Liga, Serie A, Bundesliga).
     """
     settings = get_settings()
     fixtures: list[ExternalFixtureData] = []
@@ -52,7 +58,7 @@ async def fetch_external_live_fixtures() -> list[ExternalFixtureData]:
                 )
                 if resp.status_code == 200:
                     payload = resp.json()
-                    for item in (payload.get("response") or [])[:8]:
+                    for item in (payload.get("response") or [])[:12]:
                         fix = item.get("fixture") or {}
                         league = item.get("league") or {}
                         teams = item.get("teams") or {}
@@ -128,20 +134,29 @@ async def fetch_external_live_fixtures() -> list[ExternalFixtureData]:
         except Exception:
             pass
 
-    # 2. Best-effort public ESPN soccer scoreboard fallback
+    # 2. Best-effort public ESPN Soccer Scoreboard across 5 top leagues
     if settings.enable_public_scoreboard:
         leagues = [
-            ("eng.1", "Ngoại Hạng Anh (Live Feed)", "Premier League (Live Feed)"),
-            ("uefa.champions", "Champions League (Live Feed)", "Champions League (Live Feed)"),
+            ("eng.1", "Ngoại Hạng Anh · Feed", "Premier League · Feed"),
+            ("uefa.champions", "Champions League · Feed", "Champions League · Feed"),
+            ("esp.1", "La Liga · Feed", "La Liga · Feed"),
+            ("ita.1", "Serie A · Feed", "Serie A · Feed"),
+            ("ger.1", "Bundesliga · Feed", "Bundesliga · Feed"),
         ]
         try:
             async with httpx.AsyncClient(timeout=2.5) as client:
                 for slug, lg_vi, lg_en in leagues:
-                    resp = await client.get(f"https://site.api.espn.com/apis/site/v2/sports/soccer/{slug}/scoreboard")
-                    if resp.status_code != 200:
+                    try:
+                        resp = await client.get(
+                            f"https://site.api.espn.com/apis/site/v2/sports/soccer/{slug}/scoreboard"
+                        )
+                        if resp.status_code != 200:
+                            continue
+                        data = resp.json()
+                    except Exception:
                         continue
-                    data = resp.json()
-                    for event in (data.get("events") or [])[:4]:
+
+                    for event in (data.get("events") or [])[:3]:
                         comp = (event.get("competitions") or [{}])[0]
                         competitors = comp.get("competitors") or []
                         if len(competitors) < 2:
@@ -165,6 +180,24 @@ async def fetch_external_live_fixtures() -> list[ExternalFixtureData]:
                         a_team = (away_c.get("team") or {}).get("shortDisplayName") or "Away"
                         h_abbr = (home_c.get("team") or {}).get("abbreviation") or _abbr(h_team)
                         a_abbr = (away_c.get("team") or {}).get("abbreviation") or _abbr(a_team)
+
+                        # Extract basic live stats if present in ESPN competitor statistics
+                        def _stat(comp_obj: dict, name: str, default: float = 0.0) -> float:
+                            for st in comp_obj.get("statistics") or []:
+                                if st.get("name") == name:
+                                    try:
+                                        return float(st.get("displayValue") or default)
+                                    except ValueError:
+                                        return default
+                            return default
+
+                        h_poss = _stat(home_c, "possessionPct", 50.0)
+                        a_poss = max(5.0, min(95.0, 100.0 - h_poss)) if h_poss else 50.0
+                        h_shots = int(_stat(home_c, "totalShots", 0))
+                        a_shots = int(_stat(away_c, "totalShots", 0))
+                        h_sot = int(_stat(home_c, "shotsOnTarget", 0))
+                        a_sot = int(_stat(away_c, "shotsOnTarget", 0))
+
                         fixtures.append(
                             ExternalFixtureData(
                                 match_id=f"espn-{event.get('id')}",
@@ -182,6 +215,14 @@ async def fetch_external_live_fixtures() -> list[ExternalFixtureData]:
                                     away_goals=int(away_c.get("score") or 0),
                                     home_reds=0,
                                     away_reds=0,
+                                ),
+                                live_stats=LiveTacticalStats(
+                                    home_shots=h_shots,
+                                    away_shots=a_shots,
+                                    home_sot=h_sot,
+                                    away_sot=a_sot,
+                                    home_possession=max(5.0, min(95.0, h_poss)),
+                                    away_possession=a_poss,
                                 ),
                             )
                         )

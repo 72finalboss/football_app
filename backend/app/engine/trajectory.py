@@ -1,9 +1,10 @@
-"""Core TrajectoryEngine implementing tr.query(minute, ...) for live & counterfactual analysis."""
+"""Core TrajectoryEngine implementing tr.query(minute, ...) with Empirical-Bayes live updating."""
 
 from __future__ import annotations
 
 import math
 
+from app.engine.bayesian_live_stats import compute_bayesian_lambda_multipliers
 from app.engine.markov_red_card import (
     game_state_multiplier,
     phi_time,
@@ -17,6 +18,7 @@ from app.engine.score_matrix import (
     extract_top_exact_scores,
 )
 from app.schemas.match_schema import (
+    LiveTacticalStats,
     MatchEvent,
     MatchStateSnapshot,
     RemainingXG,
@@ -29,7 +31,8 @@ class TrajectoryEngine:
     Quantitative Live Win-Probability & Exact Score Engine (`tr`).
 
     Combines Time-Inhomogeneous Bivariate Poisson goal arrival, Dixon-Coles low-score
-    correlation, Markov red-card scoring modulation, and Dixon-Robinson game-state urgency.
+    correlation, Markov red-card scoring modulation, Dixon-Robinson game-state urgency,
+    and optional Empirical-Bayes in-play tactical stats updating.
     """
 
     def __init__(
@@ -41,6 +44,7 @@ class TrajectoryEngine:
         beta_self: float = 0.38,
         beta_opp: float = 0.28,
         events: list[MatchEvent] | None = None,
+        live_stats: LiveTacticalStats | None = None,
     ) -> None:
         self.lambda_home_pre = max(0.05, float(lambda_home_pre))
         self.lambda_away_pre = max(0.05, float(lambda_away_pre))
@@ -48,6 +52,7 @@ class TrajectoryEngine:
         self.total_minutes = max(1, int(total_minutes))
         self.beta_self = float(beta_self)
         self.beta_opp = float(beta_opp)
+        self.live_stats = live_stats
         self.events: list[MatchEvent] = sorted(
             list(events or []),
             key=lambda e: (e.minute, e.added_minute),
@@ -93,11 +98,24 @@ class TrajectoryEngine:
         home_reds: int,
         away_reds: int,
         added_time: int = 0,
-    ) -> tuple[float, float, float]:
-        """Return (phi, Lambda_H(t), Lambda_A(t)) for remaining match time [t, T]."""
+        use_live_stats: bool = True,
+        live_stats_override: LiveTacticalStats | None = None,
+    ) -> tuple[float, float, float, float, float]:
+        """Return (phi, Lambda_H(t), Lambda_A(t), bayes_mult_H, bayes_mult_A) for [t, T]."""
         phi = phi_time(minute, total_minutes=self.total_minutes, added_time=added_time)
+        stats_obj = (
+            live_stats_override if live_stats_override is not None else (self.live_stats if use_live_stats else None)
+        )
+        bayes_h, bayes_a, _ = compute_bayesian_lambda_multipliers(
+            lambda_home_pre=self.lambda_home_pre,
+            lambda_away_pre=self.lambda_away_pre,
+            minute=minute,
+            live_stats=stats_obj,
+            total_minutes=self.total_minutes,
+            added_time=added_time,
+        )
         if phi <= 0.0:
-            return 0.0, 0.0, 0.0
+            return 0.0, 0.0, 0.0, bayes_h, bayes_a
 
         gamma_h, gamma_a = red_card_multiplier(
             home_reds=home_reds,
@@ -113,9 +131,9 @@ class TrajectoryEngine:
             added_time=added_time,
         )
 
-        lam_h = self.lambda_home_pre * phi * gamma_h * psi_h
-        lam_a = self.lambda_away_pre * phi * gamma_a * psi_a
-        return phi, lam_h, lam_a
+        lam_h = self.lambda_home_pre * bayes_h * phi * gamma_h * psi_h
+        lam_a = self.lambda_away_pre * bayes_a * phi * gamma_a * psi_a
+        return phi, lam_h, lam_a, bayes_h, bayes_a
 
     def hold_score_survival_probability(
         self,
@@ -140,6 +158,14 @@ class TrajectoryEngine:
             added_time=added_time,
         )
         mid_minute = 0.5 * (minute_start + minute_end)
+        bayes_h, bayes_a, _ = compute_bayesian_lambda_multipliers(
+            lambda_home_pre=self.lambda_home_pre,
+            lambda_away_pre=self.lambda_away_pre,
+            minute=minute_start,
+            live_stats=self.live_stats,
+            total_minutes=self.total_minutes,
+            added_time=added_time,
+        )
         gamma_h, gamma_a = red_card_multiplier(
             home_reds=home_reds,
             away_reds=away_reds,
@@ -153,8 +179,8 @@ class TrajectoryEngine:
             total_minutes=self.total_minutes,
             added_time=added_time,
         )
-        delta_lam_h = self.lambda_home_pre * delta_phi * gamma_h * psi_h
-        delta_lam_a = self.lambda_away_pre * delta_phi * gamma_a * psi_a
+        delta_lam_h = self.lambda_home_pre * bayes_h * delta_phi * gamma_h * psi_h
+        delta_lam_a = self.lambda_away_pre * bayes_a * delta_phi * gamma_a * psi_a
         return round(math.exp(-(delta_lam_h + delta_lam_a)), 6)
 
     def query(
@@ -166,6 +192,8 @@ class TrajectoryEngine:
         away_reds: int | None = None,
         added_time: int = 0,
         top_k_scores: int = 5,
+        use_live_stats: bool = True,
+        live_stats_override: LiveTacticalStats | None = None,
     ) -> TrajectoryQueryResult:
         """
         Query win/draw/away probabilities and the exact 11x11 score matrix at `minute`.
@@ -181,13 +209,15 @@ class TrajectoryEngine:
         r_h = inferred.home_reds if home_reds is None else max(0, int(home_reds))
         r_a = inferred.away_reds if away_reds is None else max(0, int(away_reds))
 
-        phi, lam_h, lam_a = self.remaining_expected_goals(
+        phi, lam_h, lam_a, bayes_h, bayes_a = self.remaining_expected_goals(
             minute=t,
             home_goals=g_h,
             away_goals=g_a,
             home_reds=r_h,
             away_reds=r_a,
             added_time=added_time,
+            use_live_stats=use_live_stats,
+            live_stats_override=live_stats_override,
         )
 
         rho_t = self.rho * phi
@@ -210,6 +240,8 @@ class TrajectoryEngine:
             minute=round(t, 2),
             added_time=max(0, int(added_time)),
             phi_time=round(phi, 6),
+            bayesian_multiplier_home=bayes_h,
+            bayesian_multiplier_away=bayes_a,
             state=MatchStateSnapshot(
                 home_goals=g_h,
                 away_goals=g_a,

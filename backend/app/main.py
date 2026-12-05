@@ -1,4 +1,4 @@
-"""FastAPI application entrypoint for Live Match Win-Probability & What-If Simulator."""
+"""FastAPI application entrypoint for Live Match Win-Probability & Pro Analytics Suite v2."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typing import Any
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import match_router, whatif_router, ws_router
+from app.api import markets_router, match_router, portfolio_router, whatif_router, ws_router
 from app.config import get_settings
 from app.engine.trajectory import TrajectoryEngine
 from app.services.cache_service import cache_service
@@ -36,10 +36,11 @@ def create_app() -> FastAPI:
     settings = get_settings()
     application = FastAPI(
         title=settings.app_name,
-        version=settings.app_version,
+        version="2.0.0",
         description=(
-            "Quantitative Live Football Win-Probability Ribbon, 11x11 Exact Score Matrix, "
-            "and Bilingual (VI/EN) Counterfactual What-If Simulator API."
+            "Quantitative Live Football Win-Probability Ribbon, Bayesian Live-Stats Engine, "
+            "11x11 Exact Score Matrix, Derived Markets (+EV / Kelly), 2-Leg Knockout/ET/Pens, "
+            "and Bilingual (VI/EN) Chained What-If Simulator API."
         ),
         lifespan=lifespan,
     )
@@ -53,6 +54,8 @@ def create_app() -> FastAPI:
     )
 
     application.include_router(match_router)
+    application.include_router(markets_router)
+    application.include_router(portfolio_router)
     application.include_router(whatif_router)
     application.include_router(ws_router)
 
@@ -63,7 +66,7 @@ def create_app() -> FastAPI:
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
         return {
             "status": "ok",
-            "version": settings.app_version,
+            "version": "2.0.0",
             "engine_query_latency_ms": latency_ms,
             "sample_home_win": sample.probabilities.home_win,
             "cache": cache_service.health_status(),

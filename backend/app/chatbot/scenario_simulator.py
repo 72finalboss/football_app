@@ -1,13 +1,16 @@
-"""Counterfactual What-If Scenario Simulator executing paired tr.query() evaluations."""
+"""Counterfactual What-If Scenario Simulator: Single-Event, Inverse Solvers & Multi-Step Causal Chains."""
 
 from __future__ import annotations
 
 from app.chatbot.intent_parser import parse_what_if_intent
 from app.chatbot.response_generator import generate_bilingual_response
-from app.engine.momentum import build_ghost_ribbon
+from app.engine.momentum import build_ghost_ribbon, format_minute_label
 from app.engine.trajectory import TrajectoryEngine
-from app.schemas.match_schema import MatchProbabilities, MatchStateSnapshot
+from app.schemas.match_schema import MatchProbabilities, MatchStateSnapshot, RibbonPoint
 from app.schemas.whatif_schema import (
+    ChainedStepResult,
+    ChainedWhatIfRequest,
+    ChainedWhatIfResponse,
     InverseThresholdSolution,
     ScenarioSpec,
     WhatIfQueryRequest,
@@ -169,7 +172,6 @@ async def run_what_if_simulation(
             added_time=eff_added,
         )
 
-    # Baseline query (at current_minute for hold_score/inverse_minute, or at target_minute for counterfactual event)
     baseline = engine.query(
         minute=scenario.baseline_minute,
         home_goals=current_state.home_goals,
@@ -258,4 +260,244 @@ async def run_what_if_simulation(
         answer_vi=answer_vi,
         answer_en=answer_en,
         answer=answer_vi if request.lang == "vi" else answer_en,
+    )
+
+
+def run_chained_what_if(
+    engine: TrajectoryEngine,
+    request: ChainedWhatIfRequest,
+    current_minute: float,
+    current_state: MatchStateSnapshot,
+    home_team: str = "Chủ nhà",
+    away_team: str = "Đội khách",
+    added_time: int = 3,
+) -> ChainedWhatIfResponse:
+    """
+    Execute a 1..4 step causal What-If sequence producing:
+      - Step-by-step Probability Waterfall
+      - Joint intermediate hold-interval likelihood
+      - Multi-kink Ghost Trajectory Ribbon across every event step to 90'+
+      - Final 11x11 counterfactual score matrix & cell-by-cell delta matrix
+    """
+    eff_added = request.added_time if request.added_time is not None else added_time
+    full_end = float(engine.total_minutes + max(0, eff_added))
+
+    ordered_steps = sorted(request.steps, key=lambda s: s.minute)
+    baseline = engine.query(
+        minute=current_minute,
+        home_goals=current_state.home_goals,
+        away_goals=current_state.away_goals,
+        home_reds=current_state.home_reds,
+        away_reds=current_state.away_reds,
+        added_time=eff_added,
+    )
+
+    running_min = float(current_minute)
+    running_state = current_state.model_copy()
+    step_results: list[ChainedStepResult] = []
+    ghost_ribbon: list[RibbonPoint] = []
+    joint_likelihood = 1.0
+
+    def append_segment(m_start: float, m_end: float, st: MatchStateSnapshot) -> None:
+        m = m_start
+        while m < m_end - 0.1:
+            q = engine.query(
+                minute=m,
+                home_goals=st.home_goals,
+                away_goals=st.away_goals,
+                home_reds=st.home_reds,
+                away_reds=st.away_reds,
+                added_time=eff_added,
+            )
+            ghost_ribbon.append(
+                RibbonPoint(
+                    minute=round(m, 2),
+                    label=format_minute_label(m, engine.total_minutes),
+                    home_win=q.probabilities.home_win,
+                    draw=q.probabilities.draw,
+                    away_win=q.probabilities.away_win,
+                    home_goals=st.home_goals,
+                    away_goals=st.away_goals,
+                    home_reds=st.home_reds,
+                    away_reds=st.away_reds,
+                )
+            )
+            m += 2.0
+
+    prev_query = baseline
+    for idx, step in enumerate(ordered_steps, start=1):
+        step_min = max(running_min, min(full_end, float(step.minute)))
+        append_segment(running_min, step_min, running_state)
+
+        interval_surv = engine.hold_score_survival_probability(
+            minute_start=running_min,
+            minute_end=step_min,
+            home_goals=running_state.home_goals,
+            away_goals=running_state.away_goals,
+            home_reds=running_state.home_reds,
+            away_reds=running_state.away_reds,
+            added_time=eff_added,
+        )
+        joint_likelihood *= interval_surv
+
+        # Pre-event point at step_min for crisp vertical jump on Ghost Ribbon
+        q_pre = engine.query(
+            minute=step_min,
+            home_goals=running_state.home_goals,
+            away_goals=running_state.away_goals,
+            home_reds=running_state.home_reds,
+            away_reds=running_state.away_reds,
+            added_time=eff_added,
+        )
+        if step.event_type != "hold":
+            ghost_ribbon.append(
+                RibbonPoint(
+                    minute=round(max(running_min, step_min - 0.01), 2),
+                    label=format_minute_label(step_min, engine.total_minutes),
+                    home_win=q_pre.probabilities.home_win,
+                    draw=q_pre.probabilities.draw,
+                    away_win=q_pre.probabilities.away_win,
+                    home_goals=running_state.home_goals,
+                    away_goals=running_state.away_goals,
+                    home_reds=running_state.home_reds,
+                    away_reds=running_state.away_reds,
+                )
+            )
+
+        next_state = running_state.model_copy()
+        lbl_vi = ""
+        lbl_en = ""
+        if step.event_type == "home_goal":
+            next_state.home_goals += 1
+            lbl_vi = f"⚽ {home_team} ghi bàn"
+            lbl_en = f"⚽ {home_team} scores"
+        elif step.event_type == "away_goal":
+            next_state.away_goals += 1
+            lbl_vi = f"⚽ {away_team} ghi bàn"
+            lbl_en = f"⚽ {away_team} scores"
+        elif step.event_type == "home_red":
+            next_state.home_reds = min(5, next_state.home_reds + 1)
+            lbl_vi = f"🟥 {home_team} nhận thẻ đỏ"
+            lbl_en = f"🟥 {home_team} red card"
+        elif step.event_type == "away_red":
+            next_state.away_reds = min(5, next_state.away_reds + 1)
+            lbl_vi = f"🟥 {away_team} nhận thẻ đỏ"
+            lbl_en = f"🟥 {away_team} red card"
+        else:
+            lbl_vi = f"🛡️ Giữ nguyên tỉ số đến {format_minute_label(step_min, engine.total_minutes)}"
+            lbl_en = f"🛡️ Hold score through {format_minute_label(step_min, engine.total_minutes)}"
+
+        q_post = engine.query(
+            minute=step_min,
+            home_goals=next_state.home_goals,
+            away_goals=next_state.away_goals,
+            home_reds=next_state.home_reds,
+            away_reds=next_state.away_reds,
+            added_time=eff_added,
+        )
+        ghost_ribbon.append(
+            RibbonPoint(
+                minute=round(step_min, 2),
+                label=format_minute_label(step_min, engine.total_minutes),
+                home_win=q_post.probabilities.home_win,
+                draw=q_post.probabilities.draw,
+                away_win=q_post.probabilities.away_win,
+                home_goals=next_state.home_goals,
+                away_goals=next_state.away_goals,
+                home_reds=next_state.home_reds,
+                away_reds=next_state.away_reds,
+                is_post_event=True,
+            )
+        )
+
+        ref_before = prev_query if step.event_type == "hold" else q_pre
+        step_deltas = MatchProbabilities(
+            home_win=round(q_post.probabilities.home_win - ref_before.probabilities.home_win, 6),
+            draw=round(q_post.probabilities.draw - ref_before.probabilities.draw, 6),
+            away_win=round(q_post.probabilities.away_win - ref_before.probabilities.away_win, 6),
+        )
+
+        step_results.append(
+            ChainedStepResult(
+                step_index=idx,
+                minute=round(step_min, 1),
+                event_type=step.event_type,
+                label_vi=lbl_vi,
+                label_en=lbl_en,
+                score_after=f"{next_state.home_goals}–{next_state.away_goals}",
+                reds_after=f"{next_state.home_reds}–{next_state.away_reds}",
+                probabilities_before=ref_before.probabilities,
+                probabilities_after=q_post.probabilities,
+                step_deltas=step_deltas,
+                interval_survival_prob=round(interval_surv, 4),
+            )
+        )
+
+        running_min = step_min
+        running_state = next_state
+        prev_query = q_post
+
+    # Project final segment from last step -> full_end
+    append_segment(running_min + 2.0, full_end, running_state)
+    q_ft = engine.query(
+        minute=full_end,
+        home_goals=running_state.home_goals,
+        away_goals=running_state.away_goals,
+        home_reds=running_state.home_reds,
+        away_reds=running_state.away_reds,
+        added_time=eff_added,
+    )
+    ghost_ribbon.append(
+        RibbonPoint(
+            minute=round(full_end, 2),
+            label=format_minute_label(full_end, engine.total_minutes),
+            home_win=q_ft.probabilities.home_win,
+            draw=q_ft.probabilities.draw,
+            away_win=q_ft.probabilities.away_win,
+            home_goals=running_state.home_goals,
+            away_goals=running_state.away_goals,
+            home_reds=running_state.home_reds,
+            away_reds=running_state.away_reds,
+        )
+    )
+
+    final_result = prev_query
+    cum_deltas = MatchProbabilities(
+        home_win=round(final_result.probabilities.home_win - baseline.probabilities.home_win, 6),
+        draw=round(final_result.probabilities.draw - baseline.probabilities.draw, 6),
+        away_win=round(final_result.probabilities.away_win - baseline.probabilities.away_win, 6),
+    )
+    delta_matrix = [
+        [round(final_result.score_matrix_11x11[i][j] - baseline.score_matrix_11x11[i][j], 6) for j in range(11)]
+        for i in range(11)
+    ]
+
+    summary_vi = (
+        f"Sau chuỗi **{len(step_results)} biến cố** (tỉ số cuối chuỗi **{running_state.home_goals}–{running_state.away_goals}** "
+        f"tại **{format_minute_label(running_min, engine.total_minutes)}**): **{home_team}** "
+        f"**{baseline.probabilities.home_win * 100:.1f}% → {final_result.probabilities.home_win * 100:.1f}%** "
+        f"(**{cum_deltas.home_win * 100:+.1f}%**), **{away_team}** "
+        f"**{baseline.probabilities.away_win * 100:.1f}% → {final_result.probabilities.away_win * 100:.1f}%** "
+        f"(**{cum_deltas.away_win * 100:+.1f}%**)."
+    )
+    summary_en = (
+        f"After **{len(step_results)} chained events** (reaching **{running_state.home_goals}–{running_state.away_goals}** "
+        f"at **{format_minute_label(running_min, engine.total_minutes)}**): **{home_team}** shifts "
+        f"**{baseline.probabilities.home_win * 100:.1f}% → {final_result.probabilities.home_win * 100:.1f}%** "
+        f"(**{cum_deltas.home_win * 100:+.1f}%**), **{away_team}** shifts "
+        f"**{baseline.probabilities.away_win * 100:.1f}% → {final_result.probabilities.away_win * 100:.1f}%** "
+        f"(**{cum_deltas.away_win * 100:+.1f}%**)."
+    )
+
+    return ChainedWhatIfResponse(
+        lang=request.lang,
+        baseline=baseline,
+        final_result=final_result,
+        cumulative_deltas=cum_deltas,
+        delta_matrix_11x11=delta_matrix,
+        steps=step_results,
+        joint_hold_likelihood=round(joint_likelihood, 5),
+        ghost_ribbon=ghost_ribbon,
+        summary_vi=summary_vi,
+        summary_en=summary_en,
     )

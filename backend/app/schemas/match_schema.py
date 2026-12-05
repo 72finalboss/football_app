@@ -1,4 +1,4 @@
-"""Pydantic v2 schemas for matches, events, 11x11 score matrices, and ribbons."""
+"""Pydantic v2 schemas for matches, events, 11x11 score matrices, ribbons, tactical stats, and knockout config."""
 
 from typing import Literal
 
@@ -8,6 +8,7 @@ MatchMode = Literal["live", "replay", "custom", "external"]
 EventType = Literal["goal", "red_card"]
 TeamSide = Literal["home", "away"]
 MatchStatus = Literal["pre_match", "live", "paused", "ft"]
+ShotOutcome = Literal["goal", "saved", "blocked", "off_target"]
 
 
 class MatchEvent(BaseModel):
@@ -30,6 +31,45 @@ class MatchStateSnapshot(BaseModel):
     away_goals: int = Field(default=0, ge=0)
     home_reds: int = Field(default=0, ge=0, le=5)
     away_reds: int = Field(default=0, ge=0, le=5)
+
+
+class LiveTacticalStats(BaseModel):
+    """Live in-play match telemetry powering Empirical-Bayes scoring-rate adaptation."""
+
+    home_xg: float = Field(default=0.0, ge=0.0, le=15.0)
+    away_xg: float = Field(default=0.0, ge=0.0, le=15.0)
+    home_shots: int = Field(default=0, ge=0, le=60)
+    away_shots: int = Field(default=0, ge=0, le=60)
+    home_sot: int = Field(default=0, ge=0, le=40)
+    away_sot: int = Field(default=0, ge=0, le=40)
+    home_big_chances: int = Field(default=0, ge=0, le=20)
+    away_big_chances: int = Field(default=0, ge=0, le=20)
+    home_possession: float = Field(default=50.0, ge=5.0, le=95.0)
+    away_possession: float = Field(default=50.0, ge=5.0, le=95.0)
+    home_dangerous_attacks: int = Field(default=0, ge=0, le=250)
+    away_dangerous_attacks: int = Field(default=0, ge=0, le=250)
+    home_corners: int = Field(default=0, ge=0, le=30)
+    away_corners: int = Field(default=0, ge=0, le=30)
+
+
+class KnockoutConfig(BaseModel):
+    """Single-leg or 2-leg aggregate knockout settings (Extra Time + Penalties)."""
+
+    enabled: bool = False
+    is_two_leg: bool = False
+    first_leg_home_goals: int = Field(default=0, ge=0, le=15)
+    first_leg_away_goals: int = Field(default=0, ge=0, le=15)
+    home_penalty_skill: float = Field(default=0.515, ge=0.25, le=0.75)
+
+
+class MatchRadarSummary(BaseModel):
+    """Real-time lobby Chaos, Upset, Late-Goal Tension, and +EV Radar metrics."""
+
+    upset_score: float = Field(default=0.0, ge=0.0, le=100.0)
+    late_goal_tension_10m: float = Field(default=0.0, ge=0.0, le=1.0)
+    top_ev_edge_pct: float = Field(default=0.0)
+    top_ev_label: str = ""
+    tags: list[str] = Field(default_factory=list)
 
 
 class RemainingXG(BaseModel):
@@ -62,6 +102,8 @@ class TrajectoryQueryResult(BaseModel):
     minute: float
     added_time: int = 0
     phi_time: float = Field(..., ge=0.0, le=1.5)
+    bayesian_multiplier_home: float = Field(default=1.0, ge=0.5, le=2.0)
+    bayesian_multiplier_away: float = Field(default=1.0, ge=0.5, le=2.0)
     state: MatchStateSnapshot
     remaining_xg: RemainingXG
     probabilities: MatchProbabilities
@@ -122,6 +164,9 @@ class MatchSummary(BaseModel):
     probabilities: MatchProbabilities
     headline_vi: str = ""
     headline_en: str = ""
+    live_stats: LiveTacticalStats = Field(default_factory=LiveTacticalStats)
+    knockout: KnockoutConfig = Field(default_factory=KnockoutConfig)
+    radar: MatchRadarSummary = Field(default_factory=MatchRadarSummary)
 
 
 class MatchFullStateResponse(BaseModel):
@@ -153,6 +198,7 @@ class CustomMatchCreateRequest(BaseModel):
     away_reds: int = Field(default=0, ge=0, le=4)
     added_time: int = Field(default=4, ge=0, le=20)
     auto_tick: bool = False
+    knockout: KnockoutConfig | None = None
 
 
 class MatchEventCreateRequest(BaseModel):
