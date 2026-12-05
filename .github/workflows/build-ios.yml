@@ -1,0 +1,68 @@
+name: Build iOS IPA (Capacitor)
+
+on:
+  push:
+    branches: [main, "feat/**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-ios-ipa:
+    runs-on: macos-15
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install Frontend Dependencies & Export Static Bundle
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+          CAPACITOR_BUILD=true npm run build
+          rm -rf out/downloads
+
+      - name: Sync Capacitor iOS Project
+        working-directory: frontend
+        run: |
+          if [ ! -d "ios" ]; then
+            npx cap add ios
+          fi
+          npx cap sync ios
+
+      - name: Resolve Swift Packages & Build Unsigned iOS Release App
+        working-directory: frontend/ios/App
+        run: |
+          xcodebuild -version
+          xcodebuild \
+            -project App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package Unsigned .IPA (AltStore / SideStore / Sideloadly Ready)
+        working-directory: frontend/ios/App
+        run: |
+          rm -rf output Payload
+          mkdir -p output Payload
+          cp -R build/Build/Products/Release-iphoneos/App.app Payload/App.app
+          zip -qry output/LiveProb-Football-iOS-unsigned.ipa Payload
+          ls -lh output/LiveProb-Football-iOS-unsigned.ipa
+
+      - name: Upload Compiled iOS IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: football-live-prob-ios-ipa
+          path: frontend/ios/App/output/LiveProb-Football-iOS-unsigned.ipa

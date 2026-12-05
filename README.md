@@ -27,8 +27,8 @@
 5. **Song Ngữ Việt – Anh What-If Simulator (AI Chat · Sliders · Multi-Step Event Chain)**
    - Hỗ trợ hỏi đáp tự nhiên (gỡ hòa, giữ tỉ số kèm xác suất giữ sạch lưới $\exp(-\Delta\Lambda)$, thẻ đỏ, kịch bản kép, bài toán ngược), **Thanh trượt kịch bản**, và **Ghép Chuỗi 2–4 Biến Cố (Causal Waterfall + Multi-Kink Ghost Ribbon)**.
 
-6. **Match-Day Command Center, Smart Live Alerts & Mobile Distribution (PWA + Android `.APK`)**
-   - **Chaos & Upset Radar**, bộ lọc 5 trận cờ đầu (bao gồm **Tứ kết C1 lượt về Man City vs Real Madrid — Tổng 4–4**), đồng bộ 5 giải VĐQG hàng đầu, **Cảnh báo ngưỡng xác suất (Smart Alerts)**, cài đặt **PWA** 1 chạm và tải trực tiếp file **`football-live-prob.apk`**.
+6. **Match-Day Command Center, Smart Live Alerts & Mobile Distribution (PWA + Android `.APK` + iOS `.IPA`)**
+   - **Chaos & Upset Radar**, bộ lọc 5 trận cờ đầu (bao gồm **Tứ kết C1 lượt về Man City vs Real Madrid — Tổng 4–4**), đồng bộ 5 giải VĐQG hàng đầu, **Cảnh báo ngưỡng xác suất (Smart Alerts)**, cài đặt **PWA** 1 chạm, tải trực tiếp **`football-live-prob.apk`** (Android) và native Xcode project + cloud macOS **`.IPA`** build cho **iOS (iPhone / iPad)**.
 
 ---
 
@@ -51,5 +51,8 @@ uvicorn app.main:app --reload --port 8000
 cd frontend && npm install && npm run lint && npm run dev
 
 # Build Android .APK (Capacitor + Gradle)
-cd frontend && CAPACITOR_BUILD=true npm run build && npx cap sync android && cd android && ./gradlew assembleDebug
+cd frontend && npm run cap:sync:android && cd android && ./gradlew assembleDebug
+
+# Build Native iOS App (Capacitor + Xcode on macOS — or download .IPA from GitHub Actions `Build iOS IPA`)
+cd frontend && npm run cap:sync:ios && npx cap open ios
 ```
