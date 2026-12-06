@@ -3,11 +3,11 @@ import { MatchDashboardClient } from "@/components/match/MatchDashboardClient";
 
 export function generateStaticParams() {
   return [
-    { matchId: "live-epl-clash" },
-    { matchId: "replay-ucl-knockout-2leg" },
-    { matchId: "replay-redcard-siege" },
-    { matchId: "replay-asean-finale" },
-    { matchId: "replay-istanbul-comeback" },
+    { matchId: "sb-3943043" },
+    { matchId: "sb-3942226" },
+    { matchId: "sb-3869685" },
+    { matchId: "sb-2302764" },
+    { matchId: "sb-18245" },
     { matchId: "custom" },
   ];
 }

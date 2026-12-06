@@ -43,3 +43,8 @@ frontend/ios/App/build/
 !.env.example
 .DS_Store
 Thumbs.db
+
+# Calibration raw download cache (bundled matches & calibrated_params.json are tracked)
+backend/.statsbomb_cache/
+.statsbomb_cache/
+

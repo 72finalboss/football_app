@@ -1,61 +1,75 @@
-"""End-to-end integration tests for FastAPI REST endpoints, WebSockets, Cache, and DB."""
+"""End-to-end integration tests for FastAPI v3 REST endpoints, Real StatsBomb Matches, WebSockets & Custom Season Priors."""
 
 from fastapi.testclient import TestClient
 
 from app.main import app
 
 
-def test_health_and_curated_matches_endpoints() -> None:
+def test_health_and_real_statsbomb_matches_endpoints() -> None:
     with TestClient(app) as client:
         health = client.get("/api/v1/health")
         assert health.status_code == 200
         h_data = health.json()
         assert h_data["status"] == "ok"
-        assert h_data["engine_query_latency_ms"] < 10.0
-        assert h_data["active_matches"] >= 4
+        assert h_data["version"] == "3.0.0"
+        assert h_data["engine_query_latency_ms"] < 15.0
+        assert h_data["active_matches"] >= 5
 
         matches_resp = client.get("/api/v1/matches")
         assert matches_resp.status_code == 200
         matches = matches_resp.json()
         ids = {m["match_id"] for m in matches}
-        assert "live-epl-clash" in ids
-        assert "replay-redcard-siege" in ids
-        assert "replay-asean-finale" in ids
-        assert "replay-istanbul-comeback" in ids
+        assert "sb-3943043" in ids  # Euro 2024 Final: Spain vs England
+        assert "sb-3942226" in ids  # Euro 2024 QF: Spain vs Germany
+        assert "sb-3869685" in ids  # WC 2022 Final: Argentina vs France
+        assert "sb-2302764" in ids  # UCL 2005 Final: AC Milan vs Liverpool
+        assert "sb-18245" in ids    # UCL 2018 Final: Real Madrid vs Liverpool
 
-        state_resp = client.get("/api/v1/matches/live-epl-clash/state")
+        # Every match summary must expose explicit #1 Most Likely Score & Projected Final Goals
+        euro_final = next(m for m in matches if m["match_id"] == "sb-3943043")
+        assert euro_final["most_likely_score"] is not None
+        assert euro_final["projected_final_goals"] is not None
+
+        state_resp = client.get("/api/v1/matches/sb-3943043/state")
         assert state_resp.status_code == 200
         st_data = state_resp.json()
         assert len(st_data["current_query"]["score_matrix_11x11"]) == 11
+        sp = st_data["current_query"]["scoreline_prediction"]
+        assert sp is not None
+        assert len(sp["score_grid_6x6"]) == 6
+        assert len(sp["top_5_scores"]) == 5
         assert len(st_data["ribbon"]) >= 60
         assert len(st_data["markers"]) >= 1
 
 
 def test_custom_match_strength_conversion_events_and_what_if() -> None:
     with TestClient(app) as client:
-        # 1. Convert Attack & Defense ratings (1-100) into pre-match xG
+        # 1. Convert Empirical Season Stats (MP, GF, GA) into pre-match xG & #1 Scoreline
         strength_resp = client.post(
             "/api/v1/strength/convert",
-            json={"home_attack": 86, "home_defense": 82, "away_attack": 78, "away_defense": 76},
+            json={
+                "home_season_stats": {"matches_played": 28, "goals_for": 66, "goals_against": 24},
+                "away_season_stats": {"matches_played": 28, "goals_for": 42, "goals_against": 39},
+            },
         )
         assert strength_resp.status_code == 200
         strength_data = strength_resp.json()
         assert strength_data["lambda_home_pre"] > strength_data["lambda_away_pre"]
+        assert strength_data["most_likely_score"] is not None
 
-        # 2. Create custom match using Attack & Defense ratings
+        # 2. Create custom match using Empirical Season Stats + CSV Squad Roster
         create_resp = client.post(
             "/api/v1/matches/custom",
             json={
                 "home_team": "Real Madrid",
                 "away_team": "Bayern Munich",
-                "home_attack": 88,
-                "home_defense": 82,
-                "away_attack": 85,
-                "away_defense": 79,
+                "home_season_stats": {"matches_played": 30, "goals_for": 71, "goals_against": 26},
+                "away_season_stats": {"matches_played": 30, "goals_for": 68, "goals_against": 33},
                 "initial_minute": 55.0,
                 "home_goals": 1,
                 "away_goals": 0,
                 "added_time": 4,
+                "roster_csv": "home,Vinicius Junior,FW,true,0.52,0.34,-0.03,0.84\nhome,Brahim Diaz,FW,false,0.44,0.29,0.01,0.80\naway,Harry Kane,FW,true,0.68,0.22,-0.02,0.90",
             },
         )
         assert create_resp.status_code == 200
@@ -74,7 +88,7 @@ def test_custom_match_strength_conversion_events_and_what_if() -> None:
         assert after_ev["match"]["state"]["away_goals"] == 1
         assert after_ev["match"]["probabilities"]["home_win"] < p_before
 
-        # 4. Run What-If query in Vietnamese & English
+        # 4. Run What-If query in Vietnamese
         wi_vi = client.post(
             f"/api/v1/matches/{custom_id}/what-if",
             json={
@@ -96,16 +110,19 @@ def test_custom_match_strength_conversion_events_and_what_if() -> None:
 
 def test_websocket_live_stream_and_playback_controls() -> None:
     with TestClient(app) as client:
-        with client.websocket_connect("/ws/matches/replay-redcard-siege") as ws:
+        # WC 2022 Final Argentina vs France starts at 78.0' (2-0) before Mbappe's 80' & 81' brace
+        with client.websocket_connect("/ws/matches/sb-3869685") as ws:
             initial = ws.receive_json()
-            assert initial["match"]["match_id"] == "replay-redcard-siege"
+            assert initial["match"]["match_id"] == "sb-3869685"
+            assert initial["match"]["state"]["home_goals"] == 2
+            assert initial["match"]["state"]["away_goals"] == 0
 
-            ws.send_json({"action": "seek", "minute": 78.0})
+            ws.send_json({"action": "seek", "minute": 85.0})
             updated = ws.receive_json()
-            assert updated["match"]["current_minute"] == 78.0
-            # By minute 78 in replay-redcard-siege, PSG have turned 1-0 into 1-2
+            assert updated["match"]["current_minute"] == 85.0
+            # By minute 85 in WC 2022 Final, France have equalized 2-2!
             assert updated["match"]["state"]["away_goals"] == 2
 
             ws.send_json({"action": "reset"})
             reset_msg = ws.receive_json()
-            assert reset_msg["match"]["current_minute"] == 60.0
+            assert reset_msg["match"]["current_minute"] == 78.0

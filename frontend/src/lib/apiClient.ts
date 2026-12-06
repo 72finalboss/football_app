@@ -7,12 +7,21 @@ import type {
   CoachDecisionLabResponse,
   CustomMatchCreateRequest,
   EventType,
+  ExternalSyncRequest,
   KnockoutConfig,
   Language,
   LiveTacticalStats,
   MatchAnalyticsResponse,
   MatchFullStateResponse,
   MatchSummary,
+  ModelCalibrationReport,
+  PlayerSwapRecommendation,
+  RosterUpdateRequest,
+  ShotLogCreateRequest,
+  StatsBombCatalogEntry,
+  StatsBombImportRequest,
+  SwapSimulateRequest,
+  TeamSeasonStatsInput,
   TeamSide,
   TeamStrengthConvertResponse,
   WhatIfQueryRequest,
@@ -23,9 +32,11 @@ import {
   buildLocalBroadcastDesk,
   buildLocalCoachLab,
   createOfflineCustomMatch,
+  getOfflineCalibrationReport,
   getOfflineEmptyAlerts,
   getOfflineMatchState,
   getOfflineMatchSummaries,
+  localConvertSeasonStats,
   localConvertTeamStrength,
   runOfflineChainedWhatIf,
   runOfflineWhatIf,
@@ -38,7 +49,7 @@ const API_BASE = process.env.NEXT_PUBLIC_API_URL
 async function fetchJsonWithTimeout<T>(
   url: string,
   init?: RequestInit,
-  timeoutMs = 4000
+  timeoutMs = 5000
 ): Promise<T> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -68,13 +79,77 @@ export async function fetchMatches(): Promise<MatchSummary[]> {
   }
 }
 
-export async function syncExternalMatches(): Promise<MatchSummary[]> {
+export async function syncExternalMatches(
+  payload?: ExternalSyncRequest
+): Promise<MatchSummary[]> {
   try {
-    return await fetchJsonWithTimeout<MatchSummary[]>(`${API_BASE}/matches/sync-external`, {
-      method: "POST",
-    });
+    return await fetchJsonWithTimeout<MatchSummary[]>(
+      `${API_BASE}/matches/sync-external`,
+      {
+        method: "POST",
+        body: payload ? JSON.stringify(payload) : undefined,
+      },
+      10000
+    );
   } catch {
     return getOfflineMatchSummaries();
+  }
+}
+
+export async function importEspnMatch(
+  eventIdOrUrl: string
+): Promise<MatchFullStateResponse | null> {
+  try {
+    return await fetchJsonWithTimeout<MatchFullStateResponse>(
+      `${API_BASE}/matches/import-espn`,
+      {
+        method: "POST",
+        body: JSON.stringify({ event_id_or_url: eventIdOrUrl }),
+      },
+      10000
+    );
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchStatsBombCatalog(
+  competitionId = 55,
+  seasonId = 282
+): Promise<StatsBombCatalogEntry[]> {
+  try {
+    return await fetchJsonWithTimeout<StatsBombCatalogEntry[]>(
+      `${API_BASE}/statsbomb/catalog?competition_id=${competitionId}&season_id=${seasonId}`,
+      undefined,
+      8000
+    );
+  } catch {
+    return [];
+  }
+}
+
+export async function importStatsBombMatch(
+  payload: StatsBombImportRequest
+): Promise<MatchFullStateResponse | null> {
+  try {
+    return await fetchJsonWithTimeout<MatchFullStateResponse>(
+      `${API_BASE}/statsbomb/import`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+      12000
+    );
+  } catch {
+    return getOfflineMatchState(`sb-${payload.statsbomb_match_id}`);
+  }
+}
+
+export async function fetchModelCalibration(): Promise<ModelCalibrationReport> {
+  try {
+    return await fetchJsonWithTimeout<ModelCalibrationReport>(`${API_BASE}/model/calibration`);
+  } catch {
+    return getOfflineCalibrationReport();
   }
 }
 
@@ -122,6 +197,57 @@ export async function fetchBroadcastCasterDesk(
     );
   } catch {
     return buildLocalBroadcastDesk(fullState);
+  }
+}
+
+export async function postPitchShot(
+  matchId: string,
+  payload: ShotLogCreateRequest
+): Promise<MatchFullStateResponse | null> {
+  try {
+    return await fetchJsonWithTimeout<MatchFullStateResponse>(
+      `${API_BASE}/matches/${encodeURIComponent(matchId)}/shots`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    );
+  } catch {
+    return null;
+  }
+}
+
+export async function postMatchRoster(
+  matchId: string,
+  payload: RosterUpdateRequest
+): Promise<CoachDecisionLabResponse | null> {
+  try {
+    return await fetchJsonWithTimeout<CoachDecisionLabResponse>(
+      `${API_BASE}/matches/${encodeURIComponent(matchId)}/roster`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    );
+  } catch {
+    return null;
+  }
+}
+
+export async function postSimulateSwap(
+  matchId: string,
+  payload: SwapSimulateRequest
+): Promise<PlayerSwapRecommendation | null> {
+  try {
+    return await fetchJsonWithTimeout<PlayerSwapRecommendation>(
+      `${API_BASE}/matches/${encodeURIComponent(matchId)}/simulate-swap`,
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    );
+  } catch {
+    return null;
   }
 }
 
@@ -180,6 +306,28 @@ export async function convertTeamStrength(
     );
   } catch {
     return localConvertTeamStrength(homeAttack, homeDefense, awayAttack, awayDefense);
+  }
+}
+
+export async function convertTeamSeasonStats(
+  homeSeasonStats: TeamSeasonStatsInput,
+  awaySeasonStats: TeamSeasonStatsInput,
+  leagueAvgGoals = 1.36
+): Promise<TeamStrengthConvertResponse> {
+  try {
+    return await fetchJsonWithTimeout<TeamStrengthConvertResponse>(
+      `${API_BASE}/strength/convert`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          home_season_stats: homeSeasonStats,
+          away_season_stats: awaySeasonStats,
+          league_avg_goals: leagueAvgGoals,
+        }),
+      }
+    );
+  } catch {
+    return localConvertSeasonStats(homeSeasonStats, awaySeasonStats, leagueAvgGoals);
   }
 }
 

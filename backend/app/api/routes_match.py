@@ -1,58 +1,101 @@
-"""REST API endpoints for matches, custom match creation, team strength rating conversion, and tr.query()."""
+"""REST API endpoints for matches, universal ESPN/StatsBomb importers, custom season-stats matches, and tr.query()."""
 
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Body, HTTPException, Query
 
 from app.engine.strength_model import compute_lambdas_from_team_ratings
 from app.schemas.match_schema import (
     CustomMatchCreateRequest,
+    ESPNImportRequest,
+    ExternalSyncRequest,
     MatchControlRequest,
     MatchEventCreateRequest,
     MatchFullStateResponse,
     MatchSummary,
+    StatsBombCatalogEntry,
+    StatsBombImportRequest,
     TeamStrengthConvertRequest,
     TeamStrengthConvertResponse,
     TrajectoryQueryResult,
 )
 from app.services.live_feed_ingestor import live_match_manager
+from app.services.statsbomb_ingestor import list_statsbomb_catalog
 
 router = APIRouter(prefix="/api/v1", tags=["matches"])
 
 
 @router.get("/matches", response_model=list[MatchSummary])
 async def list_matches() -> list[MatchSummary]:
-    """List all live, classic replay, custom, and external matches."""
+    """List all real StatsBomb, ESPN live/synced, and custom tracked matches."""
     return live_match_manager.list_summaries()
 
 
 @router.post("/matches/sync-external", response_model=list[MatchSummary])
-async def sync_external_live_matches() -> list[MatchSummary]:
-    """Sync live fixtures from API-Football or public scoreboard feed."""
-    return await live_match_manager.sync_external_matches()
+async def sync_external_live_matches(
+    payload: ExternalSyncRequest | None = Body(default=None),
+) -> list[MatchSummary]:
+    """Sync real fixtures across 12 global leagues/tournaments (EPL, UCL, UEL, Top 5, Internationals) & optional date."""
+    return await live_match_manager.sync_external_matches(payload)
+
+
+@router.post("/matches/import-espn", response_model=MatchFullStateResponse)
+async def import_espn_match_by_id_or_url(payload: ESPNImportRequest) -> MatchFullStateResponse:
+    """Import any football match globally via ESPN Event ID or ESPN Match URL (with 20s auto-polling if live)."""
+    imported = await live_match_manager.import_espn_match(payload.event_id_or_url)
+    if imported is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Could not resolve ESPN soccer match from the supplied Event ID / URL.",
+        )
+    return imported
+
+
+@router.get("/statsbomb/catalog", response_model=list[StatsBombCatalogEntry])
+async def get_statsbomb_open_data_catalog(
+    competition_id: int = Query(default=55),
+    season_id: int = Query(default=282),
+) -> list[StatsBombCatalogEntry]:
+    """Browse real matches from StatsBomb Open Data (Euro 2024, World Cup 2022, Champions League Finals)."""
+    try:
+        return await list_statsbomb_catalog(competition_id=competition_id, season_id=season_id)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"StatsBomb catalog fetch failed: {exc}") from exc
+
+
+@router.post("/statsbomb/import", response_model=MatchFullStateResponse)
+async def import_statsbomb_open_data_match(payload: StatsBombImportRequest) -> MatchFullStateResponse:
+    """Import any real StatsBomb Open Data match with full `[x, y]` shot coordinates, rosters & substitutions."""
+    try:
+        return await live_match_manager.import_statsbomb_match(payload)
+    except Exception as exc:
+        raise HTTPException(status_code=404, detail=f"StatsBomb match import failed: {exc}") from exc
 
 
 @router.post("/matches/custom", response_model=MatchFullStateResponse)
 async def create_custom_match(payload: CustomMatchCreateRequest) -> MatchFullStateResponse:
-    """Create a user-tracked custom match from pre-match xG or Attack/Defense team ratings."""
+    """Create a custom match from Empirical Season Stats (MP, GF, GA / xG90), Team Ratings, or Direct xG."""
     return await live_match_manager.create_custom_match(payload)
 
 
 @router.post("/strength/convert", response_model=TeamStrengthConvertResponse)
 async def convert_team_strength_ratings(payload: TeamStrengthConvertRequest) -> TeamStrengthConvertResponse:
-    """Convert pure football Attack & Defense ratings (1–100) into pre-match expected goals."""
+    """Convert Empirical Season Stats (MP, GF, GA / xG90) OR Attack/Defense ratings into pre-match xG & #1 Score."""
     return compute_lambdas_from_team_ratings(
         home_attack=payload.home_attack,
         home_defense=payload.home_defense,
         away_attack=payload.away_attack,
         away_defense=payload.away_defense,
         home_advantage=payload.home_advantage,
+        home_season_stats=payload.home_season_stats,
+        away_season_stats=payload.away_season_stats,
+        league_avg_goals=payload.league_avg_goals,
     )
 
 
 @router.get("/matches/{match_id}/state", response_model=MatchFullStateResponse)
 async def get_match_state(match_id: str) -> MatchFullStateResponse:
-    """Fetch complete match state, 0'->t' Probability Ribbon, event markers, and 11x11 matrix."""
+    """Fetch complete match state, 0'->t' Probability Ribbon, Exact Scoreline Prediction, and 11x11 matrix."""
     state = await live_match_manager.get_full_state_cached(match_id)
     if state is None:
         raise HTTPException(status_code=404, detail=f"Match '{match_id}' not found")
@@ -62,7 +105,7 @@ async def get_match_state(match_id: str) -> MatchFullStateResponse:
 @router.get("/matches/{match_id}/query", response_model=TrajectoryQueryResult)
 async def query_match_trajectory(
     match_id: str,
-    minute: float = Query(..., ge=0.0, le=130.0),
+    minute: float = Query(..., ge=0.0, le=135.0),
     home_goals: int | None = Query(default=None, ge=0, le=15),
     away_goals: int | None = Query(default=None, ge=0, le=15),
     home_reds: int | None = Query(default=None, ge=0, le=5),

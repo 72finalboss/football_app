@@ -1,10 +1,11 @@
-"""Core TrajectoryEngine implementing tr.query(minute, ...) with Empirical-Bayes live updating."""
+"""Core TrajectoryEngine implementing tr.query(minute, ...) with Calibrated Exact Scoreline Prediction."""
 
 from __future__ import annotations
 
 import math
 
 from app.engine.bayesian_live_stats import compute_bayesian_lambda_multipliers
+from app.engine.calibration_loader import get_calibrated_params
 from app.engine.markov_red_card import (
     game_state_multiplier,
     phi_time,
@@ -15,6 +16,7 @@ from app.engine.poisson_dixon_coles import remaining_goals_distribution
 from app.engine.score_matrix import (
     aggregate_match_probabilities,
     build_score_matrix_11x11,
+    build_scoreline_prediction_summary,
     extract_top_exact_scores,
 )
 from app.schemas.match_schema import (
@@ -28,30 +30,32 @@ from app.schemas.match_schema import (
 
 class TrajectoryEngine:
     """
-    Quantitative Live Win-Probability & Exact Score Engine (`tr`).
+    Quantitative Live Win-Probability & Exact Scoreline Engine (`tr`).
 
-    Combines Time-Inhomogeneous Bivariate Poisson goal arrival, Dixon-Coles low-score
-    correlation, Markov red-card scoring modulation, Dixon-Robinson game-state urgency,
-    and optional Empirical-Bayes in-play tactical stats updating.
+    Combines StatsBomb-calibrated Time-Inhomogeneous Bivariate Poisson goal arrival,
+    Dixon-Coles low-score correlation, Markov red-card scoring modulation,
+    Dixon-Robinson game-state urgency, Empirical-Bayes live telemetry updating,
+    and explicit Exact Scoreline Probability Distribution forecasting.
     """
 
     def __init__(
         self,
         lambda_home_pre: float = 1.55,
         lambda_away_pre: float = 1.20,
-        rho: float = -0.10,
+        rho: float | None = None,
         total_minutes: int = 90,
-        beta_self: float = 0.38,
-        beta_opp: float = 0.28,
+        beta_self: float | None = None,
+        beta_opp: float | None = None,
         events: list[MatchEvent] | None = None,
         live_stats: LiveTacticalStats | None = None,
     ) -> None:
+        cal = get_calibrated_params()
         self.lambda_home_pre = max(0.05, float(lambda_home_pre))
         self.lambda_away_pre = max(0.05, float(lambda_away_pre))
-        self.rho = float(rho)
+        self.rho = float(cal.get("dixon_coles_rho", -0.1017)) if rho is None else float(rho)
         self.total_minutes = max(1, int(total_minutes))
-        self.beta_self = float(beta_self)
-        self.beta_opp = float(beta_opp)
+        self.beta_self = float(cal.get("red_card_beta_self", 0.38)) if beta_self is None else float(beta_self)
+        self.beta_opp = float(cal.get("red_card_beta_opp", 0.28)) if beta_opp is None else float(beta_opp)
         self.live_stats = live_stats
         self.events: list[MatchEvent] = sorted(
             list(events or []),
@@ -196,10 +200,7 @@ class TrajectoryEngine:
         live_stats_override: LiveTacticalStats | None = None,
     ) -> TrajectoryQueryResult:
         """
-        Query win/draw/away probabilities and the exact 11x11 score matrix at `minute`.
-
-        - If score/red-card arguments are omitted, state is inferred from `self.events` up to `minute`.
-        - If supplied, computes the counterfactual ("What-If") distribution at `minute`.
+        Query win/draw/away probabilities, 11x11 score matrix, and explicit Exact Scoreline Prediction.
         """
         t = max(0.0, float(minute))
         inferred = self.infer_state_at_minute(t, inclusive=True)
@@ -232,7 +233,27 @@ class TrajectoryEngine:
             away_goals=g_a,
         )
         probs = aggregate_match_probabilities(matrix_11x11)
-        top_scores = extract_top_exact_scores(matrix_11x11, top_k=top_k_scores)
+        top_scores = extract_top_exact_scores(matrix_11x11, top_k=max(5, top_k_scores))
+
+        stats_obj = (
+            live_stats_override if live_stats_override is not None else (self.live_stats if use_live_stats else None)
+        )
+        if stats_obj is not None and (stats_obj.home_xg > 0.0 or stats_obj.away_xg > 0.0 or t > 0.0):
+            elapsed_xg_h = stats_obj.home_xg
+            elapsed_xg_a = stats_obj.away_xg
+        else:
+            elapsed_xg_h = (1.0 - phi) * self.lambda_home_pre
+            elapsed_xg_a = (1.0 - phi) * self.lambda_away_pre
+
+        scoreline_pred = build_scoreline_prediction_summary(
+            matrix_11x11=matrix_11x11,
+            home_goals=g_h,
+            away_goals=g_a,
+            lam_home_rem=lam_h,
+            lam_away_rem=lam_a,
+            elapsed_xg_home=elapsed_xg_h,
+            elapsed_xg_away=elapsed_xg_a,
+        )
 
         rounded_matrix = [[round(float(val), 6) for val in row] for row in matrix_11x11]
 
@@ -254,5 +275,6 @@ class TrajectoryEngine:
             ),
             probabilities=probs,
             score_matrix_11x11=rounded_matrix,
-            top_exact_scores=top_scores,
+            top_exact_scores=top_scores[:top_k_scores],
+            scoreline_prediction=scoreline_pred,
         )

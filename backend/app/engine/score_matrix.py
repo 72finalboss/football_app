@@ -1,13 +1,19 @@
-"""11x11 Exact Score Matrix (0..10 x 0..10) builder, feasibility mask, and outcome aggregation."""
+"""11x11 Exact Score Matrix (0..10 x 0..10), 6x6 Folded Grid (0..5+), and Scoreline Prediction Summary."""
 
 from __future__ import annotations
 
 import numpy as np
 
-from app.schemas.match_schema import ExactScoreProbability, MatchProbabilities
+from app.schemas.match_schema import (
+    ExactScoreProbability,
+    MatchProbabilities,
+    RemainingXG,
+    ScorelinePredictionSummary,
+)
 
 MATRIX_DIM: int = 11  # Exact scores 0..10 x 0..10 (121 cells)
 MAX_SCORE_INDEX: int = MATRIX_DIM - 1  # 10 represents 10+
+COMPACT_GRID_DIM: int = 6  # Folded 0, 1, 2, 3, 4, 5+
 
 
 def build_score_matrix_11x11(
@@ -50,6 +56,22 @@ def build_score_matrix_11x11(
         matrix[clamped_h, clamped_a] = 1.0
 
     return matrix
+
+
+def build_folded_score_grid_6x6(matrix_11x11: np.ndarray) -> list[list[float]]:
+    """
+    Fold the 11x11 final score distribution into a compact 6x6 (0, 1, 2, 3, 4, 5+) probability grid.
+
+    Index 5 aggregates all final goal counts >= 5 so the 6x6 grid sums strictly to 1.0.
+    """
+    grid = np.zeros((COMPACT_GRID_DIM, COMPACT_GRID_DIM), dtype=np.float64)
+    idx_map = np.minimum(COMPACT_GRID_DIM - 1, np.arange(MATRIX_DIM, dtype=np.int64))
+    i_m, j_m = np.meshgrid(idx_map, idx_map, indexing="ij")
+    np.add.at(grid, (i_m, j_m), matrix_11x11)
+    tot = float(grid.sum())
+    if tot > 0.0:
+        grid /= tot
+    return [[round(float(val), 6) for val in row] for row in grid]
 
 
 def aggregate_match_probabilities(matrix_11x11: np.ndarray) -> MatchProbabilities:
@@ -99,3 +121,42 @@ def extract_top_exact_scores(
             )
         )
     return results
+
+
+def build_scoreline_prediction_summary(
+    matrix_11x11: np.ndarray,
+    home_goals: int,
+    away_goals: int,
+    lam_home_rem: float,
+    lam_away_rem: float,
+    elapsed_xg_home: float,
+    elapsed_xg_away: float,
+) -> ScorelinePredictionSummary:
+    """Build explicit Exact Scoreline Prediction summary (#1 score, Top 5, Projected Goals/xG & 0-5+ Grid)."""
+    top_5 = extract_top_exact_scores(matrix_11x11, top_k=5)
+    most_likely = (
+        top_5[0]
+        if top_5
+        else ExactScoreProbability(
+            score=f"{home_goals}-{away_goals}",
+            home_goals=min(MAX_SCORE_INDEX, home_goals),
+            away_goals=min(MAX_SCORE_INDEX, away_goals),
+            probability=1.0,
+        )
+    )
+    proj_goals = RemainingXG(
+        home=round(max(0.0, float(home_goals) + float(lam_home_rem)), 2),
+        away=round(max(0.0, float(away_goals) + float(lam_away_rem)), 2),
+    )
+    proj_xg = RemainingXG(
+        home=round(max(0.0, float(elapsed_xg_home) + float(lam_home_rem)), 2),
+        away=round(max(0.0, float(elapsed_xg_away) + float(lam_away_rem)), 2),
+    )
+    folded_6x6 = build_folded_score_grid_6x6(matrix_11x11)
+    return ScorelinePredictionSummary(
+        most_likely_score=most_likely,
+        top_5_scores=top_5,
+        projected_final_goals=proj_goals,
+        projected_final_xg=proj_xg,
+        score_grid_6x6=folded_6x6,
+    )

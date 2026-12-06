@@ -1,16 +1,15 @@
-"""Single-Leg & 2-Leg Aggregate Knockout, Extra Time (30'), and Penalty Shootout Engine."""
+"""Single-Leg & 2-Leg Aggregate Knockout, Extra Time (30'), and 5-Taker Markov Penalty Shootout Engine."""
 
 from __future__ import annotations
 
 import numpy as np
 
+from app.engine.calibration_loader import get_calibrated_params
 from app.engine.markov_red_card import red_card_multiplier
+from app.engine.penalty_shootout import compute_markov_penalty_shootout
 from app.engine.poisson_dixon_coles import remaining_goals_distribution
 from app.schemas.analytics_schema import KnockoutQualificationResult
-from app.schemas.match_schema import KnockoutConfig, TrajectoryQueryResult
-
-# Extra-time 30 minutes produces ~31.5% of a 90-minute match's expected goals (slight fatigue + caution)
-_EXTRA_TIME_INTENSITY_FACTOR: float = 0.315
+from app.schemas.match_schema import KnockoutConfig, PlayerProfile, TrajectoryQueryResult
 
 
 def evaluate_knockout_qualification(
@@ -18,14 +17,20 @@ def evaluate_knockout_qualification(
     lambda_home_pre: float,
     lambda_away_pre: float,
     knockout_config: KnockoutConfig,
-    rho: float = -0.10,
+    rho: float | None = None,
+    roster: list[PlayerProfile] | None = None,
+    shootout_takers_override: dict[str, list[str]] | None = None,
 ) -> KnockoutQualificationResult:
     """
     Compute exact To-Qualify probabilities across:
       1. Direct qualification within 90'+ regular time (including 1st-leg aggregate if 2-leg)
       2. Extra Time (30 minutes) modeled via Dixon-Coles Poisson with red-card & Bayesian carry-over
-      3. Penalty Shootout when aggregate remains tied after Extra Time
+      3. Exact 5-Taker + GK Save% + Sudden-Death Markov Penalty Shootout when tied after Extra Time
     """
+    cal = get_calibrated_params()
+    et_factor = max(0.26, float(cal.get("extra_time_intensity_factor", 0.30)))
+    dc_rho = float(cal.get("dixon_coles_rho", -0.1017)) if rho is None else float(rho)
+
     fl_h = knockout_config.first_leg_home_goals if knockout_config.is_two_leg else 0
     fl_a = knockout_config.first_leg_away_goals if knockout_config.is_two_leg else 0
     agg_h = query_result.state.home_goals + fl_h
@@ -51,29 +56,40 @@ def evaluate_knockout_qualification(
     tie_90 = float(mat[agg_diff == 0].sum())
     away_90 = float(mat[agg_diff < 0].sum())
 
-    # Conditional Extra Time (30') distribution given aggregate is tied at 90'+
-    gamma_h, gamma_a = red_card_multiplier(
-        home_reds=query_result.state.home_reds,
-        away_reds=query_result.state.away_reds,
-    )
-    et_lam_h = lambda_home_pre * _EXTRA_TIME_INTENSITY_FACTOR * gamma_h * query_result.bayesian_multiplier_home
-    et_lam_a = lambda_away_pre * _EXTRA_TIME_INTENSITY_FACTOR * gamma_a * query_result.bayesian_multiplier_away
-    et_grid = remaining_goals_distribution(
-        lambda_home_rem=et_lam_h,
-        lambda_away_rem=et_lam_a,
-        rho_effective=rho * _EXTRA_TIME_INTENSITY_FACTOR,
-        max_delta_goals=12,
-    )
-    et_r, et_c = np.indices(et_grid.shape)
-    p_home_win_et_cond = float(et_grid[et_r > et_c].sum())
-    p_draw_et_cond = float(et_grid[et_r == et_c].sum())
-    p_away_win_et_cond = float(et_grid[et_r < et_c].sum())
+    # If match is already in Extra Time (minute > 90 and total_minutes >= 120), score_matrix_11x11 already covers ET!
+    already_in_et = query_result.minute > 90.5 and query_result.phi_time > 0.0
+    if already_in_et:
+        home_et = 0.0
+        away_et = 0.0
+        pens_prob = tie_90
+    else:
+        gamma_h, gamma_a = red_card_multiplier(
+            home_reds=query_result.state.home_reds,
+            away_reds=query_result.state.away_reds,
+        )
+        et_lam_h = lambda_home_pre * et_factor * gamma_h * query_result.bayesian_multiplier_home
+        et_lam_a = lambda_away_pre * et_factor * gamma_a * query_result.bayesian_multiplier_away
+        et_grid = remaining_goals_distribution(
+            lambda_home_rem=et_lam_h,
+            lambda_away_rem=et_lam_a,
+            rho_effective=dc_rho * et_factor,
+            max_delta_goals=12,
+        )
+        et_r, et_c = np.indices(et_grid.shape)
+        p_home_win_et_cond = float(et_grid[et_r > et_c].sum())
+        p_draw_et_cond = float(et_grid[et_r == et_c].sum())
+        p_away_win_et_cond = float(et_grid[et_r < et_c].sum())
 
-    home_et = tie_90 * p_home_win_et_cond
-    away_et = tie_90 * p_away_win_et_cond
-    pens_prob = tie_90 * p_draw_et_cond
+        home_et = tie_90 * p_home_win_et_cond
+        away_et = tie_90 * p_away_win_et_cond
+        pens_prob = tie_90 * p_draw_et_cond
 
-    pen_home_skill = knockout_config.home_penalty_skill
+    shootout_detail = compute_markov_penalty_shootout(
+        roster=roster,
+        fallback_home_skill=knockout_config.home_penalty_skill,
+        shootout_takers_override=shootout_takers_override,
+    )
+    pen_home_skill = shootout_detail.home_shootout_win_prob
     home_pens = pens_prob * pen_home_skill
     away_pens = pens_prob * (1.0 - pen_home_skill)
 
@@ -89,7 +105,7 @@ def evaluate_knockout_qualification(
         first_leg_away_goals=fl_a,
         home_qualify_prob=total_home,
         away_qualify_prob=total_away,
-        extra_time_prob=round(tie_90, 6),
+        extra_time_prob=round(0.0 if already_in_et else tie_90, 6),
         penalties_prob=round(pens_prob, 6),
         home_qualify_90=round(home_90, 6),
         away_qualify_90=round(away_90, 6),
@@ -97,4 +113,5 @@ def evaluate_knockout_qualification(
         away_qualify_et=round(away_et, 6),
         home_qualify_pens=round(home_pens, 6),
         away_qualify_pens=round(away_pens, 6),
+        shootout_detail=shootout_detail,
     )

@@ -1,20 +1,71 @@
-"""Player Win-Probability Added (WPA) Leaderboard and Turning-Point Attribution."""
+"""Player Win-Probability Added (WPA) Leaderboard with Exact Counterfactual Shot WPA."""
 
 from __future__ import annotations
 
 from app.engine.momentum import format_minute_label
+from app.engine.trajectory import TrajectoryEngine
 from app.schemas.analytics_schema import PlayerWPAEntry, ShotEvent
 from app.schemas.match_schema import EventTimelineMarker, TeamSide
+
+
+def compute_shot_execution_wpa(
+    engine: TrajectoryEngine,
+    shot: ShotEvent,
+    added_time: int = 3,
+) -> tuple[float, float]:
+    """
+    Compute exact counterfactual shot WPA using `TrajectoryEngine`:
+
+    Let q = shot.xg in (0, 1) and Delta P_goal = P_team(goal) - P_team(no goal) at shot.minute
+    evaluated from the score state immediately BEFORE the shot.
+      - Execution WPA if Goal:  +(1 - q) * Delta P_goal
+      - Execution WPA if Miss:  -q * Delta P_goal
+    Satisfies exact zero-mean martingale identity: q*(1-q)*Delta P + (1-q)*(-q*Delta P) == 0.
+
+    Returns (execution_wpa, full_goal_swing_if_scored).
+    """
+    st_pre = engine.infer_state_at_minute(shot.minute, inclusive=False)
+    # Also exclude any goal at exact same timestamp belonging to this shot
+    q_no_goal = engine.query(
+        minute=shot.minute,
+        home_goals=st_pre.home_goals,
+        away_goals=st_pre.away_goals,
+        home_reds=st_pre.home_reds,
+        away_reds=st_pre.away_reds,
+        added_time=added_time,
+    )
+    q_if_goal = engine.query(
+        minute=shot.minute,
+        home_goals=st_pre.home_goals + (1 if shot.team == "home" else 0),
+        away_goals=st_pre.away_goals + (1 if shot.team == "away" else 0),
+        home_reds=st_pre.home_reds,
+        away_reds=st_pre.away_reds,
+        added_time=added_time,
+    )
+    if shot.team == "home":
+        delta_p_goal = max(0.0, q_if_goal.probabilities.home_win - q_no_goal.probabilities.home_win)
+    else:
+        delta_p_goal = max(0.0, q_if_goal.probabilities.away_win - q_no_goal.probabilities.away_win)
+
+    q = max(0.01, min(0.99, float(shot.xg)))
+    if shot.outcome == "goal":
+        exec_wpa = (1.0 - q) * delta_p_goal
+    else:
+        exec_wpa = -q * delta_p_goal
+
+    return round(exec_wpa, 6), round(delta_p_goal, 6)
 
 
 def compute_player_wpa_leaderboard(
     markers: list[EventTimelineMarker],
     shots: list[ShotEvent],
     regular_minutes: int = 90,
+    engine: TrajectoryEngine | None = None,
+    added_time: int = 3,
 ) -> tuple[list[PlayerWPAEntry], PlayerWPAEntry | None]:
     """
     Attribute exact Win-Probability Added (WPA) to each player from Goals, Red Cards,
-    and high-xG shot creation. Positive WPA benefits the player's own team.
+    and Counterfactual Shot WPA. Positive WPA benefits the player's own team.
     """
     agg: dict[tuple[str, TeamSide], dict[str, object]] = {}
 
@@ -57,20 +108,36 @@ def compute_player_wpa_leaderboard(
             rec["peak_vi"] = f"{lbl} {icon} ({team_swing * 100:+.1f}% WPA)"
             rec["peak_en"] = f"{lbl} {icon} ({team_swing * 100:+.1f}% WPA)"
 
-    # 2. Shot volume, xG, and small non-goal threat credit/miss penalty
+    # 2. Exact Counterfactual Shot WPA (updates shot.wpa_swing in place and penalizes missed high-leverage chances)
     for sh in shots:
         rec = ensure_player(sh.player, sh.team)
         rec["shots"] = int(rec["shots"]) + 1
         rec["xg"] = float(rec["xg"]) + sh.xg
-        if sh.outcome != "goal":
-            # Modest xG-based threat adjustment (saved shots add small momentum, missed huge chances slightly negative)
-            delta = 0.015 * sh.xg if sh.outcome == "saved" else (-0.012 * sh.xg if sh.xg > 0.3 else 0.005 * sh.xg)
-            rec["total_wpa"] = float(rec["total_wpa"]) + delta
-            if rec["peak_min"] is None:
-                lbl = format_minute_label(sh.minute, regular_minutes)
-                rec["peak_min"] = sh.minute
-                rec["peak_vi"] = f"{lbl} dứt điểm (xG {sh.xg:.2f})"
-                rec["peak_en"] = f"{lbl} shot (xG {sh.xg:.2f})"
+
+        if engine is not None:
+            exec_wpa, _goal_swing = compute_shot_execution_wpa(engine, sh, added_time=added_time)
+            sh.wpa_swing = round(exec_wpa, 5)
+            if sh.outcome != "goal":
+                # Goal total swing (creation + execution = delta_p_goal) is already counted via timeline marker;
+                # for missed/saved/blocked shots, attribute exact counterfactual execution WPA (-q * delta_p_goal).
+                rec["total_wpa"] = float(rec["total_wpa"]) + exec_wpa
+                if abs(exec_wpa) > float(rec["peak_abs"]):
+                    lbl = format_minute_label(sh.minute, regular_minutes)
+                    rec["peak_abs"] = abs(exec_wpa)
+                    rec["peak_min"] = sh.minute
+                    rec["peak_vi"] = f"{lbl} bỏ lỡ xG {sh.xg:.2f} ({exec_wpa * 100:+.1f}% WPA)"
+                    rec["peak_en"] = f"{lbl} miss xG {sh.xg:.2f} ({exec_wpa * 100:+.1f}% WPA)"
+        else:
+            # Fallback if called without an engine instance
+            if sh.outcome != "goal":
+                approx_swing = -0.32 * sh.xg
+                sh.wpa_swing = round(approx_swing, 5)
+                rec["total_wpa"] = float(rec["total_wpa"]) + approx_swing
+                if rec["peak_min"] is None:
+                    lbl = format_minute_label(sh.minute, regular_minutes)
+                    rec["peak_min"] = sh.minute
+                    rec["peak_vi"] = f"{lbl} dứt điểm (xG {sh.xg:.2f})"
+                    rec["peak_en"] = f"{lbl} shot (xG {sh.xg:.2f})"
 
     entries = [
         PlayerWPAEntry(
@@ -88,7 +155,6 @@ def compute_player_wpa_leaderboard(
         for r in agg.values()
     ]
 
-    # Sort by highest positive impact first (keeping biggest negative impact visible too)
     entries.sort(key=lambda e: (e.total_wpa, e.xg), reverse=True)
-    mvp = entries[0] if entries and entries[0].total_wpa > 0 else (entries[0] if entries else None)
-    return entries[:10], mvp
+    mvp = entries[0] if entries else None
+    return entries[:12], mvp

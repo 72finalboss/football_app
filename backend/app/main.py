@@ -1,4 +1,4 @@
-"""FastAPI application entrypoint for LiveProb Pro — Coach & Broadcast Football Analytics Suite."""
+"""FastAPI application entrypoint for LiveProb Tactical v3 — Calibrated Real Telemetry & Exact Scoreline Suite."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from app.services.live_feed_ingestor import live_match_manager
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    """Initialize Redis cache, async SQLAlchemy DB, and live match ticker on startup."""
+    """Initialize Redis cache, async SQLAlchemy DB, and live ticker + 20s ESPN poller on startup."""
     await cache_service.connect()
     await db_service.init()
     await live_match_manager.start()
@@ -36,12 +36,11 @@ def create_app() -> FastAPI:
     settings = get_settings()
     application = FastAPI(
         title=settings.app_name,
-        version="2.1.0",
+        version="3.0.0",
         description=(
-            "Quantitative Live Football Analytics for Coaches & Broadcasters: "
-            "Win-Probability Ribbon, Bayesian Live-Stats Engine, 11x11 Exact Score Matrix, "
-            "Coach's Tactical Decision Lab, Broadcast Caster Desk, 2-Leg Knockout/ET/Pens, "
-            "and Bilingual (VI/EN) Chained What-If Simulator API."
+            "StatsBomb-Calibrated Live Football Exact Scoreline & Tactical Analytics for Coaches & Broadcasters: "
+            "Exact Scoreline Probability Distribution, Real Player-for-Player Roster Swaps, Geometric Shot xG, "
+            "5-Taker Markov Shootouts, Universal ESPN/StatsBomb Importer, 20s Real-Time Poller, and Chained What-If."
         ),
         lifespan=lifespan,
     )
@@ -66,9 +65,12 @@ def create_app() -> FastAPI:
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
         return {
             "status": "ok",
-            "version": "2.1.0",
+            "version": "3.0.0",
             "engine_query_latency_ms": latency_ms,
             "sample_home_win": sample.probabilities.home_win,
+            "sample_most_likely_score": sample.scoreline_prediction.most_likely_score.score
+            if sample.scoreline_prediction
+            else "1-0",
             "cache": cache_service.health_status(),
             "database": db_service.health_status(),
             "active_matches": len(live_match_manager.list_summaries()),

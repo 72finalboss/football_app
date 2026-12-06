@@ -1,9 +1,11 @@
-"""Empirical-Bayes live-stats scoring-rate updater and Attack Momentum Wave builder."""
+"""StatsBomb-calibrated Empirical-Bayes live updater and Pure Event-Driven Attack Momentum Wave."""
 
 from __future__ import annotations
 
 import math
+from typing import Any
 
+from app.engine.calibration_loader import get_calibrated_params
 from app.engine.markov_red_card import phi_time
 from app.schemas.analytics_schema import (
     BayesianAdjustmentSummary,
@@ -12,7 +14,6 @@ from app.schemas.analytics_schema import (
 )
 from app.schemas.match_schema import LiveTacticalStats, MatchEvent
 
-_PRIOR_STRENGTH_KAPPA: float = 1.15
 _MIN_MULTIPLIER: float = 0.65
 _MAX_MULTIPLIER: float = 1.50
 
@@ -42,7 +43,7 @@ def compute_bayesian_lambda_multipliers(
     Compute Empirical-Bayes posterior multipliers (mult_H, mult_A, live_weight)
     updating pre-match (lambda_H_pre, lambda_A_pre) using in-play match telemetry.
 
-    Uses Gamma-Poisson conjugate shrinkage:
+    Uses Gamma-Poisson conjugate shrinkage with kappa calibrated on StatsBomb Open Data:
       w_live = (kappa * phi_elapsed) / (1 + kappa * phi_elapsed)
       lambda_post = (1 - w_live) * lambda_pre + w_live * lambda_observed_pace
     clamped safely to [0.65, 1.50] relative to the pre-match prior.
@@ -51,14 +52,15 @@ def compute_bayesian_lambda_multipliers(
         return 1.0, 1.0, 0.0
 
     assert live_stats is not None
+    cal = get_calibrated_params()
+    kappa = float(cal.get("bayesian_prior_kappa", 0.75))
+
     phi_rem = phi_time(minute, total_minutes=total_minutes, added_time=added_time)
     phi_elapsed = max(0.05, 1.0 - phi_rem)
 
-    # Blend observed live xG, shots-on-target, big chances, and dangerous attacks into an xG-equivalent signal
     obs_h_xg = live_stats.home_xg
     obs_a_xg = live_stats.away_xg
 
-    # Non-xG shot/pressure proxy (roughly 0.28 xG/SoT + 0.04 xG/off-target + 0.22 xG/big chance + 0.015/danger attack)
     proxy_h = (
         0.26 * live_stats.home_sot
         + 0.035 * max(0, live_stats.home_shots - live_stats.home_sot)
@@ -73,24 +75,20 @@ def compute_bayesian_lambda_multipliers(
     )
 
     if obs_h_xg > 0.0 or obs_a_xg > 0.0:
-        signal_h = 0.68 * obs_h_xg + 0.32 * proxy_h
-        signal_a = 0.68 * obs_a_xg + 0.32 * proxy_a
+        signal_h = 0.72 * obs_h_xg + 0.28 * proxy_h
+        signal_a = 0.72 * obs_a_xg + 0.28 * proxy_a
     else:
         signal_h = proxy_h
         signal_a = proxy_a
 
-    # Convert elapsed observed signal to full-match 90-minute pace
     pace_h = signal_h / phi_elapsed
     pace_a = signal_a / phi_elapsed
 
-    # Subtle possession dominance boost (small weight so counter-attacking sides aren't penalized harshly)
-    poss_edge = (live_stats.home_possession - 50.0) / 100.0  # in [-0.45, +0.45]
-    pace_h *= 1.0 + 0.14 * poss_edge
-    pace_a *= 1.0 - 0.14 * poss_edge
+    poss_edge = (live_stats.home_possession - 50.0) / 100.0
+    pace_h *= 1.0 + 0.12 * poss_edge
+    pace_a *= 1.0 - 0.12 * poss_edge
 
-    # Empirical-Bayes shrinkage weight grows smoothly as more match evidence accumulates
-    w_live = (_PRIOR_STRENGTH_KAPPA * phi_elapsed) / (1.0 + _PRIOR_STRENGTH_KAPPA * phi_elapsed)
-    # Damp early-match sample volatility before minute 15
+    w_live = (kappa * phi_elapsed) / (1.0 + kappa * phi_elapsed)
     if minute < 15.0:
         w_live *= minute / 15.0
 
@@ -170,40 +168,62 @@ def build_attack_momentum_wave(
     current_minute: float,
     shots: list[ShotEvent],
     events: list[MatchEvent],
-    live_stats: LiveTacticalStats,
+    live_stats: LiveTacticalStats | None = None,
     home_team_seed: str = "",
+    minute_telemetry: dict[str, dict[str, Any]] | None = None,
 ) -> list[MomentumBarPoint]:
     """
-    Build minute-by-minute Attack Momentum bars in [-100, +100] synchronized to 1'..current_minute.
-    Positive bars indicate Home territorial/shot pressure; negative bars indicate Away pressure.
+    Build minute-by-minute pure Event-Driven Attack Momentum bars in [-100, +100] across 1'..current_minute.
+
+    Zero synthetic sine/cosine fillers: momentum is strictly a causal exponentially decayed
+    impulse response of real shots (weighted by xG & outcome), real per-minute final-third entries,
+    corners, pass territorial tilt, and red-card man-advantage pressure. Quiet minutes with zero
+    recorded events decay smoothly toward 0.0.
     """
+    _ = (live_stats, home_team_seed)  # Preserved for call-site signature compatibility
     end_min = max(1, int(round(current_minute)))
-    seed_val = sum(ord(ch) for ch in home_team_seed) % 31
-    poss_bias = (live_stats.home_possession - 50.0) * 1.15
+    telem = minute_telemetry or {}
+
+    # Pre-compute instantaneous net impulse per integer minute
+    raw_impulse: dict[int, float] = {m: 0.0 for m in range(1, end_min + 1)}
+
+    for m in range(1, end_min + 1):
+        mt = telem.get(str(m))
+        if mt:
+            h_f3 = int(mt.get("h_f3", 0))
+            a_f3 = int(mt.get("a_f3", 0))
+            h_cor = int(mt.get("h_cor", 0))
+            a_cor = int(mt.get("a_cor", 0))
+            h_p = int(mt.get("h_passes", 0))
+            a_p = int(mt.get("a_passes", 0))
+            tot_p = h_p + a_p
+            pass_tilt = ((h_p - a_p) / tot_p) * 14.0 if tot_p >= 6 else 0.0
+            raw_impulse[m] += (h_f3 - a_f3) * 9.5 + (h_cor - a_cor) * 16.0 + pass_tilt
+
+    for sh in shots:
+        if sh.minute > current_minute + 0.5:
+            continue
+        sh_m = max(1, min(end_min, int(math.ceil(sh.minute))))
+        sign = 1.0 if sh.team == "home" else -1.0
+        outcome_boost = 1.30 if sh.outcome == "goal" else (1.10 if sh.outcome == "saved" else 1.0)
+        raw_impulse[sh_m] += sign * (24.0 + 96.0 * sh.xg) * outcome_boost
 
     bars: list[MomentumBarPoint] = []
+    carry = 0.0
+    decay_alpha = math.exp(-0.48)  # ~1.4-minute half-life causal exponential kernel
+
     for m in range(1, end_min + 1):
-        # Smooth organic possession & tactical wave
-        wave = poss_bias * 0.45 + 22.0 * math.sin((m + seed_val) * 0.24) + 12.0 * math.cos((m + seed_val * 2) * 0.51)
-
-        # Spike momentum around actual shots (Gaussian kernel across +/- 2 mins)
-        for sh in shots:
-            if sh.minute > current_minute + 0.5:
-                continue
-            dist = abs(sh.minute - m)
-            if dist <= 2.5:
-                sign = 1.0 if sh.team == "home" else -1.0
-                weight = math.exp(-0.7 * dist * dist)
-                impulse = (28.0 + 95.0 * sh.xg) * (1.25 if sh.outcome == "goal" else 1.0)
-                wave += sign * impulse * weight
-
-        # Red cards tilt ongoing momentum sharply toward the team with the man advantage
+        carry = carry * decay_alpha + raw_impulse[m]
+        red_shift = 0.0
         for ev in events:
             ev_t = ev.minute + ev.added_minute
             if ev.type == "red_card" and m >= ev_t:
-                wave += -24.0 if ev.team == "home" else 24.0
+                red_shift += -18.0 if ev.team == "home" else 18.0
 
-        clamped = max(-98.0, min(98.0, wave))
+        val = carry + red_shift
+        if abs(val) < 0.05:
+            val = 0.0
+        clamped = max(-98.0, min(98.0, val))
         bars.append(MomentumBarPoint(minute=m, pressure=round(clamped, 1)))
 
     return bars

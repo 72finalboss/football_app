@@ -12,8 +12,13 @@ from app.schemas.match_schema import MatchEvent, MatchStateSnapshot
 
 
 def test_phi_time_empirical_curve_landmarks() -> None:
+    from app.engine.calibration_loader import get_calibrated_params
+
+    shares = get_calibrated_params()["time_intensity_15min_shares"]
+    expected_2h_share = sum(shares[3:]) / sum(shares)
     assert phi_time(0.0, 90, 0) == pytest.approx(1.0, abs=1e-9)
-    assert phi_time(45.0, 90, 0) == pytest.approx(0.55, abs=1e-9)
+    assert phi_time(45.0, 90, 0) == pytest.approx(expected_2h_share, abs=1e-6)
+    assert 0.50 <= phi_time(45.0, 90, 0) <= 0.65
     assert phi_time(90.0, 90, 0) == pytest.approx(0.0, abs=1e-9)
 
     # Strictly monotonically decreasing across minutes 0..94

@@ -1,24 +1,28 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import * as echarts from "echarts";
 import {
   Activity,
   AlertTriangle,
+  ArrowRightLeft,
   ArrowUpRight,
   Compass,
+  FileSpreadsheet,
   Flame,
   Shield,
   Sparkles,
   Target,
   Users,
 } from "lucide-react";
+import { postMatchRoster, postSimulateSwap } from "@/lib/apiClient";
 import { formatPct, formatSignedDelta } from "@/lib/probabilityFormatters";
 import { useMatchStore } from "@/store/useMatchStore";
 import type {
   CoachDecisionLabResponse,
   MatchAnalyticsResponse,
   MatchSummary,
+  PlayerSwapRecommendation,
   TeamSide,
 } from "@/types/match";
 
@@ -28,6 +32,7 @@ interface CoachTacticalLabPanelProps {
   analytics: MatchAnalyticsResponse;
   focusSide: TeamSide;
   onChangeFocusSide: (side: TeamSide) => void;
+  onRefresh?: () => Promise<void>;
 }
 
 export function CoachTacticalLabPanel({
@@ -36,10 +41,32 @@ export function CoachTacticalLabPanel({
   analytics,
   focusSide,
   onChangeFocusSide,
+  onRefresh,
 }: CoachTacticalLabPanelProps) {
   const lang = useMatchStore((s) => s.lang);
+  const setCoachLab = useMatchStore((s) => s.setCoachLab);
   const chartRef = useRef<HTMLDivElement | null>(null);
   const chartInst = useRef<echarts.ECharts | null>(null);
+
+  const onPitch = coachLab.on_pitch_roster ?? [];
+  const bench = coachLab.bench_roster ?? [];
+  const outfieldOnPitch = onPitch.filter((p) => p.position !== "GK");
+  const outfieldBench = bench.filter((p) => p.position !== "GK");
+
+  const [selectedOutId, setSelectedOutId] = useState<string>("");
+  const [selectedInId, setSelectedInId] = useState<string>("");
+  const [customSwapResult, setCustomSwapResult] =
+    useState<PlayerSwapRecommendation | null>(null);
+  const [swapBusy, setSwapBusy] = useState(false);
+
+  const [rosterDrawerOpen, setRosterDrawerOpen] = useState(false);
+  const [rosterCsvText, setRosterCsvText] = useState("");
+
+  useEffect(() => {
+    setSelectedOutId(outfieldOnPitch[0]?.player_id ?? "");
+    setSelectedInId(outfieldBench[0]?.player_id ?? "");
+    setCustomSwapResult(null);
+  }, [focusSide, match.match_id, outfieldOnPitch.length, outfieldBench.length]);
 
   useEffect(() => {
     if (!chartRef.current || coachLab.pivot_curve.length === 0) return;
@@ -47,7 +74,9 @@ export function CoachTacticalLabPanel({
       chartInst.current = echarts.init(chartRef.current);
     }
     const xs = coachLab.pivot_curve.map((p) => `${p.minute}'`);
-    const isKo = coachLab.baseline_qualify_prob !== null && coachLab.baseline_qualify_prob !== undefined;
+    const isKo =
+      coachLab.baseline_qualify_prob !== null &&
+      coachLab.baseline_qualify_prob !== undefined;
     chartInst.current.setOption({
       backgroundColor: "transparent",
       animationDuration: 300,
@@ -127,12 +156,69 @@ export function CoachTacticalLabPanel({
     };
   }, []);
 
+  const handleSimulatePair = async (applyToMatch: boolean) => {
+    if (!selectedOutId || !selectedInId || swapBusy) return;
+    setSwapBusy(true);
+    try {
+      const res = await postSimulateSwap(match.match_id, {
+        side: focusSide,
+        player_out_id: selectedOutId,
+        player_in_id: selectedInId,
+        apply_to_match: applyToMatch,
+      });
+      if (res) {
+        setCustomSwapResult(res);
+      }
+      if (applyToMatch && onRefresh) {
+        await onRefresh();
+      }
+    } finally {
+      setSwapBusy(false);
+    }
+  };
+
+  const handleApplyRecommendedSwap = async (sw: PlayerSwapRecommendation) => {
+    if (swapBusy) return;
+    setSwapBusy(true);
+    try {
+      await postSimulateSwap(match.match_id, {
+        side: focusSide,
+        player_out_id: sw.starter_out.player_id,
+        player_in_id: sw.sub_in.player_id,
+        apply_to_match: true,
+      });
+      if (onRefresh) await onRefresh();
+    } finally {
+      setSwapBusy(false);
+    }
+  };
+
+  const handleSaveRosterCsv = async () => {
+    if (!rosterCsvText.trim() || swapBusy) return;
+    setSwapBusy(true);
+    try {
+      const updated = await postMatchRoster(match.match_id, {
+        csv_text: rosterCsvText.trim(),
+      });
+      if (updated) {
+        setCoachLab(updated);
+        setRosterDrawerOpen(false);
+      }
+      if (onRefresh) await onRefresh();
+    } finally {
+      setSwapBusy(false);
+    }
+  };
+
   const gt = analytics.goal_threat;
-  const isKo = coachLab.baseline_qualify_prob !== null && coachLab.baseline_qualify_prob !== undefined;
+  const isKo =
+    coachLab.baseline_qualify_prob !== null &&
+    coachLab.baseline_qualify_prob !== undefined;
+  const realSwaps = coachLab.player_swaps ?? [];
 
   return (
     <div id="coach-tactical-lab-panel" className="space-y-4">
-      {/* 1. Touchline Coach Selector & Optimal Posture Recommendation */}
+      {/* 1. Touchline Coach Selector & StatsBomb-Calibrated Posture Recommendation */}
       <section className="surface-card rounded-2xl p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -140,18 +226,17 @@ export function CoachTacticalLabPanel({
               <Compass className="w-4 h-4 text-emerald-400" />
               <span>
                 {lang === "vi"
-                  ? "Phòng Quyết Định Chiến Thuật HLV (Sideline Tactical Lab)"
-                  : "Coach's Sideline Decision Lab (Posture & Sub Optimizer)"}
+                  ? "Phòng Quyết Định Chiến Thuật HLV (StatsBomb Calibrated)"
+                  : "Coach's Sideline Decision Lab (StatsBomb Calibrated)"}
               </span>
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
               {lang === "vi"
-                ? "Định lượng đánh đổi giữa tấn công & rủi ro phản công để chọn thế trận và thay người tối ưu ngay lúc này."
-                : "Quantifies attack-vs-transition tradeoffs to recommend the highest-value tactical shape and bench sub right now."}
+                ? "Hiệu chỉnh từ 21,000+ phút chiến thuật StatsBomb & chỉ số xG/90 + thể lực cầu thủ thực tế trên sân."
+                : "Fitted on 21,000+ StatsBomb tactical minutes & real on-pitch player xG/90, xA/90 & fatigue decay."}
             </p>
           </div>
 
-          {/* Home vs Away Coach Bench Toggle */}
           <div className="inline-flex rounded-xl p-0.5 surface-subtle text-xs">
             <button
               type="button"
@@ -201,7 +286,7 @@ export function CoachTacticalLabPanel({
             )}
         </div>
 
-        {/* 4 Tactical Posture Cards */}
+        {/* 4 Calibrated Tactical Posture Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {coachLab.postures.map((p) => {
             const primaryProb = isKo && p.qualify_prob != null ? p.qualify_prob : p.win_prob;
@@ -285,69 +370,225 @@ export function CoachTacticalLabPanel({
         </div>
       </section>
 
-      {/* 2. Bench Substitution Impact Simulator */}
-      <section className="surface-card rounded-2xl p-4 sm:p-5 space-y-3.5">
+      {/* 2. Real Starter Out -> Bench Player In Roster Swap Simulator */}
+      <section className="surface-card rounded-2xl p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
-            <Users className="w-4 h-4 text-sky-400" />
-            <span>
+          <div>
+            <h3 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+              <Users className="w-4 h-4 text-sky-400" />
+              <span>
+                {lang === "vi"
+                  ? `Thay Người Cầu Thủ Thực Tế (xG/90 · xA/90 · Thể Lực) — ${coachLab.focus_team}`
+                  : `Real Starter → Bench Sub Swap Engine (Per-90 + Fatigue) — ${coachLab.focus_team}`}
+              </span>
+            </h3>
+            <p className="text-xs text-slate-400 mt-0.5">
               {lang === "vi"
-                ? `Mô Phỏng Tác Động Thay Người — ${coachLab.focus_team}`
-                : `Bench Substitution Impact Simulator — ${coachLab.focus_team}`}
-            </span>
-          </h3>
-          <span className="text-[11px] text-slate-400">
-            {lang === "vi" ? "Xếp hạng theo mức cải thiện xác suất" : "Ranked by probability lift"}
-          </span>
+                ? `Đang có ${onPitch.length} cầu thủ trên sân & ${bench.length} cầu thủ dự bị sẵn sàng vào sân.`
+                : `${onPitch.length} active players on pitch · ${bench.length} fresh bench substitutes available.`}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            id="toggle-coach-roster-csv-btn"
+            onClick={() => setRosterDrawerOpen((p) => !p)}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg surface-subtle text-xs text-sky-300 hover:text-sky-200 font-semibold"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5" />
+            <span>{lang === "vi" ? "Cập nhật CSV Đội hình" : "Edit Squad CSV"}</span>
+          </button>
         </div>
 
-        <div className="space-y-2">
-          {coachLab.substitutions.map((sub, idx) => {
-            const delta = isKo && sub.qualify_delta != null ? sub.qualify_delta : sub.win_delta;
-            return (
+        {rosterDrawerOpen && (
+          <div className="rounded-xl p-3 surface-subtle space-y-2 text-xs">
+            <div className="text-slate-300 font-semibold">
+              {lang === "vi"
+                ? "Dán CSV đội hình (team,name,position,is_starter,xg_per90,xa_per90,defensive_impact_per90,penalty_conversion):"
+                : "Paste squad CSV (team,name,position,is_starter,xg_per90,xa_per90,defensive_impact_per90,penalty_conversion):"}
+            </div>
+            <textarea
+              rows={4}
+              value={rosterCsvText}
+              onChange={(e) => setRosterCsvText(e.target.value)}
+              placeholder="home,Lamine Yamal,FW,true,0.34,0.39,-0.01,0.82"
+              className="w-full rounded-lg p-2 bg-slate-950 border border-slate-800 text-slate-200 font-mono text-[11px]"
+            />
+            <button
+              type="button"
+              disabled={swapBusy || !rosterCsvText.trim()}
+              onClick={() => void handleSaveRosterCsv()}
+              className="px-3.5 py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-bold hover:bg-emerald-400"
+            >
+              {lang === "vi" ? "Áp dụng Đội hình Mới" : "Apply Squad Roster"}
+            </button>
+          </div>
+        )}
+
+        {/* Interactive Custom Pair Picker: Starter Out x Bench Sub In */}
+        {outfieldOnPitch.length > 0 && outfieldBench.length > 0 && (
+          <div
+            id="custom-player-swap-simulator"
+            className="rounded-xl p-3.5 bg-slate-950/75 border border-slate-800 space-y-3 text-xs"
+          >
+            <div className="font-bold text-sky-300 flex items-center gap-1.5">
+              <ArrowRightLeft className="w-3.5 h-3.5" />
+              <span>
+                {lang === "vi"
+                  ? "Mô phỏng cặp thay người tùy chọn (Rút cầu thủ trên sân → Tung cầu thủ dự bị)"
+                  : "Interactive Pair Simulator (Select On-Pitch Starter Out → Bench Sub In)"}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+              <label className="sm:col-span-4 space-y-1">
+                <span className="text-[11px] text-rose-300 font-semibold">
+                  {lang === "vi" ? "Rút ra (Trên sân)" : "Starter Out (On Pitch)"}
+                </span>
+                <select
+                  id="swap-starter-out-select"
+                  value={selectedOutId}
+                  onChange={(e) => setSelectedOutId(e.target.value)}
+                  className="w-full rounded-lg px-2.5 py-2 bg-slate-900 border border-slate-700 text-white"
+                >
+                  {outfieldOnPitch.map((p) => (
+                    <option key={p.player_id} value={p.player_id}>
+                      {p.name} ({p.position} · {Math.round(p.minutes_played)}&apos;)
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="sm:col-span-4 space-y-1">
+                <span className="text-[11px] text-emerald-300 font-semibold">
+                  {lang === "vi" ? "Tung vào (Dự bị)" : "Bench Sub In (Fresh)"}
+                </span>
+                <select
+                  id="swap-bench-in-select"
+                  value={selectedInId}
+                  onChange={(e) => setSelectedInId(e.target.value)}
+                  className="w-full rounded-lg px-2.5 py-2 bg-slate-900 border border-slate-700 text-white"
+                >
+                  {outfieldBench.map((p) => (
+                    <option key={p.player_id} value={p.player_id}>
+                      {p.name} ({p.position} · {p.xg_per90.toFixed(2)} xG/90)
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <div className="sm:col-span-4 flex gap-1.5">
+                <button
+                  type="button"
+                  id="simulate-custom-swap-btn"
+                  disabled={swapBusy}
+                  onClick={() => void handleSimulatePair(false)}
+                  className="flex-1 py-2 px-2.5 rounded-lg bg-sky-500/20 border border-sky-500/40 text-sky-200 hover:bg-sky-500/30 font-bold transition"
+                >
+                  {lang === "vi" ? "Tính Δ%" : "Simulate"}
+                </button>
+                <button
+                  type="button"
+                  id="commit-custom-swap-btn"
+                  disabled={swapBusy}
+                  onClick={() => void handleSimulatePair(true)}
+                  className="flex-1 py-2 px-2.5 rounded-lg bg-emerald-500 text-slate-950 hover:bg-emerald-400 font-bold transition"
+                >
+                  {lang === "vi" ? "Thay luôn" : "Apply Sub"}
+                </button>
+              </div>
+            </div>
+
+            {customSwapResult && (
               <div
-                key={sub.sub_key}
-                className="rounded-xl px-3.5 py-2.5 surface-subtle flex flex-wrap items-center justify-between gap-2 text-xs"
+                id="custom-swap-preview-box"
+                className="rounded-lg p-2.5 bg-sky-500/10 border border-sky-500/30 flex flex-wrap items-center justify-between gap-2"
               >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-[11px] text-slate-500">#{idx + 1}</span>
+                <div className="text-[11px] text-slate-200">
+                  {lang === "vi" ? customSwapResult.rationale_vi : customSwapResult.rationale_en}
+                </div>
+                <div className="font-mono font-extrabold text-emerald-300 text-xs">
+                  {isKo && customSwapResult.qualify_delta != null
+                    ? `Qual ${formatSignedDelta(customSwapResult.qualify_delta)}`
+                    : `Win ${formatSignedDelta(customSwapResult.win_delta)}`}{" "}
+                  · ΔFT {customSwapResult.projected_goals_delta >= 0 ? "+" : ""}
+                  {customSwapResult.projected_goals_delta.toFixed(2)}G
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Top 5 Ranked Real Player-for-Player Swaps */}
+        <div className="space-y-2">
+          {realSwaps.length > 0
+            ? realSwaps.map((sw, idx) => {
+                const delta = isKo && sw.qualify_delta != null ? sw.qualify_delta : sw.win_delta;
+                return (
+                  <div
+                    key={sw.swap_id}
+                    className="rounded-xl px-3.5 py-3 surface-subtle flex flex-wrap items-center justify-between gap-2.5 text-xs"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-[11px] text-slate-500">#{idx + 1}</span>
+                        <span className="font-bold text-emerald-300">{sw.sub_in.name}</span>
+                        <span className="text-slate-500 text-[11px]">
+                          {lang === "vi" ? "thay" : "for"}
+                        </span>
+                        <span className="font-semibold text-rose-300">{sw.starter_out.name}</span>
+                        <span className="px-1.5 py-0.5 rounded bg-slate-800/90 font-mono text-[10px] text-slate-300">
+                          {sw.starter_out.position}→{sw.sub_in.position} · ATT{" "}
+                          {sw.attack_delta_pct >= 0 ? "+" : ""}
+                          {sw.attack_delta_pct.toFixed(0)}% · OPP{" "}
+                          {sw.defense_delta_pct >= 0 ? "+" : ""}
+                          {sw.defense_delta_pct.toFixed(0)}%
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-400 mt-1">
+                        {lang === "vi" ? sw.rationale_vi : sw.rationale_en}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2 font-mono tabular-nums shrink-0">
+                      <span
+                        className={`px-2 py-1 rounded-lg font-bold ${
+                          delta >= 0.002
+                            ? "bg-emerald-500/15 text-emerald-300"
+                            : delta <= -0.002
+                            ? "bg-rose-500/15 text-rose-300"
+                            : "bg-slate-800 text-slate-300"
+                        }`}
+                      >
+                        {formatSignedDelta(delta)}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={swapBusy}
+                        onClick={() => void handleApplyRecommendedSwap(sw)}
+                        className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-emerald-500 hover:text-slate-950 font-sans font-bold text-[11px] text-slate-200 transition"
+                      >
+                        {lang === "vi" ? "Thay" : "Sub"}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            : coachLab.substitutions.map((sub, idx) => (
+                <div
+                  key={sub.sub_key}
+                  className="rounded-xl px-3.5 py-2.5 surface-subtle flex items-center justify-between gap-2 text-xs"
+                >
+                  <div>
+                    <span className="font-mono text-slate-500 mr-2">#{idx + 1}</span>
                     <span className="font-bold text-white">
                       {lang === "vi" ? sub.label_vi : sub.label_en}
                     </span>
-                    <span className="px-1.5 py-0.5 rounded bg-slate-800/90 font-mono text-[10px] text-slate-300">
-                      {sub.role_tag}
-                    </span>
                   </div>
-                  <p className="text-[11px] text-slate-400 mt-0.5">
-                    {lang === "vi" ? sub.summary_vi : sub.summary_en}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2 font-mono tabular-nums shrink-0">
-                  <span
-                    className={`px-2 py-1 rounded-lg font-bold ${
-                      delta >= 0.002
-                        ? "bg-emerald-500/15 text-emerald-300"
-                        : delta <= -0.002
-                        ? "bg-rose-500/15 text-rose-300"
-                        : "bg-slate-800 text-slate-300"
-                    }`}
-                  >
-                    {formatSignedDelta(delta)}
-                  </span>
-                  <span
-                    className={`px-2 py-1 rounded-lg text-[11px] ${
-                      sub.concede_10m_delta <= -0.005
-                        ? "bg-sky-500/15 text-sky-300"
-                        : "bg-slate-900 text-slate-400"
-                    }`}
-                  >
-                    10&apos; {formatSignedDelta(sub.concede_10m_delta)}
+                  <span className="font-mono font-bold text-emerald-300">
+                    {formatSignedDelta(sub.win_delta)}
                   </span>
                 </div>
-              </div>
-            );
-          })}
+              ))}
         </div>
       </section>
 
@@ -373,18 +614,15 @@ export function CoachTacticalLabPanel({
 
       {/* 4. Immediate Conceding Risk (5'/10'/15') & Pitch Zone xG Breakdown */}
       <section className="surface-card rounded-2xl p-4 sm:p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
-            <Target className="w-4 h-4 text-amber-400" />
-            <span>
-              {lang === "vi"
-                ? "Chẩn Đoán Vùng Nguy Hiểm & Hiệu Suất Dứt Điểm (Pitch Zones & Finishing)"
-                : "Pitch Zone Threat & Finishing Efficiency Diagnostics"}
-            </span>
-          </h3>
-        </div>
+        <h3 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
+          <Target className="w-4 h-4 text-amber-400" />
+          <span>
+            {lang === "vi"
+              ? "Chẩn Đoán Vùng Nguy Hiểm & Hiệu Suất Dứt Điểm (Pitch Zones & Finishing)"
+              : "Pitch Zone Threat & Finishing Efficiency Diagnostics"}
+          </span>
+        </h3>
 
-        {/* Immediate 5'/10'/15' Goal & Conceding Risk */}
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
           <div className="rounded-xl p-2.5 surface-subtle">
             <div className="text-[11px] text-slate-400 flex items-center gap-1">
@@ -414,7 +652,9 @@ export function CoachTacticalLabPanel({
           <div className="rounded-xl p-2.5 surface-subtle border border-emerald-500/20">
             <div className="text-[11px] text-emerald-300 flex items-center gap-1">
               <AlertTriangle className="w-3 h-3" />
-              <span>{match.home_short} {lang === "vi" ? "thủng 10'" : "Concede 10'"}</span>
+              <span>
+                {match.home_short} {lang === "vi" ? "thủng 10'" : "Concede 10'"}
+              </span>
             </div>
             <div className="font-mono font-extrabold text-base text-emerald-200 mt-0.5">
               {formatPct(gt.home_concede_10m)}
@@ -423,7 +663,9 @@ export function CoachTacticalLabPanel({
           <div className="rounded-xl p-2.5 surface-subtle border border-orange-500/20">
             <div className="text-[11px] text-orange-300 flex items-center gap-1">
               <Shield className="w-3 h-3" />
-              <span>{match.away_short} {lang === "vi" ? "thủng 10'" : "Concede 10'"}</span>
+              <span>
+                {match.away_short} {lang === "vi" ? "thủng 10'" : "Concede 10'"}
+              </span>
             </div>
             <div className="font-mono font-extrabold text-base text-orange-200 mt-0.5">
               {formatPct(gt.away_concede_10m)}
@@ -431,7 +673,7 @@ export function CoachTacticalLabPanel({
           </div>
         </div>
 
-        {/* Finishing Efficiency (Goals - xG) Cards */}
+        {/* Finishing Efficiency Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           {[analytics.home_finishing, analytics.away_finishing].map((diag) => {
             const isHome = diag.team === "home";
@@ -461,11 +703,15 @@ export function CoachTacticalLabPanel({
                   </span>
                 </div>
                 <div className="flex items-center gap-3 font-mono text-[11px] text-slate-300 tabular-nums">
-                  <span>{diag.goals}G / {diag.xg.toFixed(2)} xG</span>
+                  <span>
+                    {diag.goals}G / {diag.xg.toFixed(2)} xG
+                  </span>
                   <span>·</span>
                   <span>{diag.xg_per_shot.toFixed(2)} xG/shot</span>
                   <span>·</span>
-                  <span>{diag.big_chances} {lang === "vi" ? "cơ hội lớn" : "big chances"}</span>
+                  <span>
+                    {diag.big_chances} {lang === "vi" ? "cơ hội lớn" : "big chances"}
+                  </span>
                 </div>
                 <div className="text-[11px] text-slate-400">
                   {lang === "vi" ? diag.verdict_vi : diag.verdict_en}

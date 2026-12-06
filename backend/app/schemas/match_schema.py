@@ -1,4 +1,4 @@
-"""Pydantic v2 schemas for matches, events, 11x11 score matrices, ribbons, tactical stats, and knockout config."""
+"""Pydantic v2 schemas for matches, exact scoreline predictions, season priors, rosters, and importers."""
 
 from typing import Literal
 
@@ -9,13 +9,14 @@ EventType = Literal["goal", "red_card"]
 TeamSide = Literal["home", "away"]
 MatchStatus = Literal["pre_match", "live", "paused", "ft"]
 ShotOutcome = Literal["goal", "saved", "blocked", "off_target"]
+PlayerPosition = Literal["GK", "DF", "MF", "FW"]
 
 
 class MatchEvent(BaseModel):
     """Single timeline event (Goal or Red Card) during a match."""
 
     id: str
-    minute: float = Field(..., ge=0.0, le=130.0)
+    minute: float = Field(..., ge=0.0, le=135.0)
     added_minute: int = Field(default=0, ge=0, le=30)
     type: EventType
     team: TeamSide
@@ -38,18 +39,18 @@ class LiveTacticalStats(BaseModel):
 
     home_xg: float = Field(default=0.0, ge=0.0, le=15.0)
     away_xg: float = Field(default=0.0, ge=0.0, le=15.0)
-    home_shots: int = Field(default=0, ge=0, le=60)
-    away_shots: int = Field(default=0, ge=0, le=60)
-    home_sot: int = Field(default=0, ge=0, le=40)
-    away_sot: int = Field(default=0, ge=0, le=40)
-    home_big_chances: int = Field(default=0, ge=0, le=20)
-    away_big_chances: int = Field(default=0, ge=0, le=20)
+    home_shots: int = Field(default=0, ge=0, le=80)
+    away_shots: int = Field(default=0, ge=0, le=80)
+    home_sot: int = Field(default=0, ge=0, le=50)
+    away_sot: int = Field(default=0, ge=0, le=50)
+    home_big_chances: int = Field(default=0, ge=0, le=25)
+    away_big_chances: int = Field(default=0, ge=0, le=25)
     home_possession: float = Field(default=50.0, ge=5.0, le=95.0)
     away_possession: float = Field(default=50.0, ge=5.0, le=95.0)
-    home_dangerous_attacks: int = Field(default=0, ge=0, le=250)
-    away_dangerous_attacks: int = Field(default=0, ge=0, le=250)
-    home_corners: int = Field(default=0, ge=0, le=30)
-    away_corners: int = Field(default=0, ge=0, le=30)
+    home_dangerous_attacks: int = Field(default=0, ge=0, le=400)
+    away_dangerous_attacks: int = Field(default=0, ge=0, le=400)
+    home_corners: int = Field(default=0, ge=0, le=40)
+    away_corners: int = Field(default=0, ge=0, le=40)
 
 
 class KnockoutConfig(BaseModel):
@@ -59,7 +60,7 @@ class KnockoutConfig(BaseModel):
     is_two_leg: bool = False
     first_leg_home_goals: int = Field(default=0, ge=0, le=15)
     first_leg_away_goals: int = Field(default=0, ge=0, le=15)
-    home_penalty_skill: float = Field(default=0.515, ge=0.25, le=0.75)
+    home_penalty_skill: float = Field(default=0.515, ge=0.20, le=0.80)
 
 
 class MatchRadarSummary(BaseModel):
@@ -73,7 +74,7 @@ class MatchRadarSummary(BaseModel):
 
 
 class RemainingXG(BaseModel):
-    """Expected remaining goals Lambda_H(t), Lambda_A(t) from minute t to full time."""
+    """Expected goals pair (Home, Away) for remaining or projected full-time totals."""
 
     home: float = Field(..., ge=0.0)
     away: float = Field(..., ge=0.0)
@@ -96,6 +97,17 @@ class ExactScoreProbability(BaseModel):
     probability: float = Field(..., ge=0.0, le=1.0)
 
 
+class ScorelinePredictionSummary(BaseModel):
+    """Explicit Exact Scoreline Prediction summary derived from bivariate Dixon-Coles distribution."""
+
+    most_likely_score: ExactScoreProbability
+    top_5_scores: list[ExactScoreProbability]
+    projected_final_goals: RemainingXG
+    projected_final_xg: RemainingXG
+    score_grid_6x6: list[list[float]]  # 6x6 folded grid over 0, 1, 2, 3, 4, 5+ summing to 1.0
+    grid_labels: list[str] = Field(default_factory=lambda: ["0", "1", "2", "3", "4", "5+"])
+
+
 class TrajectoryQueryResult(BaseModel):
     """Canonical output of TrajectoryEngine.query(minute, ...)."""
 
@@ -109,6 +121,7 @@ class TrajectoryQueryResult(BaseModel):
     probabilities: MatchProbabilities
     score_matrix_11x11: list[list[float]]
     top_exact_scores: list[ExactScoreProbability]
+    scoreline_prediction: ScorelinePredictionSummary | None = None
 
 
 class RibbonPoint(BaseModel):
@@ -140,6 +153,36 @@ class EventTimelineMarker(BaseModel):
     summary_en: str
 
 
+class PlayerProfile(BaseModel):
+    """Real squad player profile with empirical per-90 rates, active pitch state, and shootout skill."""
+
+    player_id: str
+    name: str
+    team: TeamSide
+    jersey: int | None = None
+    position: PlayerPosition = "MF"
+    is_starter: bool = True
+    is_on_pitch: bool = True
+    minutes_played: float = Field(default=0.0, ge=0.0, le=140.0)
+    fatigue_factor: float = Field(default=1.0, ge=0.5, le=1.1)
+    xg_per90: float = Field(default=0.14, ge=0.0, le=3.5)
+    xa_per90: float = Field(default=0.10, ge=0.0, le=3.5)
+    defensive_impact_per90: float = Field(default=0.05, ge=-0.5, le=0.6)
+    penalty_conversion: float = Field(default=0.78, ge=0.25, le=0.98)
+    gk_penalty_save_pct: float = Field(default=0.18, ge=0.0, le=0.60)
+    source: str = "statsbomb"
+
+
+class TeamSeasonStatsInput(BaseModel):
+    """Empirical team season record (Matches Played, GF, GA or xG/90, xGA/90) for prior calibration."""
+
+    matches_played: int = Field(default=10, ge=1, le=70)
+    goals_for: float | None = Field(default=None, ge=0.0, le=250.0)
+    goals_against: float | None = Field(default=None, ge=0.0, le=250.0)
+    xg_for_per90: float | None = Field(default=None, gt=0.05, le=5.0)
+    xga_per90: float | None = Field(default=None, gt=0.05, le=5.0)
+
+
 class MatchSummary(BaseModel):
     """Match card summary displayed in the Lobby and Match Header."""
 
@@ -155,13 +198,17 @@ class MatchSummary(BaseModel):
     away_color: str = "#F97316"
     lambda_home_pre: float = Field(..., gt=0.05, le=6.0)
     lambda_away_pre: float = Field(..., gt=0.05, le=6.0)
-    current_minute: float = Field(default=0.0, ge=0.0, le=130.0)
+    current_minute: float = Field(default=0.0, ge=0.0, le=135.0)
     total_minutes: int = 90
     added_time: int = 3
     status: MatchStatus = "live"
     playback_speed: float = 1.0
     state: MatchStateSnapshot
     probabilities: MatchProbabilities
+    most_likely_score: ExactScoreProbability | None = None
+    projected_final_goals: RemainingXG | None = None
+    telemetry_source: str = "statsbomb"
+    auto_polling_seconds: int | None = None
     headline_vi: str = ""
     headline_en: str = ""
     live_stats: LiveTacticalStats = Field(default_factory=LiveTacticalStats)
@@ -180,7 +227,7 @@ class MatchFullStateResponse(BaseModel):
 
 
 class CustomMatchCreateRequest(BaseModel):
-    """Payload to create a custom real-world match from pre-match xG or Attack/Defense team ratings."""
+    """Payload to create a custom real-world match from Season Stats, Attack/Defense ratings, or direct xG."""
 
     home_team: str = Field(..., min_length=2, max_length=60)
     away_team: str = Field(..., min_length=2, max_length=60)
@@ -192,6 +239,9 @@ class CustomMatchCreateRequest(BaseModel):
     home_defense: int | None = Field(default=None, ge=1, le=100)
     away_attack: int | None = Field(default=None, ge=1, le=100)
     away_defense: int | None = Field(default=None, ge=1, le=100)
+    home_season_stats: TeamSeasonStatsInput | None = None
+    away_season_stats: TeamSeasonStatsInput | None = None
+    league_avg_goals: float = Field(default=1.36, ge=0.7, le=2.5)
     initial_minute: float = Field(default=0.0, ge=0.0, le=120.0)
     home_goals: int = Field(default=0, ge=0, le=15)
     away_goals: int = Field(default=0, ge=0, le=15)
@@ -200,12 +250,14 @@ class CustomMatchCreateRequest(BaseModel):
     added_time: int = Field(default=4, ge=0, le=20)
     auto_tick: bool = False
     knockout: KnockoutConfig | None = None
+    roster: list[PlayerProfile] | None = None
+    roster_csv: str | None = None
 
 
 class MatchEventCreateRequest(BaseModel):
     """Payload to inject a live Goal or Red Card into a match."""
 
-    minute: float | None = Field(default=None, ge=0.0, le=125.0)
+    minute: float | None = Field(default=None, ge=0.0, le=128.0)
     type: EventType
     team: TeamSide
     player: str = ""
@@ -215,25 +267,68 @@ class MatchControlRequest(BaseModel):
     """Playback and clock control request for replay and custom matches."""
 
     action: Literal["play", "pause", "reset", "seek", "speed"]
-    minute: float | None = Field(default=None, ge=0.0, le=125.0)
+    minute: float | None = Field(default=None, ge=0.0, le=128.0)
     speed: float | None = Field(default=None, ge=0.25, le=30.0)
 
 
 class TeamStrengthConvertRequest(BaseModel):
-    """Pure football Attack & Defense ratings (1–100) converted into pre-match expected goals."""
+    """Convert Attack/Defense ratings (1–100) OR Empirical Season Stats (MP, GF, GA / xG90) into pre-match xG."""
 
     home_attack: int = Field(default=80, ge=1, le=100)
     home_defense: int = Field(default=78, ge=1, le=100)
     away_attack: int = Field(default=76, ge=1, le=100)
     away_defense: int = Field(default=75, ge=1, le=100)
-    home_advantage: float = Field(default=1.12, ge=1.0, le=1.35)
+    home_advantage: float = Field(default=1.10, ge=1.0, le=1.35)
+    home_season_stats: TeamSeasonStatsInput | None = None
+    away_season_stats: TeamSeasonStatsInput | None = None
+    league_avg_goals: float = Field(default=1.36, ge=0.7, le=2.5)
 
 
 class TeamStrengthConvertResponse(BaseModel):
-    """Pre-match expected goals (lambda_H, lambda_A) and kickoff match outlook from team ratings."""
+    """Pre-match expected goals (lambda_H, lambda_A), kickoff 1X2 & exact scoreline preview."""
 
     lambda_home_pre: float
     lambda_away_pre: float
     kickoff_probabilities: MatchProbabilities
+    most_likely_score: ExactScoreProbability | None = None
+    top_scores: list[ExactScoreProbability] = Field(default_factory=list)
     rating_summary_vi: str
     rating_summary_en: str
+
+
+class ExternalSyncRequest(BaseModel):
+    """Optional multi-competition & date filter when syncing real fixtures from ESPN."""
+
+    leagues: list[str] | None = None
+    date: str | None = Field(default=None, description="Optional YYYYMMDD matchday date")
+
+
+class ESPNImportRequest(BaseModel):
+    """Direct universal ESPN match import via numeric Event ID or full ESPN Match URL."""
+
+    event_id_or_url: str = Field(..., min_length=3, max_length=350)
+
+
+class StatsBombCatalogEntry(BaseModel):
+    """Entry in the browsable StatsBomb Open Data match catalog."""
+
+    statsbomb_match_id: int
+    competition_id: int
+    season_id: int
+    competition_name: str
+    match_date: str
+    stage: str = ""
+    home_team: str
+    away_team: str
+    home_score: int
+    away_score: int
+    is_bundled: bool = False
+
+
+class StatsBombImportRequest(BaseModel):
+    """Import any real StatsBomb Open Data match into the live workspace."""
+
+    statsbomb_match_id: int
+    competition_id: int = 55
+    season_id: int = 282
+    initial_minute: float | None = Field(default=None, ge=0.0, le=120.0)

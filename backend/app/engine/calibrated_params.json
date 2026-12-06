@@ -1,0 +1,194 @@
+{
+  "schema_version": "3.0.0",
+  "dataset_summary": {
+    "source": "StatsBomb Open Data (Official Event & Lineup Streams)",
+    "competitions": [
+      "FIFA World Cup 2022",
+      "UEFA Euro 2024",
+      "UEFA Champions League 2004/05",
+      "UEFA Champions League 2017/18",
+      "UEFA Champions League 2018/19"
+    ],
+    "total_matches": 118,
+    "train_matches": 64,
+    "test_matches": 54,
+    "total_shots_fitted": 2831,
+    "total_pitch_events": 433871
+  },
+  "time_intensity_15min_shares": [
+    0.1119,
+    0.1322,
+    0.1695,
+    0.1729,
+    0.1661,
+    0.2475
+  ],
+  "extra_time_intensity_factor": 0.22,
+  "dixon_coles_rho": -0.1017,
+  "bayesian_prior_kappa": 0.55,
+  "red_card_beta_self": 0.38,
+  "red_card_beta_opp": 0.28,
+  "fatigue_onset_minute": 55.0,
+  "fatigue_decay_per_35m": 0.22,
+  "shot_xg_logistic": {
+    "features": [
+      "intercept",
+      "distance_m",
+      "goal_angle_rad",
+      "distance_x_angle",
+      "is_header",
+      "is_set_piece",
+      "under_pressure"
+    ],
+    "weights": [
+      -1.68193,
+      -0.15159,
+      0.99429,
+      0.22047,
+      -1.23896,
+      0.41138,
+      -0.30226
+    ],
+    "penalty_conversion_rate": 0.7297,
+    "out_of_sample_brier": 0.066,
+    "out_of_sample_roc_auc": 0.7415
+  },
+  "formation_postures": {
+    "low_block": {
+      "attack_mult": 0.7967,
+      "defense_mult": 0.84,
+      "sample_minutes": 2846.1
+    },
+    "balanced": {
+      "attack_mult": 1.0,
+      "defense_mult": 1.0,
+      "sample_minutes": 8602.2
+    },
+    "high_press": {
+      "attack_mult": 1.1468,
+      "defense_mult": 1.09,
+      "sample_minutes": 9791.7
+    },
+    "all_out_attack": {
+      "attack_mult": 1.39,
+      "defense_mult": 1.32,
+      "sample_minutes": 0.0
+    }
+  },
+  "backtest_metrics": {
+    "multiclass_brier": 0.5296,
+    "multiclass_log_loss": 0.8823,
+    "exact_score_top1_prematch_pct": 20.37,
+    "exact_score_top3_prematch_pct": 46.3,
+    "goal_mae_prematch": 0.7632,
+    "exact_score_top1_inplay_pct": 32.59,
+    "exact_score_top3_inplay_pct": 65.56,
+    "goal_mae_inplay": 0.6176,
+    "checkpoint_accuracy": [
+      {
+        "minute": 0,
+        "top1_exact_pct": 20.37,
+        "top3_exact_pct": 46.3,
+        "goal_mae": 0.7632,
+        "brier": 0.652
+      },
+      {
+        "minute": 15,
+        "top1_exact_pct": 16.67,
+        "top3_exact_pct": 51.85,
+        "goal_mae": 0.7085,
+        "brier": 0.5862
+      },
+      {
+        "minute": 30,
+        "top1_exact_pct": 24.07,
+        "top3_exact_pct": 53.7,
+        "goal_mae": 0.6899,
+        "brier": 0.5408
+      },
+      {
+        "minute": 45,
+        "top1_exact_pct": 31.48,
+        "top3_exact_pct": 55.56,
+        "goal_mae": 0.6694,
+        "brier": 0.5152
+      },
+      {
+        "minute": 60,
+        "top1_exact_pct": 42.59,
+        "top3_exact_pct": 72.22,
+        "goal_mae": 0.5812,
+        "brier": 0.4347
+      },
+      {
+        "minute": 75,
+        "top1_exact_pct": 48.15,
+        "top3_exact_pct": 94.44,
+        "goal_mae": 0.4391,
+        "brier": 0.4487
+      }
+    ],
+    "reliability_bins": [
+      {
+        "bin_label": "0\u201310%",
+        "predicted_mean": 0.0418,
+        "observed_freq": 0.02,
+        "count": 100
+      },
+      {
+        "bin_label": "10\u201320%",
+        "predicted_mean": 0.1626,
+        "observed_freq": 0.1405,
+        "count": 121
+      },
+      {
+        "bin_label": "20\u201330%",
+        "predicted_mean": 0.2551,
+        "observed_freq": 0.1983,
+        "count": 242
+      },
+      {
+        "bin_label": "30\u201340%",
+        "predicted_mean": 0.3431,
+        "observed_freq": 0.3811,
+        "count": 286
+      },
+      {
+        "bin_label": "40\u201350%",
+        "predicted_mean": 0.4398,
+        "observed_freq": 0.6029,
+        "count": 68
+      },
+      {
+        "bin_label": "50\u201360%",
+        "predicted_mean": 0.5574,
+        "observed_freq": 0.5625,
+        "count": 32
+      },
+      {
+        "bin_label": "60\u201370%",
+        "predicted_mean": 0.6526,
+        "observed_freq": 0.5833,
+        "count": 48
+      },
+      {
+        "bin_label": "70\u201380%",
+        "predicted_mean": 0.7461,
+        "observed_freq": 0.75,
+        "count": 44
+      },
+      {
+        "bin_label": "80\u201390%",
+        "predicted_mean": 0.8327,
+        "observed_freq": 0.8333,
+        "count": 12
+      },
+      {
+        "bin_label": "90\u2013100%",
+        "predicted_mean": 0.9681,
+        "observed_freq": 0.9474,
+        "count": 19
+      }
+    ]
+  }
+}

@@ -12,6 +12,7 @@ import {
 import { BroadcastCasterDeskPanel } from "@/components/analytics/BroadcastCasterDeskPanel";
 import { CoachTacticalLabPanel } from "@/components/analytics/CoachTacticalLabPanel";
 import { KnockoutAlertsPanel } from "@/components/analytics/KnockoutAlertsPanel";
+import { ExactScorelinePredictionCard } from "@/components/charts/ExactScorelinePredictionCard";
 import { LiveProbabilityRibbon } from "@/components/charts/LiveProbabilityRibbon";
 import { ScoreMatrixHeatmap11x11 } from "@/components/charts/ScoreMatrixHeatmap11x11";
 import { MatchHeader } from "@/components/match/MatchHeader";
@@ -39,7 +40,7 @@ export function MatchDashboardClient({
   const searchParams = useSearchParams();
   const effectiveMatchId =
     routeMatchId === "custom"
-      ? searchParams.get("id") || "live-epl-clash"
+      ? searchParams.get("id") || "sb-3943043"
       : routeMatchId;
 
   const { fullState, connected, sendPlaybackCommand } =
@@ -101,7 +102,7 @@ export function MatchDashboardClient({
     return (
       <main className="max-w-7xl mx-auto px-4 py-10">
         <div className="surface-card rounded-2xl p-8 text-center text-sm text-slate-400 animate-pulse">
-          Loading LiveProb Tactical engine & 11×11 score matrix...
+          Loading LiveProb Tactical engine & Exact Scoreline Distribution...
         </div>
       </main>
     );
@@ -130,7 +131,6 @@ export function MatchDashboardClient({
         onJumpToAlerts={() => setWorkspaceTab("knockout")}
       />
 
-      {/* Responsive Split: Left = Clean 4-Tab Coach & Broadcast Workspace, Right = Sticky What-If Rail */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start">
         <div className="lg:col-span-7 xl:col-span-8 space-y-4 min-w-0">
           {/* Segmented 4-Tab Workspace Navigation */}
@@ -159,9 +159,10 @@ export function MatchDashboardClient({
             })}
           </nav>
 
-          {/* Tab 1: Overview — Live Probability Ribbon + Attack Momentum Wave + 11x11 Heatmap */}
+          {/* Tab 1: Overview — Explicit Exact Scoreline Prediction + Live Ribbon + 11x11 Heatmap */}
           {workspaceTab === "overview" && (
             <div className="space-y-4 sm:space-y-5">
+              <ExactScorelinePredictionCard data={fullState} />
               <LiveProbabilityRibbon
                 data={fullState}
                 momentumWave={analytics?.momentum_wave ?? []}
@@ -170,7 +171,7 @@ export function MatchDashboardClient({
             </div>
           )}
 
-          {/* Tab 2: Coach's Tactical Decision Lab — Posture Optimizer, Bench Subs, Pivot Timeline & Zone xG */}
+          {/* Tab 2: Coach's Tactical Decision Lab — Calibrated Postures, Real Starter->Sub Swaps & Roster */}
           {workspaceTab === "coach" && coachLab && analytics && (
             <CoachTacticalLabPanel
               match={fullState.match}
@@ -178,10 +179,11 @@ export function MatchDashboardClient({
               analytics={analytics}
               focusSide={coachFocusSide}
               onChangeFocusSide={setCoachFocusSide}
+              onRefresh={refreshSupplementalData}
             />
           )}
 
-          {/* Tab 3: Live Broadcast & Caster Desk + Pitch xG Shot-Map + Bayesian Stats + Player WPA MVP */}
+          {/* Tab 3: Live Broadcast & Caster Desk + Tap-on-Pitch Geometric Shot Logger + WPA MVP */}
           {workspaceTab === "broadcast" && broadcastDesk && analytics && (
             <BroadcastCasterDeskPanel
               match={fullState.match}
@@ -191,7 +193,7 @@ export function MatchDashboardClient({
             />
           )}
 
-          {/* Tab 4: 2-Leg Knockout / Extra Time / Penalties & Coach/Caster Smart Alerts */}
+          {/* Tab 4: 5-Taker Markov Knockout / Extra Time / Penalties & Coach/Caster Smart Alerts */}
           {workspaceTab === "knockout" && analytics && (
             <KnockoutAlertsPanel
               match={fullState.match}

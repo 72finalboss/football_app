@@ -1,0 +1,356 @@
+"""Comprehensive v3 unit & integration tests for Exact Scoreline Prediction, Real Telemetry, 20s Live Poller & Calibration."""
+
+from __future__ import annotations
+
+import asyncio
+import re
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
+
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+
+from app.engine.bayesian_live_stats import build_attack_momentum_wave
+from app.engine.penalty_shootout import compute_markov_penalty_shootout
+from app.engine.shot_xg_model import compute_shot_geometry_and_xg
+from app.engine.strength_model import compute_lambdas_from_season_stats
+from app.engine.tactical_coach import compute_player_fatigue_factor, compute_player_swap_multipliers
+from app.engine.trajectory import TrajectoryEngine
+from app.engine.wpa_analytics import compute_shot_execution_wpa
+from app.main import app
+from app.schemas.analytics_schema import ShotEvent
+from app.schemas.match_schema import (
+    LiveTacticalStats,
+    MatchEvent,
+    MatchStateSnapshot,
+    PlayerProfile,
+    TeamSeasonStatsInput,
+)
+from app.services.external_feed_adapter import (
+    ExternalFixtureData,
+    extract_espn_event_id,
+    parse_espn_summary_payload,
+)
+from app.services.live_feed_ingestor import LiveMatchManager
+
+
+def test_explicit_exact_scoreline_prediction_invariants() -> None:
+    tr = TrajectoryEngine(lambda_home_pre=1.62, lambda_away_pre=1.18)
+    q = tr.query(minute=64.0, home_goals=2, away_goals=1, added_time=4)
+    sp = q.scoreline_prediction
+    assert sp is not None
+
+    # 1. #1 Most Likely Score matches Top-5[0] and respects current score feasibility
+    assert sp.most_likely_score.score == sp.top_5_scores[0].score
+    assert sp.most_likely_score.home_goals >= 2
+    assert sp.most_likely_score.away_goals >= 1
+    assert len(sp.top_5_scores) == 5
+    for a, b in zip(sp.top_5_scores, sp.top_5_scores[1:], strict=False):
+        assert a.probability >= b.probability
+
+    # 2. Compact 6x6 (0..5+) folded grid sums strictly to 1.0 and masks impossible rows/cols < (2, 1)
+    grid = np.array(sp.score_grid_6x6, dtype=np.float64)
+    assert grid.shape == (6, 6)
+    assert grid.sum() == pytest.approx(1.0, abs=1e-4)
+    assert np.all(grid[:2, :] == 0.0)
+    assert np.all(grid[:, :1] == 0.0)
+
+    # 3. Projected final goals = current goals + remaining expected goals
+    assert sp.projected_final_goals.home == pytest.approx(2 + q.remaining_xg.home, abs=0.02)
+    assert sp.projected_final_goals.away == pytest.approx(1 + q.remaining_xg.away, abs=0.02)
+
+    # 4. Direct Empirical-Bayes season-stats prior shrinkage check
+    season_res = compute_lambdas_from_season_stats(
+        TeamSeasonStatsInput(matches_played=25, goals_for=60, goals_against=20),
+        TeamSeasonStatsInput(matches_played=25, goals_for=28, goals_against=48),
+    )
+    assert season_res.lambda_home_pre > 2.0 > season_res.lambda_away_pre
+    assert season_res.most_likely_score is not None
+
+
+def test_geometric_shot_xg_monotonicity_and_modifiers() -> None:
+    close_center = compute_shot_geometry_and_xg(94.0, 50.0, "home")
+    box_edge = compute_shot_geometry_and_xg(83.0, 50.0, "home")
+    long_wide = compute_shot_geometry_and_xg(72.0, 18.0, "home")
+    assert close_center.xg > box_edge.xg > long_wide.xg
+    assert close_center.distance_m < box_edge.distance_m < long_wide.distance_m
+    assert close_center.goal_angle_deg > box_edge.goal_angle_deg
+
+    # Away mirror symmetry (Away attacks x -> 0)
+    away_close = compute_shot_geometry_and_xg(6.0, 50.0, "away")
+    assert away_close.xg == pytest.approx(close_center.xg, abs=1e-6)
+
+    # Header & defensive pressure reduce xG relative to open-play unpressured foot shot
+    header_press = compute_shot_geometry_and_xg(91.0, 50.0, "home", is_header=True, under_pressure=True)
+    open_foot = compute_shot_geometry_and_xg(91.0, 50.0, "home", is_header=False, under_pressure=False)
+    assert open_foot.xg > header_press.xg
+
+    pen = compute_shot_geometry_and_xg(89.5, 50.0, "home", is_penalty=True)
+    assert 0.68 <= pen.xg <= 0.85
+
+
+def test_pure_event_driven_momentum_wave_zero_oscillation() -> None:
+    # With zero shots, zero red cards, and zero minute telemetry, momentum MUST be strictly 0.0 (no sin/cos!)
+    quiet_wave = build_attack_momentum_wave(
+        current_minute=45.0,
+        shots=[],
+        events=[],
+        live_stats=LiveTacticalStats(home_possession=68.0, away_possession=32.0),
+        minute_telemetry={},
+    )
+    assert len(quiet_wave) == 45
+    assert all(pt.pressure == 0.0 for pt in quiet_wave)
+
+    # Home shot at minute 20 creates causal positive impulse at m=20 that decays smoothly on 21, 22...
+    shot = ShotEvent(id="s1", minute=20.0, team="home", player="Olmo", x=90.0, y=50.0, xg=0.35, outcome="saved")
+    wave_shot = build_attack_momentum_wave(current_minute=25.0, shots=[shot], events=[], minute_telemetry={})
+    assert wave_shot[18].pressure == 0.0  # minute 19 (causal: zero before shot!)
+    assert wave_shot[19].pressure > 25.0  # minute 20 spike
+    assert 0.0 < wave_shot[21].pressure < wave_shot[19].pressure  # exponential decay
+
+
+def test_exact_counterfactual_shot_wpa_martingale_identity() -> None:
+    tr = TrajectoryEngine(lambda_home_pre=1.45, lambda_away_pre=1.30)
+    sh_goal = ShotEvent(id="g1", minute=74.0, team="home", player="Oyarzabal", x=92.0, y=50.0, xg=0.32, outcome="goal")
+    sh_miss = sh_goal.model_copy(update={"outcome": "saved"})
+
+    wpa_if_goal, swing_g = compute_shot_execution_wpa(tr, sh_goal, added_time=4)
+    wpa_if_miss, swing_m = compute_shot_execution_wpa(tr, sh_miss, added_time=4)
+
+    assert swing_g == pytest.approx(swing_m, abs=1e-9)
+    assert wpa_if_goal > 0.0
+    assert wpa_if_miss < 0.0
+    # Martingale zero-expectation identity: q * WPA(goal) + (1 - q) * WPA(miss) == 0
+    q = sh_goal.xg
+    expected_exec_wpa = q * wpa_if_goal + (1.0 - q) * wpa_if_miss
+    assert expected_exec_wpa == pytest.approx(0.0, abs=1e-5)
+
+
+def test_five_taker_markov_penalty_shootout_monotonicity() -> None:
+    elite_home = [
+        PlayerProfile(player_id=f"h{i}", name=f"Home Taker {i}", team="home", position="FW", penalty_conversion=0.88)
+        for i in range(1, 7)
+    ] + [PlayerProfile(player_id="hgk", name="Emiliano Martínez", team="home", position="GK", gk_penalty_save_pct=0.29)]
+    avg_away = [
+        PlayerProfile(player_id=f"a{i}", name=f"Away Taker {i}", team="away", position="MF", penalty_conversion=0.74)
+        for i in range(1, 7)
+    ] + [PlayerProfile(player_id="agk", name="Away GK", team="away", position="GK", gk_penalty_save_pct=0.14)]
+
+    detail = compute_markov_penalty_shootout(elite_home + avg_away)
+    assert detail.home_shootout_win_prob + detail.away_shootout_win_prob == pytest.approx(1.0, abs=1e-4)
+    assert detail.home_shootout_win_prob > 0.65
+    assert len(detail.home_takers) == 5 and len(detail.away_takers) == 5
+    assert detail.home_gk_name == "Emiliano Martínez"
+
+
+def test_player_fatigue_decay_and_swap_multipliers() -> None:
+    assert compute_player_fatigue_factor(30.0) == 1.0
+    assert compute_player_fatigue_factor(55.0) == 1.0
+    assert compute_player_fatigue_factor(75.0) < compute_player_fatigue_factor(60.0) < 1.0
+    assert compute_player_fatigue_factor(90.0) < compute_player_fatigue_factor(75.0)
+
+    tired_cf = PlayerProfile(
+        player_id="p1", name="Tired Starter", team="home", position="FW",
+        minutes_played=78.0, xg_per90=0.26, xa_per90=0.10, defensive_impact_per90=-0.04,
+    )
+    fresh_bale = PlayerProfile(
+        player_id="p2", name="Gareth Bale", team="home", position="FW", is_starter=False, is_on_pitch=False,
+        minutes_played=0.0, xg_per90=0.58, xa_per90=0.25, defensive_impact_per90=0.01,
+    )
+    att_m, def_m, fat_pct = compute_player_swap_multipliers(tired_cf, fresh_bale, team_lambda_pre=1.50)
+    assert fat_pct > 10.0
+    assert att_m > 1.20
+    assert def_m < 1.0  # slightly better defensive workrate too
+
+
+def test_espn_id_extractor_summary_parser_and_20s_live_poller() -> None:
+    assert extract_espn_event_id("704649") == "704649"
+    assert extract_espn_event_id("https://www.espn.com/soccer/match/_/gameId/704649/arsenal-liverpool") == "704649"
+    assert extract_espn_event_id("https://www.espn.com/soccer/commentary/_/gameId/736192") == "736192"
+
+    sample_summary = {
+        "pickcenter": [{"provider": {"name": "IgnoredBookie"}, "overUnder": 2.5}],
+        "header": {
+            "league": {"slug": "uefa.champions", "name": "UEFA Champions League"},
+            "competitions": [
+                {
+                    "status": {"displayClock": "67'", "type": {"state": "in"}},
+                    "competitors": [
+                        {"id": "86", "homeAway": "home", "score": "1", "team": {"id": "86", "displayName": "Real Madrid", "abbreviation": "RMA"}},
+                        {"id": "160", "homeAway": "away", "score": "1", "team": {"id": "160", "displayName": "Borussia Dortmund", "abbreviation": "BVB"}},
+                    ],
+                }
+            ],
+        },
+        "keyEvents": [
+            {
+                "type": {"text": "Goal"},
+                "team": {"id": "160"},
+                "clock": {"displayValue": "34'"},
+                "participants": [{"athlete": {"displayName": "Donyell Malen"}}],
+            },
+            {
+                "type": {"text": "Goal"},
+                "team": {"id": "86"},
+                "clock": {"displayValue": "60'"},
+                "participants": [{"athlete": {"displayName": "Antonio Rüdiger"}}],
+            },
+        ],
+        "boxscore": {
+            "teams": [
+                {"team": {"id": "86"}, "statistics": [{"name": "possessionPct", "displayValue": "58"}, {"name": "totalShots", "displayValue": "14"}, {"name": "shotsOnTarget", "displayValue": "6"}, {"name": "wonCorners", "displayValue": "7"}]},
+                {"team": {"id": "160"}, "statistics": [{"name": "possessionPct", "displayValue": "42"}, {"name": "totalShots", "displayValue": "7"}, {"name": "shotsOnTarget", "displayValue": "3"}, {"name": "wonCorners", "displayValue": "3"}]},
+            ]
+        },
+        "rosters": [
+            {
+                "homeAway": "home",
+                "roster": [
+                    {"starter": True, "jersey": "1", "position": {"abbreviation": "G"}, "athlete": {"id": "1", "displayName": "Thibaut Courtois"}},
+                    {"starter": True, "jersey": "7", "position": {"abbreviation": "F"}, "athlete": {"id": "7", "displayName": "Vinícius Júnior"}},
+                    {"starter": False, "jersey": "10", "position": {"abbreviation": "M"}, "athlete": {"id": "10", "displayName": "Luka Modrić"}},
+                ],
+            },
+            {
+                "homeAway": "away",
+                "roster": [
+                    {"starter": True, "jersey": "1", "position": {"abbreviation": "G"}, "athlete": {"id": "21", "displayName": "Gregor Kobel"}},
+                    {"starter": True, "jersey": "9", "position": {"abbreviation": "F"}, "athlete": {"id": "29", "displayName": "Serhou Guirassy"}},
+                ],
+            },
+        ],
+    }
+    standings = {
+        "86": TeamSeasonStatsInput(matches_played=10, goals_for=24, goals_against=11),
+        "160": TeamSeasonStatsInput(matches_played=10, goals_for=19, goals_against=14),
+    }
+    ext_initial = parse_espn_summary_payload("704999", sample_summary, standings)
+    assert ext_initial is not None
+    assert ext_initial.status == "live"
+    assert ext_initial.current_minute == 67.0
+    assert ext_initial.state.home_goals == 1 and ext_initial.state.away_goals == 1
+    assert ext_initial.lambda_home_pre > ext_initial.lambda_away_pre
+    assert len(ext_initial.roster) == 5
+
+    # Verify LiveMatchManager 20-second live poller updates score, minute, and #1 predicted final scoreline!
+    mgr = LiveMatchManager()
+    mgr._upsert_external_fixture(ext_initial)
+    before_summary = mgr.get_match("espn-704999").to_summary()  # type: ignore[union-attr]
+    assert before_summary.auto_polling_seconds == 20
+    assert before_summary.state.home_goals == 1
+
+    ext_polled = ExternalFixtureData(
+        match_id="espn-704999",
+        espn_event_id="704999",
+        league_slug="uefa.champions",
+        league_vi=ext_initial.league_vi,
+        league_en=ext_initial.league_en,
+        home_team=ext_initial.home_team,
+        away_team=ext_initial.away_team,
+        home_short=ext_initial.home_short,
+        away_short=ext_initial.away_short,
+        current_minute=83.0,
+        added_time=4,
+        status="live",
+        lambda_home_pre=ext_initial.lambda_home_pre,
+        lambda_away_pre=ext_initial.lambda_away_pre,
+        state=MatchStateSnapshot(home_goals=2, away_goals=1, home_reds=0, away_reds=1),
+        events=ext_initial.events
+        + [
+            MatchEvent(id="g3", minute=82.0, type="goal", team="home", player="Vinícius Júnior"),
+            MatchEvent(id="rc1", minute=83.0, type="red_card", team="away", player="BVB Defender"),
+        ],
+        live_stats=ext_initial.live_stats,
+        roster=ext_initial.roster,
+    )
+
+    with patch(
+        "app.services.live_feed_ingestor.fetch_espn_match_by_id_or_url",
+        new=AsyncMock(return_value=ext_polled),
+    ) as mocked_poll:
+        polled_n = asyncio.run(mgr.poll_live_external_matches_once())
+        assert polled_n == 1
+        mocked_poll.assert_awaited_once_with("704999", force_fresh=True)
+
+    after_summary = mgr.get_match("espn-704999").to_summary()  # type: ignore[union-attr]
+    assert after_summary.current_minute == 83.0
+    assert after_summary.state.home_goals == 2 and after_summary.state.away_reds == 1
+    assert after_summary.most_likely_score is not None
+    assert after_summary.most_likely_score.home_goals >= 2
+
+
+def test_calibration_shot_logger_swap_simulation_and_catalog_endpoints() -> None:
+    with TestClient(app) as client:
+        # 1. Calibration & Backtest report endpoint
+        cal_resp = client.get("/api/v1/model/calibration")
+        assert cal_resp.status_code == 200
+        cal = cal_resp.json()
+        assert cal["dataset_summary"]["total_matches"] >= 100
+        assert cal["exact_score_top1_prematch_pct"] > 10.0
+        assert cal["exact_score_top1_inplay_pct"] > cal["exact_score_top1_prematch_pct"]
+        assert cal["goal_mae_inplay"] < cal["goal_mae_prematch"]
+        assert len(cal["reliability_bins"]) >= 6
+
+        # 2. StatsBomb catalog endpoint (cached locally)
+        cat_resp = client.get("/api/v1/statsbomb/catalog?competition_id=55&season_id=282")
+        assert cat_resp.status_code == 200
+        cat = cat_resp.json()
+        assert len(cat) == 51  # UEFA Euro 2024 has 51 matches
+        assert any(item["statsbomb_match_id"] == 3943043 and item["is_bundled"] for item in cat)
+
+        # 3. Real Player-for-Player Swap simulation on UCL 2018 Final (Real Madrid vs Liverpool at 60', Gareth Bale on bench!)
+        lab_resp = client.get("/api/v1/matches/sb-18245/coach-lab?side=home")
+        assert lab_resp.status_code == 200
+        lab = lab_resp.json()
+        bale = next((p for p in lab["bench_roster"] if "Bale" in p["name"]), lab["bench_roster"][0])
+        starter = next((p for p in lab["on_pitch_roster"] if p["position"] != "GK"), lab["on_pitch_roster"][0])
+
+        swap_resp = client.post(
+            "/api/v1/matches/sb-18245/simulate-swap",
+            json={
+                "side": "home",
+                "player_out_id": starter["player_id"],
+                "player_in_id": bale["player_id"],
+                "apply_to_match": False,
+            },
+        )
+        assert swap_resp.status_code == 200
+        swap_data = swap_resp.json()
+        assert "Bale" in swap_data["sub_in"]["name"]
+
+        # 4. Tap-on-Pitch Geometric Shot Logger on custom match
+        custom = client.post(
+            "/api/v1/matches/custom",
+            json={"home_team": "Arsenal", "away_team": "Chelsea", "initial_minute": 40.0},
+        ).json()
+        cid = custom["match"]["match_id"]
+        sh_resp = client.post(
+            f"/api/v1/matches/{cid}/shots",
+            json={
+                "minute": 42.0,
+                "team": "home",
+                "player": "Bukayo Saka",
+                "x": 92.0,
+                "y": 51.0,
+                "outcome": "saved",
+                "is_header": False,
+                "under_pressure": False,
+            },
+        )
+        assert sh_resp.status_code == 200
+        assert sh_resp.json()["match"]["live_stats"]["home_shots"] == 1
+        assert sh_resp.json()["match"]["live_stats"]["home_xg"] > 0.20
+
+
+def test_strict_zero_betting_source_code_audit() -> None:
+    """Guarantee zero betting/gambling/bookmaker terminology across backend/app."""
+    app_root = Path(__file__).resolve().parents[1] / "app"
+    banned_pattern = re.compile(
+        r"\b(bookmaker|bookie|kelly_criterion|paper_trad|wager|betting|gambling|asian_handicap|over_under_line|stake_size|bankroll)\b",
+        re.IGNORECASE,
+    )
+    for py_file in app_root.rglob("*.py"):
+        content = py_file.read_text(encoding="utf-8")
+        hit = banned_pattern.search(content)
+        assert hit is None, f"Found banned betting keyword '{hit.group(0)}' in {py_file}"

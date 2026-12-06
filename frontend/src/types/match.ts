@@ -4,6 +4,7 @@ export type EventType = "goal" | "red_card";
 export type TeamSide = "home" | "away";
 export type MatchStatus = "pre_match" | "live" | "paused" | "ft";
 export type ShotOutcome = "goal" | "saved" | "blocked" | "off_target";
+export type PlayerPosition = "GK" | "DF" | "MF" | "FW";
 
 export type ScenarioIntentType =
   | "equalizer"
@@ -44,6 +45,7 @@ export type PostureKey =
   | "all_out_attack";
 
 export type TalkingPointCategory =
+  | "scoreline"
   | "breaking"
   | "next_goal"
   | "finishing"
@@ -121,6 +123,15 @@ export interface ExactScoreProbability {
   probability: number;
 }
 
+export interface ScorelinePredictionSummary {
+  most_likely_score: ExactScoreProbability;
+  top_5_scores: ExactScoreProbability[];
+  projected_final_goals: RemainingXG;
+  projected_final_xg: RemainingXG;
+  score_grid_6x6: number[][];
+  grid_labels: string[];
+}
+
 export interface TrajectoryQueryResult {
   minute: number;
   added_time: number;
@@ -132,6 +143,7 @@ export interface TrajectoryQueryResult {
   probabilities: MatchProbabilities;
   score_matrix_11x11: number[][];
   top_exact_scores: ExactScoreProbability[];
+  scoreline_prediction?: ScorelinePredictionSummary | null;
 }
 
 export interface RibbonPoint {
@@ -159,6 +171,32 @@ export interface EventTimelineMarker {
   summary_en: string;
 }
 
+export interface PlayerProfile {
+  player_id: string;
+  name: string;
+  team: TeamSide;
+  jersey?: number | null;
+  position: PlayerPosition;
+  is_starter: boolean;
+  is_on_pitch: boolean;
+  minutes_played: number;
+  fatigue_factor: number;
+  xg_per90: number;
+  xa_per90: number;
+  defensive_impact_per90: number;
+  penalty_conversion: number;
+  gk_penalty_save_pct: number;
+  source: string;
+}
+
+export interface TeamSeasonStatsInput {
+  matches_played: number;
+  goals_for?: number | null;
+  goals_against?: number | null;
+  xg_for_per90?: number | null;
+  xga_per90?: number | null;
+}
+
 export interface MatchSummary {
   match_id: string;
   mode: MatchMode;
@@ -179,6 +217,10 @@ export interface MatchSummary {
   playback_speed: number;
   state: MatchStateSnapshot;
   probabilities: MatchProbabilities;
+  most_likely_score?: ExactScoreProbability | null;
+  projected_final_goals?: RemainingXG | null;
+  telemetry_source?: string;
+  auto_polling_seconds?: number | null;
   headline_vi: string;
   headline_en: string;
   live_stats: LiveTacticalStats;
@@ -205,6 +247,9 @@ export interface CustomMatchCreateRequest {
   home_defense?: number;
   away_attack?: number;
   away_defense?: number;
+  home_season_stats?: TeamSeasonStatsInput;
+  away_season_stats?: TeamSeasonStatsInput;
+  league_avg_goals?: number;
   initial_minute: number;
   home_goals: number;
   away_goals: number;
@@ -213,14 +258,44 @@ export interface CustomMatchCreateRequest {
   added_time: number;
   auto_tick?: boolean;
   knockout?: KnockoutConfig;
+  roster?: PlayerProfile[];
+  roster_csv?: string;
 }
 
 export interface TeamStrengthConvertResponse {
   lambda_home_pre: number;
   lambda_away_pre: number;
   kickoff_probabilities: MatchProbabilities;
+  most_likely_score?: ExactScoreProbability | null;
+  top_scores?: ExactScoreProbability[];
   rating_summary_vi: string;
   rating_summary_en: string;
+}
+
+export interface ExternalSyncRequest {
+  leagues?: string[];
+  date?: string;
+}
+
+export interface StatsBombCatalogEntry {
+  statsbomb_match_id: number;
+  competition_id: number;
+  season_id: number;
+  competition_name: string;
+  match_date: string;
+  stage: string;
+  home_team: string;
+  away_team: string;
+  home_score: number;
+  away_score: number;
+  is_bundled: boolean;
+}
+
+export interface StatsBombImportRequest {
+  statsbomb_match_id: number;
+  competition_id: number;
+  season_id: number;
+  initial_minute?: number;
 }
 
 export interface ShotEvent {
@@ -233,6 +308,27 @@ export interface ShotEvent {
   xg: number;
   outcome: ShotOutcome;
   body_part: string;
+  distance_m?: number | null;
+  goal_angle_deg?: number | null;
+  is_header?: boolean;
+  is_set_piece?: boolean;
+  is_penalty?: boolean;
+  under_pressure?: boolean;
+  wpa_swing?: number;
+  xg_source?: string;
+}
+
+export interface ShotLogCreateRequest {
+  minute?: number;
+  team: TeamSide;
+  player?: string;
+  x: number;
+  y: number;
+  outcome: ShotOutcome;
+  is_header?: boolean;
+  is_set_piece?: boolean;
+  is_penalty?: boolean;
+  under_pressure?: boolean;
 }
 
 export interface MomentumBarPoint {
@@ -253,6 +349,27 @@ export interface PlayerWPAEntry {
   peak_moment_en: string;
 }
 
+export interface PenaltyTakerEntry {
+  order: number;
+  player: string;
+  position: string;
+  base_conversion: number;
+  effective_conversion: number;
+}
+
+export interface PenaltyShootoutDetail {
+  home_shootout_win_prob: number;
+  away_shootout_win_prob: number;
+  sudden_death_prob: number;
+  home_gk_name: string;
+  away_gk_name: string;
+  home_gk_save_pct: number;
+  away_gk_save_pct: number;
+  home_takers: PenaltyTakerEntry[];
+  away_takers: PenaltyTakerEntry[];
+  source: string;
+}
+
 export interface KnockoutQualificationResult {
   enabled: boolean;
   is_two_leg: boolean;
@@ -270,6 +387,7 @@ export interface KnockoutQualificationResult {
   away_qualify_et: number;
   home_qualify_pens: number;
   away_qualify_pens: number;
+  shootout_detail?: PenaltyShootoutDetail | null;
 }
 
 export interface BayesianAdjustmentSummary {
@@ -338,6 +456,7 @@ export interface MatchAnalyticsResponse {
   wpa_leaderboard: PlayerWPAEntry[];
   mvp?: PlayerWPAEntry | null;
   knockout: KnockoutQualificationResult;
+  roster?: PlayerProfile[];
 }
 
 export interface TacticalPostureOption {
@@ -347,6 +466,7 @@ export interface TacticalPostureOption {
   formation_hint: string;
   attack_mult: number;
   defense_mult: number;
+  sample_minutes?: number;
   win_prob: number;
   draw_prob: number;
   loss_prob: number;
@@ -376,6 +496,36 @@ export interface SubstitutionImpactOption {
   summary_en: string;
 }
 
+export interface PlayerSwapRecommendation {
+  swap_id: string;
+  starter_out: PlayerProfile;
+  sub_in: PlayerProfile;
+  starter_fatigue_pct: number;
+  attack_mult: number;
+  defense_mult: number;
+  attack_delta_pct: number;
+  defense_delta_pct: number;
+  win_prob: number;
+  win_delta: number;
+  concede_10m_delta: number;
+  qualify_delta?: number | null;
+  projected_goals_delta: number;
+  rationale_vi: string;
+  rationale_en: string;
+}
+
+export interface SwapSimulateRequest {
+  side: TeamSide;
+  player_out_id: string;
+  player_in_id: string;
+  apply_to_match?: boolean;
+}
+
+export interface RosterUpdateRequest {
+  roster?: PlayerProfile[];
+  csv_text?: string;
+}
+
 export interface PivotMinutePoint {
   minute: number;
   low_block_win: number;
@@ -398,8 +548,12 @@ export interface CoachDecisionLabResponse {
   headline_call_vi: string;
   headline_call_en: string;
   optimal_lockdown_minute?: number | null;
+  posture_source?: string;
   postures: TacticalPostureOption[];
   substitutions: SubstitutionImpactOption[];
+  player_swaps?: PlayerSwapRecommendation[];
+  on_pitch_roster?: PlayerProfile[];
+  bench_roster?: PlayerProfile[];
   pivot_curve: PivotMinutePoint[];
 }
 
@@ -546,4 +700,50 @@ export interface AlertRuleResponse {
   triggered_minute?: number | null;
   current_value?: number | null;
   created_at: string;
+}
+
+export interface CalibrationReliabilityBin {
+  bin_label: string;
+  predicted_mean: number;
+  observed_freq: number;
+  count: number;
+}
+
+export interface CheckpointAccuracyItem {
+  minute: number;
+  top1_exact_pct: number;
+  top3_exact_pct: number;
+  goal_mae: number;
+  brier: number;
+}
+
+export interface ModelCalibrationReport {
+  schema_version: string;
+  dataset_summary: {
+    source?: string;
+    competitions?: string[];
+    total_matches?: number;
+    train_matches?: number;
+    test_matches?: number;
+    total_shots_fitted?: number;
+    total_pitch_events?: number;
+  };
+  dixon_coles_rho: number;
+  bayesian_prior_kappa: number;
+  extra_time_intensity_factor: number;
+  time_intensity_15min_shares: number[];
+  shot_xg_brier: number;
+  shot_xg_roc_auc: number;
+  penalty_conversion_rate: number;
+  multiclass_brier: number;
+  multiclass_log_loss: number;
+  exact_score_top1_prematch_pct: number;
+  exact_score_top3_prematch_pct: number;
+  goal_mae_prematch: number;
+  exact_score_top1_inplay_pct: number;
+  exact_score_top3_inplay_pct: number;
+  goal_mae_inplay: number;
+  checkpoint_accuracy: CheckpointAccuracyItem[];
+  reliability_bins: CalibrationReliabilityBin[];
+  formation_postures: Record<string, { attack_mult: number; defense_mult: number; sample_minutes: number }>;
 }

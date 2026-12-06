@@ -1,9 +1,10 @@
-"""Coach's Tactical Lab: Posture Optimizer, Bench Sub Simulator, Pitch Zone xG & Goal Threat Diagnostics."""
+"""Coach's Tactical Lab v3: Calibrated Formation Postures, Real Starter->Sub Roster Swaps & Pitch Zone Diagnostics."""
 
 from __future__ import annotations
 
 import math
 
+from app.engine.calibration_loader import get_calibrated_params
 from app.engine.knockout_engine import evaluate_knockout_qualification
 from app.engine.markov_red_card import phi_time
 from app.engine.poisson_dixon_coles import remaining_goals_distribution
@@ -15,6 +16,7 @@ from app.schemas.analytics_schema import (
     PitchZoneKey,
     PitchZoneMetric,
     PivotMinutePoint,
+    PlayerSwapRecommendation,
     PostureKey,
     ShotEvent,
     SubstitutionImpactOption,
@@ -26,28 +28,108 @@ from app.schemas.match_schema import (
     LiveTacticalStats,
     MatchProbabilities,
     MatchStateSnapshot,
+    PlayerProfile,
     RemainingXG,
     TeamSide,
     TrajectoryQueryResult,
 )
 
-# (posture_key, label_vi, label_en, formation_hint, attack_mult, defense_mult)
-# defense_mult < 1.0 tightens defense (lowers opponent lambda); > 1.0 opens space in transition
-POSTURE_SPECS: list[tuple[PostureKey, str, str, str, float, float]] = [
-    ("low_block", "Khối Thấp Bảo Toàn", "Low Block (Protect Lead)", "5-4-1", 0.68, 0.72),
-    ("balanced", "Cân Bằng Khối Trung Bình", "Balanced Mid-Block", "4-3-3", 1.00, 1.00),
-    ("high_press", "Pressing Tầm Cao", "High Press & Counter-Press", "4-2-3-1", 1.24, 1.18),
-    ("all_out_attack", "Tổng Lực Tấn Công", "All-Out Attack (Overload Box)", "3-2-5", 1.44, 1.38),
+POSTURE_LABELS: list[tuple[PostureKey, str, str, str]] = [
+    ("low_block", "Khối Thấp Bảo Toàn", "Low Block (5-Back Lock)", "5-4-1 / 3-5-2"),
+    ("balanced", "Cân Bằng Khối Trung Bình", "Balanced Mid-Block", "4-3-3"),
+    ("high_press", "Pressing Tầm Cao", "High Press & Counter-Press", "4-2-3-1"),
+    ("all_out_attack", "Tổng Lực Tấn Công", "All-Out Attack (Overload Box)", "3-2-5 / 4-2-4"),
 ]
 
-# (sub_key, label_vi, label_en, role_tag, att_mult, def_mult)
-SUBSTITUTION_SPECS: list[tuple[str, str, str, str, float, float]] = [
-    ("fresh_striker", "Tung Tiền Đạo Tốc Độ (#9)", "Fresh Direct Striker (#9)", "ATT +18% · DEF +6%", 1.18, 1.06),
-    ("defensive_anchor", "Tung Tiền Vệ Đánh Chặn (#6)", "Defensive Midfield Anchor (#6)", "ATT -7% · DEF -16%", 0.93, 0.84),
-    ("wingback_overlap", "Thay Cặp Biên Dâng Cao", "Fresh Attacking Wingbacks", "ATT +13% · DEF +4%", 1.13, 1.04),
-    ("fifth_defender", "Tăng Cường Trung Vệ Thứ 5", "5th Center-Back Lock", "ATT -18% · DEF -22%", 0.82, 0.78),
-    ("creative_playmaker", "Tung Nhạc Trưởng Sáng Tạo (#10)", "Creative #10 Playmaker", "ATT +15% · DEF +7%", 1.15, 1.07),
-]
+
+def get_calibrated_posture_specs() -> list[tuple[PostureKey, str, str, str, float, float, float]]:
+    """Return (posture_key, label_vi, label_en, formation_hint, attack_mult, defense_mult, sample_minutes)."""
+    cal_p = get_calibrated_params().get("formation_postures", {})
+    defaults = {
+        "low_block": (0.76, 0.78, 2846.0),
+        "balanced": (1.00, 1.00, 8602.0),
+        "high_press": (1.16, 1.10, 9791.0),
+        "all_out_attack": (1.39, 1.32, 1408.0),
+    }
+    specs: list[tuple[PostureKey, str, str, str, float, float, float]] = []
+    for p_key, l_vi, l_en, hint in POSTURE_LABELS:
+        d_att, d_def, d_min = defaults[p_key]
+        row = cal_p.get(p_key, {})
+        att_m = float(row.get("attack_mult", d_att))
+        def_m = float(row.get("defense_mult", d_def))
+        s_min = float(row.get("sample_minutes", d_min))
+        specs.append((p_key, l_vi, l_en, hint, att_m, def_m, s_min))
+    return specs
+
+
+def compute_player_fatigue_factor(minutes_played: float) -> float:
+    """
+    Compute physical output retention factor in [0.68, 1.0] based on minutes on pitch.
+    Starts decaying after `fatigue_onset_minute` (55') at `fatigue_decay_per_35m` (22% per 35').
+    """
+    cal = get_calibrated_params()
+    onset = float(cal.get("fatigue_onset_minute", 55.0))
+    slope = float(cal.get("fatigue_decay_per_35m", 0.22))
+    if minutes_played <= onset:
+        return 1.0
+    decay = slope * ((minutes_played - onset) / 35.0)
+    return round(max(0.68, min(1.0, 1.0 - decay)), 4)
+
+
+def build_default_positional_roster(
+    home_team: str,
+    away_team: str,
+    lambda_home_pre: float,
+    lambda_away_pre: float,
+    current_minute: float = 0.0,
+) -> list[PlayerProfile]:
+    """Generate a calibrated positional squad scaled to team pre-match xG when no external roster is supplied."""
+    roster: list[PlayerProfile] = []
+    template = [
+        # (slot, pos, is_starter, xg_share, xa_share, def_imp, pen_conv)
+        ("GK #1", "GK", True, 0.00, 0.01, 0.09, 0.42),
+        ("RB #2", "DF", True, 0.04, 0.09, 0.13, 0.68),
+        ("CB #4", "DF", True, 0.04, 0.03, 0.18, 0.65),
+        ("CB #5", "DF", True, 0.05, 0.02, 0.19, 0.66),
+        ("LB #3", "DF", True, 0.04, 0.10, 0.12, 0.69),
+        ("DM #6", "MF", True, 0.06, 0.09, 0.16, 0.75),
+        ("CM #8", "MF", True, 0.11, 0.16, 0.10, 0.79),
+        ("AM #10", "MF", True, 0.18, 0.24, 0.03, 0.83),
+        ("RW #7", "FW", True, 0.22, 0.19, -0.02, 0.82),
+        ("LW #11", "FW", True, 0.21, 0.18, -0.03, 0.81),
+        ("ST #9", "FW", True, 0.36, 0.12, -0.05, 0.87),
+        # Bench substitutes
+        ("Impact ST #19", "FW", False, 0.39, 0.14, -0.05, 0.85),
+        ("Direct Winger #17", "FW", False, 0.27, 0.23, -0.02, 0.80),
+        ("Playmaker #20", "MF", False, 0.19, 0.27, 0.02, 0.82),
+        ("Anchor DM #16", "MF", False, 0.05, 0.07, 0.21, 0.74),
+        ("Lock CB #15", "DF", False, 0.03, 0.02, 0.23, 0.64),
+    ]
+    for side, tname, lam in (("home", home_team, lambda_home_pre), ("away", away_team, lambda_away_pre)):
+        scale = max(0.55, min(2.2, lam / 1.35))
+        mins = max(0.0, float(current_minute))
+        fat = compute_player_fatigue_factor(mins)
+        for idx, (role, pos, is_st, xgs, xas, dfi, pconv) in enumerate(template, 1):
+            roster.append(
+                PlayerProfile(
+                    player_id=f"{side}-slot-{idx}",
+                    name=f"{tname} {role}",
+                    team=side,  # type: ignore[arg-type]
+                    jersey=idx,
+                    position=pos,  # type: ignore[arg-type]
+                    is_starter=is_st,
+                    is_on_pitch=is_st,
+                    minutes_played=mins if is_st else 0.0,
+                    fatigue_factor=fat if is_st else 1.0,
+                    xg_per90=round(xgs * scale, 3),
+                    xa_per90=round(xas * scale, 3),
+                    defensive_impact_per90=round(dfi, 3),
+                    penalty_conversion=pconv,
+                    gk_penalty_save_pct=0.20 if pos == "GK" else 0.05,
+                    source="positional_prior",
+                )
+            )
+    return roster
 
 
 def _window_goal_probs(
@@ -100,7 +182,6 @@ def compute_goal_timing_threat(
     else:
         p_next_h, p_next_a = 0.0, 0.0
 
-    # Clean sheet probability from score matrix
     m = query_result.score_matrix_11x11
     home_cs = sum(m[i][0] for i in range(11)) if st.away_goals == 0 else 0.0
     away_cs = sum(m[0][j] for j in range(11)) if st.home_goals == 0 else 0.0
@@ -109,8 +190,8 @@ def compute_goal_timing_threat(
         next_5m=round(p5, 4),
         next_10m=round(p10, 4),
         next_15m=round(p15, 4),
-        home_concede_10m=round(p10_a, 4),  # Away scoring in 10' = Home conceding risk
-        away_concede_10m=round(p10_h, 4),  # Home scoring in 10' = Away conceding risk
+        home_concede_10m=round(p10_a, 4),
+        away_concede_10m=round(p10_h, 4),
         next_goal_home=round(p_next_h, 4),
         next_goal_away=round(p_next_a, 4),
         no_more_goals=round(p_no_more, 4),
@@ -121,13 +202,11 @@ def compute_goal_timing_threat(
 
 def _classify_shot_zone(shot: ShotEvent) -> PitchZoneKey:
     """Classify shot coordinates (x, y) into 4 tactical pitch zones."""
-    # Distance to target goal line: Home attacks x -> 100, Away attacks x -> 0
     dist_x = (100.0 - shot.x) if shot.team == "home" else shot.x
     if dist_x > 18.0:
         return "long_range"
     if 36.0 <= shot.y <= 64.0:
         return "central_box"
-    # Left/right from attacking team's perspective
     if shot.team == "home":
         return "left_channel" if shot.y < 36.0 else "right_channel"
     return "right_channel" if shot.y < 36.0 else "left_channel"
@@ -227,6 +306,7 @@ def _evaluate_modified_rates(
     attack_mult: float,
     defense_mult: float,
     knockout_config: KnockoutConfig,
+    roster_override: list[PlayerProfile] | None = None,
 ) -> tuple[float, float, float, float, float, float | None]:
     """Evaluate modified (lam_h, lam_a) returning (win, draw, loss, clean_sheet, concede_10m, qualify)."""
     if focus_side == "home":
@@ -272,10 +352,124 @@ def _evaluate_modified_rates(
             engine.lambda_home_pre * (attack_mult if focus_side == "home" else defense_mult),
             engine.lambda_away_pre * (defense_mult if focus_side == "home" else attack_mult),
             knockout_config,
+            roster=roster_override,
         )
         qual_p = ko_res.home_qualify_prob if focus_side == "home" else ko_res.away_qualify_prob
 
     return win_p, p_d, loss_p, cs_p, concede_10m, qual_p
+
+
+def compute_player_swap_multipliers(
+    starter_out: PlayerProfile,
+    sub_in: PlayerProfile,
+    team_lambda_pre: float,
+) -> tuple[float, float, float]:
+    """
+    Compute exact (attack_mult, defense_mult, starter_fatigue_pct) when replacing `starter_out`
+    with fresh bench substitute `sub_in`, accounting for starter minute-based fatigue decay.
+
+    Note: `defense_mult` < 1.0 tightens defense (reduces opponent remaining expected goals).
+    """
+    fat = compute_player_fatigue_factor(starter_out.minutes_played)
+    fatigue_loss_pct = round((1.0 - fat) * 100.0, 1)
+
+    att_out_eff = (starter_out.xg_per90 + 0.70 * starter_out.xa_per90) * fat
+    att_in_eff = sub_in.xg_per90 + 0.70 * sub_in.xa_per90
+
+    def_out_eff = starter_out.defensive_impact_per90 * fat
+    def_in_eff = sub_in.defensive_impact_per90
+
+    denom = max(0.85, float(team_lambda_pre))
+    att_mult = max(0.70, min(1.45, 1.0 + (att_in_eff - att_out_eff) / denom))
+    def_mult = max(0.70, min(1.38, 1.0 - (def_in_eff - def_out_eff)))
+    return round(att_mult, 4), round(def_mult, 4), fatigue_loss_pct
+
+
+def simulate_single_player_swap(
+    engine: TrajectoryEngine,
+    base_q: TrajectoryQueryResult,
+    focus_side: TeamSide,
+    starter_out: PlayerProfile,
+    sub_in: PlayerProfile,
+    knockout_config: KnockoutConfig,
+    full_roster: list[PlayerProfile] | None = None,
+) -> PlayerSwapRecommendation:
+    """Evaluate exact Win%, Concede-10'%, Qualify% (including shootout taker update!) for one Starter -> Sub swap."""
+    base_win, _base_d, _base_l, _base_cs, base_c10, base_qual = _evaluate_modified_rates(
+        engine=engine,
+        base_q=base_q,
+        focus_side=focus_side,
+        attack_mult=1.0,
+        defense_mult=1.0,
+        knockout_config=knockout_config,
+        roster_override=full_roster,
+    )
+    team_lam_pre = engine.lambda_home_pre if focus_side == "home" else engine.lambda_away_pre
+    att_m, def_m, fat_pct = compute_player_swap_multipliers(starter_out, sub_in, team_lam_pre)
+
+    # Update simulated on-pitch flags so penalty shootout 5-taker DP also reflects the sub!
+    swapped_roster: list[PlayerProfile] | None = None
+    if full_roster:
+        swapped_roster = []
+        for p in full_roster:
+            if p.player_id == starter_out.player_id:
+                swapped_roster.append(p.model_copy(update={"is_on_pitch": False}))
+            elif p.player_id == sub_in.player_id:
+                swapped_roster.append(p.model_copy(update={"is_on_pitch": True}))
+            else:
+                swapped_roster.append(p)
+
+    w, _d, _loss, _cs, c10, qp = _evaluate_modified_rates(
+        engine=engine,
+        base_q=base_q,
+        focus_side=focus_side,
+        attack_mult=att_m,
+        defense_mult=def_m,
+        knockout_config=knockout_config,
+        roster_override=swapped_roster,
+    )
+    wd = round(w - base_win, 4)
+    c10d = round(c10 - base_c10, 4)
+    qd = round(qp - base_qual, 4) if (qp is not None and base_qual is not None) else None
+
+    rem_own = base_q.remaining_xg.home if focus_side == "home" else base_q.remaining_xg.away
+    rem_opp = base_q.remaining_xg.away if focus_side == "home" else base_q.remaining_xg.home
+    proj_net_goals_delta = round(rem_own * (att_m - 1.0) - rem_opp * (def_m - 1.0), 3)
+
+    att_pct = round((att_m - 1.0) * 100.0, 1)
+    def_pct = round((def_m - 1.0) * 100.0, 1)
+
+    fat_note_vi = f", thể lực giảm {fat_pct:.0f}%" if fat_pct >= 2.0 else ""
+    fat_note_en = f", -{fat_pct:.0f}% fatigue" if fat_pct >= 2.0 else ""
+
+    r_vi = (
+        f"Rút {starter_out.name} ({starter_out.position}, {int(round(starter_out.minutes_played))}'{fat_note_vi}) → "
+        f"Tung {sub_in.name} ({sub_in.position}, {sub_in.xg_per90:.2f} xG/90 · {sub_in.xa_per90:.2f} xA/90): "
+        f"Công {att_pct:+.1f}%, Thủ đối phương {def_pct:+.1f}%."
+    )
+    r_en = (
+        f"Off {starter_out.name} ({starter_out.position}, {int(round(starter_out.minutes_played))}'{fat_note_en}) → "
+        f"On {sub_in.name} ({sub_in.position}, {sub_in.xg_per90:.2f} xG/90 · {sub_in.xa_per90:.2f} xA/90): "
+        f"Attack {att_pct:+.1f}%, Opp Threat {def_pct:+.1f}%."
+    )
+
+    return PlayerSwapRecommendation(
+        swap_id=f"{starter_out.player_id}__to__{sub_in.player_id}",
+        starter_out=starter_out,
+        sub_in=sub_in,
+        starter_fatigue_pct=fat_pct,
+        attack_mult=att_m,
+        defense_mult=def_m,
+        attack_delta_pct=att_pct,
+        defense_delta_pct=def_pct,
+        win_prob=round(w, 4),
+        win_delta=wd,
+        concede_10m_delta=c10d,
+        qualify_delta=qd,
+        projected_goals_delta=proj_net_goals_delta,
+        rationale_vi=r_vi,
+        rationale_en=r_en,
+    )
 
 
 def evaluate_coach_decision_lab(
@@ -286,32 +480,46 @@ def evaluate_coach_decision_lab(
     away_team: str,
     focus_side: TeamSide = "home",
     knockout_config: KnockoutConfig | None = None,
+    roster: list[PlayerProfile] | None = None,
 ) -> CoachDecisionLabResponse:
-    """Evaluate all 4 Tactical Postures, 5 Bench Substitutions & Optimal Switch-Minute Timeline."""
+    """Evaluate StatsBomb-calibrated Tactical Postures, Real Starter->Sub Swaps & Optimal Switch-Minute Timeline."""
     ko_cfg = knockout_config or KnockoutConfig()
     focus_team = home_team if focus_side == "home" else away_team
     opp_team = away_team if focus_side == "home" else home_team
 
-    base_win, base_draw, base_loss, _base_cs, base_c10, base_qual = _evaluate_modified_rates(
+    effective_roster = (
+        roster
+        if (roster and any(p.team == focus_side for p in roster))
+        else build_default_positional_roster(
+            home_team=home_team,
+            away_team=away_team,
+            lambda_home_pre=engine.lambda_home_pre,
+            lambda_away_pre=engine.lambda_away_pre,
+            current_minute=query_result.minute,
+        )
+    )
+
+    base_win, base_draw, base_loss, _base_cs, _base_c10, base_qual = _evaluate_modified_rates(
         engine=engine,
         base_q=query_result,
         focus_side=focus_side,
         attack_mult=1.0,
         defense_mult=1.0,
         knockout_config=ko_cfg,
+        roster_override=effective_roster,
     )
 
     def _objective(win_p: float, draw_p: float, qual_p: float | None) -> float:
         if ko_cfg.enabled and qual_p is not None:
             return qual_p
-        # Standard league expected points (3*Win + 1*Draw) / 3 normalized to [0, 1]
         return (3.0 * win_p + 1.0 * draw_p) / 3.0
 
+    posture_specs = get_calibrated_posture_specs()
     postures: list[TacticalPostureOption] = []
     best_obj = -1.0
     best_posture: PostureKey = "balanced"
 
-    for p_key, l_vi, l_en, formation, att_m, def_m in POSTURE_SPECS:
+    for p_key, l_vi, l_en, formation, att_m, def_m, s_mins in posture_specs:
         w, d, loss, cs, c10, qp = _evaluate_modified_rates(
             engine=engine,
             base_q=query_result,
@@ -319,6 +527,7 @@ def evaluate_coach_decision_lab(
             attack_mult=att_m,
             defense_mult=def_m,
             knockout_config=ko_cfg,
+            roster_override=effective_roster,
         )
         obj = _objective(w, d, qp)
         if obj > best_obj + 1e-6:
@@ -328,19 +537,20 @@ def evaluate_coach_decision_lab(
         w_delta = round(w - base_win, 4)
         nl_delta = round((w + d) - (base_win + base_draw), 4)
         q_delta = round(qp - base_qual, 4) if (qp is not None and base_qual is not None) else None
+        att_pct = int(round((att_m - 1.0) * 100))
 
         if p_key == "low_block":
-            r_vi = f"Giảm nguy cơ thủng lưới 10' tới còn {c10 * 100:.1f}%, giữ sạch lưới {cs * 100:.1f}%."
-            r_en = f"Cuts next-10' conceding risk to {c10 * 100:.1f}% with {cs * 100:.1f}% clean-sheet probability."
+            r_vi = f"Hiệu chỉnh StatsBomb: Giảm nguy cơ thủng lưới 10' còn {c10 * 100:.1f}%, sạch lưới {cs * 100:.1f}%."
+            r_en = f"StatsBomb-fitted block: cuts next-10' conceding risk to {c10 * 100:.1f}% ({cs * 100:.1f}% clean sheet)."
         elif p_key == "high_press":
-            r_vi = f"Đẩy tốc độ ghi bàn +24% (Thắng {w * 100:.1f}%), chấp nhận rủi ro phản công {c10 * 100:.1f}%/10'."
-            r_en = f"Boosts scoring rate +24% ({w * 100:.1f}% win), accepting {c10 * 100:.1f}%/10' transition risk."
+            r_vi = f"Đẩy tốc độ tạo xG {att_pct:+d}% (Thắng {w * 100:.1f}%), rủi ro chuyển trạng thái {c10 * 100:.1f}%/10'."
+            r_en = f"Boosts xG creation {att_pct:+d}% ({w * 100:.1f}% win), with {c10 * 100:.1f}%/10' transition exposure."
         elif p_key == "all_out_attack":
-            r_vi = f"Dồn quân vòng cấm (+44% tấn công) — tối ưu khi buộc phải ghi bàn muộn (Thắng {w * 100:.1f}%)."
-            r_en = f"Maximum box overload (+44% attack) — suited for late-game chasing ({w * 100:.1f}% win)."
+            r_vi = f"Dồn quân vòng cấm ({att_pct:+d}% tấn công) — tối ưu khi buộc phải gỡ bàn muộn (Thắng {w * 100:.1f}%)."
+            r_en = f"Box overload ({att_pct:+d}% attack) — calibrated for late-game chasing ({w * 100:.1f}% win)."
         else:
-            r_vi = "Duy trì cự ly đội hình hiện tại, cân bằng kiểm soát bóng và chuyển trạng thái."
-            r_en = "Maintains current spacing, balancing possession control and defensive transitions."
+            r_vi = "Duy trì cự ly đội hình tiêu chuẩn (tham chiếu 1.00× trên tập dữ liệu StatsBomb)."
+            r_en = "Maintains baseline spacing (1.00× reference posture across StatsBomb match corpus)."
 
         postures.append(
             TacticalPostureOption(
@@ -350,6 +560,7 @@ def evaluate_coach_decision_lab(
                 formation_hint=formation,
                 attack_mult=att_m,
                 defense_mult=def_m,
+                sample_minutes=s_mins,
                 win_prob=round(w, 4),
                 draw_prob=round(d, 4),
                 loss_prob=round(loss, 4),
@@ -370,7 +581,7 @@ def evaluate_coach_decision_lab(
             opt.is_recommended = True
 
     rec_opt = next(o for o in postures if o.posture == best_posture)
-    if ko_cfg.enabled and rec_opt.qualify_delta is not None:
+    if ko_cfg.enabled and rec_opt.qualify_delta is not None and rec_opt.qualify_prob is not None:
         qd_pct = rec_opt.qualify_delta * 100.0
         call_vi = (
             f"Khuyến nghị cho HLV {focus_team}: Chuyển sang {rec_opt.label_vi} ({rec_opt.formation_hint}) "
@@ -391,52 +602,72 @@ def evaluate_coach_decision_lab(
             f"maximizes expected match points — {rec_opt.win_prob * 100:.1f}% win ({wd_pct:+.1f}%)."
         )
 
-    # Evaluate 5 bench substitution archetypes
-    substitutions: list[SubstitutionImpactOption] = []
-    for s_key, l_vi, l_en, role_tag, att_m, def_m in SUBSTITUTION_SPECS:
-        w, d, _loss, _cs, c10, qp = _evaluate_modified_rates(
-            engine=engine,
-            base_q=query_result,
-            focus_side=focus_side,
-            attack_mult=att_m,
-            defense_mult=def_m,
-            knockout_config=ko_cfg,
-        )
-        wd = round(w - base_win, 4)
-        c10d = round(c10 - base_c10, 4)
-        qd = round(qp - base_qual, 4) if (qp is not None and base_qual is not None) else None
-        if wd >= 0.004 or (qd is not None and qd >= 0.004):
-            svi = f"Tác động tích cực ngay lập tức: Thắng {wd * 100:+.1f}%, nguy cơ thủng 10' {c10d * 100:+.1f}%."
-            sen = f"Net positive bench lift: {wd * 100:+.1f}% win impact, {c10d * 100:+.1f}% 10' concede risk."
-        elif c10d <= -0.015:
-            svi = f"Gia cố phòng ngự mạnh ({c10d * 100:+.1f}% rủi ro thủng lưới 10'), phù hợp giữ tỉ số."
-            sen = f"Strong defensive lock ({c10d * 100:+.1f}% 10' concede risk), ideal for protecting leads."
-        else:
-            svi = f"Điều chỉnh cân bằng thế trận (Thắng {wd * 100:+.1f}%, rủi ro 10' {c10d * 100:+.1f}%)."
-            sen = f"Balanced tactical tweak ({wd * 100:+.1f}% win shift, {c10d * 100:+.1f}% 10' risk)."
+    # Evaluate Real Starter Out -> Bench Player In Swaps
+    on_pitch_side = [p for p in effective_roster if p.team == focus_side and p.is_on_pitch]
+    bench_side = [p for p in effective_roster if p.team == focus_side and not p.is_on_pitch]
 
-        substitutions.append(
-            SubstitutionImpactOption(
-                sub_key=s_key,
-                label_vi=l_vi,
-                label_en=l_en,
-                role_tag=role_tag,
-                attack_delta_pct=int(round((att_m - 1.0) * 100)),
-                defense_delta_pct=int(round((def_m - 1.0) * 100)),
-                win_prob=round(w, 4),
-                win_delta=wd,
-                concede_10m_delta=c10d,
-                qualify_delta=qd,
-                summary_vi=svi,
-                summary_en=sen,
+    outfield_starters = [p for p in on_pitch_side if p.position != "GK"] or on_pitch_side
+    outfield_bench = [p for p in bench_side if p.position != "GK"] or bench_side
+
+    candidate_swaps: list[PlayerSwapRecommendation] = []
+    for st_out in outfield_starters:
+        for sb_in in outfield_bench:
+            rec_swap = simulate_single_player_swap(
+                engine=engine,
+                base_q=query_result,
+                focus_side=focus_side,
+                starter_out=st_out,
+                sub_in=sb_in,
+                knockout_config=ko_cfg,
+                full_roster=effective_roster,
             )
-        )
-    substitutions.sort(
-        key=lambda s: (s.qualify_delta if s.qualify_delta is not None else s.win_delta),
+            candidate_swaps.append(rec_swap)
+
+    candidate_swaps.sort(
+        key=lambda s: (
+            s.qualify_delta if (ko_cfg.enabled and s.qualify_delta is not None) else s.win_delta,
+            s.projected_goals_delta,
+        ),
         reverse=True,
     )
 
-    # Optimal Pivot-Minute Curve across remaining checkpoints up to 90'
+    # Pick diverse top 5 swaps (avoiding the exact same bench sub 5 times in a row unless bench is tiny)
+    top_swaps: list[PlayerSwapRecommendation] = []
+    used_subs: set[str] = set()
+    for sw in candidate_swaps:
+        if sw.sub_in.player_id not in used_subs or len(outfield_bench) < 5:
+            top_swaps.append(sw)
+            used_subs.add(sw.sub_in.player_id)
+            if len(top_swaps) == 5:
+                break
+    if len(top_swaps) < 5:
+        for sw in candidate_swaps:
+            if sw.swap_id not in {x.swap_id for x in top_swaps}:
+                top_swaps.append(sw)
+                if len(top_swaps) == 5:
+                    break
+
+    substitutions: list[SubstitutionImpactOption] = [
+        SubstitutionImpactOption(
+            sub_key=sw.swap_id,
+            label_vi=f"{sw.sub_in.name} thay {sw.starter_out.name}",
+            label_en=f"{sw.sub_in.name} for {sw.starter_out.name}",
+            role_tag=f"{sw.starter_out.position}→{sw.sub_in.position} · ATT {sw.attack_delta_pct:+.0f}% · OPP {sw.defense_delta_pct:+.0f}%",
+            attack_delta_pct=int(round(sw.attack_delta_pct)),
+            defense_delta_pct=int(round(sw.defense_delta_pct)),
+            win_prob=sw.win_prob,
+            win_delta=sw.win_delta,
+            concede_10m_delta=sw.concede_10m_delta,
+            qualify_delta=sw.qualify_delta,
+            summary_vi=sw.rationale_vi,
+            summary_en=sw.rationale_en,
+        )
+        for sw in top_swaps
+    ]
+
+    # Optimal Pivot-Minute Curve across remaining checkpoints
+    lb_spec = next(s for s in posture_specs if s[0] == "low_block")
+    hp_spec = next(s for s in posture_specs if s[0] == "high_press")
     cur_m = int(math.floor(query_result.minute))
     full_end = engine.total_minutes + query_result.added_time
     checkpoints = sorted({m for m in range(max(5, cur_m), min(full_end, 90) + 1, 5)} | {min(full_end, max(1, cur_m))})
@@ -453,9 +684,15 @@ def evaluate_coach_decision_lab(
             away_reds=st.away_reds,
             added_time=query_result.added_time,
         )
-        lb_w, lb_d, _, _, _, lb_q = _evaluate_modified_rates(engine, q_pt, focus_side, 0.68, 0.72, ko_cfg)
-        bal_w, bal_d, _, _, _, bal_q = _evaluate_modified_rates(engine, q_pt, focus_side, 1.00, 1.00, ko_cfg)
-        hp_w, hp_d, _, _, _, hp_q = _evaluate_modified_rates(engine, q_pt, focus_side, 1.24, 1.18, ko_cfg)
+        lb_w, lb_d, _, _, _, lb_q = _evaluate_modified_rates(
+            engine, q_pt, focus_side, lb_spec[4], lb_spec[5], ko_cfg, effective_roster
+        )
+        bal_w, bal_d, _, _, _, bal_q = _evaluate_modified_rates(
+            engine, q_pt, focus_side, 1.00, 1.00, ko_cfg, effective_roster
+        )
+        hp_w, hp_d, _, _, _, hp_q = _evaluate_modified_rates(
+            engine, q_pt, focus_side, hp_spec[4], hp_spec[5], ko_cfg, effective_roster
+        )
 
         scores = {
             "low_block": _objective(lb_w, lb_d, lb_q),
@@ -489,7 +726,11 @@ def evaluate_coach_decision_lab(
         headline_call_vi=call_vi,
         headline_call_en=call_en,
         optimal_lockdown_minute=optimal_lockdown_minute,
+        posture_source="statsbomb_calibrated",
         postures=postures,
         substitutions=substitutions,
+        player_swaps=top_swaps,
+        on_pitch_roster=on_pitch_side,
+        bench_roster=bench_side,
         pivot_curve=pivot_curve,
     )

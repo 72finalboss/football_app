@@ -31,7 +31,7 @@ type OverlayTheme = "dark" | "chroma" | "transparent";
 
 function BroadcastStudioContent() {
   const searchParams = useSearchParams();
-  const initialMatch = searchParams.get("match") || "replay-ucl-knockout-2leg";
+  const initialMatch = searchParams.get("match") || "sb-3943043";
   const initialTheme = (searchParams.get("theme") as OverlayTheme) || "dark";
   const cleanMode = searchParams.get("clean") === "1";
 
@@ -105,6 +105,7 @@ function BroadcastStudioContent() {
     }
     const m = fullState.match;
     const p = fullState.current_query.probabilities;
+    const sp = fullState.current_query.scoreline_prediction;
     const ko = analytics.knockout;
     const topPoint = desk.talking_points[0];
 
@@ -126,6 +127,12 @@ function BroadcastStudioContent() {
           </div>
           <div className="flex items-center gap-2 text-slate-200 font-bold">
             <span>{formatMinuteDisplay(m.current_minute, m.total_minutes)}</span>
+            {sp && (
+              <span className="text-emerald-300">
+                · #1 FT {sp.most_likely_score.score.replace("-", "–")} (
+                {formatPct(sp.most_likely_score.probability, 0)})
+              </span>
+            )}
             <span className="text-amber-300">
               · 10&apos; Goal {formatPct(analytics.goal_threat.next_10m, 0)}
             </span>

@@ -1,34 +1,36 @@
-# ⚽ LiveProb Tactical — Live Football Analytics for Coaches & Broadcasters
+# ⚽ LiveProb Tactical v3.0 — StatsBomb-Calibrated Live Football & Exact Scoreline Engine
 
-> **Nền tảng phân tích định lượng bóng đá trực tiếp dành riêng cho Huấn Luyện Viên & Bình Luận Viên (`0' → 90'+`): Phòng Quyết Định Chiến Thuật HLV (Low Block vs High Press & Thay người), Bàn Bình Luận Viên & OBS Broadcast Overlay Studio, Cập nhật xG Bayesian, Bản đồ dứt điểm theo 4 vùng sân, WPA cầu thủ, Knockout 2 lượt & Chuỗi What-If trên Web, PWA, Android `.APK` & iOS `.IPA`.**
+> **Nền tảng phân tích định lượng bóng đá trực tiếp hiệu chỉnh trên dữ liệu sự kiện thực tế StatsBomb (`118` trận · `2,831` cú sút · `433,871` sự kiện) dành cho Huấn Luyện Viên & Bình Luận Viên (`0' → 90'+ / 120'`): Dự Báo Tỉ Số Chính Xác Dixon-Coles (`#1 Score`, `Top 5`, Bảng `0–5+` `6×6`), Đồng Bộ ESPN Trực Tiếp Mỗi `20s`, Nhập Bất Kỳ Trận Đấu Nào (12 Giải UCL/UEL/Quốc tế + ESPN URL + Thống Kê Mùa MP/GF/GA), Thay Người Cầu Thủ Thực Tế (`Starter → Sub`), Chạm Sân Tính xG Hình Học & Luân Lưu 5 Lượt Markov trên Web, PWA, Android `.APK` & iOS `.IPA`.**
 
 ---
 
-## ✨ Tính Năng Nổi Bật / Coach & Broadcast Capabilities
+## ✨ Tính Năng Trọng Tâm v3.0 / Core Capabilities (Zero Heuristics · Zero Fake Data)
 
-1. **Quantitative Engine (`tr.query(minute)` + Empirical-Bayes Live Telemetry)**
-   - **Time-Inhomogeneous Bivariate Poisson + Dixon-Coles ($\tau_\rho$) + Red-Card Markov ($\gamma^{\text{red}}$) + Dixon-Robinson Game-State ($\psi^{\text{score}}$)**.
-   - **Empirical-Bayes Gamma-Poisson Live Updater**: Tự động cập nhật cường độ ghi bàn hậu nghiệm $(\lambda_H^{\text{post}}, \lambda_A^{\text{post}})$ dựa trên xG trực tiếp, cú sút trúng đích, cơ hội rõ rệt, kiểm soát bóng và tấn công nguy hiểm.
-   - **Pure Football Team Strength Rating Model (`1–100`)**: Quy đổi chỉ số Công–Thủ thực tế sang xG kỳ vọng đầu trận $(\lambda_H^0, \lambda_A^0)$.
+1. **Explicit Exact Scoreline Prediction & StatsBomb-Calibrated Engine (`tr.query(minute)`)**
+   - **Exact Final Scoreline Forecast**: Tích chập tỉ số hiện tại $(g_H(t), g_A(t))$ với phân phối bàn thắng còn lại Bivariate Poisson + Dixon-Coles ($\hat{\rho} = -0.1017$), hiển thị trực tiếp **Tỉ số chung cuộc khả dĩ #1 (`#1 Most Likely Final Score`)**, **Top 5 tỉ số khả dĩ nhất (%)**, **Bàn thắng & xG chung cuộc dự kiến (`Projected FT Goals & xG`)**, và **Lưới xác suất tỉ số rút gọn `0–5+` (`6×6` tổng `100%`)**.
+   - **Out-of-Sample Empirical Calibration (`fit_and_backtest.py`)**: Huấn luyện trên FIFA World Cup 2022 (`N=64`) & kiểm định ngoại mẫu trên UEFA Euro 2024 + Chung kết UCL (`N=54`):
+     - **Dự báo tỉ số đầu trận (`0'`)**: `Top-1 = 20.4%`, `Top-3 = 46.3%`, `Goal MAE = 0.76`.
+     - **Dự báo tỉ số trực tiếp trong trận**: `Top-1 = 32.6%`, `Top-3 = 65.6%`, `Goal MAE = 0.62` (đạt `48.1%` Top-1 & `94.4%` Top-3 ở phút `75'`), `1X2 Brier = 0.530`, `Log-Loss = 0.882`.
+   - **Pure Event-Driven Momentum Wave**: Sóng áp lực tấn công tính hoàn toàn từ chuỗi sự kiện thực tế có trọng số mũ ($\Delta t$), không dùng hàm lượng giác giả lập.
 
-2. **Coach's Sideline Decision Lab (Phòng Quyết Định Chiến Thuật HLV)**
-   - **Tactical Posture Optimizer**: So sánh định lượng **Khối Thấp (5-4-1)**, **Cân Bằng (4-3-3)**, **Pressing Tầm Cao (4-2-3-1)** và **Tổng Lực Tấn Công (3-2-5)** cho cả hai băng ghế chỉ đạo, tính chính xác $\Delta$ Thắng, Giữ sạch lưới, Rủi ro thủng lưới 10' tới & Đi tiếp Knockout.
-   - **Bench Substitution Impact Simulator**: Mô phỏng 5 nhóm thay người chiến thuật (*Tiền đạo tốc độ #9*, *Tiền vệ đánh chặn #6*, *Cặp biên dâng cao*, *Trung vệ thứ 5*, *Nhạc trưởng #10*) và **Đường cong thời điểm khóa trận tối ưu (Optimal Pivot Timeline)**.
-   - **Pitch Zone xG & Finishing Diagnostics**: Phân tích dứt điểm theo 4 vùng chiến thuật (*Trung lộ vòng cấm*, *Hành lang trái*, *Hành lang phải*, *Sút xa*) và hiệu suất dứt điểm (`Goals − xG`, `xG/Shot`).
+2. **Real-Time 20-Second ESPN Live Auto-Polling & Universal "Any Match" Importer**
+   - **20-Second Real-Time Live Polling**: Trận đấu đang diễn ra (`in-play`) từ ESPN tự động cập nhật tỉ số, thẻ đỏ, thay người, thống kê và tính lại dự báo tỉ số chung cuộc mỗi **20 giây** qua WebSocket (Redis cache `1h` chỉ áp dụng cho lịch thi đấu chưa đá / đã kết thúc & bảng xếp hạng).
+   - **12 Giải Đấu + Nhập ESPN ID / URL Bất Kỳ**: Đồng bộ Ngoại Hạng Anh, La Liga, Serie A, Bundesliga, Ligue 1, **UEFA Champions League (UCL)**, **Europa League (UEL)**, Conference League, Nations League, Vòng loại World Cup & Giao hữu Quốc tế, hoặc dán trực tiếp bất kỳ **ESPN Event ID / URL** nào (`soccer/all/summary?event={id}`).
+   - **Empirical Season Stats & CSV Squad Importer**: Tạo trận đấu bất kỳ từ thống kê mùa giải thực tế (**Số trận `MP`, Bàn thắng `GF`, Bàn thua `GA`** hoặc **`xG/90`, `xGA/90`**) kèm danh sách cầu thủ CSV.
+   - **5 Trận Đấu Kinh Điển Dữ Liệu Thực StatsBomb**: Euro 2024 Final (`Spain vs England`), Euro 2024 QF (`Spain vs Germany`), World Cup 2022 Final (`Argentina vs France`), UCL 2005 Final (`AC Milan vs Liverpool`), và UCL 2018 Final (`Real Madrid vs Liverpool`).
 
-3. **Live Broadcast & Caster Desk + OBS Overlay Studio (`/broadcast`)**
-   - **Auto-Generated VI/EN On-Air Talking Points**: Tự động tạo thẻ câu dẫn lên sóng theo độ ưu tiên (`NEXT GOAL CUE`, `TURNING POINT`, `KNOCKOUT`, `xG VS GOALS`, `LIVE PRESSURE`, `COACH CALL`, `BROADCAST MVP`) kèm sao chép 1 chạm.
-   - **Instant Next-Goal Leverage Cue**: Xem ngay biên độ đảo chiều nếu một trong hai đội ghi bàn ở pha bóng sắp tới (cực hữu ích trước phạt góc / đá phạt).
-   - **OBS / vMix Broadcast Overlay Studio (`/broadcast`)**: Đồ họa Lower-Third trực tiếp hỗ trợ nền tối, **Chroma Key xanh lá (`#00FF00`)** hoặc **Trong suốt (`Transparent`)**, cộng thêm **Báo cáo chiến thuật H1/Live (Markdown)** và **Xuất ảnh đồ họa PNG (`1200×675`)**.
+3. **Coach's Sideline Decision Lab — Real Player Swaps & Calibrated Postures**
+   - **Real Starter Out → Bench Sub In Engine**: Mô phỏng thay từng cầu thủ thực tế đang trên sân bằng cầu thủ dự bị dựa trên đóng góp `xG/90`, `xA/90`, pressing/phòng ngự thực tế và hệ số suy giảm thể lực theo số phút thi đấu, kèm bộ chọn cặp thay người tùy ý & chỉnh sửa đội hình CSV.
+   - **StatsBomb-Calibrated Formation Postures**: Hiệu chỉnh từ `21,000+` phút chiến thuật StatsBomb cho **Khối Thấp (`5-4-1 / 3-5-2`)**, **Cân Bằng (`4-3-3`)**, **Pressing Cao (`4-2-3-1`)** và **Tổng Lực Tấn Công (`3-2-5 / 4-2-4`)**.
 
-4. **Live Probability Ribbon + Attack Momentum Wave + 11×11 Heatmap + Pitch xG Shot-Map & WPA MVP**
-   - Biểu đồ 3 đường **Chủ (`#10B981`) – Hòa (`#94A3B8`) – Khách (`#F97316`)** đồng bộ với **Attack Momentum Wave**, **Bản đồ nhiệt tỉ số 11×11**, **Bản đồ sút SVG**, **Bảng xếp hạng WPA (Broadcast MVP)**, và **Loại trực tiếp 2 lượt (Hiệp phụ 30' + Luân lưu)**.
+4. **Broadcast Caster Desk, Tap-on-Pitch Geometric Shot xG, Counterfactual WPA & 5-Taker Shootout**
+   - **Tap-on-Pitch Geometric Logistic Shot xG (`AUC = 0.742`, `Brier = 0.0660`)**: Chạm trực tiếp lên mặt sân SVG để tính tức thì khoảng cách (m), góc sút mở ($^\circ$) và xác suất bàn thắng hình học Logistic.
+   - **Exact Counterfactual Player WPA**: Định lượng giá trị mỗi cú sút / bàn thắng bằng đối chứng xác suất trước và sau pha dứt điểm thực tế.
+   - **5-Taker + GK Save% + Sudden-Death Markov Shootout**: Giải quy hoạch động Poisson-Binomial 5 người sút luân lưu cụ thể, tỉ lệ cản phá của thủ môn và chuỗi Markov luân lưu đột tử.
+   - **OBS / vMix Broadcast Overlay Studio (`/broadcast`)**: Đồ họa Lower-Third trực tiếp (hiển thị cả `#1 Predicted FT Score`) hỗ trợ nền tối, **Chroma Green (`#00FF00`)** và **Trong suốt (`Transparent`)**.
 
-5. **Song Ngữ Việt – Anh What-If Simulator (AI Chat · Sliders · Multi-Step Event Chain)**
-   - Hỏi đáp tự nhiên song ngữ, thanh trượt kịch bản, bài toán ngược, và **Ghép Chuỗi 2–4 Biến Cố (Causal Waterfall + Multi-Kink Ghost Ribbon)**.
-
-6. **Cross-Platform Mobile Distribution (Web PWA + Android `.APK` + Native iOS `.IPA`)**
-   - Hỗ trợ đầy đủ **PWA**, file cài đặt Android **`football-live-prob.apk`**, và native Capacitor iOS Xcode project + cloud macOS **`.IPA`** build cho iPhone / iPad.
+5. **Cross-Platform Distribution (Web PWA + Android `.APK` + Native iOS `.IPA`)**
+   - Hỗ trợ đầy đủ **PWA**, bản cài đặt Android **`football-live-prob.apk` (`5.4 MB`)**, và native Capacitor iOS Xcode project + cloud macOS **`.IPA`** build cho iPhone / iPad.
 
 ---
 
@@ -41,10 +43,11 @@ docker compose up --build -d
 - **Web & PWA App**: `http://localhost:3000` (`/broadcast` cho OBS Broadcast Overlay Studio)
 - **FastAPI Swagger Docs**: `http://localhost:8000/docs`
 
-### Local Development & Tests
+### Local Development, Calibration & Tests
 ```bash
-# Backend (30/30 tests + ruff)
+# Backend (39/39 tests + ruff)
 cd backend && pip install -r requirements.txt && pytest -v && ruff check .
+python3 scripts/fit_and_backtest.py   # Re-run StatsBomb MLE calibration & out-of-sample backtest
 uvicorn app.main:app --reload --port 8000
 
 # Frontend (TypeScript + Next.js)

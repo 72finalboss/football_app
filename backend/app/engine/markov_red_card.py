@@ -1,4 +1,4 @@
-"""Time-remaining intensity curve, Red-Card Markov modulator, and Game-State factors."""
+"""StatsBomb-calibrated time-remaining intensity curve, Red-Card Markov modulator, and Game-State factors."""
 
 from __future__ import annotations
 
@@ -7,18 +7,18 @@ import math
 import numpy as np
 from scipy.linalg import expm
 
-# Empirical 15-minute goal intensity shares calibrated to top-flight European football:
-# 1st half = 0.135 + 0.145 + 0.170 = 0.450 (45.0%)
-# 2nd half = 0.165 + 0.175 + 0.210 = 0.550 (55.0%, with 75'-90' surge = 21.0%)
-EMPIRICAL_15MIN_BANDS: tuple[tuple[float, float, float], ...] = (
-    (0.0, 15.0, 0.135),
-    (15.0, 30.0, 0.145),
-    (30.0, 45.0, 0.170),
-    (45.0, 60.0, 0.165),
-    (60.0, 75.0, 0.175),
-    (75.0, 90.0, 0.210),
-)
-LATE_GAME_INTENSITY_PER_MIN: float = 0.210 / 15.0  # 0.014 goal-share per stoppage minute
+from app.engine.calibration_loader import get_calibrated_params
+
+
+def get_empirical_15min_bands() -> tuple[tuple[float, float, float], ...]:
+    """Return 15-minute goal arrival bands fitted on StatsBomb Open Data (`calibrated_params.json`)."""
+    shares = get_calibrated_params().get(
+        "time_intensity_15min_shares",
+        [0.1119, 0.1322, 0.1695, 0.1729, 0.1661, 0.2475],
+    )
+    tot = sum(float(x) for x in shares) or 1.0
+    norm = [float(x) / tot for x in shares]
+    return tuple((idx * 15.0, (idx + 1) * 15.0, norm[idx]) for idx in range(6))
 
 
 def phi_time(
@@ -31,7 +31,7 @@ def phi_time(
 
     Satisfies:
     - phi_time(0, 90, 0) == 1.00
-    - phi_time(45, 90, 0) == 0.55
+    - phi_time(45, 90, 0) == 2nd-half empirical share (~0.5865 from StatsBomb calibration)
     - phi_time(T, total_minutes, added_time) == 0.00
     - Strictly decreasing for t in [0, T].
     """
@@ -45,11 +45,14 @@ def phi_time(
     if t <= 0.0:
         return 1.0
 
+    bands = get_empirical_15min_bands()
+    late_per_min = bands[5][2] / 15.0
+
     scale = reg_end / 90.0
-    total_weight = 1.0 + LATE_GAME_INTENSITY_PER_MIN * (extra / scale)
+    total_weight = 1.0 + late_per_min * (extra / scale)
 
     remaining_weight = 0.0
-    for band_start_90, band_end_90, band_share in EMPIRICAL_15MIN_BANDS:
+    for band_start_90, band_end_90, band_share in bands:
         b_start = band_start_90 * scale
         b_end = band_end_90 * scale
         if t < b_end:
@@ -58,7 +61,7 @@ def phi_time(
 
     if extra > 0.0 and t < full_end:
         stoppage_start = max(t, reg_end)
-        remaining_weight += LATE_GAME_INTENSITY_PER_MIN * ((full_end - stoppage_start) / scale)
+        remaining_weight += late_per_min * ((full_end - stoppage_start) / scale)
 
     return max(0.0, min(1.0, remaining_weight / total_weight))
 
@@ -82,20 +85,21 @@ def phi_time_interval(
 def red_card_multiplier(
     home_reds: int,
     away_reds: int,
-    beta_self: float = 0.38,
-    beta_opp: float = 0.28,
+    beta_self: float | None = None,
+    beta_opp: float | None = None,
 ) -> tuple[float, float]:
     """
-    Compute Markov state scoring-rate multipliers (gamma_H, gamma_A) for red cards.
-
-    Per Opta / Dixon-Robinson empirical estimates:
+    Compute Markov state scoring-rate multipliers (gamma_H, gamma_A) for red cards:
       gamma_H = exp(-beta_self * r_H + beta_opp * r_A)
       gamma_A = exp(-beta_self * r_A + beta_opp * r_H)
     """
+    cal = get_calibrated_params()
+    b_self = float(cal.get("red_card_beta_self", 0.38)) if beta_self is None else float(beta_self)
+    b_opp = float(cal.get("red_card_beta_opp", 0.28)) if beta_opp is None else float(beta_opp)
     r_h = max(0, int(home_reds))
     r_a = max(0, int(away_reds))
-    gamma_home = math.exp(-beta_self * r_h + beta_opp * r_a)
-    gamma_away = math.exp(-beta_self * r_a + beta_opp * r_h)
+    gamma_home = math.exp(-b_self * r_h + b_opp * r_a)
+    gamma_away = math.exp(-b_self * r_a + b_opp * r_h)
     return gamma_home, gamma_away
 
 

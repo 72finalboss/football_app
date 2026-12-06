@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Bell, BellRing, Plus, Trash2, Trophy } from "lucide-react";
+import { Bell, BellRing, Plus, Shield, Trash2, Trophy } from "lucide-react";
 import { deleteAlertRule, postAlertRule, postKnockoutConfig } from "@/lib/apiClient";
 import { formatPct } from "@/lib/probabilityFormatters";
 import { useMatchStore } from "@/store/useMatchStore";
@@ -90,9 +90,11 @@ export function KnockoutAlertsPanel({
     await onRefresh();
   };
 
+  const sd = knockout.shootout_detail;
+
   return (
     <div className="space-y-4">
-      {/* 1. Knockout / 2-Leg Aggregate + Extra Time + Penalties Engine */}
+      {/* 1. Knockout / 2-Leg Aggregate + Extra Time + 5-Taker Markov Penalties Engine */}
       <section className="surface-card rounded-2xl p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -100,14 +102,14 @@ export function KnockoutAlertsPanel({
               <Trophy className="w-4 h-4 text-amber-400" />
               <span>
                 {lang === "vi"
-                  ? "Mô Hình Loại Trực Tiếp (2 Lượt · Hiệp Phụ 30' · Luân Lưu)"
-                  : "Knockout Qualification Engine (2-Leg · Extra Time 30' · Penalties)"}
+                  ? "Mô Hình Loại Trực Tiếp & Luân Lưu 5 Lượt Markov (90' · ET 30' · 5-Taker Pens)"
+                  : "Knockout Qualification & 5-Taker Markov Shootout Engine"}
               </span>
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
               {lang === "vi"
-                ? "Bật thể thức loại trực tiếp cho bất kỳ trận nào để tính xác suất đi tiếp qua 90', Hiệp phụ & Luân lưu."
-                : "Enable knockout rules on any match to calculate exact 90', Extra Time, and Penalty Shootout advancement probability."}
+                ? "Tính xác suất đi tiếp qua 90', Hiệp phụ 30' và quy hoạch động Poisson-Binomial 5 cầu thủ sút luân lưu + % cản phá GK."
+                : "Computes exact advancement across 90', Extra Time 30', and 5-Taker Poisson-Binomial + GK Save% + Sudden-Death Markov Shootout."}
             </p>
           </div>
           <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-200 cursor-pointer">
@@ -122,7 +124,6 @@ export function KnockoutAlertsPanel({
           </label>
         </div>
 
-        {/* Interactive Config Strip */}
         <div className="rounded-xl p-3 surface-subtle flex flex-wrap items-end gap-3 text-xs">
           <label className="inline-flex items-center gap-1.5 text-slate-300 cursor-pointer py-1.5">
             <input
@@ -177,9 +178,8 @@ export function KnockoutAlertsPanel({
           </button>
         </div>
 
-        {/* Qualification Breakdown Readout */}
         {knockout.enabled && (
-          <div className="space-y-3">
+          <div className="space-y-3.5">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-center font-mono tabular-nums">
               <div className="rounded-xl p-3 bg-emerald-500/10 border border-emerald-500/30">
                 <div className="text-[11px] font-sans text-slate-300">
@@ -244,6 +244,86 @@ export function KnockoutAlertsPanel({
                 </div>
               </div>
             </div>
+
+            {/* 5-Taker Markov Penalty Shootout Lineup & Goalkeeper Save% Table */}
+            {sd && sd.home_takers.length > 0 && (
+              <div
+                id="five-taker-shootout-card"
+                className="rounded-xl p-3.5 bg-slate-950/75 border border-slate-800 space-y-3 text-xs"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-bold text-sky-300 flex items-center gap-1.5">
+                    <Shield className="w-3.5 h-3.5" />
+                    <span>
+                      {lang === "vi"
+                        ? "Danh Sách 5 Cầu Thủ Sút Luân Lưu Trên Sân & Xác Suất Markov"
+                        : "Active 5-Taker Penalty Lineup & Sudden-Death Markov Forecast"}
+                    </span>
+                  </div>
+                  <span className="font-mono text-[11px] text-slate-300">
+                    Shootout Win:{" "}
+                    <strong className="text-emerald-400">
+                      {match.home_short} {formatPct(sd.home_shootout_win_prob)}
+                    </strong>{" "}
+                    vs{" "}
+                    <strong className="text-orange-400">
+                      {match.away_short} {formatPct(sd.away_shootout_win_prob)}
+                    </strong>{" "}
+                    · SD {formatPct(sd.sudden_death_prob, 0)}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {/* Home 5 Takers */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] text-slate-400 pb-1 border-b border-slate-800">
+                      <span className="font-bold text-emerald-300">{match.home_team}</span>
+                      <span className="font-mono">
+                        GK {sd.home_gk_name} (Save {(sd.home_gk_save_pct * 100).toFixed(0)}%)
+                      </span>
+                    </div>
+                    {sd.home_takers.map((tk) => (
+                      <div
+                        key={`h-${tk.order}`}
+                        className="flex items-center justify-between font-mono text-[11px]"
+                      >
+                        <span className="text-slate-200 font-sans">
+                          <span className="font-mono text-slate-500 mr-1.5">#{tk.order}</span>
+                          {tk.player}
+                        </span>
+                        <span className="text-emerald-300 font-semibold">
+                          {(tk.effective_conversion * 100).toFixed(1)}%
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Away 5 Takers */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] text-slate-400 pb-1 border-b border-slate-800">
+                      <span className="font-bold text-orange-300">{match.away_team}</span>
+                      <span className="font-mono">
+                        GK {sd.away_gk_name} (Save {(sd.away_gk_save_pct * 100).toFixed(0)}%)
+                      </span>
+                    </div>
+                    {sd.away_takers.map((tk) => (
+                      <div
+                        key={`a-${tk.order}`}
+                        className="flex items-center justify-between font-mono text-[11px]"
+                      >
+                        <span className="text-slate-200 font-sans">
+                          <span className="font-mono text-slate-500 mr-1.5">#{tk.order}</span>
+                          {tk.player}
+                        </span>
+                        <span className="text-orange-300 font-semibold">
+                          {(tk.effective_conversion * 100).toFixed(1)}%
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </section>
@@ -261,7 +341,7 @@ export function KnockoutAlertsPanel({
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
             {lang === "vi"
-              ? "Tự động kích hoạt cảnh báo khi xác suất thắng, nguy cơ thủng lưới 10' tới hoặc khả năng đá Hiệp phụ vượt ngưỡng bạn đặt."
+              ? "Tự động kích hoạt cảnh báo khi xác suất thắng, nguy cơ thủng lưới 10' tới hoặc khả năng đá Hiệp phụ vượt ngưỡng."
               : "Trigger live sideline or broadcast cues the instant win probability, 10' conceding risk, or Extra Time probability crosses your threshold."}
           </p>
         </div>

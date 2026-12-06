@@ -1,20 +1,24 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
+  Award,
   BellRing,
   Clock,
+  Crosshair,
   Flame,
   Pause,
   Play,
   Plus,
+  Radio,
   RotateCcw,
   Sparkles,
   Trophy,
   Wifi,
 } from "lucide-react";
+import { ModelCalibrationModal } from "@/components/analytics/ModelCalibrationModal";
 import { MatchCardExporter } from "@/components/match/MatchCardExporter";
 import { t } from "@/lib/i18n";
 import { formatMinuteDisplay, formatPct } from "@/lib/probabilityFormatters";
@@ -55,6 +59,7 @@ export function MatchHeader({
   const scrubbedMinute = useMatchStore((s) => s.scrubbedMinute);
   const scrubbedQuery = useMatchStore((s) => s.scrubbedQuery);
   const setFullState = useMatchStore((s) => s.setFullState);
+  const [calibrationOpen, setCalibrationOpen] = useState(false);
 
   const copy = t(lang);
   const { match, current_query } = data;
@@ -62,6 +67,8 @@ export function MatchHeader({
   const displayMin = scrubbedMinute ?? match.current_minute;
   const probs = activeQuery.probabilities;
   const st = activeQuery.state;
+  const bestScore =
+    activeQuery.scoreline_prediction?.most_likely_score ?? activeQuery.top_exact_scores[0];
 
   const isPlaying = match.status === "live";
   const triggeredAlertsCount = alerts.filter((a) => a.triggered).length;
@@ -81,7 +88,7 @@ export function MatchHeader({
 
   return (
     <header className="surface-card rounded-2xl p-4 sm:p-5 space-y-4">
-      {/* Top Navigation, PNG Export, Alert Bell & Language Bar */}
+      {/* Top Navigation, Calibration Report, PNG Export, Alert Bell & Language Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-2.5 min-w-0">
           <Link
@@ -95,9 +102,25 @@ export function MatchHeader({
           <span className="text-slate-400 font-medium truncate">
             {lang === "vi" ? match.league_vi : match.league_en}
           </span>
+          {match.auto_polling_seconds && (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-500/40 font-mono text-[10px] font-bold text-rose-300 shrink-0">
+              <Radio className="w-3 h-3 animate-pulse" />
+              <span>AUTO {match.auto_polling_seconds}s</span>
+            </span>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            id="header-calibration-btn"
+            onClick={() => setCalibrationOpen(true)}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg surface-subtle text-amber-300 hover:text-amber-200 font-semibold transition"
+          >
+            <Award className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{copy.calibrationBtn}</span>
+          </button>
+
           <MatchCardExporter data={data} analytics={analytics} />
 
           {onJumpToAlerts && (
@@ -185,7 +208,7 @@ export function MatchHeader({
           </div>
         </div>
 
-        {/* Center Score, Clock, Knockout Aggregate & Next-10' Tension */}
+        {/* Center Score, Clock, #1 Predicted Final Score & Knockout Aggregate */}
         <div className="flex flex-col items-center justify-center text-center">
           <div className="flex flex-wrap items-center justify-center gap-1.5 mb-1.5">
             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-800/90 border border-slate-700/70 text-xs font-mono tabular-nums text-emerald-300">
@@ -199,9 +222,7 @@ export function MatchHeader({
             {tension10m > 0.05 && (
               <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-[11px] font-mono tabular-nums text-amber-300">
                 <Flame className="w-3 h-3" />
-                <span>
-                  10&apos; Goal {formatPct(tension10m, 0)}
-                </span>
+                <span>10&apos; Goal {formatPct(tension10m, 0)}</span>
               </span>
             )}
           </div>
@@ -212,22 +233,34 @@ export function MatchHeader({
             <span>{st.away_goals}</span>
           </div>
 
+          {bestScore && (
+            <div
+              id="header-predicted-score-pill"
+              className="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-emerald-500/12 border border-emerald-500/35 text-[11px] font-mono font-bold text-emerald-300"
+            >
+              <Crosshair className="w-3 h-3" />
+              <span>
+                {lang === "vi" ? "Dự báo FT #1:" : "#1 Predicted FT:"}{" "}
+                {bestScore.score.replace("-", "–")} ({formatPct(bestScore.probability)})
+              </span>
+            </div>
+          )}
+
           {ko?.enabled ? (
-            <div className="mt-1.5 inline-flex items-center gap-2 px-2.5 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/35 text-[11px] font-mono text-amber-200">
+            <div className="mt-1 inline-flex items-center gap-2 px-2.5 py-0.5 rounded-lg bg-amber-500/12 border border-amber-500/30 text-[11px] font-mono text-amber-200">
               <Trophy className="w-3 h-3 text-amber-400" />
               <span>
                 {ko.is_two_leg ? `Agg ${ko.aggregate_home}–${ko.aggregate_away} · ` : ""}
-                Qualify {match.home_short} {formatPct(ko.home_qualify_prob, 0)} /{" "}
+                Qual {match.home_short} {formatPct(ko.home_qualify_prob, 0)} /{" "}
                 {match.away_short} {formatPct(ko.away_qualify_prob, 0)} · ET{" "}
                 {formatPct(ko.extra_time_prob, 0)}
               </span>
             </div>
           ) : (
-            <div className="mt-1 text-[11px] sm:text-xs font-mono tabular-nums text-slate-400">
+            <div className="mt-1 text-[11px] font-mono tabular-nums text-slate-400">
               {copy.remainingXG}:{" "}
               <span className="text-emerald-400">{activeQuery.remaining_xg.home.toFixed(2)}</span> –{" "}
-              <span className="text-orange-400">{activeQuery.remaining_xg.away.toFixed(2)}</span> · φ=
-              {activeQuery.phi_time.toFixed(2)}
+              <span className="text-orange-400">{activeQuery.remaining_xg.away.toFixed(2)}</span>
             </div>
           )}
         </div>
@@ -393,6 +426,8 @@ export function MatchHeader({
           )}
         </div>
       </div>
+
+      <ModelCalibrationModal open={calibrationOpen} onClose={() => setCalibrationOpen(false)} />
     </header>
   );
 }

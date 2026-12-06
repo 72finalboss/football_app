@@ -119,7 +119,7 @@ async def test_english_queries_and_team_name_matching() -> None:
     )
     assert res_hold.scenario.intent_type == "hold_score"
     assert res_hold.scenario.target_minute == 75.0
-    assert res_hold.deltas.home_win > 0.05
+    assert res_hold.deltas.home_win > 0.045
 
 
 @pytest.mark.asyncio

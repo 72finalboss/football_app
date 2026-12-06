@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Award, Crosshair, Minus, Plus, RefreshCw, Zap } from "lucide-react";
-import { postLiveTacticalStats } from "@/lib/apiClient";
+import { Award, Crosshair, Minus, MousePointerClick, Plus, RefreshCw, Zap } from "lucide-react";
+import { postLiveTacticalStats, postPitchShot } from "@/lib/apiClient";
+import { localComputeShotGeometryXg } from "@/lib/localEngineFallback";
 import { formatMinuteDisplay, formatSignedDelta } from "@/lib/probabilityFormatters";
 import { useMatchStore } from "@/store/useMatchStore";
 import type {
@@ -10,6 +11,8 @@ import type {
   MatchAnalyticsResponse,
   MatchSummary,
   ShotEvent,
+  ShotOutcome,
+  TeamSide,
 } from "@/types/match";
 
 interface TacticalShotMapPanelProps {
@@ -30,9 +33,73 @@ export function TacticalShotMapPanel({
   const [draftStats, setDraftStats] = useState<LiveTacticalStats>(analytics.live_stats);
   const [saving, setSaving] = useState(false);
 
+  // Tap-on-Pitch Geometric Logistic Shot Logger state
+  const [tapLoggerEnabled, setTapLoggerEnabled] = useState(false);
+  const [tapCoord, setTapCoord] = useState<{ x: number; y: number }>({ x: 89.5, y: 50.0 });
+  const [shotSide, setShotSide] = useState<TeamSide>("home");
+  const [shooterName, setShooterName] = useState("");
+  const [shotOutcome, setShotOutcome] = useState<ShotOutcome>("saved");
+  const [isHeader, setIsHeader] = useState(false);
+  const [isSetPiece, setIsSetPiece] = useState(false);
+  const [isPenalty, setIsPenalty] = useState(false);
+  const [underPressure, setUnderPressure] = useState(false);
+
   useEffect(() => {
     setDraftStats(analytics.live_stats);
   }, [analytics.live_stats]);
+
+  const sideRoster = (analytics.roster ?? []).filter(
+    (p) => p.team === shotSide && p.is_on_pitch && p.position !== "GK"
+  );
+
+  useEffect(() => {
+    if (sideRoster.length > 0 && !shooterName) {
+      setShooterName(sideRoster[0].name);
+    }
+  }, [shotSide, sideRoster.length]);
+
+  const liveGeo = localComputeShotGeometryXg(tapCoord.x, tapCoord.y, shotSide, {
+    isHeader,
+    isSetPiece,
+    isPenalty,
+    underPressure,
+  });
+
+  const handlePitchSvgClick = (e: React.MouseEvent<SVGSVGElement>) => {
+    if (!tapLoggerEnabled) return;
+    const svg = e.currentTarget;
+    const rect = svg.getBoundingClientRect();
+    const vx = ((e.clientX - rect.left) / rect.width) * 600;
+    const vy = ((e.clientY - rect.top) / rect.height) * 340;
+    const nx = Math.max(0.5, Math.min(99.5, ((vx - 20) / 560) * 100));
+    const ny = Math.max(0.5, Math.min(99.5, ((vy - 16) / 308) * 100));
+    setTapCoord({ x: Number(nx.toFixed(1)), y: Number(ny.toFixed(1)) });
+  };
+
+  const handleCommitTappedShot = async () => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      const updated = await postPitchShot(match.match_id, {
+        minute: match.current_minute,
+        team: shotSide,
+        player: shooterName.trim() || (shotSide === "home" ? match.home_team : match.away_team),
+        x: tapCoord.x,
+        y: tapCoord.y,
+        outcome: shotOutcome,
+        is_header: isHeader,
+        is_set_piece: isSetPiece,
+        is_penalty: isPenalty,
+        under_pressure: underPressure,
+      });
+      if (updated) {
+        setFullState(updated);
+      }
+      await onStatsUpdated();
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const applyLiveStats = async (next: LiveTacticalStats) => {
     setDraftStats(next);
@@ -67,47 +134,57 @@ export function TacticalShotMapPanel({
 
   return (
     <div className="space-y-4">
-      {/* 1. Interactive SVG Football Pitch xG Shot-Map */}
-      <section className="surface-card rounded-2xl p-4 sm:p-5 space-y-3">
+      {/* 1. Interactive SVG Football Pitch xG Shot-Map + Tap-on-Pitch Geometric Logger */}
+      <section className="surface-card rounded-2xl p-4 sm:p-5 space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
               <Crosshair className="w-4 h-4 text-emerald-400" />
               <span>
                 {lang === "vi"
-                  ? "Bản Đồ Dứt Điểm xG Trực Tiếp (Pitch Shot-Map)"
-                  : "Interactive Pitch xG Shot-Map"}
+                  ? "Bản Đồ Dứt Điểm xG & Chạm Sân Ghi Nhận Cú Sút (Geometric Logistic xG)"
+                  : "Interactive Pitch xG Shot-Map & Tap-on-Pitch Shot Logger"}
               </span>
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
               {lang === "vi"
-                ? `${match.home_team} tấn công sang phải → · ${match.away_team} tấn công sang trái ← · Kích thước vòng tròn tỉ lệ thuận với xG`
-                : `${match.home_team} attacks right → · ${match.away_team} attacks left ← · Circle radius scales with shot xG`}
+                ? `${match.home_team} tấn công sang phải → · ${match.away_team} tấn công sang trái ← · Bán kính tỉ lệ với xG thực tế`
+                : `${match.home_team} attacks right → · ${match.away_team} attacks left ← · Radius scales with real/geometric xG`}
             </p>
           </div>
-          <div className="flex items-center gap-3 text-[11px] font-mono">
-            <span className="inline-flex items-center gap-1 text-emerald-400">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 inline-block" />
-              Goal ({match.home_short})
+
+          <button
+            type="button"
+            id="toggle-tap-shot-logger-btn"
+            onClick={() => setTapLoggerEnabled((p) => !p)}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
+              tapLoggerEnabled
+                ? "bg-emerald-500 text-slate-950 border-emerald-400"
+                : "surface-subtle text-emerald-300 border-emerald-500/35 hover:bg-emerald-500/15"
+            }`}
+          >
+            <MousePointerClick className="w-3.5 h-3.5" />
+            <span>
+              {tapLoggerEnabled
+                ? lang === "vi"
+                  ? "Đang bật Chạm Sân Tính xG"
+                  : "Tap-on-Pitch Active"
+                : lang === "vi"
+                ? "+ Chạm Sân Ghi Cú Sút"
+                : "+ Tap-on-Pitch Shot Logger"}
             </span>
-            <span className="inline-flex items-center gap-1 text-orange-400">
-              <span className="w-2.5 h-2.5 rounded-full bg-orange-400 inline-block" />
-              Goal ({match.away_short})
-            </span>
-            <span className="inline-flex items-center gap-1 text-slate-400">
-              <span className="w-2.5 h-2.5 rounded-full border border-slate-300 inline-block" />
-              Saved / Miss
-            </span>
-          </div>
+          </button>
         </div>
 
         <div className="w-full overflow-x-auto">
           <svg
             id="pitch-xg-shotmap-svg"
             viewBox="0 0 600 340"
-            className="w-full h-auto min-w-[320px] rounded-xl border border-slate-800 bg-[#0A1622]"
+            onClick={handlePitchSvgClick}
+            className={`w-full h-auto min-w-[320px] rounded-xl border border-slate-800 bg-[#0A1622] ${
+              tapLoggerEnabled ? "cursor-crosshair ring-1 ring-emerald-500/50" : ""
+            }`}
           >
-            {/* Subtle Pitch Stripes */}
             {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => (
               <rect
                 key={k}
@@ -118,7 +195,6 @@ export function TacticalShotMapPanel({
                 fill={k % 2 === 0 ? "rgba(16,185,129,0.035)" : "transparent"}
               />
             ))}
-            {/* Outer Pitch Boundary */}
             <rect
               x={20}
               y={16}
@@ -128,18 +204,14 @@ export function TacticalShotMapPanel({
               stroke="rgba(148,163,184,0.28)"
               strokeWidth="1.5"
             />
-            {/* Halfway Line & Center Circle */}
             <line x1={300} y1={16} x2={300} y2={324} stroke="rgba(148,163,184,0.25)" strokeWidth="1.2" />
             <circle cx={300} cy={170} r={44} fill="none" stroke="rgba(148,163,184,0.25)" strokeWidth="1.2" />
             <circle cx={300} cy={170} r={2.5} fill="rgba(148,163,184,0.4)" />
-            {/* Left Penalty Box (Home defends / Away attacks) */}
             <rect x={20} y={84} width={92} height={172} fill="none" stroke="rgba(148,163,184,0.25)" strokeWidth="1.2" />
             <rect x={20} y={128} width={32} height={84} fill="none" stroke="rgba(148,163,184,0.22)" strokeWidth="1.1" />
-            {/* Right Penalty Box (Away defends / Home attacks) */}
             <rect x={488} y={84} width={92} height={172} fill="none" stroke="rgba(148,163,184,0.25)" strokeWidth="1.2" />
             <rect x={548} y={128} width={32} height={84} fill="none" stroke="rgba(148,163,184,0.22)" strokeWidth="1.1" />
 
-            {/* Team Attack Direction Watermarks */}
             <text x={42} y={36} fontSize="11" fill="#F97316" opacity="0.65" fontWeight="700">
               ← {match.away_short} ATTACK
             </text>
@@ -158,12 +230,13 @@ export function TacticalShotMapPanel({
               return (
                 <g
                   key={sh.id}
-                  onClick={() => setSelectedShot(sh)}
+                  onClick={(ev) => {
+                    ev.stopPropagation();
+                    setSelectedShot(sh);
+                  }}
                   className="cursor-pointer"
                 >
-                  {isGoal && (
-                    <circle cx={cx} cy={cy} r={r + 4} fill={color} opacity={0.22} />
-                  )}
+                  {isGoal && <circle cx={cx} cy={cy} r={r + 4} fill={color} opacity={0.22} />}
                   <circle
                     cx={cx}
                     cy={cy}
@@ -187,8 +260,137 @@ export function TacticalShotMapPanel({
                 </g>
               );
             })}
+
+            {/* Live Tap-on-Pitch Crosshair Preview */}
+            {tapLoggerEnabled && (
+              <g>
+                <circle
+                  cx={20 + (tapCoord.x / 100) * 560}
+                  cy={16 + (tapCoord.y / 100) * 308}
+                  r={11}
+                  fill="rgba(56,189,248,0.22)"
+                  stroke="#38BDF8"
+                  strokeDasharray="3 2"
+                  strokeWidth={2}
+                />
+                <circle
+                  cx={20 + (tapCoord.x / 100) * 560}
+                  cy={16 + (tapCoord.y / 100) * 308}
+                  r={3}
+                  fill="#38BDF8"
+                />
+              </g>
+            )}
           </svg>
         </div>
+
+        {/* Tap-on-Pitch Geometric Shot Logger Controls */}
+        {tapLoggerEnabled && (
+          <div
+            id="tap-shot-logger-controls"
+            className="rounded-xl p-3.5 bg-slate-950/80 border border-emerald-500/35 space-y-3 text-xs"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 font-mono">
+              <span className="text-sky-300 font-bold">
+                📍 ({tapCoord.x.toFixed(1)}, {tapCoord.y.toFixed(1)}) · {liveGeo.distanceM}m ·{" "}
+                {liveGeo.angleDeg}°
+              </span>
+              <span className="px-2.5 py-0.5 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-extrabold">
+                Geometric xG = {liveGeo.xg.toFixed(3)}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <select
+                value={shotSide}
+                onChange={(e) => {
+                  const next = e.target.value as TeamSide;
+                  setShotSide(next);
+                  setTapCoord({ x: next === "home" ? 89.5 : 10.5, y: 50 });
+                }}
+                className="rounded-lg px-2.5 py-1.5 bg-slate-900 border border-slate-700 text-white font-semibold"
+              >
+                <option value="home">{match.home_team}</option>
+                <option value="away">{match.away_team}</option>
+              </select>
+
+              <input
+                type="text"
+                value={shooterName}
+                onChange={(e) => setShooterName(e.target.value)}
+                list="active-roster-shooters"
+                placeholder={lang === "vi" ? "Cầu thủ sút..." : "Shooter..."}
+                className="rounded-lg px-2.5 py-1.5 bg-slate-900 border border-slate-700 text-white"
+              />
+              <datalist id="active-roster-shooters">
+                {sideRoster.map((p) => (
+                  <option key={p.player_id} value={p.name} />
+                ))}
+              </datalist>
+
+              <select
+                id="tap-shot-outcome-select"
+                value={shotOutcome}
+                onChange={(e) => setShotOutcome(e.target.value as ShotOutcome)}
+                className="rounded-lg px-2.5 py-1.5 bg-slate-900 border border-slate-700 text-white font-semibold"
+              >
+                <option value="saved">{lang === "vi" ? "Thủ môn cản phá" : "Saved (SoT)"}</option>
+                <option value="goal">{lang === "vi" ? "⚽ Bàn thắng" : "⚽ Goal"}</option>
+                <option value="blocked">{lang === "vi" ? "Bị chắn" : "Blocked"}</option>
+                <option value="off_target">{lang === "vi" ? "Ra ngoài" : "Off Target"}</option>
+              </select>
+
+              <button
+                type="button"
+                id="commit-tap-shot-btn"
+                disabled={saving}
+                onClick={() => void handleCommitTappedShot()}
+                className="rounded-lg px-3 py-1.5 bg-emerald-500 text-slate-950 font-extrabold hover:bg-emerald-400 transition"
+              >
+                {lang === "vi" ? "Ghi Cú Sút" : "Log Shot"}
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-4 text-[11px] text-slate-300">
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={isHeader}
+                  onChange={(e) => setIsHeader(e.target.checked)}
+                  className="accent-emerald-500"
+                />
+                <span>{lang === "vi" ? "Đánh đầu" : "Header"}</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={isSetPiece}
+                  onChange={(e) => setIsSetPiece(e.target.checked)}
+                  className="accent-emerald-500"
+                />
+                <span>{lang === "vi" ? "Tình huống cố định" : "Set Piece"}</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={underPressure}
+                  onChange={(e) => setUnderPressure(e.target.checked)}
+                  className="accent-emerald-500"
+                />
+                <span>{lang === "vi" ? "Bị áp sát" : "Under Pressure"}</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={isPenalty}
+                  onChange={(e) => setIsPenalty(e.target.checked)}
+                  className="accent-emerald-500"
+                />
+                <span>Penalty (11m)</span>
+              </label>
+            </div>
+          </div>
+        )}
 
         {selectedShot && (
           <div className="rounded-xl px-3.5 py-2.5 surface-subtle flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -196,12 +398,22 @@ export function TacticalShotMapPanel({
               {formatMinuteDisplay(selectedShot.minute)} · {selectedShot.player} (
               {selectedShot.team === "home" ? match.home_short : match.away_short})
             </div>
-            <div className="font-mono tabular-nums text-slate-300 flex items-center gap-3">
+            <div className="font-mono tabular-nums text-slate-300 flex flex-wrap items-center gap-3">
               <span>
                 xG: <strong className="text-emerald-400">{selectedShot.xg.toFixed(2)}</strong>
               </span>
+              {selectedShot.wpa_swing !== undefined && selectedShot.wpa_swing !== 0 && (
+                <span>
+                  Exec WPA:{" "}
+                  <strong
+                    className={selectedShot.wpa_swing >= 0 ? "text-emerald-300" : "text-rose-300"}
+                  >
+                    {formatSignedDelta(selectedShot.wpa_swing)}
+                  </strong>
+                </span>
+              )}
               <span className="uppercase px-2 py-0.5 rounded bg-slate-800 text-[10px]">
-                {selectedShot.outcome}
+                {selectedShot.outcome} · {selectedShot.xg_source ?? "statsbomb"}
               </span>
             </div>
           </div>
@@ -232,7 +444,6 @@ export function TacticalShotMapPanel({
           )}
         </div>
 
-        {/* Prior -> Posterior Lambda Shift Banner */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs font-mono tabular-nums">
           <div className="rounded-xl p-3 surface-subtle">
             <div className="text-slate-400 font-sans text-[11px]">
@@ -267,7 +478,6 @@ export function TacticalShotMapPanel({
           </div>
         </div>
 
-        {/* Interactive Live Stats Comparison Bars + Live Adjusters */}
         <div className="space-y-3 text-xs">
           {[
             {
@@ -303,11 +513,11 @@ export function TacticalShotMapPanel({
               fmt: (v: number) => `${Math.round(v)}%`,
             },
             {
-              label: lang === "vi" ? "Tấn công nguy hiểm" : "Dangerous Attacks",
+              label: lang === "vi" ? "Đột nhập 1/3 sân cuối" : "Final-Third Entries",
               hKey: "home_dangerous_attacks" as const,
               aKey: "away_dangerous_attacks" as const,
               step: 5,
-              max: 200,
+              max: 250,
               fmt: (v: number) => String(Math.round(v)),
             },
           ].map((row) => {
@@ -340,9 +550,7 @@ export function TacticalShotMapPanel({
                     </button>
                   </div>
 
-                  <span className="text-slate-300 font-medium text-center">
-                    {row.label}
-                  </span>
+                  <span className="text-slate-300 font-medium text-center">{row.label}</span>
 
                   <div className="inline-flex items-center gap-1.5 font-mono tabular-nums">
                     <button
@@ -388,15 +596,15 @@ export function TacticalShotMapPanel({
         </div>
       </section>
 
-      {/* 3. Player Win-Probability Added (WPA) Leaderboard */}
+      {/* 3. Exact Counterfactual Player WPA Leaderboard */}
       <section className="surface-card rounded-2xl p-4 sm:p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-bold text-white flex items-center gap-2">
             <Award className="w-4 h-4 text-amber-400" />
             <span>
               {lang === "vi"
-                ? "Bảng Xếp Hạng WPA Cầu Thủ (Win-Probability Added)"
-                : "Player Win-Probability Added (WPA) Leaderboard"}
+                ? "Bảng Xếp Hạng WPA Cầu Thủ Phản Thực Tế (Counterfactual Shot & Event WPA)"
+                : "Exact Counterfactual Player WPA Leaderboard"}
             </span>
           </h2>
           {mvp && (
@@ -437,7 +645,7 @@ export function TacticalShotMapPanel({
                   <span className="text-slate-400 text-[11px]">
                     {p.goals > 0 ? `⚽×${p.goals} ` : ""}
                     {p.red_cards > 0 ? `🟥×${p.red_cards} ` : ""}
-                    xG {p.xg.toFixed(2)}
+                    {p.shots}sh · xG {p.xg.toFixed(2)}
                   </span>
                   <span
                     className={`font-bold px-2 py-0.5 rounded ${

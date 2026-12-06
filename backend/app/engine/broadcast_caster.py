@@ -1,4 +1,4 @@
-"""Broadcast & Caster Desk Engine: Auto-generated VI/EN on-air talking points, Next-Goal Swing & Tactical Briefing."""
+"""Broadcast & Caster Desk Engine: Auto-generated VI/EN on-air talking points, Exact Scoreline Forecast & Tactical Briefing."""
 
 from __future__ import annotations
 
@@ -119,7 +119,7 @@ def build_caster_desk(
     goal_threat: GoalThreatOutlook,
     coach_lab: CoachDecisionLabResponse,
 ) -> BroadcastCasterDeskResponse:
-    """Assemble live commentary talking points, Next-Goal Swing preview, and Halftime/Live Tactical Briefing."""
+    """Assemble live commentary talking points, Exact Scoreline Forecast, Next-Goal Swing & Tactical Briefing."""
     st = query_result.state
     score_text = f"{st.home_goals}–{st.away_goals}"
     minute_int = int(round(query_result.minute))
@@ -127,7 +127,38 @@ def build_caster_desk(
 
     points: list[CasterTalkingPoint] = []
 
-    # 1. Next-Goal Live On-Air Cue (top priority before set-pieces / attacks)
+    # 1. Exact Scoreline Forecast Cue (Dixon-Coles Bivariate Projection)
+    sp = query_result.scoreline_prediction
+    if sp is not None:
+        top3_str = ", ".join(f"{s.score} ({s.probability * 100:.1f}%)" for s in sp.top_5_scores[:3])
+        points.append(
+            CasterTalkingPoint(
+                id="tp-exact-score",
+                category="scoreline",
+                priority=1,
+                badge_vi="DỰ BÁO TỈ SỐ",
+                badge_en="EXACT SCORELINE",
+                headline_vi=(
+                    f"Tỉ số chung cuộc khả dĩ #1: {sp.most_likely_score.score} ({sp.most_likely_score.probability * 100:.1f}%) · "
+                    f"Bàn thắng kỳ vọng cuối trận {sp.projected_final_goals.home:.2f}–{sp.projected_final_goals.away:.2f}"
+                ),
+                headline_en=(
+                    f"#1 Most Likely Final Score: {sp.most_likely_score.score} ({sp.most_likely_score.probability * 100:.1f}%) · "
+                    f"Projected Final Goals {sp.projected_final_goals.home:.2f}–{sp.projected_final_goals.away:.2f}"
+                ),
+                script_vi=(
+                    f"Theo ma trận Dixon-Coles trực tiếp ở phút {minute_int}', 3 tỉ số chung cuộc có xác suất cao nhất hiện là "
+                    f"{top3_str}, với tổng bàn thắng kỳ vọng cả trận {sp.projected_final_goals.home:.2f} – {sp.projected_final_goals.away:.2f}."
+                ),
+                script_en=(
+                    f"At minute {minute_int}', our live bivariate Dixon-Coles distribution projects the top 3 final scorelines as "
+                    f"{top3_str}, with expected full-time goals of {sp.projected_final_goals.home:.2f} – {sp.projected_final_goals.away:.2f}."
+                ),
+                metric_highlight=f"{sp.most_likely_score.score} ({sp.most_likely_score.probability * 100:.0f}%)",
+            )
+        )
+
+    # 2. Next-Goal Live On-Air Cue
     points.append(
         CasterTalkingPoint(
             id="tp-next-goal",
@@ -143,7 +174,7 @@ def build_caster_desk(
         )
     )
 
-    # 2. Biggest Turning Point / Breaking Moment (if any event occurred)
+    # 3. Biggest Turning Point / Breaking Moment (if any event occurred)
     if markers:
         biggest = max(markers, key=lambda m: abs(m.home_win_swing))
         ev_m = int(round(biggest.event.minute))
@@ -172,9 +203,15 @@ def build_caster_desk(
             )
         )
 
-    # 3. Knockout / Extra Time / Penalties Storyline (if enabled)
+    # 4. Knockout / Extra Time / 5-Taker Penalties Storyline
     if knockout.enabled:
         agg_str = f"{knockout.aggregate_home}–{knockout.aggregate_away}" if knockout.is_two_leg else score_text
+        pen_note_vi = ""
+        pen_note_en = ""
+        if knockout.shootout_detail and knockout.shootout_detail.home_takers:
+            sd = knockout.shootout_detail
+            pen_note_vi = f" Nếu vào luân lưu 5 lượt sút, {home_short} thắng {sd.home_shootout_win_prob * 100:.0f}% vs {away_short} {sd.away_shootout_win_prob * 100:.0f}%."
+            pen_note_en = f" In a 5-taker shootout, {home_short} hold a {sd.home_shootout_win_prob * 100:.0f}% vs {sd.away_shootout_win_prob * 100:.0f}% edge."
         points.append(
             CasterTalkingPoint(
                 id="tp-knockout",
@@ -187,18 +224,18 @@ def build_caster_desk(
                 script_vi=(
                     f"Với tổng tỉ số {agg_str} ở phút {minute_int}', mô hình định lượng tính toán {home_team} có "
                     f"{knockout.home_qualify_prob * 100:.1f}% đi tiếp so với {knockout.away_qualify_prob * 100:.1f}% của {away_team}, "
-                    f"trong đó khả năng kéo nhau vào 30 phút hiệp phụ lên tới {knockout.extra_time_prob * 100:.0f}%."
+                    f"trong đó khả năng kéo vào hiệp phụ là {knockout.extra_time_prob * 100:.0f}%.{pen_note_vi}"
                 ),
                 script_en=(
                     f"Locked at {agg_str} in the {minute_int}th minute, {home_team} hold a "
                     f"{knockout.home_qualify_prob * 100:.1f}% chance to advance vs {knockout.away_qualify_prob * 100:.1f}% for {away_team}, "
-                    f"with a {knockout.extra_time_prob * 100:.0f}% chance of Extra Time."
+                    f"with a {knockout.extra_time_prob * 100:.0f}% chance of Extra Time.{pen_note_en}"
                 ),
                 metric_highlight=f"ET {knockout.extra_time_prob * 100:.0f}%",
             )
         )
 
-    # 4. Finishing Clinicality vs xG Discrepancy (Casters' favorite Opta-style nugget!)
+    # 5. Finishing Clinicality vs xG Discrepancy
     points.append(
         CasterTalkingPoint(
             id="tp-finishing",
@@ -222,7 +259,7 @@ def build_caster_desk(
         )
     )
 
-    # 5. Live Tactical Momentum & Bayesian Pressure
+    # 6. Live Tactical Momentum & Bayesian Pressure
     points.append(
         CasterTalkingPoint(
             id="tp-momentum",
@@ -238,7 +275,7 @@ def build_caster_desk(
         )
     )
 
-    # 6. Coach's Sideline Callout
+    # 7. Coach's Sideline Callout
     points.append(
         CasterTalkingPoint(
             id="tp-coach-call",
@@ -260,7 +297,7 @@ def build_caster_desk(
         )
     )
 
-    # 7. Broadcast MVP (WPA Leader)
+    # 8. Broadcast MVP (WPA Leader)
     if mvp is not None:
         mvp_team = home_team if mvp.team == "home" else away_team
         points.append(
@@ -270,43 +307,53 @@ def build_caster_desk(
                 priority=3,
                 badge_vi="CẦU THỦ WPA #1",
                 badge_en="BROADCAST MVP",
-                headline_vi=f"MVP tác động xác suất: {mvp.player} ({mvp_team}) — +{mvp.total_wpa * 100:.1f}% WPA",
-                headline_en=f"Probability MVP: {mvp.player} ({mvp_team}) — +{mvp.total_wpa * 100:.1f}% WPA",
+                headline_vi=f"MVP tác động xác suất: {mvp.player} ({mvp_team}) — {mvp.total_wpa * 100:+.1f}% WPA",
+                headline_en=f"Probability MVP: {mvp.player} ({mvp_team}) — {mvp.total_wpa * 100:+.1f}% WPA",
                 script_vi=(
-                    f"{mvp.player} đang dẫn đầu chỉ số Win-Probability Added với +{mvp.total_wpa * 100:.1f}% "
+                    f"{mvp.player} đang dẫn đầu chỉ số Win-Probability Added với {mvp.total_wpa * 100:+.1f}% "
                     f"({mvp.goals} bàn, {mvp.shots} cú sút, {mvp.xg:.2f} xG)."
                 ),
                 script_en=(
-                    f"{mvp.player} leads the match in Win-Probability Added at +{mvp.total_wpa * 100:.1f}% "
+                    f"{mvp.player} leads the match in Win-Probability Added at {mvp.total_wpa * 100:+.1f}% "
                     f"({mvp.goals}G, {mvp.shots} shots, {mvp.xg:.2f} xG)."
                 ),
-                metric_highlight=f"+{mvp.total_wpa * 100:.1f}% WPA",
+                metric_highlight=f"{mvp.total_wpa * 100:+.1f}% WPA",
             )
         )
 
-    # Structured Copyable Halftime / Live Tactical Dossier (Markdown VI & EN)
     top_zone_h = max(pitch_zones, key=lambda z: z.home_xg) if pitch_zones else None
     top_zone_a = max(pitch_zones, key=lambda z: z.away_xg) if pitch_zones else None
     top_sub = coach_lab.substitutions[0] if coach_lab.substitutions else None
+    sc_line_vi = (
+        f"- **Dự báo tỉ số chính xác #1**: **{sp.most_likely_score.score}** ({sp.most_likely_score.probability * 100:.1f}%) · Kỳ vọng chung cuộc `{sp.projected_final_goals.home:.2f} – {sp.projected_final_goals.away:.2f}`"
+        if sp is not None
+        else ""
+    )
+    sc_line_en = (
+        f"- **#1 Exact Scoreline Forecast**: **{sp.most_likely_score.score}** ({sp.most_likely_score.probability * 100:.1f}%) · Projected FT Goals `{sp.projected_final_goals.home:.2f} – {sp.projected_final_goals.away:.2f}`"
+        if sp is not None
+        else ""
+    )
 
     briefing_vi = "\n".join(
         [
             f"# Báo Cáo Chiến Thuật & Bình Luận Trực Tiếp — {home_team} {score_text} {away_team} ({minute_int}')",
             "",
-            "## 1. Bức Tranh Xác Suất & Áp Lực",
+            "## 1. Dự Báo Tỉ Số & Áp Lực Xác Suất",
             f"- **Xác suất kết quả**: {home_team} **{query_result.probabilities.home_win * 100:.1f}%** · Hòa **{query_result.probabilities.draw * 100:.1f}%** · {away_team} **{query_result.probabilities.away_win * 100:.1f}%**",
+            sc_line_vi,
             f"- **xG & Dứt điểm**: {home_team} `{live_stats.home_xg:.2f} xG` ({home_finishing.finishing_delta:+.2f}) vs {away_team} `{live_stats.away_xg:.2f} xG` ({away_finishing.finishing_delta:+.2f})",
             f"- **Nguy cơ có bàn trong 10' tới**: **{goal_threat.next_10m * 100:.1f}%** ({home_short} thủng lưới: {goal_threat.home_concede_10m * 100:.1f}% · {away_short} thủng lưới: {goal_threat.away_concede_10m * 100:.1f}%)",
             f"- **Cập nhật Bayesian**: {bayesian.signal_summary_vi}",
             "",
             "## 2. Khuyến Nghị Cho Huấn Luyện Viên",
             f"- **Thế trận tối ưu**: {coach_lab.headline_call_vi}",
-            f"- **Thay người tác động cao nhất**: {top_sub.label_vi} ({top_sub.summary_vi})" if top_sub else "- Chưa có đề xuất thay người.",
+            f"- **Thay người thực tế tốt nhất**: {top_sub.label_vi} ({top_sub.summary_vi})" if top_sub else "- Chưa có đề xuất thay người.",
             f"- **Vùng nguy hiểm chủ lực**: {home_team} → {top_zone_h.label_vi if top_zone_h else 'N/A'} | {away_team} → {top_zone_a.label_vi if top_zone_a else 'N/A'}",
             "",
             "## 3. Điểm Nhấn Cho Bình Luận Viên",
             f"- **Bàn thắng kế tiếp**: {next_swing.summary_vi}",
-            f"- **Cầu thủ MVP (WPA)**: {mvp.player} (+{mvp.total_wpa * 100:.1f}% WPA)" if mvp else "- Chưa có MVP nổi bật.",
+            f"- **Cầu thủ MVP (WPA)**: {mvp.player} ({mvp.total_wpa * 100:+.1f}% WPA)" if mvp else "- Chưa có MVP nổi bật.",
         ]
     )
 
@@ -314,20 +361,21 @@ def build_caster_desk(
         [
             f"# Live Coaching & Broadcast Tactical Briefing — {home_team} {score_text} {away_team} ({minute_int}')",
             "",
-            "## 1. Probability & Pressure Snapshot",
+            "## 1. Exact Scoreline & Probability Snapshot",
             f"- **Match Outlook**: {home_team} **{query_result.probabilities.home_win * 100:.1f}%** · Draw **{query_result.probabilities.draw * 100:.1f}%** · {away_team} **{query_result.probabilities.away_win * 100:.1f}%**",
+            sc_line_en,
             f"- **xG & Finishing**: {home_team} `{live_stats.home_xg:.2f} xG` ({home_finishing.finishing_delta:+.2f}) vs {away_team} `{live_stats.away_xg:.2f} xG` ({away_finishing.finishing_delta:+.2f})",
             f"- **Next-10' Goal Threat**: **{goal_threat.next_10m * 100:.1f}%** ({home_short} concede risk: {goal_threat.home_concede_10m * 100:.1f}% · {away_short} concede risk: {goal_threat.away_concede_10m * 100:.1f}%)",
             f"- **Bayesian Tempo Read**: {bayesian.signal_summary_en}",
             "",
             "## 2. Sideline Coaching Recommendations",
             f"- **Optimal Tactical Posture**: {coach_lab.headline_call_en}",
-            f"- **Top Bench Impact Sub**: {top_sub.label_en} ({top_sub.summary_en})" if top_sub else "- No substitution lift.",
+            f"- **Top Roster Sub Swap**: {top_sub.label_en} ({top_sub.summary_en})" if top_sub else "- No substitution lift.",
             f"- **Primary Threat Zones**: {home_team} → {top_zone_h.label_en if top_zone_h else 'N/A'} | {away_team} → {top_zone_a.label_en if top_zone_a else 'N/A'}",
             "",
             "## 3. Live Commentary Talking Points",
             f"- **Next-Goal Leverage**: {next_swing.summary_en}",
-            f"- **Broadcast MVP (WPA)**: {mvp.player} (+{mvp.total_wpa * 100:.1f}% WPA)" if mvp else "- No clear MVP yet.",
+            f"- **Broadcast MVP (WPA)**: {mvp.player} ({mvp.total_wpa * 100:+.1f}% WPA)" if mvp else "- No clear MVP yet.",
         ]
     )
 
