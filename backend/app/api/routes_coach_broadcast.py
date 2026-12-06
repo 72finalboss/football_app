@@ -1,0 +1,98 @@
+"""REST API endpoints for Coach's Tactical Lab, Broadcast Caster Desk, Shot-Map, Bayesian Stats, Knockout & Alerts."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, HTTPException, Query
+
+from app.schemas.analytics_schema import (
+    AlertRuleCreateRequest,
+    AlertRuleResponse,
+    BroadcastCasterDeskResponse,
+    CoachDecisionLabResponse,
+    KnockoutUpdateRequest,
+    MatchAnalyticsResponse,
+)
+from app.schemas.match_schema import LiveTacticalStats, MatchFullStateResponse, TeamSide
+from app.services.db_service import db_service
+from app.services.live_feed_ingestor import live_match_manager
+
+router = APIRouter(prefix="/api/v1", tags=["coach-broadcast"])
+
+
+@router.get("/matches/{match_id}/analytics", response_model=MatchAnalyticsResponse)
+async def get_match_analytics(match_id: str) -> MatchAnalyticsResponse:
+    """Return Momentum Wave, Pitch xG Shot-Map, Zone Diagnostics, Finishing, Bayesian Stats, WPA & Knockout."""
+    match = live_match_manager.get_match(match_id)
+    if match is None:
+        raise HTTPException(status_code=404, detail=f"Match '{match_id}' not found")
+    return match.to_analytics()
+
+
+@router.get("/matches/{match_id}/coach-lab", response_model=CoachDecisionLabResponse)
+async def get_coach_decision_lab(
+    match_id: str,
+    side: TeamSide = Query(default="home"),
+) -> CoachDecisionLabResponse:
+    """Evaluate Tactical Postures, Bench Substitutions & Optimal Pivot-Minute Curve for the sideline coach."""
+    match = live_match_manager.get_match(match_id)
+    if match is None:
+        raise HTTPException(status_code=404, detail=f"Match '{match_id}' not found")
+    return match.to_coach_lab(focus_side=side)
+
+
+@router.get("/matches/{match_id}/broadcast-desk", response_model=BroadcastCasterDeskResponse)
+async def get_broadcast_caster_desk(match_id: str) -> BroadcastCasterDeskResponse:
+    """Return Live VI/EN Broadcast Talking Points, Next-Goal Swing Cue & Halftime/Live Tactical Briefing."""
+    match = live_match_manager.get_match(match_id)
+    if match is None:
+        raise HTTPException(status_code=404, detail=f"Match '{match_id}' not found")
+    return match.to_broadcast_desk()
+
+
+@router.post("/matches/{match_id}/stats", response_model=MatchFullStateResponse)
+async def update_match_live_stats(
+    match_id: str,
+    payload: LiveTacticalStats,
+) -> MatchFullStateResponse:
+    """Update live match telemetry (xG, shots, possession, big chances) for instant Bayesian re-estimation."""
+    updated = await live_match_manager.update_live_stats(match_id, payload)
+    if updated is None:
+        raise HTTPException(status_code=404, detail=f"Match '{match_id}' not found")
+    return updated
+
+
+@router.post("/matches/{match_id}/knockout", response_model=MatchFullStateResponse)
+async def configure_match_knockout(
+    match_id: str,
+    payload: KnockoutUpdateRequest,
+) -> MatchFullStateResponse:
+    """Enable or configure Single-Leg / 2-Leg Aggregate Knockout settings on any active match."""
+    updated = await live_match_manager.update_knockout_config(match_id, payload)
+    if updated is None:
+        raise HTTPException(status_code=404, detail=f"Match '{match_id}' not found")
+    return updated
+
+
+@router.get("/alerts", response_model=list[AlertRuleResponse])
+async def list_alerts(match_id: str | None = Query(default=None)) -> list[AlertRuleResponse]:
+    """List and live-evaluate Coach & Caster threshold alert rules."""
+    return await live_match_manager.evaluate_alerts(match_id=match_id)
+
+
+@router.post("/alerts", response_model=AlertRuleResponse)
+async def create_alert(payload: AlertRuleCreateRequest) -> AlertRuleResponse:
+    """Create a live Coach & Caster match alert rule."""
+    created = await db_service.create_alert_rule(payload)
+    if created is None:
+        raise HTTPException(status_code=503, detail="Alerts database unavailable")
+    evaluated = await live_match_manager.evaluate_alerts(match_id=payload.match_id)
+    return next((a for a in evaluated if a.id == created.id), created)
+
+
+@router.delete("/alerts/{alert_id}")
+async def delete_alert(alert_id: int) -> dict[str, bool]:
+    """Delete a match alert rule."""
+    ok = await db_service.delete_alert_rule(alert_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail=f"Alert {alert_id} not found")
+    return {"deleted": True}

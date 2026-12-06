@@ -1,8 +1,10 @@
 import type {
   AlertRuleCreateRequest,
   AlertRuleResponse,
+  BroadcastCasterDeskResponse,
   ChainedScenarioStep,
   ChainedWhatIfResponse,
+  CoachDecisionLabResponse,
   CustomMatchCreateRequest,
   EventType,
   KnockoutConfig,
@@ -10,26 +12,21 @@ import type {
   LiveTacticalStats,
   MatchAnalyticsResponse,
   MatchFullStateResponse,
-  MatchMarketsResponse,
   MatchSummary,
-  OddsConvertResponse,
-  PaperTradeCreateRequest,
-  PaperTradeResponse,
-  PortfolioSummaryResponse,
   TeamSide,
+  TeamStrengthConvertResponse,
   WhatIfQueryRequest,
   WhatIfSimulationResponse,
 } from "@/types/match";
 import {
   buildLocalAnalytics,
-  buildLocalMarkets,
+  buildLocalBroadcastDesk,
+  buildLocalCoachLab,
   createOfflineCustomMatch,
-  createOfflineTradeFallback,
   getOfflineEmptyAlerts,
-  getOfflineEmptyPortfolio,
   getOfflineMatchState,
   getOfflineMatchSummaries,
-  localSolveOdds1X2,
+  localConvertTeamStrength,
   runOfflineChainedWhatIf,
   runOfflineWhatIf,
 } from "@/lib/localEngineFallback";
@@ -91,19 +88,6 @@ export async function fetchMatchFullState(matchId: string): Promise<MatchFullSta
   }
 }
 
-export async function fetchMatchMarkets(
-  fullState: MatchFullStateResponse,
-  kellyFraction = 0.25
-): Promise<MatchMarketsResponse> {
-  try {
-    return await fetchJsonWithTimeout<MatchMarketsResponse>(
-      `${API_BASE}/matches/${encodeURIComponent(fullState.match.match_id)}/markets?kelly_fraction=${kellyFraction}`
-    );
-  } catch {
-    return buildLocalMarkets(fullState.match, fullState.current_query, kellyFraction);
-  }
-}
-
 export async function fetchMatchAnalytics(
   fullState: MatchFullStateResponse
 ): Promise<MatchAnalyticsResponse> {
@@ -112,7 +96,32 @@ export async function fetchMatchAnalytics(
       `${API_BASE}/matches/${encodeURIComponent(fullState.match.match_id)}/analytics`
     );
   } catch {
-    return buildLocalAnalytics(fullState.match, fullState.markers);
+    return buildLocalAnalytics(fullState.match, fullState.markers, fullState.current_query);
+  }
+}
+
+export async function fetchCoachDecisionLab(
+  fullState: MatchFullStateResponse,
+  side: TeamSide = "home"
+): Promise<CoachDecisionLabResponse> {
+  try {
+    return await fetchJsonWithTimeout<CoachDecisionLabResponse>(
+      `${API_BASE}/matches/${encodeURIComponent(fullState.match.match_id)}/coach-lab?side=${side}`
+    );
+  } catch {
+    return buildLocalCoachLab(fullState.match, fullState.current_query, side);
+  }
+}
+
+export async function fetchBroadcastCasterDesk(
+  fullState: MatchFullStateResponse
+): Promise<BroadcastCasterDeskResponse> {
+  try {
+    return await fetchJsonWithTimeout<BroadcastCasterDeskResponse>(
+      `${API_BASE}/matches/${encodeURIComponent(fullState.match.match_id)}/broadcast-desk`
+    );
+  } catch {
+    return buildLocalBroadcastDesk(fullState);
   }
 }
 
@@ -150,22 +159,27 @@ export async function postKnockoutConfig(
   }
 }
 
-export async function convertOdds1X2(
-  oddsHome: number,
-  oddsDraw: number,
-  oddsAway: number
-): Promise<OddsConvertResponse> {
+export async function convertTeamStrength(
+  homeAttack: number,
+  homeDefense: number,
+  awayAttack: number,
+  awayDefense: number
+): Promise<TeamStrengthConvertResponse> {
   try {
-    return await fetchJsonWithTimeout<OddsConvertResponse>(`${API_BASE}/odds/convert`, {
-      method: "POST",
-      body: JSON.stringify({
-        odds_home: oddsHome,
-        odds_draw: oddsDraw,
-        odds_away: oddsAway,
-      }),
-    });
+    return await fetchJsonWithTimeout<TeamStrengthConvertResponse>(
+      `${API_BASE}/strength/convert`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          home_attack: homeAttack,
+          home_defense: homeDefense,
+          away_attack: awayAttack,
+          away_defense: awayDefense,
+        }),
+      }
+    );
   } catch {
-    return localSolveOdds1X2(oddsHome, oddsDraw, oddsAway);
+    return localConvertTeamStrength(homeAttack, homeDefense, awayAttack, awayDefense);
   }
 }
 
@@ -259,68 +273,6 @@ export async function postChainedWhatIf(
     );
   } catch {
     return runOfflineChainedWhatIf(match, steps, lang);
-  }
-}
-
-export async function fetchPortfolio(): Promise<PortfolioSummaryResponse> {
-  try {
-    return await fetchJsonWithTimeout<PortfolioSummaryResponse>(`${API_BASE}/portfolio`);
-  } catch {
-    return getOfflineEmptyPortfolio();
-  }
-}
-
-export async function postPaperTrade(
-  payload: PaperTradeCreateRequest
-): Promise<PaperTradeResponse> {
-  try {
-    return await fetchJsonWithTimeout<PaperTradeResponse>(`${API_BASE}/portfolio/trades`, {
-      method: "POST",
-      body: JSON.stringify(payload),
-    });
-  } catch {
-    return createOfflineTradeFallback(payload);
-  }
-}
-
-export async function settlePaperTrade(
-  tradeId: number,
-  outcome: "won" | "lost" | "void"
-): Promise<PaperTradeResponse | null> {
-  try {
-    return await fetchJsonWithTimeout<PaperTradeResponse>(
-      `${API_BASE}/portfolio/trades/${tradeId}/settle`,
-      {
-        method: "POST",
-        body: JSON.stringify({ outcome }),
-      }
-    );
-  } catch {
-    return null;
-  }
-}
-
-export async function settleMatchPaperTrades(
-  matchId: string
-): Promise<PortfolioSummaryResponse | null> {
-  try {
-    return await fetchJsonWithTimeout<PortfolioSummaryResponse>(
-      `${API_BASE}/portfolio/settle-match/${encodeURIComponent(matchId)}`,
-      { method: "POST" }
-    );
-  } catch {
-    return null;
-  }
-}
-
-export async function deletePaperTrade(tradeId: number): Promise<boolean> {
-  try {
-    await fetchJsonWithTimeout<{ deleted: boolean }>(`${API_BASE}/portfolio/trades/${tradeId}`, {
-      method: "DELETE",
-    });
-    return true;
-  } catch {
-    return false;
   }
 }
 

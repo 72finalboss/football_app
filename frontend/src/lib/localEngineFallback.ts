@@ -1,33 +1,38 @@
 import type {
   AlertRuleResponse,
-  AsianHandicapLine,
+  BroadcastCasterDeskResponse,
+  CasterTalkingPoint,
   ChainedScenarioStep,
   ChainedStepResult,
   ChainedWhatIfResponse,
+  CoachDecisionLabResponse,
   CustomMatchCreateRequest,
   EventTimelineMarker,
   ExactScoreProbability,
+  GoalThreatOutlook,
   KnockoutConfig,
   KnockoutQualificationResult,
   Language,
   LiveTacticalStats,
-  MarketOutcomePrice,
   MatchAnalyticsResponse,
   MatchEvent,
   MatchFullStateResponse,
-  MatchMarketsResponse,
   MatchProbabilities,
   MatchStateSnapshot,
   MatchSummary,
   MomentumBarPoint,
-  OddsConvertResponse,
-  PaperTradeCreateRequest,
-  PaperTradeResponse,
+  PitchZoneKey,
+  PitchZoneMetric,
+  PivotMinutePoint,
   PlayerWPAEntry,
-  PortfolioSummaryResponse,
+  PostureKey,
   RibbonPoint,
   ShotEvent,
+  SubstitutionImpactOption,
+  TacticalPostureOption,
+  TeamFinishingDiagnostic,
   TeamSide,
+  TeamStrengthConvertResponse,
   TrajectoryQueryResult,
   WhatIfQueryRequest,
   WhatIfSimulationResponse,
@@ -275,37 +280,25 @@ export function localTrQuery(params: {
   };
 }
 
-export function localSolveOdds1X2(
-  oddsHome: number,
-  oddsDraw: number,
-  oddsAway: number
-): OddsConvertResponse {
-  const invH = 1 / Math.max(1.01, oddsHome);
-  const invD = 1 / Math.max(1.01, oddsDraw);
-  const invA = 1 / Math.max(1.01, oddsAway);
-  const raw = invH + invD + invA;
-  const pH = invH / raw;
-  const pD = invD / raw;
-  const pA = invA / raw;
+export function localConvertTeamStrength(
+  homeAttack: number,
+  homeDefense: number,
+  awayAttack: number,
+  awayDefense: number,
+  homeAdvantage = 1.12
+): TeamStrengthConvertResponse {
+  const hAtt = Math.max(1, Math.min(100, Math.round(homeAttack)));
+  const hDef = Math.max(1, Math.min(100, Math.round(homeDefense)));
+  const aAtt = Math.max(1, Math.min(100, Math.round(awayAttack)));
+  const aDef = Math.max(1, Math.min(100, Math.round(awayDefense)));
+  const hfa = Math.max(1.0, Math.min(1.35, homeAdvantage));
 
-  let lamH = Math.max(0.3, 2.75 * (pH + 0.5 * pD));
-  let lamA = Math.max(0.3, 2.75 * (pA + 0.5 * pD));
-  for (let step = 0; step < 45; step++) {
-    const q = localTrQuery({
-      minute: 0,
-      lambdaHomePre: lamH,
-      lambdaAwayPre: lamA,
-      homeGoals: 0,
-      awayGoals: 0,
-      homeReds: 0,
-      awayReds: 0,
-      addedTime: 0,
-    });
-    lamH = Math.max(0.15, Math.min(5.2, lamH - 0.85 * (q.probabilities.home_win - pH) + 0.35 * (q.probabilities.draw - pD)));
-    lamA = Math.max(0.15, Math.min(5.2, lamA - 0.85 * (q.probabilities.away_win - pA) + 0.35 * (q.probabilities.draw - pD)));
-  }
+  const rawH = 1.35 * Math.exp(0.022 * (hAtt - 75) - 0.02 * (aDef - 75)) * hfa;
+  const rawA = (1.35 * Math.exp(0.022 * (aAtt - 75) - 0.02 * (hDef - 75))) / Math.sqrt(hfa);
+  const lamH = Number(Math.max(0.25, Math.min(4.2, rawH)).toFixed(2));
+  const lamA = Number(Math.max(0.25, Math.min(4.2, rawA)).toFixed(2));
 
-  const fitted = localTrQuery({
+  const kickoff = localTrQuery({
     minute: 0,
     lambdaHomePre: lamH,
     lambdaAwayPre: lamA,
@@ -315,156 +308,158 @@ export function localSolveOdds1X2(
     awayReds: 0,
     addedTime: 0,
   });
+
   return {
-    lambda_home_pre: Number(lamH.toFixed(3)),
-    lambda_away_pre: Number(lamA.toFixed(3)),
-    fair_probabilities: { home_win: Number(pH.toFixed(4)), draw: Number(pD.toFixed(4)), away_win: Number(pA.toFixed(4)) },
-    fitted_probabilities: fitted.probabilities,
-    overround_pct: Number(((raw - 1) * 100).toFixed(2)),
+    lambda_home_pre: lamH,
+    lambda_away_pre: lamA,
+    kickoff_probabilities: kickoff.probabilities,
+    rating_summary_vi: `Chỉ số công–thủ quy đổi ra xG đầu trận: ${lamH.toFixed(2)} vs ${lamA.toFixed(2)}.`,
+    rating_summary_en: `Attack/defense ratings project pre-match xG of ${lamH.toFixed(2)} vs ${lamA.toFixed(2)}.`,
   };
 }
 
-export function buildLocalMarkets(
+export function buildLocalGoalThreat(
   match: MatchSummary,
-  query: TrajectoryQueryResult,
-  kellyFraction = 0.25
-): MatchMarketsResponse {
-  const mat = query.score_matrix_11x11;
-  const price = (
-    market_key: string,
-    group: MarketOutcomePrice["group"],
-    label_vi: string,
-    label_en: string,
-    p: number
-  ): MarketOutcomePrice => {
-    const fair = p > 0.002 ? Number(Math.min(250, 1 / p).toFixed(2)) : null;
-    const mkt = p > 0.005 && p < 0.995 ? Number(Math.max(1.02, 1 / Math.min(0.995, p * 1.042)).toFixed(2)) : null;
-    const ev = mkt ? Number(((p * mkt - 1) * 100).toFixed(2)) : null;
-    const b = mkt ? mkt - 1 : 0;
-    const kelly = b > 0 ? Number(Math.min(10, Math.max(0, (b * p - (1 - p)) / b) * kellyFraction * 100).toFixed(2)) : 0;
-    return { market_key, group, label_vi, label_en, probability: Number(p.toFixed(5)), fair_odds: fair, market_odds: mkt, ev_pct: ev, kelly_fraction_pct: kelly };
-  };
-
-  const pH = query.probabilities.home_win;
-  const pD = query.probabilities.draw;
-  const pA = query.probabilities.away_win;
-  const dnbDen = Math.max(1e-6, pH + pA);
-  const main_markets = [
-    price("1x2_home", "main", `${match.home_team} thắng (1)`, `${match.home_team} Win (1)`, pH),
-    price("1x2_draw", "main", "Hòa (X)", "Draw (X)", pD),
-    price("1x2_away", "main", `${match.away_team} thắng (2)`, `${match.away_team} Win (2)`, pA),
-    price("dc_1x", "main", `Cơ hội kép ${match.home_short} / Hòa (1X)`, `Double Chance 1X`, pH + pD),
-    price("dc_x2", "main", `Cơ hội kép Hòa / ${match.away_short} (X2)`, `Double Chance X2`, pD + pA),
-    price("dnb_home", "main", `Hòa hoàn tiền ${match.home_short}`, `Draw No Bet ${match.home_short}`, pH / dnbDen),
-    price("dnb_away", "main", `Hòa hoàn tiền ${match.away_short}`, `Draw No Bet ${match.away_short}`, pA / dnbDen),
-  ];
-
-  const totals_markets: MarketOutcomePrice[] = [];
-  const curTot = query.state.home_goals + query.state.away_goals;
-  for (const line of [0.5, 1.5, 2.5, 3.5, 4.5]) {
-    if (line < curTot - 0.5) continue;
-    let pOver = 0;
-    for (let i = 0; i < 11; i++) for (let j = 0; j < 11; j++) if (i + j > line) pOver += mat[i][j];
-    const lk = String(line).replace(".", "_");
-    totals_markets.push(price(`over_${lk}`, "totals", `Tài ${line}`, `Over ${line}`, pOver));
-    totals_markets.push(price(`under_${lk}`, "totals", `Xỉu ${line}`, `Under ${line}`, Math.max(0, 1 - pOver)));
-  }
-
-  let pBtts = 0;
-  let pHcs = 0;
-  let pAcs = 0;
-  for (let i = 0; i < 11; i++) {
-    for (let j = 0; j < 11; j++) {
-      if (i >= 1 && j >= 1) pBtts += mat[i][j];
-      if (j === 0) pHcs += mat[i][j];
-      if (i === 0) pAcs += mat[i][j];
-    }
-  }
-  const btts_and_clean_sheet = [
-    price("btts_yes", "btts_clean", "Cả hai đội ghi bàn — Có", "BTTS — Yes", pBtts),
-    price("btts_no", "btts_clean", "Cả hai đội ghi bàn — Không", "BTTS — No", Math.max(0, 1 - pBtts)),
-    price("cs_home", "btts_clean", `${match.home_short} giữ sạch lưới`, `${match.home_short} Clean Sheet`, pHcs),
-    price("cs_away", "btts_clean", `${match.away_short} giữ sạch lưới`, `${match.away_short} Clean Sheet`, pAcs),
-  ];
-
-  const lamTot = query.remaining_xg.home + query.remaining_xg.away;
+  query: TrajectoryQueryResult
+): GoalThreatOutlook {
+  const lh = query.remaining_xg.home;
+  const la = query.remaining_xg.away;
+  const lamTot = lh + la;
   const pNoMore = Math.exp(-lamTot);
-  const pNextH = lamTot > 1e-6 ? (1 - pNoMore) * (query.remaining_xg.home / lamTot) : 0;
-  const pNextA = lamTot > 1e-6 ? (1 - pNoMore) * (query.remaining_xg.away / lamTot) : 0;
-  const rate = query.phi_time > 1e-6 ? lamTot / query.phi_time : 0;
-  const probIn = (dm: number) => {
-    const dPhi = Math.max(
-      0,
-      phiTimeLocal(query.minute, match.total_minutes, match.added_time) -
-        phiTimeLocal(query.minute + dm, match.total_minutes, match.added_time)
-    );
-    return Number((1 - Math.exp(-rate * dPhi)).toFixed(4));
-  };
+  const pNextH = lamTot > 1e-6 ? (1 - pNoMore) * (lh / lamTot) : 0;
+  const pNextA = lamTot > 1e-6 ? (1 - pNoMore) * (la / lamTot) : 0;
 
-  const goal_timing = {
-    next_5m: probIn(5),
-    next_10m: probIn(10),
-    next_15m: probIn(15),
+  const phiNow = phiTimeLocal(query.minute, match.total_minutes, match.added_time);
+  const winFrac = (dm: number) => {
+    if (phiNow <= 1e-6) return 0;
+    const phiNext = phiTimeLocal(query.minute + dm, match.total_minutes, match.added_time);
+    return Math.max(0, Math.min(1, (phiNow - phiNext) / phiNow));
+  };
+  const f5 = winFrac(5);
+  const f10 = winFrac(10);
+  const f15 = winFrac(15);
+
+  const mat = query.score_matrix_11x11;
+  let hCs = 0;
+  let aCs = 0;
+  for (let i = 0; i < 11; i++) {
+    hCs += mat[i][0];
+    aCs += mat[0][i];
+  }
+  return {
+    next_5m: Number((1 - Math.exp(-lamTot * f5)).toFixed(4)),
+    next_10m: Number((1 - Math.exp(-lamTot * f10)).toFixed(4)),
+    next_15m: Number((1 - Math.exp(-lamTot * f15)).toFixed(4)),
+    home_concede_10m: Number((1 - Math.exp(-la * f10)).toFixed(4)),
+    away_concede_10m: Number((1 - Math.exp(-lh * f10)).toFixed(4)),
     next_goal_home: Number(pNextH.toFixed(4)),
     next_goal_away: Number(pNextA.toFixed(4)),
     no_more_goals: Number(pNoMore.toFixed(4)),
+    home_clean_sheet: query.state.away_goals === 0 ? Number(hCs.toFixed(4)) : 0,
+    away_clean_sheet: query.state.home_goals === 0 ? Number(aCs.toFixed(4)) : 0,
   };
-  const next_goal_markets = [
-    price("next_goal_home", "next_goal", `Bàn kế tiếp — ${match.home_team}`, `Next Goal — ${match.home_team}`, pNextH),
-    price("next_goal_away", "next_goal", `Bàn kế tiếp — ${match.away_team}`, `Next Goal — ${match.away_team}`, pNextA),
-    price("no_more_goals", "next_goal", "Không có thêm bàn thắng", "No More Goals", pNoMore),
+}
+
+function classifyZone(sh: ShotEvent): PitchZoneKey {
+  const distX = sh.team === "home" ? 100 - sh.x : sh.x;
+  if (distX > 18) return "long_range";
+  if (sh.y >= 36 && sh.y <= 64) return "central_box";
+  if (sh.team === "home") return sh.y < 36 ? "left_channel" : "right_channel";
+  return sh.y < 36 ? "right_channel" : "left_channel";
+}
+
+function buildLocalZonesAndFinishing(
+  shots: ShotEvent[],
+  stats: LiveTacticalStats,
+  st: MatchStateSnapshot
+): {
+  pitch_zones: PitchZoneMetric[];
+  home_finishing: TeamFinishingDiagnostic;
+  away_finishing: TeamFinishingDiagnostic;
+} {
+  const meta: [PitchZoneKey, string, string][] = [
+    ["central_box", "Khu Vực Trung Lộ (Vòng Cấm)", "Central Danger Box"],
+    ["left_channel", "Hành Lang Trái / Nách Trái", "Left Channel & Half-Space"],
+    ["right_channel", "Hành Lang Phải / Nách Phải", "Right Channel & Half-Space"],
+    ["long_range", "Sút Xa Ngoài Vòng Cấm", "Long Range (Outside Box)"],
   ];
-
-  const ahBase = -(query.state.home_goals - query.state.away_goals);
-  const asian_handicaps: AsianHandicapLine[] = [-1, -0.5, 0, 0.5, 1].map((off) => {
-    const line = Number((ahBase + off).toFixed(2));
-    let wH = 0;
-    let push = 0;
-    let wA = 0;
-    for (let i = 0; i < 11; i++) {
-      for (let j = 0; j < 11; j++) {
-        const d = i - j + line;
-        if (d > 1e-6) wH += mat[i][j];
-        else if (Math.abs(d) <= 1e-6) push += mat[i][j];
-        else wA += mat[i][j];
-      }
-    }
-    const np = Math.max(1e-6, wH + wA);
-    return {
-      line,
-      label: line === 0 ? "0.0 (PK)" : `${line > 0 ? "+" : ""}${line}`,
-      home_win_prob: Number(wH.toFixed(4)),
-      push_prob: Number(push.toFixed(4)),
-      away_win_prob: Number(wA.toFixed(4)),
-      home_fair_odds: wH > 0.01 ? Number((np / wH).toFixed(2)) : null,
-      away_fair_odds: wA > 0.01 ? Number((np / wA).toFixed(2)) : null,
-      home_market_odds: wH > 0.01 ? Number(((np / wH) * 0.97).toFixed(2)) : null,
-      away_market_odds: wA > 0.01 ? Number(((np / wA) * 0.97).toFixed(2)) : null,
-      home_ev_pct: -3.0,
-      away_ev_pct: -3.0,
-    };
-  });
-
-  return {
-    match_id: match.match_id,
-    minute: query.minute,
-    main_markets,
-    totals_markets,
-    btts_and_clean_sheet,
-    team_totals: [],
-    next_goal_markets,
-    asian_handicaps,
-    goal_timing,
-    knockout_markets: [],
-    top_edges: [],
+  const map: Record<PitchZoneKey, { hs: number; as: number; hxg: number; axg: number }> = {
+    central_box: { hs: 0, as: 0, hxg: 0, axg: 0 },
+    left_channel: { hs: 0, as: 0, hxg: 0, axg: 0 },
+    right_channel: { hs: 0, as: 0, hxg: 0, axg: 0 },
+    long_range: { hs: 0, as: 0, hxg: 0, axg: 0 },
   };
+  for (const sh of shots) {
+    const z = classifyZone(sh);
+    if (sh.team === "home") {
+      map[z].hs += 1;
+      map[z].hxg += sh.xg;
+    } else {
+      map[z].as += 1;
+      map[z].axg += sh.xg;
+    }
+  }
+  const totH = Object.values(map).reduce((a, b) => a + b.hxg, 0);
+  const totA = Object.values(map).reduce((a, b) => a + b.axg, 0);
+  const pitch_zones: PitchZoneMetric[] = meta.map(([zone, label_vi, label_en]) => ({
+    zone,
+    label_vi,
+    label_en,
+    home_shots: map[zone].hs,
+    away_shots: map[zone].as,
+    home_xg: Number(map[zone].hxg.toFixed(2)),
+    away_xg: Number(map[zone].axg.toFixed(2)),
+    home_share_pct: totH > 1e-6 ? Number(((map[zone].hxg / totH) * 100).toFixed(1)) : 0,
+    away_share_pct: totA > 1e-6 ? Number(((map[zone].axg / totA) * 100).toFixed(1)) : 0,
+  }));
+
+  const buildDiag = (side: TeamSide): TeamFinishingDiagnostic => {
+    const isH = side === "home";
+    const goals = isH ? st.home_goals : st.away_goals;
+    const xg = isH ? stats.home_xg : stats.away_xg;
+    const shCnt = isH ? stats.home_shots : stats.away_shots;
+    const delta = Number((goals - xg).toFixed(2));
+    const topZ = [...pitch_zones].sort((a, b) => (isH ? b.home_xg - a.home_xg : b.away_xg - a.away_xg))[0];
+    return {
+      team: side,
+      goals,
+      xg: Number(xg.toFixed(2)),
+      finishing_delta: delta,
+      shots: shCnt,
+      sot: isH ? stats.home_sot : stats.away_sot,
+      big_chances: isH ? stats.home_big_chances : stats.away_big_chances,
+      xg_per_shot: shCnt > 0 ? Number((xg / shCnt).toFixed(2)) : 0,
+      primary_zone_vi: topZ.label_vi,
+      primary_zone_en: topZ.label_en,
+      verdict_vi: delta >= 0.45 ? "Dứt điểm sắc bén vượt xG" : delta <= -0.55 ? "Phung phí cơ hội so với xG" : "Dứt điểm đúng kỳ vọng xG",
+      verdict_en: delta >= 0.45 ? "Clinical finishing above xG" : delta <= -0.55 ? "Under-finishing shot quality" : "Finishing in line with xG",
+    };
+  };
+
+  return { pitch_zones, home_finishing: buildDiag("home"), away_finishing: buildDiag("away") };
 }
 
 export function buildLocalAnalytics(
   match: MatchSummary,
   markers: EventTimelineMarker[],
+  queryOverride?: TrajectoryQueryResult,
   shots: ShotEvent[] = []
 ): MatchAnalyticsResponse {
+  const seedShots = shots.length > 0 ? shots : OFFLINE_MATCH_SEEDS[match.match_id]?.shots ?? [];
+  const q =
+    queryOverride ??
+    localTrQuery({
+      minute: match.current_minute,
+      lambdaHomePre: match.lambda_home_pre,
+      lambdaAwayPre: match.lambda_away_pre,
+      homeGoals: match.state.home_goals,
+      awayGoals: match.state.away_goals,
+      homeReds: match.state.home_reds,
+      awayReds: match.state.away_reds,
+      totalMinutes: match.total_minutes,
+      addedTime: match.added_time,
+      liveStats: match.live_stats,
+    });
   const { multH, multA, liveWeight } = computeLocalBayesianMultipliers(
     match.lambda_home_pre,
     match.lambda_away_pre,
@@ -514,6 +509,13 @@ export function buildLocalAnalytics(
     away_qualify_pens: Number((match.probabilities.draw * 0.22).toFixed(4)),
   };
 
+  const goal_threat = buildLocalGoalThreat(match, q);
+  const { pitch_zones, home_finishing, away_finishing } = buildLocalZonesAndFinishing(
+    seedShots,
+    match.live_stats,
+    q.state
+  );
+
   return {
     match_id: match.match_id,
     minute: match.current_minute,
@@ -529,11 +531,230 @@ export function buildLocalAnalytics(
       signal_summary_vi: "Cập nhật hậu nghiệm Bayesian đang hoạt động trên thiết bị.",
       signal_summary_en: "Offline Empirical-Bayes updating active on device.",
     },
+    goal_threat,
     momentum_wave: wave,
-    shots,
+    shots: seedShots,
+    pitch_zones,
+    home_finishing,
+    away_finishing,
     wpa_leaderboard: board,
     mvp: board[0] ?? null,
     knockout: ko,
+  };
+}
+
+export function buildLocalCoachLab(
+  match: MatchSummary,
+  query: TrajectoryQueryResult,
+  focusSide: TeamSide = "home"
+): CoachDecisionLabResponse {
+  const focusTeam = focusSide === "home" ? match.home_team : match.away_team;
+  const oppTeam = focusSide === "home" ? match.away_team : match.home_team;
+
+  const evalMults = (attM: number, defM: number) => {
+    const qSim = localTrQuery({
+      minute: query.minute,
+      lambdaHomePre: match.lambda_home_pre * (focusSide === "home" ? attM : defM),
+      lambdaAwayPre: match.lambda_away_pre * (focusSide === "home" ? defM : attM),
+      homeGoals: query.state.home_goals,
+      awayGoals: query.state.away_goals,
+      homeReds: query.state.home_reds,
+      awayReds: query.state.away_reds,
+      totalMinutes: match.total_minutes,
+      addedTime: match.added_time,
+      liveStats: match.live_stats,
+    });
+    const gt = buildLocalGoalThreat(match, qSim);
+    const winP = focusSide === "home" ? qSim.probabilities.home_win : qSim.probabilities.away_win;
+    const lossP = focusSide === "home" ? qSim.probabilities.away_win : qSim.probabilities.home_win;
+    const csP = focusSide === "home" ? gt.home_clean_sheet : gt.away_clean_sheet;
+    const c10 = focusSide === "home" ? gt.home_concede_10m : gt.away_concede_10m;
+    const qualP = match.knockout.enabled ? Number((winP + 0.5 * qSim.probabilities.draw).toFixed(4)) : null;
+    return { winP, drawP: qSim.probabilities.draw, lossP, csP, c10, qualP };
+  };
+
+  const base = evalMults(1, 1);
+  const specs: [PostureKey, string, string, string, number, number][] = [
+    ["low_block", "Khối Thấp Bảo Toàn", "Low Block (Protect Lead)", "5-4-1", 0.68, 0.72],
+    ["balanced", "Cân Bằng Khối Trung Bình", "Balanced Mid-Block", "4-3-3", 1.0, 1.0],
+    ["high_press", "Pressing Tầm Cao", "High Press & Counter-Press", "4-2-3-1", 1.24, 1.18],
+    ["all_out_attack", "Tổng Lực Tấn Công", "All-Out Attack (Overload Box)", "3-2-5", 1.44, 1.38],
+  ];
+
+  let bestScore = -1;
+  let bestPosture: PostureKey = "balanced";
+  const postures: TacticalPostureOption[] = specs.map(([posture, label_vi, label_en, formation_hint, att, def]) => {
+    const r = evalMults(att, def);
+    const score = r.qualP !== null ? r.qualP : (3 * r.winP + r.drawP) / 3;
+    if (score > bestScore) {
+      bestScore = score;
+      bestPosture = posture;
+    }
+    return {
+      posture,
+      label_vi,
+      label_en,
+      formation_hint,
+      attack_mult: att,
+      defense_mult: def,
+      win_prob: Number(r.winP.toFixed(4)),
+      draw_prob: Number(r.drawP.toFixed(4)),
+      loss_prob: Number(r.lossP.toFixed(4)),
+      win_delta: Number((r.winP - base.winP).toFixed(4)),
+      not_lose_delta: Number((r.winP + r.drawP - (base.winP + base.drawP)).toFixed(4)),
+      clean_sheet_prob: r.csP,
+      concede_10m_prob: r.c10,
+      qualify_prob: r.qualP,
+      qualify_delta: r.qualP !== null && base.qualP !== null ? Number((r.qualP - base.qualP).toFixed(4)) : null,
+      is_recommended: false,
+      rationale_vi: `Nguy cơ thủng lưới 10' tới: ${(r.c10 * 100).toFixed(1)}% · Giữ sạch lưới ${(r.csP * 100).toFixed(1)}%.`,
+      rationale_en: `Next-10' conceding risk: ${(r.c10 * 100).toFixed(1)}% · Clean sheet ${(r.csP * 100).toFixed(1)}%.`,
+    };
+  });
+  postures.forEach((p) => {
+    p.is_recommended = p.posture === bestPosture;
+  });
+  const rec = postures.find((p) => p.is_recommended) ?? postures[1];
+
+  const subSpecs: [string, string, string, string, number, number][] = [
+    ["fresh_striker", "Tung Tiền Đạo Tốc Độ (#9)", "Fresh Direct Striker (#9)", "ATT +18% · DEF +6%", 1.18, 1.06],
+    ["defensive_anchor", "Tung Tiền Vệ Đánh Chặn (#6)", "Defensive Midfield Anchor (#6)", "ATT -7% · DEF -16%", 0.93, 0.84],
+    ["wingback_overlap", "Thay Cặp Biên Dâng Cao", "Fresh Attacking Wingbacks", "ATT +13% · DEF +4%", 1.13, 1.04],
+    ["fifth_defender", "Tăng Cường Trung Vệ Thứ 5", "5th Center-Back Lock", "ATT -18% · DEF -22%", 0.82, 0.78],
+    ["creative_playmaker", "Tung Nhạc Trưởng (#10)", "Creative #10 Playmaker", "ATT +15% · DEF +7%", 1.15, 1.07],
+  ];
+  const substitutions: SubstitutionImpactOption[] = subSpecs
+    .map(([sub_key, label_vi, label_en, role_tag, att, def]) => {
+      const r = evalMults(att, def);
+      const wd = Number((r.winP - base.winP).toFixed(4));
+      const c10d = Number((r.c10 - base.c10).toFixed(4));
+      return {
+        sub_key,
+        label_vi,
+        label_en,
+        role_tag,
+        attack_delta_pct: Math.round((att - 1) * 100),
+        defense_delta_pct: Math.round((def - 1) * 100),
+        win_prob: Number(r.winP.toFixed(4)),
+        win_delta: wd,
+        concede_10m_delta: c10d,
+        qualify_delta: r.qualP !== null && base.qualP !== null ? Number((r.qualP - base.qualP).toFixed(4)) : null,
+        summary_vi: `Thắng ${(wd * 100).toFixed(1)}% · Rủi ro 10' ${(c10d * 100).toFixed(1)}%.`,
+        summary_en: `Win shift ${(wd * 100).toFixed(1)}% · 10' risk ${(c10d * 100).toFixed(1)}%.`,
+      };
+    })
+    .sort((a, b) => (b.qualify_delta ?? b.win_delta) - (a.qualify_delta ?? a.win_delta));
+
+  const pivot_curve: PivotMinutePoint[] = [];
+  for (let m = Math.max(5, Math.floor(query.minute)); m <= 90; m += 5) {
+    pivot_curve.push({
+      minute: m,
+      low_block_win: postures[0].win_prob,
+      balanced_win: postures[1].win_prob,
+      high_press_win: postures[2].win_prob,
+      optimal_posture: bestPosture,
+    });
+  }
+
+  return {
+    match_id: match.match_id,
+    minute: query.minute,
+    focus_side: focusSide,
+    focus_team: focusTeam,
+    opponent_team: oppTeam,
+    baseline_win_prob: base.winP,
+    baseline_draw_prob: base.drawP,
+    baseline_loss_prob: base.lossP,
+    baseline_qualify_prob: base.qualP,
+    recommended_posture: bestPosture,
+    headline_call_vi: `Khuyến nghị cho HLV ${focusTeam}: ${rec.label_vi} (${rec.formation_hint}).`,
+    headline_call_en: `Coach call for ${focusTeam}: ${rec.label_en} (${rec.formation_hint}).`,
+    optimal_lockdown_minute: rec.posture === "low_block" ? Math.round(query.minute) : null,
+    postures,
+    substitutions,
+    pivot_curve,
+  };
+}
+
+export function buildLocalBroadcastDesk(fullState: MatchFullStateResponse): BroadcastCasterDeskResponse {
+  const { match, current_query, markers } = fullState;
+  const st = current_query.state;
+  const qH = localTrQuery({
+    minute: current_query.minute,
+    lambdaHomePre: match.lambda_home_pre,
+    lambdaAwayPre: match.lambda_away_pre,
+    homeGoals: st.home_goals + 1,
+    awayGoals: st.away_goals,
+    homeReds: st.home_reds,
+    awayReds: st.away_reds,
+    totalMinutes: match.total_minutes,
+    addedTime: match.added_time,
+    liveStats: match.live_stats,
+  });
+  const qA = localTrQuery({
+    minute: current_query.minute,
+    lambdaHomePre: match.lambda_home_pre,
+    lambdaAwayPre: match.lambda_away_pre,
+    homeGoals: st.home_goals,
+    awayGoals: st.away_goals + 1,
+    homeReds: st.home_reds,
+    awayReds: st.away_reds,
+    totalMinutes: match.total_minutes,
+    addedTime: match.added_time,
+    liveStats: match.live_stats,
+  });
+  const hSw = Number(((qH.probabilities.home_win - current_query.probabilities.home_win) * 100).toFixed(1));
+  const aSw = Number(((qA.probabilities.away_win - current_query.probabilities.away_win) * 100).toFixed(1));
+  const analytics = buildLocalAnalytics(match, markers, current_query);
+  const coach = buildLocalCoachLab(match, current_query, "home");
+
+  const talking_points: CasterTalkingPoint[] = [
+    {
+      id: "tp-next-goal",
+      category: "next_goal",
+      priority: 1,
+      badge_vi: "BÀN KẾ TIẾP",
+      badge_en: "NEXT GOAL CUE",
+      headline_vi: `Đòn bẩy bàn tiếp theo: ${match.home_short} +${hSw}% / ${match.away_short} +${aSw}%`,
+      headline_en: `Next-goal swing: ${match.home_short} +${hSw}% / ${match.away_short} +${aSw}%`,
+      script_vi: `Nếu ${match.home_team} ghi bàn tới → thắng ${(qH.probabilities.home_win * 100).toFixed(1)}%. Nếu ${match.away_team} ghi bàn → khách thắng ${(qA.probabilities.away_win * 100).toFixed(1)}%.`,
+      script_en: `If ${match.home_team} score next → ${(qH.probabilities.home_win * 100).toFixed(1)}% win. If ${match.away_team} score → ${(qA.probabilities.away_win * 100).toFixed(1)}% away win.`,
+      metric_highlight: `10' Goal ${(analytics.goal_threat.next_10m * 100).toFixed(0)}%`,
+    },
+    {
+      id: "tp-coach",
+      category: "coach_call",
+      priority: 2,
+      badge_vi: "GÓC NHÌN HLV",
+      badge_en: "COACH CALL",
+      headline_vi: coach.headline_call_vi,
+      headline_en: coach.headline_call_en,
+      script_vi: coach.headline_call_vi,
+      script_en: coach.headline_call_en,
+      metric_highlight: coach.recommended_posture.toUpperCase(),
+    },
+  ];
+
+  return {
+    match_id: match.match_id,
+    minute: current_query.minute,
+    home_team: match.home_team,
+    away_team: match.away_team,
+    home_short: match.home_short,
+    away_short: match.away_short,
+    score_text: `${st.home_goals}–${st.away_goals}`,
+    next_goal_swing: {
+      baseline: current_query.probabilities,
+      if_home_scores: qH.probabilities,
+      if_away_scores: qA.probabilities,
+      home_goal_swing_pct: hSw,
+      away_goal_swing_pct: aSw,
+      summary_vi: talking_points[0].script_vi,
+      summary_en: talking_points[0].script_en,
+    },
+    talking_points,
+    briefing_markdown_vi: `# Báo cáo trực tiếp — ${match.home_team} ${st.home_goals}–${st.away_goals} ${match.away_team}\n- ${coach.headline_call_vi}`,
+    briefing_markdown_en: `# Live Tactical Briefing — ${match.home_team} ${st.home_goals}–${st.away_goals} ${match.away_team}\n- ${coach.headline_call_en}`,
   };
 }
 
@@ -567,7 +788,7 @@ const OFFLINE_MATCH_SEEDS: Record<string, OfflineMatchSeed> = {
       headline_en: "Arsenal lead 1–0 at 60' with high xG dominance!",
       live_stats: { ...DEFAULT_STATS, home_xg: 1.15, away_xg: 0.41, home_shots: 5, away_shots: 2, home_sot: 4, away_sot: 1, home_possession: 54.5, away_possession: 45.5 },
       knockout: DEFAULT_KO,
-      radar: { upset_score: 0, late_goal_tension_10m: 0.29, top_ev_edge_pct: 3.1, top_ev_label: "Arsenal Win", tags: ["goal_tension", "value_edge"] },
+      radar: { upset_score: 0, late_goal_tension_10m: 0.29, tactical_surge_mult: 1.18, tactical_surge_team: "ARS", tags: ["goal_tension", "tactical_surge"] },
     },
     allEvents: [
       { id: "epl-1", minute: 28, added_minute: 0, type: "goal", team: "home", player: "Bukayo Saka", detail_vi: "", detail_en: "" },
@@ -596,10 +817,10 @@ const OFFLINE_MATCH_SEEDS: Record<string, OfflineMatchSeed> = {
       status: "paused",
       playback_speed: 5,
       headline_vi: "Tổng tỉ số 4–4 ở phút 72'! Xem xác suất Hiệp phụ & Luân lưu!",
-      headline_en: "Aggregate tied 4–4 at 72'! Live Extra Time & Penalties odds!",
+      headline_en: "Aggregate tied 4–4 at 72'! Live Extra Time & Penalties forecast!",
       live_stats: { ...DEFAULT_STATS, home_xg: 2.0, away_xg: 0.62, home_shots: 7, away_shots: 2, home_sot: 4, away_sot: 2, home_possession: 64, away_possession: 36 },
       knockout: { enabled: true, is_two_leg: true, first_leg_home_goals: 3, first_leg_away_goals: 3, home_penalty_skill: 0.505 },
-      radar: { upset_score: 26, late_goal_tension_10m: 0.33, top_ev_edge_pct: 4.5, top_ev_label: "Man City to Qualify", tags: ["knockout_2leg", "goal_tension", "value_edge"] },
+      radar: { upset_score: 26, late_goal_tension_10m: 0.33, tactical_surge_mult: 1.35, tactical_surge_team: "MCI", tags: ["knockout_2leg", "goal_tension", "tactical_surge"] },
     },
     allEvents: [
       { id: "ko-1", minute: 12, added_minute: 0, type: "goal", team: "away", player: "Rodrygo", detail_vi: "", detail_en: "" },
@@ -633,7 +854,7 @@ const OFFLINE_MATCH_SEEDS: Record<string, OfflineMatchSeed> = {
       headline_en: "Leading 1–0 right after a 59' red card!",
       live_stats: { ...DEFAULT_STATS, home_xg: 0.69, away_xg: 0.49, home_shots: 2, away_shots: 2, home_sot: 1, away_sot: 1, home_possession: 43.5, away_possession: 56.5 },
       knockout: DEFAULT_KO,
-      radar: { upset_score: 0, late_goal_tension_10m: 0.34, top_ev_edge_pct: 2.2, top_ev_label: "Over 2.5", tags: ["goal_tension", "red_card_chaos"] },
+      radar: { upset_score: 0, late_goal_tension_10m: 0.34, tactical_surge_mult: 1.08, tactical_surge_team: "PSG", tags: ["goal_tension", "red_card_chaos"] },
     },
     allEvents: [
       { id: "bar-1", minute: 18, added_minute: 0, type: "goal", team: "home", player: "Raphinha", detail_vi: "", detail_en: "" },
@@ -666,7 +887,7 @@ const OFFLINE_MATCH_SEEDS: Record<string, OfflineMatchSeed> = {
       headline_en: "Vietnam lead 2–1 at 66'!",
       live_stats: { ...DEFAULT_STATS, home_xg: 0.89, away_xg: 0.56, home_shots: 3, away_shots: 2, home_sot: 3, away_sot: 2, home_possession: 48.5, away_possession: 51.5 },
       knockout: DEFAULT_KO,
-      radar: { upset_score: 0, late_goal_tension_10m: 0.28, top_ev_edge_pct: 1.8, top_ev_label: "Vietnam Win", tags: ["goal_tension"] },
+      radar: { upset_score: 0, late_goal_tension_10m: 0.28, tactical_surge_mult: 1.05, tactical_surge_team: "VIE", tags: ["goal_tension"] },
     },
     allEvents: [
       { id: "vn-1", minute: 29, added_minute: 0, type: "goal", team: "home", player: "Nguyễn Xuân Son", detail_vi: "", detail_en: "" },
@@ -700,7 +921,7 @@ const OFFLINE_MATCH_SEEDS: Record<string, OfflineMatchSeed> = {
       headline_en: "Milan lead 3–0 at 52' right before the 6-minute miracle!",
       live_stats: { ...DEFAULT_STATS, home_xg: 1.27, away_xg: 0.12, home_shots: 3, away_shots: 1, home_sot: 3, away_sot: 0, home_possession: 55, away_possession: 45 },
       knockout: { enabled: true, is_two_leg: false, first_leg_home_goals: 0, first_leg_away_goals: 0, home_penalty_skill: 0.48 },
-      radar: { upset_score: 0, late_goal_tension_10m: 0.25, top_ev_edge_pct: 1.2, top_ev_label: "Over 3.5", tags: ["knockout"] },
+      radar: { upset_score: 0, late_goal_tension_10m: 0.25, tactical_surge_mult: 1.12, tactical_surge_team: "MIL", tags: ["knockout"] },
     },
     allEvents: [
       { id: "ist-1", minute: 1, added_minute: 0, type: "goal", team: "home", player: "Paolo Maldini", detail_vi: "", detail_en: "" },
@@ -893,8 +1114,8 @@ export function getOfflineMatchState(matchId: string): MatchFullStateResponse | 
 
 export function createOfflineCustomMatch(req: CustomMatchCreateRequest): MatchFullStateResponse {
   const solved =
-    req.odds_home && req.odds_draw && req.odds_away
-      ? localSolveOdds1X2(req.odds_home, req.odds_draw, req.odds_away)
+    req.home_attack && req.home_defense && req.away_attack && req.away_defense
+      ? localConvertTeamStrength(req.home_attack, req.home_defense, req.away_attack, req.away_defense)
       : null;
   const lamH = solved ? solved.lambda_home_pre : req.lambda_home_pre ?? 1.55;
   const lamA = solved ? solved.lambda_away_pre : req.lambda_away_pre ?? 1.2;
@@ -922,7 +1143,7 @@ export function createOfflineCustomMatch(req: CustomMatchCreateRequest): MatchFu
       headline_en: `Pre-match xG: ${lamH.toFixed(2)} vs ${lamA.toFixed(2)}`,
       live_stats: DEFAULT_STATS,
       knockout: req.knockout ?? DEFAULT_KO,
-      radar: { upset_score: 0, late_goal_tension_10m: 0.25, top_ev_edge_pct: 0, top_ev_label: "", tags: [] },
+      radar: { upset_score: 0, late_goal_tension_10m: 0.25, tactical_surge_mult: 1.0, tactical_surge_team: req.home_team.slice(0, 3).toUpperCase(), tags: [] },
     },
     allEvents: [],
     shots: [],
@@ -1182,43 +1403,6 @@ export function runOfflineChainedWhatIf(
     ghost_ribbon: ghost,
     summary_vi: `Chuỗi ${stepResults.length} bước hoàn tất (${hG}–${aG}).`,
     summary_en: `${stepResults.length}-step chain complete (${hG}–${aG}).`,
-  };
-}
-
-export function getOfflineEmptyPortfolio(): PortfolioSummaryResponse {
-  return {
-    starting_bankroll: 1000,
-    current_bankroll: 1000,
-    total_pnl: 0,
-    roi_pct: 0,
-    total_trades: 0,
-    open_trades: 0,
-    won_trades: 0,
-    lost_trades: 0,
-    win_rate_pct: 0,
-    model_brier_score: null,
-    user_brier_score: null,
-    bankroll_curve: [{ index: 0, label: "Start", bankroll: 1000, cumulative_pnl: 0 }],
-    trades: [],
-  };
-}
-
-export function createOfflineTradeFallback(req: PaperTradeCreateRequest): PaperTradeResponse {
-  return {
-    id: Math.floor(Math.random() * 10000),
-    match_id: req.match_id,
-    match_label: req.match_label,
-    market_key: req.market_key,
-    selection_label: req.selection_label,
-    entry_minute: req.entry_minute,
-    model_prob: req.model_prob,
-    user_prob: req.user_prob ?? req.model_prob,
-    taken_odds: req.taken_odds,
-    ev_at_entry_pct: Number(((req.model_prob * req.taken_odds - 1) * 100).toFixed(2)),
-    stake: req.stake,
-    status: "open",
-    pnl: 0,
-    created_at: new Date().toISOString(),
   };
 }
 

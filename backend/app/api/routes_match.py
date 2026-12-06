@@ -1,18 +1,18 @@
-"""REST API endpoints for matches, custom match creation, odds conversion, and tr.query()."""
+"""REST API endpoints for matches, custom match creation, team strength rating conversion, and tr.query()."""
 
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Query
 
-from app.engine.odds_solver import solve_lambdas_from_1x2_odds
+from app.engine.strength_model import compute_lambdas_from_team_ratings
 from app.schemas.match_schema import (
     CustomMatchCreateRequest,
     MatchControlRequest,
     MatchEventCreateRequest,
     MatchFullStateResponse,
     MatchSummary,
-    OddsConvertRequest,
-    OddsConvertResponse,
+    TeamStrengthConvertRequest,
+    TeamStrengthConvertResponse,
     TrajectoryQueryResult,
 )
 from app.services.live_feed_ingestor import live_match_manager
@@ -34,18 +34,19 @@ async def sync_external_live_matches() -> list[MatchSummary]:
 
 @router.post("/matches/custom", response_model=MatchFullStateResponse)
 async def create_custom_match(payload: CustomMatchCreateRequest) -> MatchFullStateResponse:
-    """Create a user-tracked custom match from pre-match xG or 1X2 bookmaker odds."""
+    """Create a user-tracked custom match from pre-match xG or Attack/Defense team ratings."""
     return await live_match_manager.create_custom_match(payload)
 
 
-@router.post("/odds/convert", response_model=OddsConvertResponse)
-async def convert_1x2_odds(payload: OddsConvertRequest) -> OddsConvertResponse:
-    """Convert decimal 1X2 bookmaker odds into pre-match expected goals (lambda_H, lambda_A)."""
-    return solve_lambdas_from_1x2_odds(
-        odds_home=payload.odds_home,
-        odds_draw=payload.odds_draw,
-        odds_away=payload.odds_away,
-        rho=payload.rho,
+@router.post("/strength/convert", response_model=TeamStrengthConvertResponse)
+async def convert_team_strength_ratings(payload: TeamStrengthConvertRequest) -> TeamStrengthConvertResponse:
+    """Convert pure football Attack & Defense ratings (1–100) into pre-match expected goals."""
+    return compute_lambdas_from_team_ratings(
+        home_attack=payload.home_attack,
+        home_defense=payload.home_defense,
+        away_attack=payload.away_attack,
+        away_defense=payload.away_defense,
+        home_advantage=payload.home_advantage,
     )
 
 

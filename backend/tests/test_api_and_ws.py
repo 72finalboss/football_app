@@ -31,26 +31,27 @@ def test_health_and_curated_matches_endpoints() -> None:
         assert len(st_data["markers"]) >= 1
 
 
-def test_custom_match_odds_conversion_events_and_what_if() -> None:
+def test_custom_match_strength_conversion_events_and_what_if() -> None:
     with TestClient(app) as client:
-        # 1. Convert 1X2 odds
-        odds_resp = client.post(
-            "/api/v1/odds/convert",
-            json={"odds_home": 1.95, "odds_draw": 3.60, "odds_away": 3.80},
+        # 1. Convert Attack & Defense ratings (1-100) into pre-match xG
+        strength_resp = client.post(
+            "/api/v1/strength/convert",
+            json={"home_attack": 86, "home_defense": 82, "away_attack": 78, "away_defense": 76},
         )
-        assert odds_resp.status_code == 200
-        odds_data = odds_resp.json()
-        assert odds_data["lambda_home_pre"] > odds_data["lambda_away_pre"]
+        assert strength_resp.status_code == 200
+        strength_data = strength_resp.json()
+        assert strength_data["lambda_home_pre"] > strength_data["lambda_away_pre"]
 
-        # 2. Create custom match using 1X2 odds
+        # 2. Create custom match using Attack & Defense ratings
         create_resp = client.post(
             "/api/v1/matches/custom",
             json={
                 "home_team": "Real Madrid",
                 "away_team": "Bayern Munich",
-                "odds_home": 2.05,
-                "odds_draw": 3.55,
-                "odds_away": 3.45,
+                "home_attack": 88,
+                "home_defense": 82,
+                "away_attack": 85,
+                "away_defense": 79,
                 "initial_minute": 55.0,
                 "home_goals": 1,
                 "away_goals": 0,

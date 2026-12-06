@@ -1,4 +1,4 @@
-"""FastAPI application entrypoint for Live Match Win-Probability & Pro Analytics Suite v2."""
+"""FastAPI application entrypoint for LiveProb Pro — Coach & Broadcast Football Analytics Suite."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typing import Any
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import markets_router, match_router, portfolio_router, whatif_router, ws_router
+from app.api import coach_broadcast_router, match_router, whatif_router, ws_router
 from app.config import get_settings
 from app.engine.trajectory import TrajectoryEngine
 from app.services.cache_service import cache_service
@@ -36,10 +36,11 @@ def create_app() -> FastAPI:
     settings = get_settings()
     application = FastAPI(
         title=settings.app_name,
-        version="2.0.0",
+        version="2.1.0",
         description=(
-            "Quantitative Live Football Win-Probability Ribbon, Bayesian Live-Stats Engine, "
-            "11x11 Exact Score Matrix, Derived Markets (+EV / Kelly), 2-Leg Knockout/ET/Pens, "
+            "Quantitative Live Football Analytics for Coaches & Broadcasters: "
+            "Win-Probability Ribbon, Bayesian Live-Stats Engine, 11x11 Exact Score Matrix, "
+            "Coach's Tactical Decision Lab, Broadcast Caster Desk, 2-Leg Knockout/ET/Pens, "
             "and Bilingual (VI/EN) Chained What-If Simulator API."
         ),
         lifespan=lifespan,
@@ -54,8 +55,7 @@ def create_app() -> FastAPI:
     )
 
     application.include_router(match_router)
-    application.include_router(markets_router)
-    application.include_router(portfolio_router)
+    application.include_router(coach_broadcast_router)
     application.include_router(whatif_router)
     application.include_router(ws_router)
 
@@ -66,7 +66,7 @@ def create_app() -> FastAPI:
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
         return {
             "status": "ok",
-            "version": "2.0.0",
+            "version": "2.1.0",
             "engine_query_latency_ms": latency_ms,
             "sample_home_win": sample.probabilities.home_win,
             "cache": cache_service.health_status(),

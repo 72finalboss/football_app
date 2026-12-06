@@ -63,12 +63,12 @@ class KnockoutConfig(BaseModel):
 
 
 class MatchRadarSummary(BaseModel):
-    """Real-time lobby Chaos, Upset, Late-Goal Tension, and +EV Radar metrics."""
+    """Real-time lobby Broadcast Drama, Upset Watch, Late-Goal Threat, and Tactical Pressure Radar."""
 
     upset_score: float = Field(default=0.0, ge=0.0, le=100.0)
     late_goal_tension_10m: float = Field(default=0.0, ge=0.0, le=1.0)
-    top_ev_edge_pct: float = Field(default=0.0)
-    top_ev_label: str = ""
+    tactical_surge_mult: float = Field(default=1.0, ge=0.5, le=2.0)
+    tactical_surge_team: str = ""
     tags: list[str] = Field(default_factory=list)
 
 
@@ -180,7 +180,7 @@ class MatchFullStateResponse(BaseModel):
 
 
 class CustomMatchCreateRequest(BaseModel):
-    """Payload to create a custom real-world match with xG or 1X2 bookmaker odds."""
+    """Payload to create a custom real-world match from pre-match xG or Attack/Defense team ratings."""
 
     home_team: str = Field(..., min_length=2, max_length=60)
     away_team: str = Field(..., min_length=2, max_length=60)
@@ -188,9 +188,10 @@ class CustomMatchCreateRequest(BaseModel):
     league_en: str = "Custom Match Tracker"
     lambda_home_pre: float | None = Field(default=None, gt=0.05, le=6.0)
     lambda_away_pre: float | None = Field(default=None, gt=0.05, le=6.0)
-    odds_home: float | None = Field(default=None, gt=1.01, le=100.0)
-    odds_draw: float | None = Field(default=None, gt=1.01, le=100.0)
-    odds_away: float | None = Field(default=None, gt=1.01, le=100.0)
+    home_attack: int | None = Field(default=None, ge=1, le=100)
+    home_defense: int | None = Field(default=None, ge=1, le=100)
+    away_attack: int | None = Field(default=None, ge=1, le=100)
+    away_defense: int | None = Field(default=None, ge=1, le=100)
     initial_minute: float = Field(default=0.0, ge=0.0, le=120.0)
     home_goals: int = Field(default=0, ge=0, le=15)
     away_goals: int = Field(default=0, ge=0, le=15)
@@ -218,20 +219,21 @@ class MatchControlRequest(BaseModel):
     speed: float | None = Field(default=None, ge=0.25, le=30.0)
 
 
-class OddsConvertRequest(BaseModel):
-    """Decimal 1X2 bookmaker odds to convert into pre-match expected goals."""
+class TeamStrengthConvertRequest(BaseModel):
+    """Pure football Attack & Defense ratings (1–100) converted into pre-match expected goals."""
 
-    odds_home: float = Field(..., gt=1.01, le=100.0)
-    odds_draw: float = Field(..., gt=1.01, le=100.0)
-    odds_away: float = Field(..., gt=1.01, le=100.0)
-    rho: float = -0.10
+    home_attack: int = Field(default=80, ge=1, le=100)
+    home_defense: int = Field(default=78, ge=1, le=100)
+    away_attack: int = Field(default=76, ge=1, le=100)
+    away_defense: int = Field(default=75, ge=1, le=100)
+    home_advantage: float = Field(default=1.12, ge=1.0, le=1.35)
 
 
-class OddsConvertResponse(BaseModel):
-    """Solved pre-match expected goals (lambda_H, lambda_A) and fair probabilities."""
+class TeamStrengthConvertResponse(BaseModel):
+    """Pre-match expected goals (lambda_H, lambda_A) and kickoff match outlook from team ratings."""
 
     lambda_home_pre: float
     lambda_away_pre: float
-    fair_probabilities: MatchProbabilities
-    fitted_probabilities: MatchProbabilities
-    overround_pct: float
+    kickoff_probabilities: MatchProbabilities
+    rating_summary_vi: str
+    rating_summary_en: str

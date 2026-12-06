@@ -12,7 +12,7 @@ import {
   RefreshCw,
   Search,
   Trophy,
-  Wallet,
+  Tv,
 } from "lucide-react";
 import { CustomMatchModal } from "@/components/match/CustomMatchModal";
 import { PwaInstallBanner } from "@/components/pwa/PwaInstallBanner";
@@ -60,7 +60,7 @@ export default function LobbyPage() {
     }
   };
 
-  // Chaos & Upset Radar Spotlight across all active matches
+  // Match-Day Broadcast Drama, Upset Watch & Tactical Pressure Surge Radar
   const radarHighlights = useMemo(() => {
     if (matches.length === 0) return null;
     const hottestTension = [...matches].sort(
@@ -69,10 +69,10 @@ export default function LobbyPage() {
     const biggestUpset = [...matches].sort(
       (a, b) => (b.radar?.upset_score ?? 0) - (a.radar?.upset_score ?? 0)
     )[0];
-    const topEdge = [...matches].sort(
-      (a, b) => (b.radar?.top_ev_edge_pct ?? 0) - (a.radar?.top_ev_edge_pct ?? 0)
+    const topSurge = [...matches].sort(
+      (a, b) => (b.radar?.tactical_surge_mult ?? 1) - (a.radar?.tactical_surge_mult ?? 1)
     )[0];
-    return { hottestTension, biggestUpset, topEdge };
+    return { hottestTension, biggestUpset, topSurge };
   }, [matches]);
 
   const filteredMatches = useMemo(() => {
@@ -122,12 +122,12 @@ export default function LobbyPage() {
           </button>
 
           <Link
-            href="/portfolio"
-            id="lobby-portfolio-link"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-800/90 border border-slate-700 text-white hover:bg-slate-700 font-semibold transition"
+            href="/broadcast"
+            id="lobby-broadcast-link"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-sky-500/15 border border-sky-500/35 text-sky-200 hover:bg-sky-500/25 font-semibold transition"
           >
-            <Wallet className="w-4 h-4 text-emerald-400" />
-            <span>{copy.portfolioBtn}</span>
+            <Tv className="w-4 h-4 text-sky-400" />
+            <span>{copy.broadcastStudioBtn}</span>
           </Link>
 
           <button
@@ -174,7 +174,7 @@ export default function LobbyPage() {
         </div>
       </header>
 
-      {/* Match-Day Chaos, Tension & +EV Radar Strip */}
+      {/* Match-Day Broadcast Drama, Tactical Pressure Surge & Upset Radar */}
       {radarHighlights && (
         <section
           id="match-day-radar-strip"
@@ -194,8 +194,10 @@ export default function LobbyPage() {
                   ⚡ {copy.next10mTension}
                 </div>
                 <div className="font-bold text-white truncate mt-0.5">
-                  {radarHighlights.hottestTension.home_short} {radarHighlights.hottestTension.state.home_goals}–
-                  {radarHighlights.hottestTension.state.away_goals} {radarHighlights.hottestTension.away_short}
+                  {radarHighlights.hottestTension.home_short}{" "}
+                  {radarHighlights.hottestTension.state.home_goals}–
+                  {radarHighlights.hottestTension.state.away_goals}{" "}
+                  {radarHighlights.hottestTension.away_short}
                 </div>
               </div>
               <div className="font-mono font-extrabold text-lg text-amber-300 shrink-0">
@@ -204,19 +206,20 @@ export default function LobbyPage() {
             </Link>
 
             <Link
-              href={`/match/${radarHighlights.topEdge.match_id}`}
+              href={`/match/${radarHighlights.topSurge.match_id}`}
               className="rounded-xl p-3 surface-subtle hover:border-emerald-500/40 transition flex items-center justify-between gap-2"
             >
               <div className="min-w-0">
                 <div className="text-[11px] text-emerald-300 font-semibold">
-                  💎 {lang === "vi" ? "Lệch Kèo Bayesian (+EV)" : "Top Bayesian +EV Edge"}
+                  📈 {lang === "vi" ? "Áp Lực Ép Sân (Bayesian Pace)" : "Peak Tactical Surge (Bayesian)"}
                 </div>
                 <div className="font-bold text-white truncate mt-0.5">
-                  {radarHighlights.topEdge.home_short} vs {radarHighlights.topEdge.away_short}
+                  {radarHighlights.topSurge.radar?.tactical_surge_team || radarHighlights.topSurge.home_short}{" "}
+                  ({radarHighlights.topSurge.home_short} vs {radarHighlights.topSurge.away_short})
                 </div>
               </div>
               <div className="font-mono font-extrabold text-lg text-emerald-400 shrink-0">
-                +{(radarHighlights.topEdge.radar?.top_ev_edge_pct ?? 0).toFixed(1)}%
+                ×{(radarHighlights.topSurge.radar?.tactical_surge_mult ?? 1).toFixed(2)}
               </div>
             </Link>
 
@@ -226,7 +229,7 @@ export default function LobbyPage() {
             >
               <div className="min-w-0">
                 <div className="text-[11px] text-orange-300 font-semibold">
-                  🔥 {lang === "vi" ? "Chỉ Số Đảo Chiều / Bất Ngờ" : "Live Upset Pressure"}
+                  🔥 {lang === "vi" ? "Chỉ Số Đảo Chiều / Bất Ngờ" : "Live Upset Watch"}
                 </div>
                 <div className="font-bold text-white truncate mt-0.5">
                   {radarHighlights.biggestUpset.home_short} vs {radarHighlights.biggestUpset.away_short}
@@ -410,9 +413,9 @@ export default function LobbyPage() {
                       10&apos; {formatPct(m.radar.late_goal_tension_10m, 0)}
                     </span>
                   )}
-                  {(m.radar?.top_ev_edge_pct ?? 0) >= 1.5 && (
+                  {(m.radar?.tactical_surge_mult ?? 1) >= 1.12 && (
                     <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300">
-                      +{m.radar.top_ev_edge_pct.toFixed(1)}% EV
+                      {m.radar.tactical_surge_team} ×{m.radar.tactical_surge_mult.toFixed(2)}
                     </span>
                   )}
                 </div>

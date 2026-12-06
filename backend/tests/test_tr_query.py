@@ -1,4 +1,4 @@
-"""Unit tests for TrajectoryEngine tr.query(minute), phi_time, red cards, ribbon, and odds solver."""
+"""Unit tests for TrajectoryEngine tr.query(minute), phi_time, red cards, ribbon, and team strength model."""
 
 import time
 
@@ -6,7 +6,7 @@ import pytest
 
 from app.engine.markov_red_card import ctmc_red_card_transition_matrix, phi_time
 from app.engine.momentum import build_ghost_ribbon, build_ribbon_and_markers
-from app.engine.odds_solver import solve_lambdas_from_1x2_odds
+from app.engine.strength_model import compute_lambdas_from_team_ratings
 from app.engine.trajectory import TrajectoryEngine
 from app.schemas.match_schema import MatchEvent, MatchStateSnapshot
 
@@ -91,13 +91,17 @@ def test_event_inference_and_ribbon_generation() -> None:
     assert ghost[-1].minute == 94.0
 
 
-def test_odds_solver_round_trip_and_query_speed() -> None:
-    # Typical Premier League home-favorite 1X2 market with ~5% bookmaker margin
-    converted = solve_lambdas_from_1x2_odds(odds_home=2.05, odds_draw=3.50, odds_away=3.60)
-    assert converted.overround_pct > 0.0
+def test_team_strength_rating_model_and_query_speed() -> None:
+    converted = compute_lambdas_from_team_ratings(
+        home_attack=86,
+        home_defense=82,
+        away_attack=74,
+        away_defense=72,
+    )
     assert converted.lambda_home_pre > converted.lambda_away_pre
-    assert converted.fitted_probabilities.home_win == pytest.approx(converted.fair_probabilities.home_win, abs=0.015)
-    assert converted.fitted_probabilities.draw == pytest.approx(converted.fair_probabilities.draw, abs=0.015)
+    probs = converted.kickoff_probabilities
+    assert probs.home_win + probs.draw + probs.away_win == pytest.approx(1.0, abs=1e-4)
+    assert probs.home_win > probs.away_win
 
     # Benchmark: average tr.query() must execute well under 2ms
     tr = TrajectoryEngine(

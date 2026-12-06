@@ -27,8 +27,30 @@ export type AlertMetric =
   | "draw_prob"
   | "away_win_prob"
   | "goal_next_10m"
-  | "over_2_5_prob"
-  | "btts_prob";
+  | "home_concede_10m"
+  | "away_concede_10m"
+  | "extra_time_prob";
+
+export type PitchZoneKey =
+  | "central_box"
+  | "left_channel"
+  | "right_channel"
+  | "long_range";
+
+export type PostureKey =
+  | "low_block"
+  | "balanced"
+  | "high_press"
+  | "all_out_attack";
+
+export type TalkingPointCategory =
+  | "breaking"
+  | "next_goal"
+  | "finishing"
+  | "momentum"
+  | "knockout"
+  | "coach_call"
+  | "mvp";
 
 export interface MatchEvent {
   id: string;
@@ -76,8 +98,8 @@ export interface KnockoutConfig {
 export interface MatchRadarSummary {
   upset_score: number;
   late_goal_tension_10m: number;
-  top_ev_edge_pct: number;
-  top_ev_label: string;
+  tactical_surge_mult: number;
+  tactical_surge_team: string;
   tags: string[];
 }
 
@@ -179,9 +201,10 @@ export interface CustomMatchCreateRequest {
   league_en?: string;
   lambda_home_pre?: number;
   lambda_away_pre?: number;
-  odds_home?: number;
-  odds_draw?: number;
-  odds_away?: number;
+  home_attack?: number;
+  home_defense?: number;
+  away_attack?: number;
+  away_defense?: number;
   initial_minute: number;
   home_goals: number;
   away_goals: number;
@@ -192,12 +215,12 @@ export interface CustomMatchCreateRequest {
   knockout?: KnockoutConfig;
 }
 
-export interface OddsConvertResponse {
+export interface TeamStrengthConvertResponse {
   lambda_home_pre: number;
   lambda_away_pre: number;
-  fair_probabilities: MatchProbabilities;
-  fitted_probabilities: MatchProbabilities;
-  overround_pct: number;
+  kickoff_probabilities: MatchProbabilities;
+  rating_summary_vi: string;
+  rating_summary_en: string;
 }
 
 export interface ShotEvent {
@@ -261,65 +284,162 @@ export interface BayesianAdjustmentSummary {
   signal_summary_en: string;
 }
 
+export interface GoalThreatOutlook {
+  next_5m: number;
+  next_10m: number;
+  next_15m: number;
+  home_concede_10m: number;
+  away_concede_10m: number;
+  next_goal_home: number;
+  next_goal_away: number;
+  no_more_goals: number;
+  home_clean_sheet: number;
+  away_clean_sheet: number;
+}
+
+export interface PitchZoneMetric {
+  zone: PitchZoneKey;
+  label_vi: string;
+  label_en: string;
+  home_shots: number;
+  away_shots: number;
+  home_xg: number;
+  away_xg: number;
+  home_share_pct: number;
+  away_share_pct: number;
+}
+
+export interface TeamFinishingDiagnostic {
+  team: TeamSide;
+  goals: number;
+  xg: number;
+  finishing_delta: number;
+  shots: number;
+  sot: number;
+  big_chances: number;
+  xg_per_shot: number;
+  primary_zone_vi: string;
+  primary_zone_en: string;
+  verdict_vi: string;
+  verdict_en: string;
+}
+
 export interface MatchAnalyticsResponse {
   match_id: string;
   minute: number;
   live_stats: LiveTacticalStats;
   bayesian: BayesianAdjustmentSummary;
+  goal_threat: GoalThreatOutlook;
   momentum_wave: MomentumBarPoint[];
   shots: ShotEvent[];
+  pitch_zones: PitchZoneMetric[];
+  home_finishing: TeamFinishingDiagnostic;
+  away_finishing: TeamFinishingDiagnostic;
   wpa_leaderboard: PlayerWPAEntry[];
   mvp?: PlayerWPAEntry | null;
   knockout: KnockoutQualificationResult;
 }
 
-export interface MarketOutcomePrice {
-  market_key: string;
-  group: "main" | "totals" | "btts_clean" | "next_goal" | "team_totals" | "knockout";
+export interface TacticalPostureOption {
+  posture: PostureKey;
   label_vi: string;
   label_en: string;
-  probability: number;
-  fair_odds?: number | null;
-  market_odds?: number | null;
-  ev_pct?: number | null;
-  kelly_fraction_pct: number;
+  formation_hint: string;
+  attack_mult: number;
+  defense_mult: number;
+  win_prob: number;
+  draw_prob: number;
+  loss_prob: number;
+  win_delta: number;
+  not_lose_delta: number;
+  clean_sheet_prob: number;
+  concede_10m_prob: number;
+  qualify_prob?: number | null;
+  qualify_delta?: number | null;
+  is_recommended: boolean;
+  rationale_vi: string;
+  rationale_en: string;
 }
 
-export interface AsianHandicapLine {
-  line: number;
-  label: string;
-  home_win_prob: number;
-  push_prob: number;
-  away_win_prob: number;
-  home_fair_odds?: number | null;
-  away_fair_odds?: number | null;
-  home_market_odds?: number | null;
-  away_market_odds?: number | null;
-  home_ev_pct?: number | null;
-  away_ev_pct?: number | null;
+export interface SubstitutionImpactOption {
+  sub_key: string;
+  label_vi: string;
+  label_en: string;
+  role_tag: string;
+  attack_delta_pct: number;
+  defense_delta_pct: number;
+  win_prob: number;
+  win_delta: number;
+  concede_10m_delta: number;
+  qualify_delta?: number | null;
+  summary_vi: string;
+  summary_en: string;
 }
 
-export interface GoalTimingOutlook {
-  next_5m: number;
-  next_10m: number;
-  next_15m: number;
-  next_goal_home: number;
-  next_goal_away: number;
-  no_more_goals: number;
+export interface PivotMinutePoint {
+  minute: number;
+  low_block_win: number;
+  balanced_win: number;
+  high_press_win: number;
+  optimal_posture: PostureKey;
 }
 
-export interface MatchMarketsResponse {
+export interface CoachDecisionLabResponse {
   match_id: string;
   minute: number;
-  main_markets: MarketOutcomePrice[];
-  totals_markets: MarketOutcomePrice[];
-  btts_and_clean_sheet: MarketOutcomePrice[];
-  team_totals: MarketOutcomePrice[];
-  next_goal_markets: MarketOutcomePrice[];
-  asian_handicaps: AsianHandicapLine[];
-  goal_timing: GoalTimingOutlook;
-  knockout_markets: MarketOutcomePrice[];
-  top_edges: MarketOutcomePrice[];
+  focus_side: TeamSide;
+  focus_team: string;
+  opponent_team: string;
+  baseline_win_prob: number;
+  baseline_draw_prob: number;
+  baseline_loss_prob: number;
+  baseline_qualify_prob?: number | null;
+  recommended_posture: PostureKey;
+  headline_call_vi: string;
+  headline_call_en: string;
+  optimal_lockdown_minute?: number | null;
+  postures: TacticalPostureOption[];
+  substitutions: SubstitutionImpactOption[];
+  pivot_curve: PivotMinutePoint[];
+}
+
+export interface NextGoalSwingPreview {
+  baseline: MatchProbabilities;
+  if_home_scores: MatchProbabilities;
+  if_away_scores: MatchProbabilities;
+  home_goal_swing_pct: number;
+  away_goal_swing_pct: number;
+  home_qualify_if_home_scores?: number | null;
+  home_qualify_if_away_scores?: number | null;
+  summary_vi: string;
+  summary_en: string;
+}
+
+export interface CasterTalkingPoint {
+  id: string;
+  category: TalkingPointCategory;
+  priority: number;
+  badge_vi: string;
+  badge_en: string;
+  headline_vi: string;
+  headline_en: string;
+  script_vi: string;
+  script_en: string;
+  metric_highlight: string;
+}
+
+export interface BroadcastCasterDeskResponse {
+  match_id: string;
+  minute: number;
+  home_team: string;
+  away_team: string;
+  home_short: string;
+  away_short: string;
+  score_text: string;
+  next_goal_swing: NextGoalSwingPreview;
+  talking_points: CasterTalkingPoint[];
+  briefing_markdown_vi: string;
+  briefing_markdown_en: string;
 }
 
 export interface ScenarioSpec {
@@ -332,31 +452,31 @@ export interface ScenarioSpec {
   target_home_reds: number;
   target_away_reds: number;
   target_team?: TeamSide | null;
-  target_win_prob_threshold?: number | null;
-  parser_source: "rule_engine" | "llm_fallback" | "slider";
+  target_prob_threshold?: number | null;
+  parser_source: string;
   confidence: number;
   description_vi: string;
   description_en: string;
 }
 
 export interface InverseThresholdSolution {
-  achievable: boolean;
-  threshold: number;
-  team: TeamSide;
+  target_team: TeamSide;
+  target_prob: number;
   required_additional_goals?: number | null;
   required_minute?: number | null;
-  achieved_probability: number;
+  achievable: boolean;
+  achieved_prob: number;
 }
 
 export interface WhatIfQueryRequest {
   question?: string;
   lang: Language;
-  added_time?: number;
   override_minute?: number;
   override_home_goals?: number;
   override_away_goals?: number;
   override_home_reds?: number;
   override_away_reds?: number;
+  added_time?: number;
 }
 
 export interface WhatIfSimulationResponse {
@@ -407,65 +527,12 @@ export interface ChainedWhatIfResponse {
   summary_en: string;
 }
 
-export interface PaperTradeCreateRequest {
-  match_id: string;
-  match_label: string;
-  market_key: string;
-  selection_label: string;
-  entry_minute: number;
-  model_prob: number;
-  user_prob?: number;
-  taken_odds: number;
-  stake: number;
-}
-
-export interface PaperTradeResponse {
-  id: number;
-  match_id: string;
-  match_label: string;
-  market_key: string;
-  selection_label: string;
-  entry_minute: number;
-  model_prob: number;
-  user_prob: number;
-  taken_odds: number;
-  ev_at_entry_pct: number;
-  stake: number;
-  status: "open" | "won" | "lost" | "void";
-  pnl: number;
-  outcome_binary?: number | null;
-  created_at: string;
-}
-
-export interface BankrollPoint {
-  index: number;
-  label: string;
-  bankroll: number;
-  cumulative_pnl: number;
-}
-
-export interface PortfolioSummaryResponse {
-  starting_bankroll: number;
-  current_bankroll: number;
-  total_pnl: number;
-  roi_pct: number;
-  total_trades: number;
-  open_trades: number;
-  won_trades: number;
-  lost_trades: number;
-  win_rate_pct: number;
-  model_brier_score?: number | null;
-  user_brier_score?: number | null;
-  bankroll_curve: BankrollPoint[];
-  trades: PaperTradeResponse[];
-}
-
 export interface AlertRuleCreateRequest {
   match_id: string;
   metric: AlertMetric;
   operator: "lt" | "gt";
   threshold: number;
-  note?: string;
+  note: string;
 }
 
 export interface AlertRuleResponse {

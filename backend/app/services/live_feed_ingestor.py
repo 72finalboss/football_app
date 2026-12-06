@@ -12,16 +12,22 @@ from app.engine.bayesian_live_stats import (
     build_attack_momentum_wave,
     summarize_bayesian_adjustment,
 )
+from app.engine.broadcast_caster import build_caster_desk
 from app.engine.knockout_engine import evaluate_knockout_qualification
-from app.engine.markets_engine import build_match_markets
 from app.engine.momentum import build_ribbon_and_markers
-from app.engine.odds_solver import solve_lambdas_from_1x2_odds
+from app.engine.strength_model import compute_lambdas_from_team_ratings
+from app.engine.tactical_coach import (
+    compute_goal_timing_threat,
+    compute_zone_and_finishing_diagnostics,
+    evaluate_coach_decision_lab,
+)
 from app.engine.trajectory import TrajectoryEngine
 from app.engine.wpa_analytics import compute_player_wpa_leaderboard
 from app.schemas.analytics_schema import (
     AlertRuleResponse,
+    BroadcastCasterDeskResponse,
+    CoachDecisionLabResponse,
     MatchAnalyticsResponse,
-    MatchMarketsResponse,
     ShotEvent,
 )
 from app.schemas.match_schema import (
@@ -37,6 +43,7 @@ from app.schemas.match_schema import (
     MatchStateSnapshot,
     MatchStatus,
     MatchSummary,
+    TeamSide,
     TrajectoryQueryResult,
 )
 from app.services.cache_service import cache_service
@@ -192,20 +199,17 @@ class ManagedMatch:
         )
         upset_score = round(max(0.0, min(100.0, fav_drop * 165.0)), 1)
 
-        ko_res = evaluate_knockout_qualification(
-            cur_q, self.lambda_home_pre, self.lambda_away_pre, self.knockout_config
-        )
-        mkts = build_match_markets(
-            match_id=self.match_id,
-            engine=eng,
-            query_result=cur_q,
-            home_team=self.home_team,
-            away_team=self.away_team,
-            knockout=ko_res,
-        )
-        tension_10m = mkts.goal_timing.next_10m
-        top_ev_pct = mkts.top_edges[0].ev_pct if mkts.top_edges else 0.0
-        top_ev_label = mkts.top_edges[0].label_en if mkts.top_edges else ""
+        goal_threat = compute_goal_timing_threat(eng, cur_q)
+        tension_10m = goal_threat.next_10m
+
+        mh = cur_q.bayesian_multiplier_home
+        ma = cur_q.bayesian_multiplier_away
+        if mh >= ma:
+            surge_mult = round(mh, 2)
+            surge_team = self.home_short
+        else:
+            surge_mult = round(ma, 2)
+            surge_team = self.away_short
 
         tags: list[str] = []
         if ko_enabled:
@@ -214,16 +218,16 @@ class ManagedMatch:
             tags.append("upset_alert")
         if tension_10m >= 0.28 and self.current_minute < self.total_minutes + self.added_time:
             tags.append("goal_tension")
-        if top_ev_pct and top_ev_pct >= 2.0:
-            tags.append("value_edge")
+        if surge_mult >= 1.15:
+            tags.append("tactical_surge")
         if cur_q.state.home_reds > 0 or cur_q.state.away_reds > 0:
             tags.append("red_card_chaos")
 
         return MatchRadarSummary(
             upset_score=upset_score,
             late_goal_tension_10m=round(tension_10m, 4),
-            top_ev_edge_pct=round(top_ev_pct or 0.0, 2),
-            top_ev_label=top_ev_label,
+            tactical_surge_mult=surge_mult,
+            tactical_surge_team=surge_team,
             tags=tags,
         )
 
@@ -320,33 +324,6 @@ class ManagedMatch:
             current_query=q,
         )
 
-    def to_markets(
-        self,
-        custom_odds: dict[str, float] | None = None,
-        kelly_fraction: float = 0.25,
-    ) -> MatchMarketsResponse:
-        eng = self.build_engine(include_future_scripted=False, include_live_stats=True)
-        st = self.current_state_snapshot()
-        q = eng.query(
-            minute=self.current_minute,
-            home_goals=st.home_goals,
-            away_goals=st.away_goals,
-            home_reds=st.home_reds,
-            away_reds=st.away_reds,
-            added_time=self.added_time,
-        )
-        ko = evaluate_knockout_qualification(q, self.lambda_home_pre, self.lambda_away_pre, self.knockout_config)
-        return build_match_markets(
-            match_id=self.match_id,
-            engine=eng,
-            query_result=q,
-            home_team=self.home_team,
-            away_team=self.away_team,
-            knockout=ko,
-            custom_odds=custom_odds,
-            kelly_fraction=kelly_fraction,
-        )
-
     def to_analytics(self) -> MatchAnalyticsResponse:
         eng = self.build_engine(include_future_scripted=False, include_live_stats=True)
         st = self.current_state_snapshot()
@@ -378,6 +355,8 @@ class ManagedMatch:
             total_minutes=self.total_minutes,
             added_time=self.added_time,
         )
+        goal_threat = compute_goal_timing_threat(eng, q)
+        zones, home_fin, away_fin = compute_zone_and_finishing_diagnostics(shots, stats, st)
         wave = build_attack_momentum_wave(
             current_minute=self.current_minute,
             shots=shots,
@@ -396,11 +375,79 @@ class ManagedMatch:
             minute=round(self.current_minute, 1),
             live_stats=stats,
             bayesian=bayes,
+            goal_threat=goal_threat,
             momentum_wave=wave,
             shots=shots,
+            pitch_zones=zones,
+            home_finishing=home_fin,
+            away_finishing=away_fin,
             wpa_leaderboard=board,
             mvp=mvp,
             knockout=ko,
+        )
+
+    def to_coach_lab(self, focus_side: TeamSide = "home") -> CoachDecisionLabResponse:
+        eng = self.build_engine(include_future_scripted=False, include_live_stats=True)
+        st = self.current_state_snapshot()
+        q = eng.query(
+            minute=self.current_minute,
+            home_goals=st.home_goals,
+            away_goals=st.away_goals,
+            home_reds=st.home_reds,
+            away_reds=st.away_reds,
+            added_time=self.added_time,
+        )
+        return evaluate_coach_decision_lab(
+            match_id=self.match_id,
+            engine=eng,
+            query_result=q,
+            home_team=self.home_team,
+            away_team=self.away_team,
+            focus_side=focus_side,
+            knockout_config=self.knockout_config,
+        )
+
+    def to_broadcast_desk(self) -> BroadcastCasterDeskResponse:
+        eng = self.build_engine(include_future_scripted=False, include_live_stats=True)
+        st = self.current_state_snapshot()
+        stats = self.current_live_stats()
+        q = eng.query(
+            minute=self.current_minute,
+            home_goals=st.home_goals,
+            away_goals=st.away_goals,
+            home_reds=st.home_reds,
+            away_reds=st.away_reds,
+            added_time=self.added_time,
+        )
+        _, markers = build_ribbon_and_markers(
+            engine=eng,
+            current_minute=self.current_minute,
+            home_team=self.home_team,
+            away_team=self.away_team,
+            added_time=self.added_time,
+            current_override=st if not self.active_events() else None,
+        )
+        analytics = self.to_analytics()
+        coach_lab = self.to_coach_lab(focus_side="home")
+        return build_caster_desk(
+            match_id=self.match_id,
+            home_team=self.home_team,
+            away_team=self.away_team,
+            home_short=self.home_short,
+            away_short=self.away_short,
+            engine=eng,
+            query_result=q,
+            live_stats=stats,
+            bayesian=analytics.bayesian,
+            markers=markers,
+            pitch_zones=analytics.pitch_zones,
+            home_finishing=analytics.home_finishing,
+            away_finishing=analytics.away_finishing,
+            mvp=analytics.mvp,
+            knockout=analytics.knockout,
+            knockout_config=self.knockout_config,
+            goal_threat=analytics.goal_threat,
+            coach_lab=coach_lab,
         )
 
 
@@ -424,8 +471,8 @@ def _seed_curated_matches() -> list[ManagedMatch]:
             status="live",
             playback_speed=1.0,
             base_home_possession=54.5,
-            headline_vi="Arsenal đang dẫn 1–0 phút 60' · xG ép sân — So sánh Fair Odds & What-If!",
-            headline_en="Arsenal lead 1–0 at 60' with high xG dominance — Check +EV Edge & What-If!",
+            headline_vi="Arsenal đang dẫn 1–0 phút 60' · xG ép sân — Thử Phòng Chiến Thuật HLV & What-If!",
+            headline_en="Arsenal lead 1–0 at 60' with high xG pressure — Explore Coach's Tactical Lab & What-If!",
             all_scripted_events=[
                 MatchEvent(id="epl-1", minute=28, type="goal", team="home", player="Bukayo Saka"),
                 MatchEvent(id="epl-2", minute=68, type="goal", team="away", player="Mohamed Salah"),
@@ -477,7 +524,7 @@ def _seed_curated_matches() -> list[ManagedMatch]:
             playback_speed=5.0,
             base_home_possession=64.0,
             headline_vi="Tổng tỉ số 4–4 ở phút 72'! Man City ép sân 2.2 xG — Xem xác suất Hiệp phụ & Luân lưu!",
-            headline_en="Aggregate tied 4–4 at 72'! City surging on 2.2 xG — Live Extra Time & Penalties odds!",
+            headline_en="Aggregate tied 4–4 at 72'! City surging on 2.2 xG — Live Extra Time & Penalties forecast!",
             knockout_config=KnockoutConfig(
                 enabled=True,
                 is_two_leg=True,
@@ -829,28 +876,23 @@ class LiveMatchManager:
         return full
 
     async def evaluate_alerts(self, match_id: str | None = None) -> list[AlertRuleResponse]:
-        """Evaluate all persisted alert rules against live match metrics and mark triggered ones."""
+        """Evaluate all persisted Coach/Caster alert rules against live match metrics."""
         records = await db_service.list_alert_rules(match_id=match_id)
         responses: list[AlertRuleResponse] = []
         for rec in records:
             match = self._matches.get(rec.match_id)
             cur_val: float | None = None
             if match is not None:
-                mkts = match.to_markets()
+                analytics = match.to_analytics()
                 probs = match.to_summary().probabilities
                 metric_map: dict[str, float] = {
                     "home_win_prob": probs.home_win,
                     "draw_prob": probs.draw,
                     "away_win_prob": probs.away_win,
-                    "goal_next_10m": mkts.goal_timing.next_10m,
-                    "over_2_5_prob": next(
-                        (m.probability for m in mkts.totals_markets if m.market_key == "over_2_5"),
-                        0.0,
-                    ),
-                    "btts_prob": next(
-                        (m.probability for m in mkts.btts_and_clean_sheet if m.market_key == "btts_yes"),
-                        0.0,
-                    ),
+                    "goal_next_10m": analytics.goal_threat.next_10m,
+                    "home_concede_10m": analytics.goal_threat.home_concede_10m,
+                    "away_concede_10m": analytics.goal_threat.away_concede_10m,
+                    "extra_time_prob": analytics.knockout.extra_time_prob,
                 }
                 cur_val = round(metric_map.get(rec.metric, 0.0), 4)
                 hit = (cur_val <= rec.threshold) if rec.operator == "lt" else (cur_val >= rec.threshold)
@@ -862,11 +904,17 @@ class LiveMatchManager:
         return responses
 
     async def create_custom_match(self, req: CustomMatchCreateRequest) -> MatchFullStateResponse:
-        if req.odds_home is not None and req.odds_draw is not None and req.odds_away is not None:
-            solved = solve_lambdas_from_1x2_odds(
-                odds_home=req.odds_home,
-                odds_draw=req.odds_draw,
-                odds_away=req.odds_away,
+        if (
+            req.home_attack is not None
+            and req.home_defense is not None
+            and req.away_attack is not None
+            and req.away_defense is not None
+        ):
+            solved = compute_lambdas_from_team_ratings(
+                home_attack=req.home_attack,
+                home_defense=req.home_defense,
+                away_attack=req.away_attack,
+                away_defense=req.away_defense,
             )
             lam_h = solved.lambda_home_pre
             lam_a = solved.lambda_away_pre

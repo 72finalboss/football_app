@@ -25,13 +25,11 @@ import type {
   EventType,
   MatchAnalyticsResponse,
   MatchFullStateResponse,
-  MatchMarketsResponse,
   TeamSide,
 } from "@/types/match";
 
 interface MatchHeaderProps {
   data: MatchFullStateResponse;
-  markets: MatchMarketsResponse | null;
   analytics: MatchAnalyticsResponse | null;
   alerts: AlertRuleResponse[];
   connected: boolean;
@@ -45,7 +43,6 @@ interface MatchHeaderProps {
 
 export function MatchHeader({
   data,
-  markets,
   analytics,
   alerts,
   connected,
@@ -68,7 +65,7 @@ export function MatchHeader({
 
   const isPlaying = match.status === "live";
   const triggeredAlertsCount = alerts.filter((a) => a.triggered).length;
-  const tension10m = markets?.goal_timing.next_10m ?? match.radar.late_goal_tension_10m;
+  const tension10m = analytics?.goal_threat.next_10m ?? match.radar.late_goal_tension_10m;
   const ko = analytics?.knockout;
 
   const handleInjectEvent = async (type: EventType, team: TeamSide) => {

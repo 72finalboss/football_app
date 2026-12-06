@@ -23,9 +23,10 @@ const METRIC_LABELS: Record<AlertMetric, { vi: string; en: string }> = {
   home_win_prob: { vi: "Xác suất Chủ thắng", en: "Home Win Prob" },
   draw_prob: { vi: "Xác suất Hòa", en: "Draw Prob" },
   away_win_prob: { vi: "Xác suất Khách thắng", en: "Away Win Prob" },
-  goal_next_10m: { vi: "Bàn thắng trong 10' tới", en: "Goal in Next 10'" },
-  over_2_5_prob: { vi: "Xác suất Tài 2.5 bàn", en: "Over 2.5 Goals Prob" },
-  btts_prob: { vi: "Xác suất Cả 2 đội ghi bàn", en: "BTTS Yes Prob" },
+  goal_next_10m: { vi: "Nguy cơ có bàn trong 10' tới", en: "Goal Threat Next 10'" },
+  home_concede_10m: { vi: "Nguy cơ Chủ thủng lưới 10' tới", en: "Home Conceding Risk 10'" },
+  away_concede_10m: { vi: "Nguy cơ Khách thủng lưới 10' tới", en: "Away Conceding Risk 10'" },
+  extra_time_prob: { vi: "Khả năng phải đá Hiệp phụ", en: "Extra Time Probability" },
 };
 
 export function KnockoutAlertsPanel({
@@ -106,7 +107,7 @@ export function KnockoutAlertsPanel({
             <p className="text-xs text-slate-400 mt-0.5">
               {lang === "vi"
                 ? "Bật thể thức loại trực tiếp cho bất kỳ trận nào để tính xác suất đi tiếp qua 90', Hiệp phụ & Luân lưu."
-                : "Enable knockout rules on any match to calculate exact 90', Extra Time, and Penalty Shootout advancement odds."}
+                : "Enable knockout rules on any match to calculate exact 90', Extra Time, and Penalty Shootout advancement probability."}
             </p>
           </div>
           <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-200 cursor-pointer">
@@ -247,21 +248,21 @@ export function KnockoutAlertsPanel({
         )}
       </section>
 
-      {/* 2. Smart Live Probability & Market Threshold Alerts */}
+      {/* 2. Coach & Caster Live Tactical Threshold Alerts */}
       <section className="surface-card rounded-2xl p-4 sm:p-5 space-y-4">
         <div>
           <h2 className="text-base font-bold text-white flex items-center gap-2">
             <Bell className="w-4 h-4 text-emerald-400" />
             <span>
               {lang === "vi"
-                ? "Cảnh Báo Ngưỡng Xác Suất Trực Tiếp (Smart Alerts)"
-                : "Smart Live Probability & Market Alerts"}
+                ? "Cảnh Báo Chiến Thuật & Phát Sóng Trực Tiếp (Coach / Caster Alerts)"
+                : "Live Coach & Broadcast Tactical Alerts"}
             </span>
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
             {lang === "vi"
-              ? "Tự động kích hoạt cảnh báo khi xác suất thắng, Tài 2.5 hoặc nguy cơ có bàn trong 10' tới vượt ngưỡng bạn đặt."
-              : "Trigger live alerts the instant win probability, Over 2.5, or Next-10' goal tension crosses your threshold."}
+              ? "Tự động kích hoạt cảnh báo khi xác suất thắng, nguy cơ thủng lưới 10' tới hoặc khả năng đá Hiệp phụ vượt ngưỡng bạn đặt."
+              : "Trigger live sideline or broadcast cues the instant win probability, 10' conceding risk, or Extra Time probability crosses your threshold."}
           </p>
         </div>
 

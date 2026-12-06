@@ -1,12 +1,14 @@
 import { create } from "zustand";
 import type {
   AlertRuleResponse,
+  BroadcastCasterDeskResponse,
   ChainedWhatIfResponse,
+  CoachDecisionLabResponse,
   Language,
   MatchAnalyticsResponse,
   MatchFullStateResponse,
-  MatchMarketsResponse,
   MatchSummary,
+  TeamSide,
   TrajectoryQueryResult,
   WhatIfSimulationResponse,
 } from "@/types/match";
@@ -14,7 +16,7 @@ import { localTrQuery } from "@/lib/localEngineFallback";
 
 export type HeatmapZoom = "11x11" | "6x6";
 export type HeatmapDisplayMode = "live" | "whatif" | "delta";
-export type DashboardWorkspaceTab = "overview" | "markets" | "tactics" | "knockout";
+export type DashboardWorkspaceTab = "overview" | "coach" | "broadcast" | "knockout";
 
 interface MatchStoreState {
   lang: Language;
@@ -29,8 +31,14 @@ interface MatchStoreState {
   workspaceTab: DashboardWorkspaceTab;
   setWorkspaceTab: (tab: DashboardWorkspaceTab) => void;
 
-  markets: MatchMarketsResponse | null;
-  setMarkets: (markets: MatchMarketsResponse | null) => void;
+  coachFocusSide: TeamSide;
+  setCoachFocusSide: (side: TeamSide) => void;
+
+  coachLab: CoachDecisionLabResponse | null;
+  setCoachLab: (lab: CoachDecisionLabResponse | null) => void;
+
+  broadcastDesk: BroadcastCasterDeskResponse | null;
+  setBroadcastDesk: (desk: BroadcastCasterDeskResponse | null) => void;
 
   analytics: MatchAnalyticsResponse | null;
   setAnalytics: (analytics: MatchAnalyticsResponse | null) => void;
@@ -71,7 +79,9 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
       set({
         fullState: state,
         workspaceTab: "overview",
-        markets: null,
+        coachFocusSide: "home",
+        coachLab: null,
+        broadcastDesk: null,
         analytics: null,
         alerts: [],
         scrubbedMinute: null,
@@ -89,8 +99,14 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
   workspaceTab: "overview",
   setWorkspaceTab: (workspaceTab) => set({ workspaceTab }),
 
-  markets: null,
-  setMarkets: (markets) => set({ markets }),
+  coachFocusSide: "home",
+  setCoachFocusSide: (coachFocusSide) => set({ coachFocusSide }),
+
+  coachLab: null,
+  setCoachLab: (coachLab) => set({ coachLab }),
+
+  broadcastDesk: null,
+  setBroadcastDesk: (broadcastDesk) => set({ broadcastDesk }),
 
   analytics: null,
   setAnalytics: (analytics) => set({ analytics }),
@@ -164,7 +180,6 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
       set({ chainedWhatIf: null, activeWhatIf: null, heatmapMode: "live" });
       return;
     }
-    // Bridge chained result seamlessly into activeWhatIf so Ghost Ribbon & 11x11 Heatmap render it directly
     const bridged: WhatIfSimulationResponse = {
       question: res.lang === "vi" ? `Chuỗi ${res.steps.length} kịch bản` : `${res.steps.length}-Step Chain`,
       lang: res.lang,

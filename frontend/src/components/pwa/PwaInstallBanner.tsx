@@ -94,9 +94,15 @@ export function PwaInstallBanner() {
               <strong className="text-white">
                 {lang === "vi" ? "1. Cài file .IPA gốc (AltStore / Sideloadly / Xcode): " : "1. Native iOS .IPA (AltStore / Sideloadly / Xcode): "}
               </strong>
-              {lang === "vi"
-                ? "Tải artifact `LiveProb-Football-iOS-unsigned.ipa` từ GitHub Actions macOS build, rồi ký & cài qua AltStore, SideStore, Sideloadly hoặc mở `frontend/ios/App/App.xcodeproj` trong Xcode."
-                : "Download `LiveProb-Football-iOS-unsigned.ipa` from the macOS GitHub Actions build and sideload via AltStore, SideStore, or Sideloadly — or open `frontend/ios/App/App.xcodeproj` in Xcode."}
+              {lang === "vi" ? (
+                <>
+                  Tải artifact <code className="px-1 py-0.5 rounded bg-slate-900 text-sky-200 font-mono text-[11px]">LiveProb-Football-iOS-unsigned.ipa</code> từ GitHub Actions macOS build, rồi ký &amp; cài qua AltStore, SideStore, Sideloadly hoặc mở <code className="px-1 py-0.5 rounded bg-slate-900 text-sky-200 font-mono text-[11px]">frontend/ios/App/App.xcodeproj</code> trong Xcode.
+                </>
+              ) : (
+                <>
+                  Download <code className="px-1 py-0.5 rounded bg-slate-900 text-sky-200 font-mono text-[11px]">LiveProb-Football-iOS-unsigned.ipa</code> from the macOS GitHub Actions build and sideload via AltStore, SideStore, or Sideloadly — or open <code className="px-1 py-0.5 rounded bg-slate-900 text-sky-200 font-mono text-[11px]">frontend/ios/App/App.xcodeproj</code> in Xcode.
+                </>
+              )}
             </p>
             <p>
               <strong className="text-white">

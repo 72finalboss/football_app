@@ -4,14 +4,14 @@ import React, { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   Activity,
-  Crosshair,
+  Compass,
+  Mic,
   Sparkles,
-  TrendingUp,
   Trophy,
 } from "lucide-react";
+import { BroadcastCasterDeskPanel } from "@/components/analytics/BroadcastCasterDeskPanel";
+import { CoachTacticalLabPanel } from "@/components/analytics/CoachTacticalLabPanel";
 import { KnockoutAlertsPanel } from "@/components/analytics/KnockoutAlertsPanel";
-import { MarketsEdgePanel } from "@/components/analytics/MarketsEdgePanel";
-import { TacticalShotMapPanel } from "@/components/analytics/TacticalShotMapPanel";
 import { LiveProbabilityRibbon } from "@/components/charts/LiveProbabilityRibbon";
 import { ScoreMatrixHeatmap11x11 } from "@/components/charts/ScoreMatrixHeatmap11x11";
 import { MatchHeader } from "@/components/match/MatchHeader";
@@ -19,8 +19,9 @@ import { WhatIfChatWidget } from "@/components/whatif/WhatIfChatWidget";
 import { useLiveMatchSocket } from "@/hooks/useLiveMatchSocket";
 import {
   fetchAlerts,
+  fetchBroadcastCasterDesk,
+  fetchCoachDecisionLab,
   fetchMatchAnalytics,
-  fetchMatchMarkets,
 } from "@/lib/apiClient";
 import { t } from "@/lib/i18n";
 import {
@@ -47,29 +48,41 @@ export function MatchDashboardClient({
   const lang = useMatchStore((s) => s.lang);
   const workspaceTab = useMatchStore((s) => s.workspaceTab);
   const setWorkspaceTab = useMatchStore((s) => s.setWorkspaceTab);
-  const markets = useMatchStore((s) => s.markets);
-  const setMarkets = useMatchStore((s) => s.setMarkets);
+  const coachFocusSide = useMatchStore((s) => s.coachFocusSide);
+  const setCoachFocusSide = useMatchStore((s) => s.setCoachFocusSide);
+  const coachLab = useMatchStore((s) => s.coachLab);
+  const setCoachLab = useMatchStore((s) => s.setCoachLab);
+  const broadcastDesk = useMatchStore((s) => s.broadcastDesk);
+  const setBroadcastDesk = useMatchStore((s) => s.setBroadcastDesk);
   const analytics = useMatchStore((s) => s.analytics);
   const setAnalytics = useMatchStore((s) => s.setAnalytics);
   const alerts = useMatchStore((s) => s.alerts);
   const setAlerts = useMatchStore((s) => s.setAlerts);
 
-  const [kellyFraction, setKellyFraction] = useState(0.25);
   const [mobileWhatIfOpen, setMobileWhatIfOpen] = useState(false);
 
   const copy = t(lang);
 
   const refreshSupplementalData = useCallback(async () => {
     if (!fullState) return;
-    const [mData, aData, alData] = await Promise.all([
-      fetchMatchMarkets(fullState, kellyFraction),
+    const [aData, cData, bData, alData] = await Promise.all([
       fetchMatchAnalytics(fullState),
+      fetchCoachDecisionLab(fullState, coachFocusSide),
+      fetchBroadcastCasterDesk(fullState),
       fetchAlerts(fullState.match.match_id),
     ]);
-    setMarkets(mData);
     setAnalytics(aData);
+    setCoachLab(cData);
+    setBroadcastDesk(bData);
     setAlerts(alData);
-  }, [fullState, kellyFraction, setMarkets, setAnalytics, setAlerts]);
+  }, [
+    fullState,
+    coachFocusSide,
+    setAnalytics,
+    setCoachLab,
+    setBroadcastDesk,
+    setAlerts,
+  ]);
 
   useEffect(() => {
     void refreshSupplementalData();
@@ -80,7 +93,7 @@ export function MatchDashboardClient({
     fullState?.match.live_stats.home_xg,
     fullState?.match.live_stats.away_xg,
     fullState?.match.knockout.enabled,
-    kellyFraction,
+    coachFocusSide,
     refreshSupplementalData,
   ]);
 
@@ -88,7 +101,7 @@ export function MatchDashboardClient({
     return (
       <main className="max-w-7xl mx-auto px-4 py-10">
         <div className="surface-card rounded-2xl p-8 text-center text-sm text-slate-400 animate-pulse">
-          Loading LiveProb Pro quantitative engine & 11×11 score matrix...
+          Loading LiveProb Tactical engine & 11×11 score matrix...
         </div>
       </main>
     );
@@ -96,20 +109,19 @@ export function MatchDashboardClient({
 
   const tabs: { id: DashboardWorkspaceTab; label: string; icon: React.ReactNode }[] = [
     { id: "overview", label: copy.wsOverview, icon: <Activity className="w-3.5 h-3.5" /> },
-    { id: "markets", label: copy.wsMarkets, icon: <TrendingUp className="w-3.5 h-3.5" /> },
-    { id: "tactics", label: copy.wsTactics, icon: <Crosshair className="w-3.5 h-3.5" /> },
+    { id: "coach", label: copy.wsCoach, icon: <Compass className="w-3.5 h-3.5" /> },
+    { id: "broadcast", label: copy.wsBroadcast, icon: <Mic className="w-3.5 h-3.5" /> },
     { id: "knockout", label: copy.wsKnockout, icon: <Trophy className="w-3.5 h-3.5" /> },
   ];
 
   return (
     <main className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-4 sm:space-y-5 pb-20 lg:pb-8">
       <h1 className="sr-only">
-        {fullState.match.home_team} vs {fullState.match.away_team} — LiveProb Pro Analytics
+        {fullState.match.home_team} vs {fullState.match.away_team} — LiveProb Tactical Analytics
       </h1>
 
       <MatchHeader
         data={fullState}
-        markets={markets}
         analytics={analytics}
         alerts={alerts}
         connected={connected}
@@ -118,12 +130,12 @@ export function MatchDashboardClient({
         onJumpToAlerts={() => setWorkspaceTab("knockout")}
       />
 
-      {/* Responsive Split: Left = Clean 4-Tab Pro Workspace, Right = Sticky What-If Command Rail */}
+      {/* Responsive Split: Left = Clean 4-Tab Coach & Broadcast Workspace, Right = Sticky What-If Rail */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start">
         <div className="lg:col-span-7 xl:col-span-8 space-y-4 min-w-0">
           {/* Segmented 4-Tab Workspace Navigation */}
           <nav
-            aria-label="Analytics Workspace Tabs"
+            aria-label="Tactical Workspace Tabs"
             className="flex items-center gap-1.5 overflow-x-auto p-1.5 rounded-2xl surface-card"
           >
             {tabs.map((tb) => {
@@ -158,26 +170,28 @@ export function MatchDashboardClient({
             </div>
           )}
 
-          {/* Tab 2: Derived Markets, +EV Scanner, Asian Handicap & Paper-Trade Slip */}
-          {workspaceTab === "markets" && markets && (
-            <MarketsEdgePanel
+          {/* Tab 2: Coach's Tactical Decision Lab — Posture Optimizer, Bench Subs, Pivot Timeline & Zone xG */}
+          {workspaceTab === "coach" && coachLab && analytics && (
+            <CoachTacticalLabPanel
               match={fullState.match}
-              markets={markets}
-              kellyFraction={kellyFraction}
-              onChangeKellyFraction={setKellyFraction}
+              coachLab={coachLab}
+              analytics={analytics}
+              focusSide={coachFocusSide}
+              onChangeFocusSide={setCoachFocusSide}
             />
           )}
 
-          {/* Tab 3: Pitch xG Shot-Map, Live Bayesian Stats Updater & Player WPA MVP */}
-          {workspaceTab === "tactics" && analytics && (
-            <TacticalShotMapPanel
+          {/* Tab 3: Live Broadcast & Caster Desk + Pitch xG Shot-Map + Bayesian Stats + Player WPA MVP */}
+          {workspaceTab === "broadcast" && broadcastDesk && analytics && (
+            <BroadcastCasterDeskPanel
               match={fullState.match}
+              desk={broadcastDesk}
               analytics={analytics}
               onStatsUpdated={refreshSupplementalData}
             />
           )}
 
-          {/* Tab 4: 2-Leg Knockout / Extra Time / Penalties & Smart Alerts */}
+          {/* Tab 4: 2-Leg Knockout / Extra Time / Penalties & Coach/Caster Smart Alerts */}
           {workspaceTab === "knockout" && analytics && (
             <KnockoutAlertsPanel
               match={fullState.match}

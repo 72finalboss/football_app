@@ -140,7 +140,7 @@ def summarize_bayesian_adjustment(
         )
     elif da_pct - dh_pct > 6.0:
         sig_vi = (
-            f"{away_team} đang tạo áp lực vượt trội so với kèo đầu trận ({da_pct:+.1f}% tốc độ ghi bàn hậu nghiệm)."
+            f"{away_team} đang tạo áp lực vượt trội so với kỳ vọng đầu trận ({da_pct:+.1f}% tốc độ ghi bàn hậu nghiệm)."
         )
         sig_en = f"{away_team} are generating superior live threat vs pre-match priors ({da_pct:+.1f}% posterior rate)."
     else:
