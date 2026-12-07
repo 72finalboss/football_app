@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useState } from "react";
-import { GitBranch, Play, Plus, Trash2 } from "lucide-react";
+import { motion } from "framer-motion";
+import { Play, Plus, Trash2 } from "lucide-react";
+import { EASE_EDITORIAL } from "@/components/motion/MotionPrimitives";
 import { postChainedWhatIf } from "@/lib/apiClient";
 import { formatMinuteDisplay, formatPct, formatSignedDelta } from "@/lib/probabilityFormatters";
 import { useMatchStore } from "@/store/useMatchStore";
@@ -18,7 +20,7 @@ interface ChainedWhatIfBuilderProps {
 
 export function ChainedWhatIfBuilder({
   match,
-  idPrefix = "desktop",
+  idPrefix = "drawer",
 }: ChainedWhatIfBuilderProps) {
   const lang = useMatchStore((s) => s.lang);
   const chainedWhatIf = useMatchStore((s) => s.chainedWhatIf);
@@ -62,22 +64,17 @@ export function ChainedWhatIfBuilder({
   };
 
   return (
-    <div className="space-y-3 text-xs">
-      <div className="rounded-xl p-3 surface-subtle space-y-2.5">
+    <div className="space-y-4 text-xs">
+      <div className="py-3 hairline-t hairline-b space-y-2.5">
         <div className="flex items-center justify-between">
-          <span className="font-semibold text-slate-200 flex items-center gap-1.5">
-            <GitBranch className="w-3.5 h-3.5 text-emerald-400" />
-            <span>
-              {lang === "vi"
-                ? "Ghép chuỗi 2–4 biến cố tương lai"
-                : "Compose 2–4 Sequential Events"}
-            </span>
+          <span className="text-[10px] font-mono uppercase tracking-wider text-[#9CA3AF]">
+            {lang === "vi" ? "Ghép chuỗi 2–4 biến cố" : "Compose 2–4 Sequential Events"}
           </span>
           {steps.length < 4 && (
             <button
               type="button"
               onClick={addStep}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 text-emerald-300 hover:bg-slate-700 font-semibold"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full btn-editorial-ghost text-[11px]"
             >
               <Plus className="w-3 h-3" />
               <span>{lang === "vi" ? "Thêm bước" : "Add Step"}</span>
@@ -87,8 +84,8 @@ export function ChainedWhatIfBuilder({
 
         <div className="space-y-2">
           {steps.map((st, idx) => (
-            <div key={idx} className="flex items-center gap-1.5">
-              <span className="font-mono text-slate-500 w-4">#{idx + 1}</span>
+            <div key={idx} className="flex items-center gap-2">
+              <span className="font-mono text-[10px] text-[#646B78] w-4">0{idx + 1}</span>
               <input
                 type="number"
                 min={baseMin}
@@ -99,26 +96,26 @@ export function ChainedWhatIfBuilder({
                     minute: Math.min(maxMin, Math.max(baseMin, Number(e.target.value) || baseMin)),
                   })
                 }
-                className="w-14 rounded-lg px-2 py-1.5 bg-slate-950 border border-slate-800 font-mono text-white text-center"
+                className="w-14 rounded-xl px-2 py-1.5 bg-[#090A0C] border border-white/[0.1] font-mono text-[#F5F6F8] text-center"
               />
               <select
                 value={st.event_type}
                 onChange={(e) =>
                   updateStep(idx, { event_type: e.target.value as ChainStepEventType })
                 }
-                className="flex-1 min-w-0 rounded-lg px-2 py-1.5 bg-slate-950 border border-slate-800 text-white"
+                className="flex-1 min-w-0 rounded-xl px-2.5 py-1.5 bg-[#090A0C] border border-white/[0.1] text-[#F5F6F8]"
               >
-                <option value="home_goal">⚽ {match.home_short} {lang === "vi" ? "ghi bàn" : "Scores"}</option>
-                <option value="away_goal">⚽ {match.away_short} {lang === "vi" ? "ghi bàn" : "Scores"}</option>
-                <option value="home_red">🟥 {match.home_short} {lang === "vi" ? "thẻ đỏ" : "Red Card"}</option>
-                <option value="away_red">🟥 {match.away_short} {lang === "vi" ? "thẻ đỏ" : "Red Card"}</option>
-                <option value="hold">🛡️ {lang === "vi" ? "Giữ nguyên tỉ số" : "Hold Score"}</option>
+                <option value="home_goal">{match.home_short} {lang === "vi" ? "ghi bàn" : "Scores"}</option>
+                <option value="away_goal">{match.away_short} {lang === "vi" ? "ghi bàn" : "Scores"}</option>
+                <option value="home_red">{match.home_short} {lang === "vi" ? "thẻ đỏ" : "Red Card"}</option>
+                <option value="away_red">{match.away_short} {lang === "vi" ? "thẻ đỏ" : "Red Card"}</option>
+                <option value="hold">{lang === "vi" ? "Giữ nguyên tỉ số" : "Hold Score"}</option>
               </select>
               {steps.length > 1 && (
                 <button
                   type="button"
                   onClick={() => removeStep(idx)}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-red-400"
+                  className="p-1.5 rounded-full text-[#646B78] hover:text-rose-400 transition"
                   aria-label="Remove step"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -134,52 +131,53 @@ export function ChainedWhatIfBuilder({
         id={`${idPrefix}-run-chain-whatif-btn`}
         disabled={loading}
         onClick={() => void handleRunChain()}
-        className="w-full py-2.5 px-4 rounded-xl bg-emerald-500 text-slate-950 font-bold inline-flex items-center justify-center gap-1.5 hover:bg-emerald-400 transition disabled:opacity-50"
+        className="w-full py-2.5 px-4 rounded-full btn-editorial-primary inline-flex items-center justify-center gap-1.5 disabled:opacity-45"
       >
         <Play className="w-3.5 h-3.5" />
         <span>
           {lang === "vi"
-            ? "Chạy Thác Đảo Chiều & Ghost Ribbon"
+            ? "Chạy thác đảo chiều & Ghost Ribbon"
             : "Run Causal Waterfall & Ghost Ribbon"}
         </span>
       </button>
 
-      {/* Cascading Probability Waterfall Results */}
       {chainedWhatIf && (
-        <div className="rounded-xl p-3 bg-slate-900/95 border border-emerald-500/40 space-y-2.5">
+        <motion.div
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.22, ease: EASE_EDITORIAL }}
+          className="pt-3 hairline-t space-y-2.5"
+        >
           <div className="flex items-center justify-between font-mono text-[11px]">
-            <span className="font-sans font-bold text-emerald-300">
-              {lang === "vi" ? "Thác Biến Thiên Xác Suất" : "Probability Waterfall"}
+            <span className="font-sans font-medium text-[#F5F6F8]">
+              {lang === "vi" ? "Thác biến thiên xác suất" : "Probability Waterfall"}
             </span>
-            <span className="text-slate-400">
-              {lang === "vi" ? "Xác suất giữ nhịp:" : "Path hold:"}{" "}
-              <strong className="text-white">
+            <span className="text-[#9CA3AF]">
+              {lang === "vi" ? "Giữ nhịp" : "Hold"}{" "}
+              <strong className="text-emerald-400 font-medium">
                 {formatPct(chainedWhatIf.joint_hold_likelihood)}
               </strong>
             </span>
           </div>
 
-          <div className="space-y-1.5">
+          <div className="divide-y divide-white/[0.06]">
             {chainedWhatIf.steps.map((st) => (
-              <div
-                key={st.step_index}
-                className="rounded-lg p-2 bg-slate-950/80 border border-slate-800 space-y-1"
-              >
+              <div key={st.step_index} className="py-2.5 space-y-1">
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold text-white">
+                  <span className="font-medium text-[#F5F6F8]">
                     {formatMinuteDisplay(st.minute)} · {lang === "vi" ? st.label_vi : st.label_en}
                   </span>
-                  <span className="font-mono text-slate-400">{st.score_after}</span>
+                  <span className="font-mono text-[#9CA3AF]">{st.score_after}</span>
                 </div>
                 <div className="grid grid-cols-3 font-mono tabular-nums text-[11px]">
                   <span className="text-emerald-400">
                     {match.home_short} {formatPct(st.probabilities_after.home_win)} (
                     {formatSignedDelta(st.step_deltas.home_win)})
                   </span>
-                  <span className="text-center text-slate-300">
+                  <span className="text-center text-[#9CA3AF]">
                     X {formatPct(st.probabilities_after.draw)}
                   </span>
-                  <span className="text-right text-orange-400">
+                  <span className="text-right text-amber-400">
                     {match.away_short} {formatPct(st.probabilities_after.away_win)} (
                     {formatSignedDelta(st.step_deltas.away_win)})
                   </span>
@@ -187,7 +185,7 @@ export function ChainedWhatIfBuilder({
               </div>
             ))}
           </div>
-        </div>
+        </motion.div>
       )}
     </div>
   );

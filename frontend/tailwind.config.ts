@@ -9,24 +9,32 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
+        obsidian: {
+          950: "#090A0C",
+          900: "#0D0F13",
+          850: "#12151B",
+          800: "#171B22",
+          700: "#222732",
+          600: "#323947",
+        },
         pitch: {
-          950: "#070B12",
-          900: "#0B111D",
-          850: "#101827",
-          800: "#152033",
-          700: "#1E2D47",
-          600: "#2B3F61",
+          950: "#090A0C",
+          900: "#0D0F13",
+          850: "#12151B",
+          800: "#171B22",
+          700: "#222732",
+          600: "#323947",
         },
         prob: {
           home: "#10B981",
-          draw: "#94A3B8",
-          away: "#F97316",
-          danger: "#EF4444",
+          draw: "#9CA3AF",
+          away: "#F59E0B",
+          danger: "#F43F5E",
           amber: "#F59E0B",
         },
       },
       fontFamily: {
-        sans: ["var(--font-sans)", "Inter", "system-ui", "sans-serif"],
+        sans: ["var(--font-sans)", "Plus Jakarta Sans", "system-ui", "sans-serif"],
         mono: ["var(--font-mono)", "JetBrains Mono", "ui-monospace", "monospace"],
       },
     },

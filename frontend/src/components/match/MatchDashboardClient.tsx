@@ -2,20 +2,22 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import {
-  Activity,
-  Compass,
-  Mic,
-  Sparkles,
-  Trophy,
-} from "lucide-react";
+import { AnimatePresence, motion } from "framer-motion";
+import { Sparkles } from "lucide-react";
 import { BroadcastCasterDeskPanel } from "@/components/analytics/BroadcastCasterDeskPanel";
 import { CoachTacticalLabPanel } from "@/components/analytics/CoachTacticalLabPanel";
 import { KnockoutAlertsPanel } from "@/components/analytics/KnockoutAlertsPanel";
+import { ModelMethodologyPanel } from "@/components/analytics/ModelMethodologyPanel";
 import { ExactScorelinePredictionCard } from "@/components/charts/ExactScorelinePredictionCard";
 import { LiveProbabilityRibbon } from "@/components/charts/LiveProbabilityRibbon";
 import { ScoreMatrixHeatmap11x11 } from "@/components/charts/ScoreMatrixHeatmap11x11";
 import { MatchHeader } from "@/components/match/MatchHeader";
+import {
+  EASE_EDITORIAL,
+  MotionSlideDrawer,
+  SPRING_SNAPPY,
+  SPRING_SMOOTH,
+} from "@/components/motion/MotionPrimitives";
 import { WhatIfChatWidget } from "@/components/whatif/WhatIfChatWidget";
 import { useLiveMatchSocket } from "@/hooks/useLiveMatchSocket";
 import {
@@ -59,10 +61,28 @@ export function MatchDashboardClient({
   const setAnalytics = useMatchStore((s) => s.setAnalytics);
   const alerts = useMatchStore((s) => s.alerts);
   const setAlerts = useMatchStore((s) => s.setAlerts);
+  const activeWhatIf = useMatchStore((s) => s.activeWhatIf);
 
-  const [mobileWhatIfOpen, setMobileWhatIfOpen] = useState(false);
+  const [whatIfOpen, setWhatIfOpen] = useState(false);
+  const [whatIfPinned, setWhatIfPinned] = useState(false);
 
   const copy = t(lang);
+
+  // Cmd+K / Ctrl+K toggles the What-If Slide-Over Drawer
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        if (whatIfPinned) {
+          setWhatIfPinned(false);
+        } else {
+          setWhatIfOpen((prev) => !prev);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [whatIfPinned]);
 
   const refreshSupplementalData = useCallback(async () => {
     if (!fullState) return;
@@ -100,141 +120,254 @@ export function MatchDashboardClient({
 
   if (!fullState) {
     return (
-      <main className="max-w-7xl mx-auto px-4 py-10">
-        <div className="surface-card rounded-2xl p-8 text-center text-sm text-slate-400 animate-pulse">
-          Loading LiveProb Tactical engine & Exact Scoreline Distribution...
+      <main className="max-w-[1080px] mx-auto px-4 sm:px-6 py-24">
+        <div className="flex flex-col items-center justify-center gap-3 text-center">
+          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+          <p className="text-xs font-mono tracking-wider uppercase text-[#646B78]">
+            Loading LiveProb Tactical Engine...
+          </p>
         </div>
       </main>
     );
   }
 
-  const tabs: { id: DashboardWorkspaceTab; label: string; icon: React.ReactNode }[] = [
-    { id: "overview", label: copy.wsOverview, icon: <Activity className="w-3.5 h-3.5" /> },
-    { id: "coach", label: copy.wsCoach, icon: <Compass className="w-3.5 h-3.5" /> },
-    { id: "broadcast", label: copy.wsBroadcast, icon: <Mic className="w-3.5 h-3.5" /> },
-    { id: "knockout", label: copy.wsKnockout, icon: <Trophy className="w-3.5 h-3.5" /> },
+  const tabs: { id: DashboardWorkspaceTab; label: string }[] = [
+    { id: "overview", label: copy.wsOverview },
+    { id: "coach", label: copy.wsCoach },
+    { id: "broadcast", label: copy.wsBroadcast },
+    { id: "knockout", label: copy.wsKnockout },
+    { id: "methodology", label: copy.wsMethodology },
   ];
 
+  const handleTogglePin = () => {
+    if (whatIfPinned) {
+      setWhatIfPinned(false);
+    } else {
+      setWhatIfOpen(false);
+      setWhatIfPinned(true);
+    }
+  };
+
   return (
-    <main className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-4 sm:space-y-5 pb-20 lg:pb-8">
-      <h1 className="sr-only">
-        {fullState.match.home_team} vs {fullState.match.away_team} — LiveProb Tactical Analytics
-      </h1>
+    <div className="min-h-screen pb-24">
+      <motion.main
+        layout
+        transition={SPRING_SMOOTH}
+        className={`mx-auto px-4 sm:px-6 py-4 sm:py-6 space-y-8 ${
+          whatIfPinned ? "max-w-[1440px]" : "max-w-[1080px]"
+        }`}
+      >
+        <h1 className="sr-only">
+          {fullState.match.home_team} vs {fullState.match.away_team} — LiveProb Tactical Analytics
+        </h1>
 
-      <MatchHeader
-        data={fullState}
-        analytics={analytics}
-        alerts={alerts}
-        connected={connected}
-        onControl={sendPlaybackCommand}
-        onOpenMobileWhatIf={() => setMobileWhatIfOpen(true)}
-        onJumpToAlerts={() => setWorkspaceTab("knockout")}
-      />
+        <MatchHeader
+          data={fullState}
+          analytics={analytics}
+          alerts={alerts}
+          connected={connected}
+          onControl={sendPlaybackCommand}
+          onJumpToAlerts={() => setWorkspaceTab("knockout")}
+        />
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start">
-        <div className="lg:col-span-7 xl:col-span-8 space-y-4 min-w-0">
-          {/* Segmented 4-Tab Workspace Navigation */}
-          <nav
-            aria-label="Tactical Workspace Tabs"
-            className="flex items-center gap-1.5 overflow-x-auto p-1.5 rounded-2xl surface-card"
-          >
-            {tabs.map((tb) => {
-              const active = workspaceTab === tb.id;
-              return (
-                <button
-                  key={tb.id}
-                  type="button"
-                  id={`workspace-tab-${tb.id}`}
-                  onClick={() => setWorkspaceTab(tb.id)}
-                  className={`shrink-0 flex-1 py-2 px-3 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition ${
-                    active
-                      ? "bg-emerald-500 text-slate-950 shadow-sm"
-                      : "text-slate-400 hover:text-white hover:bg-slate-800/70"
-                  }`}
-                >
-                  {tb.icon}
-                  <span className="whitespace-nowrap">{tb.label}</span>
-                </button>
-              );
-            })}
-          </nav>
-
-          {/* Tab 1: Overview — Explicit Exact Scoreline Prediction + Live Ribbon + 11x11 Heatmap */}
-          {workspaceTab === "overview" && (
-            <div className="space-y-4 sm:space-y-5">
-              <ExactScorelinePredictionCard data={fullState} />
-              <LiveProbabilityRibbon
-                data={fullState}
-                momentumWave={analytics?.momentum_wave ?? []}
-              />
-              <ScoreMatrixHeatmap11x11 data={fullState} />
-            </div>
-          )}
-
-          {/* Tab 2: Coach's Tactical Decision Lab — Calibrated Postures, Real Starter->Sub Swaps & Roster */}
-          {workspaceTab === "coach" && coachLab && analytics && (
-            <CoachTacticalLabPanel
-              match={fullState.match}
-              coachLab={coachLab}
-              analytics={analytics}
-              focusSide={coachFocusSide}
-              onChangeFocusSide={setCoachFocusSide}
-              onRefresh={refreshSupplementalData}
-            />
-          )}
-
-          {/* Tab 3: Live Broadcast & Caster Desk + Tap-on-Pitch Geometric Shot Logger + WPA MVP */}
-          {workspaceTab === "broadcast" && broadcastDesk && analytics && (
-            <BroadcastCasterDeskPanel
-              match={fullState.match}
-              desk={broadcastDesk}
-              analytics={analytics}
-              onStatsUpdated={refreshSupplementalData}
-            />
-          )}
-
-          {/* Tab 4: 5-Taker Markov Knockout / Extra Time / Penalties & Coach/Caster Smart Alerts */}
-          {workspaceTab === "knockout" && analytics && (
-            <KnockoutAlertsPanel
-              match={fullState.match}
-              knockout={analytics.knockout}
-              alerts={alerts}
-              onRefresh={refreshSupplementalData}
-            />
-          )}
-        </div>
-
-        {/* Sticky Desktop What-If Rail */}
-        <div className="hidden lg:block lg:col-span-5 xl:col-span-4 lg:sticky lg:top-4">
-          <WhatIfChatWidget match={fullState.match} idPrefix="desktop" />
-        </div>
-      </div>
-
-      {/* Floating Mobile What-If Trigger */}
-      <div className="fixed bottom-4 inset-x-4 z-30 lg:hidden flex justify-center pointer-events-none">
-        <button
-          type="button"
-          id="floating-mobile-whatif-btn"
-          onClick={() => setMobileWhatIfOpen(true)}
-          className="pointer-events-auto inline-flex items-center gap-2 px-5 py-3 rounded-full bg-emerald-500 text-slate-950 font-bold text-sm shadow-xl"
+        <div
+          className={
+            whatIfPinned
+              ? "grid grid-cols-1 xl:grid-cols-12 gap-8 items-start"
+              : "space-y-8"
+          }
         >
-          <Sparkles className="w-4 h-4" />
-          <span>What-If Simulator</span>
-        </button>
-      </div>
+          <motion.div
+            layout
+            transition={SPRING_SMOOTH}
+            className={whatIfPinned ? "xl:col-span-8 space-y-7 min-w-0" : "space-y-7 min-w-0"}
+          >
+            {/* Minimalist Hairline Workspace Tab Bar with Shared-Element Sliding Underline */}
+            <nav
+              aria-label="Tactical Workspace Tabs"
+              className="flex items-center gap-6 sm:gap-8 overflow-x-auto hairline-b"
+            >
+              {tabs.map((tb) => {
+                const active = workspaceTab === tb.id;
+                return (
+                  <button
+                    key={tb.id}
+                    type="button"
+                    id={`workspace-tab-${tb.id}`}
+                    onClick={() => setWorkspaceTab(tb.id)}
+                    className={`relative pb-3.5 text-xs sm:text-[13px] font-medium whitespace-nowrap transition-colors ${
+                      active ? "text-[#F5F6F8]" : "text-[#646B78] hover:text-[#D1D5DB]"
+                    }`}
+                  >
+                    {tb.label}
+                    {active && (
+                      <motion.span
+                        layoutId="workspace-tab-underline"
+                        transition={SPRING_SNAPPY}
+                        className="absolute left-0 right-0 bottom-0 h-[1.5px] bg-[#F5F6F8]"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
 
-      {/* Mobile Bottom Sheet Drawer */}
-      {mobileWhatIfOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex flex-col justify-end bg-black/75 backdrop-blur-sm">
-          <div className="max-h-[86vh] overflow-y-auto rounded-t-2xl">
-            <WhatIfChatWidget
-              match={fullState.match}
-              idPrefix="mobile"
-              onCloseMobile={() => setMobileWhatIfOpen(false)}
-            />
-          </div>
+            {/* Animated Tab Content Canvas */}
+            <AnimatePresence mode="wait">
+              {workspaceTab === "overview" && (
+                <motion.div
+                  key="tab-overview"
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.22, ease: EASE_EDITORIAL }}
+                  className="space-y-7"
+                >
+                  <ExactScorelinePredictionCard data={fullState} />
+                  <LiveProbabilityRibbon
+                    data={fullState}
+                    momentumWave={analytics?.momentum_wave ?? []}
+                  />
+                  <ScoreMatrixHeatmap11x11 data={fullState} />
+                </motion.div>
+              )}
+
+              {workspaceTab === "coach" && coachLab && analytics && (
+                <motion.div
+                  key="tab-coach"
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.22, ease: EASE_EDITORIAL }}
+                >
+                  <CoachTacticalLabPanel
+                    match={fullState.match}
+                    coachLab={coachLab}
+                    analytics={analytics}
+                    focusSide={coachFocusSide}
+                    onChangeFocusSide={setCoachFocusSide}
+                    onRefresh={refreshSupplementalData}
+                  />
+                </motion.div>
+              )}
+
+              {workspaceTab === "broadcast" && broadcastDesk && analytics && (
+                <motion.div
+                  key="tab-broadcast"
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.22, ease: EASE_EDITORIAL }}
+                >
+                  <BroadcastCasterDeskPanel
+                    match={fullState.match}
+                    desk={broadcastDesk}
+                    analytics={analytics}
+                    onStatsUpdated={refreshSupplementalData}
+                  />
+                </motion.div>
+              )}
+
+              {workspaceTab === "knockout" && analytics && (
+                <motion.div
+                  key="tab-knockout"
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.22, ease: EASE_EDITORIAL }}
+                >
+                  <KnockoutAlertsPanel
+                    match={fullState.match}
+                    knockout={analytics.knockout}
+                    alerts={alerts}
+                    onRefresh={refreshSupplementalData}
+                  />
+                </motion.div>
+              )}
+
+              {workspaceTab === "methodology" && (
+                <motion.div
+                  key="tab-methodology"
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: 0.22, ease: EASE_EDITORIAL }}
+                >
+                  <ModelMethodologyPanel />
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </motion.div>
+
+          {/* Optional Pinned Side-by-Side What-If Pane (Desktop XL) */}
+          <AnimatePresence>
+            {whatIfPinned && (
+              <motion.div
+                key="pinned-whatif"
+                initial={{ opacity: 0, x: 24 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: 24 }}
+                transition={SPRING_SMOOTH}
+                className="hidden xl:block xl:col-span-4 xl:sticky xl:top-6"
+              >
+                <div className="surface-card rounded-2xl p-5">
+                  <WhatIfChatWidget
+                    match={fullState.match}
+                    idPrefix="desktop"
+                    isPinnedSide
+                    onTogglePin={handleTogglePin}
+                    onClose={() => setWhatIfPinned(false)}
+                  />
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
-      )}
-    </main>
+      </motion.main>
+
+      {/* Sleek Floating Bottom-Right What-If Trigger Pill (⌘K) */}
+      <AnimatePresence>
+        {!whatIfPinned && !whatIfOpen && (
+          <motion.div
+            initial={{ opacity: 0, y: 16, scale: 0.94 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.94 }}
+            transition={SPRING_SNAPPY}
+            className="fixed bottom-5 right-5 z-30"
+          >
+            <motion.button
+              type="button"
+              id="floating-whatif-trigger-btn"
+              whileHover={{ scale: 1.03, y: -1 }}
+              whileTap={{ scale: 0.97 }}
+              onClick={() => setWhatIfOpen(true)}
+              className="inline-flex items-center gap-2.5 pl-4 pr-3.5 py-2.5 rounded-full bg-[#14171F]/90 backdrop-blur-xl border border-white/[0.14] shadow-[0_14px_36px_-10px_rgba(0,0,0,0.85)] text-xs font-medium text-[#F5F6F8] hover:border-white/[0.26] transition-colors"
+            >
+              <span className="relative flex items-center justify-center">
+                <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+                {activeWhatIf && (
+                  <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-emerald-400" />
+                )}
+              </span>
+              <span>{lang === "vi" ? "Mô phỏng What-If" : "What-If Simulator"}</span>
+              <kbd className="hidden sm:inline-block px-1.5 py-0.5 rounded bg-white/[0.06] font-mono text-[10px] text-[#9CA3AF]">
+                ⌘K
+              </kbd>
+            </motion.button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Frosted Glass Slide-Over What-If Drawer (Desktop Right / Mobile Bottom Sheet) */}
+      <MotionSlideDrawer open={whatIfOpen} onClose={() => setWhatIfOpen(false)}>
+        <WhatIfChatWidget
+          match={fullState.match}
+          idPrefix="drawer"
+          isPinnedSide={false}
+          onTogglePin={handleTogglePin}
+          onClose={() => setWhatIfOpen(false)}
+        />
+      </MotionSlideDrawer>
+    </div>
   );
 }

@@ -35,32 +35,14 @@ export function LiveProbabilityRibbon({
   );
 
   const option = useMemo<echarts.EChartsOption>(() => {
-    const homeSeries = ribbon.map((pt) => [
-      pt.minute,
-      Number((pt.home_win * 100).toFixed(2)),
-    ]);
-    const drawSeries = ribbon.map((pt) => [
-      pt.minute,
-      Number((pt.draw * 100).toFixed(2)),
-    ]);
-    const awaySeries = ribbon.map((pt) => [
-      pt.minute,
-      Number((pt.away_win * 100).toFixed(2)),
-    ]);
+    const homeSeries = ribbon.map((pt) => [pt.minute, Number((pt.home_win * 100).toFixed(2))]);
+    const drawSeries = ribbon.map((pt) => [pt.minute, Number((pt.draw * 100).toFixed(2))]);
+    const awaySeries = ribbon.map((pt) => [pt.minute, Number((pt.away_win * 100).toFixed(2))]);
 
     const ghostPts = activeWhatIf?.ghost_ribbon ?? [];
-    const ghostHome = ghostPts.map((pt) => [
-      pt.minute,
-      Number((pt.home_win * 100).toFixed(2)),
-    ]);
-    const ghostDraw = ghostPts.map((pt) => [
-      pt.minute,
-      Number((pt.draw * 100).toFixed(2)),
-    ]);
-    const ghostAway = ghostPts.map((pt) => [
-      pt.minute,
-      Number((pt.away_win * 100).toFixed(2)),
-    ]);
+    const ghostHome = ghostPts.map((pt) => [pt.minute, Number((pt.home_win * 100).toFixed(2))]);
+    const ghostDraw = ghostPts.map((pt) => [pt.minute, Number((pt.draw * 100).toFixed(2))]);
+    const ghostAway = ghostPts.map((pt) => [pt.minute, Number((pt.away_win * 100).toFixed(2))]);
 
     const eventMarkLines = markers.map((m) => {
       const mMin = m.event.minute + m.event.added_minute;
@@ -68,15 +50,17 @@ export function LiveProbabilityRibbon({
       return {
         xAxis: mMin,
         lineStyle: {
-          color: isRed ? "rgba(239, 68, 68, 0.65)" : "rgba(226, 232, 240, 0.28)",
+          color: isRed ? "rgba(244, 63, 94, 0.55)" : "rgba(255, 255, 255, 0.16)",
           type: isRed ? ("solid" as const) : ("dashed" as const),
-          width: isRed ? 1.5 : 1,
+          width: 1,
         },
         label: {
           show: true,
           position: "end" as const,
-          formatter: isRed ? "🟥" : "⚽",
-          fontSize: 13,
+          formatter: isRed ? "RC" : "G",
+          color: isRed ? "#FB7185" : "#9CA3AF",
+          fontFamily: "JetBrains Mono, monospace",
+          fontSize: 10,
         },
       };
     });
@@ -85,31 +69,33 @@ export function LiveProbabilityRibbon({
       eventMarkLines.push({
         xAxis: scrubbedMinute,
         lineStyle: {
-          color: "#F59E0B",
+          color: "#F5F6F8",
           type: "solid" as const,
-          width: 1.5,
+          width: 1.2,
         },
         label: {
           show: true,
           position: "end" as const,
           formatter: `${Math.round(scrubbedMinute)}'`,
-          fontSize: 11,
+          color: "#F5F6F8",
+          fontFamily: "JetBrains Mono, monospace",
+          fontSize: 10,
         },
       });
     }
 
     const series: echarts.SeriesOption[] = [
       {
-        name: `${match.home_team} (${copy.homeWin})`,
+        name: `${match.home_team}`,
         type: "line",
         smooth: false,
         showSymbol: false,
-        lineStyle: { width: 2.6, color: "#10B981" },
+        lineStyle: { width: 2.2, color: "#10B981" },
         itemStyle: { color: "#10B981" },
         areaStyle: {
           color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: "rgba(16, 185, 129, 0.24)" },
-            { offset: 1, color: "rgba(16, 185, 129, 0.01)" },
+            { offset: 0, color: "rgba(16, 185, 129, 0.16)" },
+            { offset: 1, color: "rgba(16, 185, 129, 0.0)" },
           ]),
         },
         data: homeSeries,
@@ -124,21 +110,21 @@ export function LiveProbabilityRibbon({
         type: "line",
         smooth: false,
         showSymbol: false,
-        lineStyle: { width: 2.0, color: "#94A3B8" },
-        itemStyle: { color: "#94A3B8" },
+        lineStyle: { width: 1.6, color: "rgba(255, 255, 255, 0.42)" },
+        itemStyle: { color: "#9CA3AF" },
         data: drawSeries,
       },
       {
-        name: `${match.away_team} (${copy.awayWin})`,
+        name: `${match.away_team}`,
         type: "line",
         smooth: false,
         showSymbol: false,
-        lineStyle: { width: 2.6, color: "#F97316" },
-        itemStyle: { color: "#F97316" },
+        lineStyle: { width: 2.2, color: "#F59E0B" },
+        itemStyle: { color: "#F59E0B" },
         areaStyle: {
           color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-            { offset: 0, color: "rgba(249, 115, 22, 0.22)" },
-            { offset: 1, color: "rgba(249, 115, 22, 0.01)" },
+            { offset: 0, color: "rgba(245, 158, 11, 0.14)" },
+            { offset: 1, color: "rgba(245, 158, 11, 0.0)" },
           ]),
         },
         data: awaySeries,
@@ -151,7 +137,7 @@ export function LiveProbabilityRibbon({
           name: `${match.home_short} What-If`,
           type: "line",
           showSymbol: false,
-          lineStyle: { width: 2.2, type: "dashed", color: "#34D399" },
+          lineStyle: { width: 1.8, type: "dashed", color: "#34D399" },
           itemStyle: { color: "#34D399" },
           data: ghostHome,
         },
@@ -159,16 +145,16 @@ export function LiveProbabilityRibbon({
           name: `${copy.draw} What-If`,
           type: "line",
           showSymbol: false,
-          lineStyle: { width: 1.6, type: "dashed", color: "#CBD5E1" },
-          itemStyle: { color: "#CBD5E1" },
+          lineStyle: { width: 1.4, type: "dashed", color: "rgba(255,255,255,0.65)" },
+          itemStyle: { color: "#D1D5DB" },
           data: ghostDraw,
         },
         {
           name: `${match.away_short} What-If`,
           type: "line",
           showSymbol: false,
-          lineStyle: { width: 2.2, type: "dashed", color: "#FB923C" },
-          itemStyle: { color: "#FB923C" },
+          lineStyle: { width: 1.8, type: "dashed", color: "#FBBF24" },
+          itemStyle: { color: "#FBBF24" },
           data: ghostAway,
         }
       );
@@ -176,26 +162,24 @@ export function LiveProbabilityRibbon({
 
     return {
       backgroundColor: "transparent",
-      animationDuration: 260,
-      grid: {
-        top: 34,
-        right: 16,
-        bottom: 30,
-        left: 38,
-      },
+      animationDuration: 320,
+      animationEasing: "cubicOut",
+      grid: { top: 32, right: 12, bottom: 26, left: 36 },
       tooltip: {
         trigger: "axis",
-        backgroundColor: "rgba(11, 17, 29, 0.95)",
-        borderColor: "rgba(148, 163, 184, 0.22)",
-        textStyle: { color: "#F1F5F9", fontSize: 12 },
+        backgroundColor: "rgba(13, 15, 19, 0.96)",
+        borderColor: "rgba(255, 255, 255, 0.12)",
+        textStyle: { color: "#F5F6F8", fontSize: 11 },
         valueFormatter: (v) => `${Number(v).toFixed(1)}%`,
       },
       legend: {
         top: 0,
-        textStyle: { color: "#94A3B8", fontSize: 11 },
-        icon: "roundRect",
-        itemWidth: 12,
-        itemHeight: 6,
+        left: 0,
+        textStyle: { color: "#9CA3AF", fontSize: 11 },
+        icon: "circle",
+        itemWidth: 7,
+        itemHeight: 7,
+        itemGap: 14,
       },
       xAxis: {
         type: "value",
@@ -203,24 +187,20 @@ export function LiveProbabilityRibbon({
         max: maxAxisMinute,
         interval: 15,
         axisLabel: {
-          color: "#94A3B8",
-          fontSize: 11,
+          color: "#646B78",
+          fontSize: 10,
           formatter: (val: number) => `${val}'`,
         },
-        axisLine: { lineStyle: { color: "rgba(148, 163, 184, 0.2)" } },
-        splitLine: { lineStyle: { color: "rgba(148, 163, 184, 0.07)" } },
+        axisLine: { lineStyle: { color: "rgba(255, 255, 255, 0.08)" } },
+        splitLine: { lineStyle: { color: "rgba(255, 255, 255, 0.035)" } },
       },
       yAxis: {
         type: "value",
         min: 0,
         max: 100,
         interval: 25,
-        axisLabel: {
-          color: "#94A3B8",
-          fontSize: 11,
-          formatter: "{value}%",
-        },
-        splitLine: { lineStyle: { color: "rgba(148, 163, 184, 0.08)" } },
+        axisLabel: { color: "#646B78", fontSize: 10, formatter: "{value}%" },
+        splitLine: { lineStyle: { color: "rgba(255, 255, 255, 0.045)" } },
       },
       series,
     };
@@ -234,22 +214,23 @@ export function LiveProbabilityRibbon({
     match.home_short,
     match.away_short,
     maxAxisMinute,
-    copy.homeWin,
     copy.draw,
-    copy.awayWin,
   ]);
+
+  const showProMetrics = useMatchStore((s) => s.showProMetrics);
+  const isScrubbingRef = useRef(false);
+  const scrubMaxMinute =
+    match.mode === "replay" || match.status === "ft"
+      ? maxAxisMinute
+      : Math.max(1, Math.round(match.current_minute));
 
   useEffect(() => {
     const el = chartContainerRef.current;
     if (!el) return;
     const chart = echarts.init(el);
     chartInstanceRef.current = chart;
-
-    const observer = new ResizeObserver(() => {
-      chart.resize();
-    });
+    const observer = new ResizeObserver(() => chart.resize());
     observer.observe(el);
-
     return () => {
       observer.disconnect();
       chart.dispose();
@@ -259,27 +240,42 @@ export function LiveProbabilityRibbon({
 
   useEffect(() => {
     if (chartInstanceRef.current) {
-      chartInstanceRef.current.setOption(option, { notMerge: true });
+      chartInstanceRef.current.setOption(
+        {
+          ...option,
+          animation: !isScrubbingRef.current,
+          animationDurationUpdate: isScrubbingRef.current ? 0 : 220,
+        },
+        { notMerge: false, lazyUpdate: true }
+      );
     }
   }, [option]);
 
   return (
-    <section className="surface-card rounded-2xl p-4 sm:p-5 space-y-3.5">
-      <div className="flex flex-wrap items-start justify-between gap-2">
+    <section className="surface-card rounded-2xl p-5 sm:p-6 space-y-5">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
-          <h2 className="text-base sm:text-lg font-bold text-white">
-            {copy.ribbonTitle}
+          <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#646B78]">
+            {showProMetrics
+              ? `0' → ${maxAxisMinute}' Trajectory & Event Momentum`
+              : `0' → ${maxAxisMinute}' Win Chance Timeline`}
+          </p>
+          <h2 className="text-base sm:text-lg font-semibold tracking-tight text-[#F5F6F8] mt-0.5">
+            {showProMetrics
+              ? copy.ribbonTitle
+              : lang === "vi"
+              ? "Diễn biến cơ hội thắng theo phút"
+              : "Win Probability Timeline"}
           </h2>
-          <p className="text-xs text-slate-400 mt-0.5">{copy.ribbonSubtitle}</p>
         </div>
 
         {activeWhatIf && (
-          <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-xs text-emerald-300">
-            <span>{copy.ghostActive}</span>
+          <div className="inline-flex items-center gap-2.5 text-xs">
+            <span className="font-mono text-[11px] text-emerald-400">{copy.ghostActive}</span>
             <button
               type="button"
               onClick={() => pinWhatIfToCharts(null)}
-              className="underline font-semibold hover:text-white"
+              className="text-[11px] text-[#9CA3AF] hover:text-white underline underline-offset-4"
             >
               {copy.clearWhatIf}
             </button>
@@ -287,15 +283,13 @@ export function LiveProbabilityRibbon({
         )}
       </div>
 
-      {/* ECharts 3-Line Probability Ribbon */}
       <div
         ref={chartContainerRef}
         id="live-probability-ribbon-chart"
-        className="w-full h-[240px] sm:h-[275px]"
+        className="w-full h-[245px] sm:h-[285px]"
       />
 
-      {/* Synchronized Attack Momentum Wave */}
-      {momentumWave.length > 0 && (
+      {momentumWave.length > 0 && showProMetrics && (
         <AttackMomentumWave
           wave={momentumWave}
           homeTeam={match.home_team}
@@ -304,28 +298,33 @@ export function LiveProbabilityRibbon({
         />
       )}
 
-      {/* Event Timeline Markers & Popover */}
-      <EventTimelineMarkers
-        markers={markers}
-        regularMinutes={match.total_minutes}
-      />
+      <EventTimelineMarkers markers={markers} regularMinutes={match.total_minutes} />
 
-      {/* Historical Time Scrubber (0' -> current_minute) */}
-      <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-3 text-xs">
+      <div className="pt-3.5 hairline-t flex flex-wrap items-center justify-between gap-3 text-xs">
         <label className="flex items-center gap-3 flex-1 min-w-[220px]">
-          <span className="text-slate-400 whitespace-nowrap font-medium">
+          <span className="text-[#646B78] whitespace-nowrap font-mono text-[11px] uppercase tracking-wider">
             {copy.scrubLabel}
           </span>
           <input
             type="range"
             id="historical-minute-scrubber"
             min={0}
-            max={Math.max(1, Math.round(match.current_minute))}
-            step={1}
-            value={Math.round(scrubbedMinute ?? match.current_minute)}
+            max={scrubMaxMinute}
+            step={0.5}
+            value={scrubbedMinute ?? Math.min(scrubMaxMinute, match.current_minute)}
+            onPointerDown={() => {
+              isScrubbingRef.current = true;
+            }}
+            onPointerUp={() => {
+              isScrubbingRef.current = false;
+            }}
             onChange={(e) => {
               const val = Number(e.target.value);
-              if (Math.abs(val - match.current_minute) < 0.5) {
+              if (
+                match.mode !== "replay" &&
+                match.status !== "ft" &&
+                Math.abs(val - match.current_minute) < 0.5
+              ) {
                 setScrubbedMinute(null);
               } else {
                 setScrubbedMinute(val);
@@ -333,11 +332,8 @@ export function LiveProbabilityRibbon({
             }}
             className="pitch-slider flex-1"
           />
-          <span className="font-mono font-bold tabular-nums text-white w-12 text-right">
-            {formatMinuteDisplay(
-              scrubbedMinute ?? match.current_minute,
-              match.total_minutes
-            )}
+          <span className="font-mono font-medium tabular-nums text-[#F5F6F8] w-12 text-right">
+            {formatMinuteDisplay(scrubbedMinute ?? match.current_minute, match.total_minutes)}
           </span>
         </label>
 
@@ -346,7 +342,7 @@ export function LiveProbabilityRibbon({
             type="button"
             id="reset-scrubber-btn"
             onClick={() => setScrubbedMinute(null)}
-            className="px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-300 hover:bg-amber-500/30 font-semibold transition"
+            className="px-3 py-1 rounded-full btn-editorial-ghost text-[11px] text-amber-400"
           >
             {copy.returnToLive}
           </button>

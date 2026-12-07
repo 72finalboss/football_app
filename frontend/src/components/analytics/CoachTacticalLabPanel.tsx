@@ -2,19 +2,13 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import * as echarts from "echarts";
+import { AnimatePresence, motion } from "framer-motion";
+import { ArrowRightLeft, FileSpreadsheet } from "lucide-react";
 import {
-  Activity,
-  AlertTriangle,
-  ArrowRightLeft,
-  ArrowUpRight,
-  Compass,
-  FileSpreadsheet,
-  Flame,
-  Shield,
-  Sparkles,
-  Target,
-  Users,
-} from "lucide-react";
+  AnimatedNumber,
+  EASE_EDITORIAL,
+  SPRING_SNAPPY,
+} from "@/components/motion/MotionPrimitives";
 import { postMatchRoster, postSimulateSwap } from "@/lib/apiClient";
 import { formatPct, formatSignedDelta } from "@/lib/probabilityFormatters";
 import { useMatchStore } from "@/store/useMatchStore";
@@ -44,6 +38,7 @@ export function CoachTacticalLabPanel({
   onRefresh,
 }: CoachTacticalLabPanelProps) {
   const lang = useMatchStore((s) => s.lang);
+  const showProMetrics = useMatchStore((s) => s.showProMetrics);
   const setCoachLab = useMatchStore((s) => s.setCoachLab);
   const chartRef = useRef<HTMLDivElement | null>(null);
   const chartInst = useRef<echarts.ECharts | null>(null);
@@ -79,35 +74,39 @@ export function CoachTacticalLabPanel({
       coachLab.baseline_qualify_prob !== undefined;
     chartInst.current.setOption({
       backgroundColor: "transparent",
-      animationDuration: 300,
+      animationDuration: 340,
       tooltip: {
         trigger: "axis",
-        backgroundColor: "rgba(11,17,29,0.96)",
-        borderColor: "rgba(148,163,184,0.25)",
-        textStyle: { color: "#F1F5F9", fontSize: 12 },
+        backgroundColor: "rgba(13, 15, 19, 0.96)",
+        borderColor: "rgba(255, 255, 255, 0.12)",
+        textStyle: { color: "#F5F6F8", fontSize: 11 },
         valueFormatter: (v: number) => `${(Number(v) * 100).toFixed(1)}%`,
       },
       legend: {
         top: 0,
-        textStyle: { color: "#94A3B8", fontSize: 11 },
+        left: 0,
+        icon: "circle",
+        itemWidth: 7,
+        itemHeight: 7,
+        textStyle: { color: "#9CA3AF", fontSize: 11 },
       },
-      grid: { top: 32, left: 42, right: 16, bottom: 26 },
+      grid: { top: 32, left: 40, right: 14, bottom: 24 },
       xAxis: {
         type: "category",
         data: xs,
-        axisLine: { lineStyle: { color: "#334155" } },
-        axisLabel: { color: "#94A3B8", fontSize: 11 },
+        axisLine: { lineStyle: { color: "rgba(255,255,255,0.08)" } },
+        axisLabel: { color: "#646B78", fontSize: 10 },
       },
       yAxis: {
         type: "value",
         min: (v: { min: number }) => Math.max(0, Math.floor(v.min * 100 - 4) / 100),
         max: (v: { max: number }) => Math.min(1, Math.ceil(v.max * 100 + 4) / 100),
         axisLabel: {
-          color: "#94A3B8",
-          fontSize: 11,
+          color: "#646B78",
+          fontSize: 10,
           formatter: (val: number) => `${Math.round(val * 100)}%`,
         },
-        splitLine: { lineStyle: { color: "rgba(148,163,184,0.1)" } },
+        splitLine: { lineStyle: { color: "rgba(255,255,255,0.05)" } },
       },
       series: [
         {
@@ -116,8 +115,8 @@ export function CoachTacticalLabPanel({
           smooth: true,
           symbol: "circle",
           symbolSize: 5,
-          lineStyle: { width: 2.5, color: "#38BDF8" },
-          itemStyle: { color: "#38BDF8" },
+          lineStyle: { width: 2, color: "#E5E7EB" },
+          itemStyle: { color: "#E5E7EB" },
           data: coachLab.pivot_curve.map((p) => p.low_block_win),
         },
         {
@@ -125,8 +124,8 @@ export function CoachTacticalLabPanel({
           type: "line",
           smooth: true,
           symbol: "none",
-          lineStyle: { width: 2, type: "dashed", color: "#94A3B8" },
-          itemStyle: { color: "#94A3B8" },
+          lineStyle: { width: 1.5, type: "dashed", color: "rgba(255,255,255,0.35)" },
+          itemStyle: { color: "#9CA3AF" },
           data: coachLab.pivot_curve.map((p) => p.balanced_win),
         },
         {
@@ -138,7 +137,7 @@ export function CoachTacticalLabPanel({
           smooth: true,
           symbol: "circle",
           symbolSize: 5,
-          lineStyle: { width: 2.5, color: "#10B981" },
+          lineStyle: { width: 2.2, color: "#10B981" },
           itemStyle: { color: "#10B981" },
           data: coachLab.pivot_curve.map((p) => p.high_press_win),
         },
@@ -166,12 +165,8 @@ export function CoachTacticalLabPanel({
         player_in_id: selectedInId,
         apply_to_match: applyToMatch,
       });
-      if (res) {
-        setCustomSwapResult(res);
-      }
-      if (applyToMatch && onRefresh) {
-        await onRefresh();
-      }
+      if (res) setCustomSwapResult(res);
+      if (applyToMatch && onRefresh) await onRefresh();
     } finally {
       setSwapBusy(false);
     }
@@ -217,117 +212,109 @@ export function CoachTacticalLabPanel({
   const realSwaps = coachLab.player_swaps ?? [];
 
   return (
-    <div id="coach-tactical-lab-panel" className="space-y-4">
-      {/* 1. Touchline Coach Selector & StatsBomb-Calibrated Posture Recommendation */}
-      <section className="surface-card rounded-2xl p-4 sm:p-5 space-y-4">
+    <div id="coach-tactical-lab-panel" className="space-y-7">
+      {/* 1. Touchline Posture Optimizer */}
+      <section className="surface-card rounded-2xl p-5 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
-              <Compass className="w-4 h-4 text-emerald-400" />
-              <span>
-                {lang === "vi"
-                  ? "Phòng Quyết Định Chiến Thuật HLV (StatsBomb Calibrated)"
-                  : "Coach's Sideline Decision Lab (StatsBomb Calibrated)"}
-              </span>
-            </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
-              {lang === "vi"
-                ? "Hiệu chỉnh từ 21,000+ phút chiến thuật StatsBomb & chỉ số xG/90 + thể lực cầu thủ thực tế trên sân."
-                : "Fitted on 21,000+ StatsBomb tactical minutes & real on-pitch player xG/90, xA/90 & fatigue decay."}
+            <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#646B78]">
+              StatsBomb 21,000+ Tactical Minutes
             </p>
+            <h2 className="text-base sm:text-lg font-semibold tracking-tight text-[#F5F6F8] mt-0.5">
+              {lang === "vi" ? "Phòng quyết định chiến thuật HLV" : "Coach's Sideline Decision Lab"}
+            </h2>
           </div>
 
-          <div className="inline-flex rounded-xl p-0.5 surface-subtle text-xs">
-            <button
-              type="button"
-              id="coach-side-home-btn"
-              onClick={() => onChangeFocusSide("home")}
-              className={`px-3 py-1.5 rounded-lg font-bold transition ${
-                focusSide === "home"
-                  ? "bg-emerald-500 text-slate-950"
-                  : "text-slate-400 hover:text-white"
-              }`}
-            >
-              {lang === "vi" ? `HLV ${match.home_short}` : `${match.home_short} Coach`}
-            </button>
-            <button
-              type="button"
-              id="coach-side-away-btn"
-              onClick={() => onChangeFocusSide("away")}
-              className={`px-3 py-1.5 rounded-lg font-bold transition ${
-                focusSide === "away"
-                  ? "bg-orange-500 text-slate-950"
-                  : "text-slate-400 hover:text-white"
-              }`}
-            >
-              {lang === "vi" ? `HLV ${match.away_short}` : `${match.away_short} Coach`}
-            </button>
+          {/* Sliding Home / Away Bench Switcher */}
+          <div className="inline-flex rounded-full p-0.5 bg-white/[0.03] border border-white/[0.08] text-xs">
+            {(["home", "away"] as const).map((side) => {
+              const active = focusSide === side;
+              const short = side === "home" ? match.home_short : match.away_short;
+              return (
+                <button
+                  key={side}
+                  type="button"
+                  id={`coach-side-${side}-btn`}
+                  onClick={() => onChangeFocusSide(side)}
+                  className={`relative z-10 px-3.5 py-1.5 rounded-full font-medium transition-colors ${
+                    active ? "text-[#090A0C]" : "text-[#9CA3AF] hover:text-white"
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="coach-side-pill"
+                      transition={SPRING_SNAPPY}
+                      className="absolute inset-0 -z-10 rounded-full bg-[#F5F6F8]"
+                    />
+                  )}
+                  {lang === "vi" ? `HLV ${short}` : `${short} Coach`}
+                </button>
+              );
+            })}
           </div>
         </div>
 
-        {/* Optimal Recommendation Banner */}
+        {/* Quiet Editorial Optimal Call Strip */}
         <div
           id="coach-recommended-banner"
-          className="rounded-xl p-3.5 bg-emerald-500/12 border border-emerald-500/35 flex flex-wrap items-center justify-between gap-3"
+          className="py-3.5 px-4 rounded-xl bg-white/[0.035] border-l-2 border-emerald-400 flex flex-wrap items-center justify-between gap-3"
         >
-          <div className="flex items-start gap-2.5">
-            <Sparkles className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-            <div className="text-xs sm:text-sm font-semibold text-emerald-100 leading-relaxed">
-              {lang === "vi" ? coachLab.headline_call_vi : coachLab.headline_call_en}
-            </div>
+          <div className="text-xs sm:text-sm text-[#F5F6F8] font-medium leading-relaxed">
+            {lang === "vi" ? coachLab.headline_call_vi : coachLab.headline_call_en}
           </div>
-          {coachLab.optimal_lockdown_minute !== null &&
-            coachLab.optimal_lockdown_minute !== undefined && (
-              <span className="px-2.5 py-1 rounded-lg bg-sky-500/15 border border-sky-500/35 text-[11px] font-mono font-bold text-sky-300 shrink-0">
-                {lang === "vi"
-                  ? `Mốc khóa trận tối ưu: ${coachLab.optimal_lockdown_minute}'`
-                  : `Optimal Low-Block Pivot: ${coachLab.optimal_lockdown_minute}'`}
-              </span>
-            )}
+          {coachLab.optimal_lockdown_minute != null && (
+            <span className="font-mono text-[11px] text-emerald-400 shrink-0">
+              {lang === "vi"
+                ? `Mốc khóa trận: ${coachLab.optimal_lockdown_minute}'`
+                : `Optimal Pivot: ${coachLab.optimal_lockdown_minute}'`}
+            </span>
+          )}
         </div>
 
-        {/* 4 Calibrated Tactical Posture Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {/* 4 Calibrated Tactical Postures — Hairline Grid */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           {coachLab.postures.map((p) => {
             const primaryProb = isKo && p.qualify_prob != null ? p.qualify_prob : p.win_prob;
             const primaryDelta = isKo && p.qualify_delta != null ? p.qualify_delta : p.win_delta;
             return (
-              <div
+              <motion.div
                 key={p.posture}
                 id={`coach-posture-${p.posture}`}
-                className={`rounded-xl p-3.5 border transition space-y-2 ${
+                whileHover={{ y: -1 }}
+                transition={SPRING_SNAPPY}
+                className={`rounded-xl p-4 border space-y-3 transition-colors ${
                   p.is_recommended
-                    ? "bg-emerald-500/10 border-emerald-500/45 shadow-sm"
-                    : "surface-subtle border-slate-800"
+                    ? "bg-white/[0.045] border-white/[0.22]"
+                    : "bg-white/[0.015] border-white/[0.06]"
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-xs font-bold text-white">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-semibold text-[#F5F6F8]">
                         {lang === "vi" ? p.label_vi : p.label_en}
                       </span>
-                      <span className="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] font-mono text-slate-300">
+                      <span className="font-mono text-[10px] text-[#646B78]">
                         {p.formation_hint}
                       </span>
                     </div>
                     {p.is_recommended && (
-                      <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
-                        {lang === "vi" ? "★ KHUYẾN NGHỊ TỐI ƯU" : "★ OPTIMAL CALL"}
-                      </span>
+                      <div className="font-mono text-[10px] uppercase tracking-wider text-emerald-400">
+                        {lang === "vi" ? "Khuyến nghị tối ưu" : "Optimal Call"}
+                      </div>
                     )}
                   </div>
                   <div className="text-right font-mono tabular-nums">
-                    <div className="text-base font-extrabold text-white">
-                      {formatPct(primaryProb)}
+                    <div className="text-lg font-medium text-[#F5F6F8]">
+                      <AnimatedNumber value={primaryProb * 100} decimals={1} suffix="%" />
                     </div>
                     <div
-                      className={`text-[11px] font-bold ${
+                      className={`text-[11px] ${
                         primaryDelta > 0.001
                           ? "text-emerald-400"
                           : primaryDelta < -0.001
                           ? "text-rose-400"
-                          : "text-slate-400"
+                          : "text-[#646B78]"
                       }`}
                     >
                       {isKo ? (lang === "vi" ? "Đi tiếp " : "Qual ") : ""}
@@ -336,119 +323,116 @@ export function CoachTacticalLabPanel({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-1.5 text-[11px] font-mono tabular-nums pt-1 border-t border-slate-800/80">
+                <div className="grid grid-cols-3 gap-2 pt-2.5 hairline-t text-[11px] font-mono tabular-nums">
                   <div>
-                    <span className="text-slate-500 block font-sans">
+                    <span className="text-[#646B78] block font-sans text-[10px]">
                       {lang === "vi" ? "Thắng 90'" : "Win 90'"}
                     </span>
-                    <span className="text-slate-200 font-semibold">{formatPct(p.win_prob)}</span>
+                    <span className="text-[#E5E7EB]">{formatPct(p.win_prob)}</span>
                   </div>
                   <div>
-                    <span className="text-slate-500 block font-sans">
-                      {lang === "vi" ? "Giữ sạch lưới" : "Clean Sheet"}
+                    <span className="text-[#646B78] block font-sans text-[10px]">
+                      {lang === "vi" ? "Sạch lưới" : "Clean Sheet"}
                     </span>
-                    <span className="text-sky-300 font-semibold">
-                      {formatPct(p.clean_sheet_prob)}
-                    </span>
+                    <span className="text-[#D1D5DB]">{formatPct(p.clean_sheet_prob)}</span>
                   </div>
                   <div className="text-right">
-                    <span className="text-slate-500 block font-sans">
+                    <span className="text-[#646B78] block font-sans text-[10px]">
                       {lang === "vi" ? "Thủng 10'" : "Concede 10'"}
                     </span>
-                    <span className="text-amber-300 font-semibold">
-                      {formatPct(p.concede_10m_prob)}
-                    </span>
+                    <span className="text-amber-400">{formatPct(p.concede_10m_prob)}</span>
                   </div>
                 </div>
 
-                <p className="text-[11px] text-slate-400 leading-snug">
+                <p className="text-[11px] text-[#9CA3AF] leading-relaxed">
                   {lang === "vi" ? p.rationale_vi : p.rationale_en}
                 </p>
-              </div>
+              </motion.div>
             );
           })}
         </div>
       </section>
 
-      {/* 2. Real Starter Out -> Bench Player In Roster Swap Simulator */}
-      <section className="surface-card rounded-2xl p-4 sm:p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      {/* 2. Real Starter Out -> Bench Player In Swap Engine */}
+      <section className="surface-card rounded-2xl p-5 sm:p-6 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
-              <Users className="w-4 h-4 text-sky-400" />
-              <span>
-                {lang === "vi"
-                  ? `Thay Người Cầu Thủ Thực Tế (xG/90 · xA/90 · Thể Lực) — ${coachLab.focus_team}`
-                  : `Real Starter → Bench Sub Swap Engine (Per-90 + Fatigue) — ${coachLab.focus_team}`}
-              </span>
-            </h3>
-            <p className="text-xs text-slate-400 mt-0.5">
-              {lang === "vi"
-                ? `Đang có ${onPitch.length} cầu thủ trên sân & ${bench.length} cầu thủ dự bị sẵn sàng vào sân.`
-                : `${onPitch.length} active players on pitch · ${bench.length} fresh bench substitutes available.`}
+            <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#646B78]">
+              {onPitch.length} Active · {bench.length} Fresh Bench · Per-90 + Fatigue
             </p>
+            <h3 className="text-base font-semibold tracking-tight text-[#F5F6F8] mt-0.5">
+              {lang === "vi"
+                ? `Thay người cầu thủ thực tế — ${coachLab.focus_team}`
+                : `Real Starter → Bench Swap Engine — ${coachLab.focus_team}`}
+            </h3>
           </div>
 
           <button
             type="button"
             id="toggle-coach-roster-csv-btn"
             onClick={() => setRosterDrawerOpen((p) => !p)}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg surface-subtle text-xs text-sky-300 hover:text-sky-200 font-semibold"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full btn-editorial-ghost text-xs font-medium"
           >
             <FileSpreadsheet className="w-3.5 h-3.5" />
-            <span>{lang === "vi" ? "Cập nhật CSV Đội hình" : "Edit Squad CSV"}</span>
+            <span>{lang === "vi" ? "Sửa CSV Đội hình" : "Edit Squad CSV"}</span>
           </button>
         </div>
 
-        {rosterDrawerOpen && (
-          <div className="rounded-xl p-3 surface-subtle space-y-2 text-xs">
-            <div className="text-slate-300 font-semibold">
-              {lang === "vi"
-                ? "Dán CSV đội hình (team,name,position,is_starter,xg_per90,xa_per90,defensive_impact_per90,penalty_conversion):"
-                : "Paste squad CSV (team,name,position,is_starter,xg_per90,xa_per90,defensive_impact_per90,penalty_conversion):"}
-            </div>
-            <textarea
-              rows={4}
-              value={rosterCsvText}
-              onChange={(e) => setRosterCsvText(e.target.value)}
-              placeholder="home,Lamine Yamal,FW,true,0.34,0.39,-0.01,0.82"
-              className="w-full rounded-lg p-2 bg-slate-950 border border-slate-800 text-slate-200 font-mono text-[11px]"
-            />
-            <button
-              type="button"
-              disabled={swapBusy || !rosterCsvText.trim()}
-              onClick={() => void handleSaveRosterCsv()}
-              className="px-3.5 py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-bold hover:bg-emerald-400"
+        <AnimatePresence initial={false}>
+          {rosterDrawerOpen && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.22, ease: EASE_EDITORIAL }}
+              className="overflow-hidden"
             >
-              {lang === "vi" ? "Áp dụng Đội hình Mới" : "Apply Squad Roster"}
-            </button>
-          </div>
-        )}
+              <div className="py-3.5 hairline-t hairline-b space-y-2.5 text-xs">
+                <div className="text-[#9CA3AF]">
+                  {lang === "vi"
+                    ? "Dán CSV đội hình (team,name,position,is_starter,xg_per90,xa_per90,defensive_impact_per90,penalty_conversion):"
+                    : "Paste squad CSV (team,name,position,is_starter,xg_per90,xa_per90,defensive_impact_per90,penalty_conversion):"}
+                </div>
+                <textarea
+                  rows={4}
+                  value={rosterCsvText}
+                  onChange={(e) => setRosterCsvText(e.target.value)}
+                  placeholder="home,Lamine Yamal,FW,true,0.34,0.39,-0.01,0.82"
+                  className="w-full rounded-xl p-2.5 bg-[#090A0C] border border-white/[0.09] text-[#E5E7EB] font-mono text-[11px] focus:outline-none focus:border-white/30"
+                />
+                <button
+                  type="button"
+                  disabled={swapBusy || !rosterCsvText.trim()}
+                  onClick={() => void handleSaveRosterCsv()}
+                  className="px-4 py-1.5 rounded-full btn-editorial-primary disabled:opacity-40"
+                >
+                  {lang === "vi" ? "Áp dụng đội hình" : "Apply Squad Roster"}
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-        {/* Interactive Custom Pair Picker: Starter Out x Bench Sub In */}
+        {/* Interactive Custom Pair Picker */}
         {outfieldOnPitch.length > 0 && outfieldBench.length > 0 && (
-          <div
-            id="custom-player-swap-simulator"
-            className="rounded-xl p-3.5 bg-slate-950/75 border border-slate-800 space-y-3 text-xs"
-          >
-            <div className="font-bold text-sky-300 flex items-center gap-1.5">
-              <ArrowRightLeft className="w-3.5 h-3.5" />
+          <div id="custom-player-swap-simulator" className="py-4 hairline-t hairline-b space-y-3 text-xs">
+            <div className="text-[11px] font-mono uppercase tracking-wider text-[#9CA3AF] flex items-center gap-1.5">
+              <ArrowRightLeft className="w-3.5 h-3.5 text-emerald-400" />
               <span>
-                {lang === "vi"
-                  ? "Mô phỏng cặp thay người tùy chọn (Rút cầu thủ trên sân → Tung cầu thủ dự bị)"
-                  : "Interactive Pair Simulator (Select On-Pitch Starter Out → Bench Sub In)"}
+                {lang === "vi" ? "Mô phỏng cặp thay người tùy chọn" : "Interactive Pair Simulator"}
               </span>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
               <label className="sm:col-span-4 space-y-1">
-                <span className="text-[11px] text-rose-300 font-semibold">
-                  {lang === "vi" ? "Rút ra (Trên sân)" : "Starter Out (On Pitch)"}
+                <span className="text-[11px] text-rose-400">
+                  {lang === "vi" ? "Rút ra (Trên sân)" : "Starter Out"}
                 </span>
                 <select
                   id="swap-starter-out-select"
                   value={selectedOutId}
                   onChange={(e) => setSelectedOutId(e.target.value)}
-                  className="w-full rounded-lg px-2.5 py-2 bg-slate-900 border border-slate-700 text-white"
+                  className="w-full rounded-xl px-3 py-2 bg-[#090A0C] border border-white/[0.1] text-[#F5F6F8] focus:outline-none focus:border-white/30"
                 >
                   {outfieldOnPitch.map((p) => (
                     <option key={p.player_id} value={p.player_id}>
@@ -459,14 +443,14 @@ export function CoachTacticalLabPanel({
               </label>
 
               <label className="sm:col-span-4 space-y-1">
-                <span className="text-[11px] text-emerald-300 font-semibold">
-                  {lang === "vi" ? "Tung vào (Dự bị)" : "Bench Sub In (Fresh)"}
+                <span className="text-[11px] text-emerald-400">
+                  {lang === "vi" ? "Tung vào (Dự bị)" : "Bench Sub In"}
                 </span>
                 <select
                   id="swap-bench-in-select"
                   value={selectedInId}
                   onChange={(e) => setSelectedInId(e.target.value)}
-                  className="w-full rounded-lg px-2.5 py-2 bg-slate-900 border border-slate-700 text-white"
+                  className="w-full rounded-xl px-3 py-2 bg-[#090A0C] border border-white/[0.1] text-[#F5F6F8] focus:outline-none focus:border-white/30"
                 >
                   {outfieldBench.map((p) => (
                     <option key={p.player_id} value={p.player_id}>
@@ -476,13 +460,13 @@ export function CoachTacticalLabPanel({
                 </select>
               </label>
 
-              <div className="sm:col-span-4 flex gap-1.5">
+              <div className="sm:col-span-4 flex gap-2">
                 <button
                   type="button"
                   id="simulate-custom-swap-btn"
                   disabled={swapBusy}
                   onClick={() => void handleSimulatePair(false)}
-                  className="flex-1 py-2 px-2.5 rounded-lg bg-sky-500/20 border border-sky-500/40 text-sky-200 hover:bg-sky-500/30 font-bold transition"
+                  className="flex-1 py-2 px-3 rounded-full btn-editorial-ghost font-medium text-[#E5E7EB]"
                 >
                   {lang === "vi" ? "Tính Δ%" : "Simulate"}
                 </button>
@@ -491,52 +475,58 @@ export function CoachTacticalLabPanel({
                   id="commit-custom-swap-btn"
                   disabled={swapBusy}
                   onClick={() => void handleSimulatePair(true)}
-                  className="flex-1 py-2 px-2.5 rounded-lg bg-emerald-500 text-slate-950 hover:bg-emerald-400 font-bold transition"
+                  className="flex-1 py-2 px-3 rounded-full btn-editorial-primary"
                 >
                   {lang === "vi" ? "Thay luôn" : "Apply Sub"}
                 </button>
               </div>
             </div>
 
-            {customSwapResult && (
-              <div
-                id="custom-swap-preview-box"
-                className="rounded-lg p-2.5 bg-sky-500/10 border border-sky-500/30 flex flex-wrap items-center justify-between gap-2"
-              >
-                <div className="text-[11px] text-slate-200">
-                  {lang === "vi" ? customSwapResult.rationale_vi : customSwapResult.rationale_en}
-                </div>
-                <div className="font-mono font-extrabold text-emerald-300 text-xs">
-                  {isKo && customSwapResult.qualify_delta != null
-                    ? `Qual ${formatSignedDelta(customSwapResult.qualify_delta)}`
-                    : `Win ${formatSignedDelta(customSwapResult.win_delta)}`}{" "}
-                  · ΔFT {customSwapResult.projected_goals_delta >= 0 ? "+" : ""}
-                  {customSwapResult.projected_goals_delta.toFixed(2)}G
-                </div>
-              </div>
-            )}
+            <AnimatePresence initial={false}>
+              {customSwapResult && (
+                <motion.div
+                  id="custom-swap-preview-box"
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.2, ease: EASE_EDITORIAL }}
+                  className="pt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]"
+                >
+                  <span className="text-[#D1D5DB]">
+                    {lang === "vi" ? customSwapResult.rationale_vi : customSwapResult.rationale_en}
+                  </span>
+                  <span className="font-mono font-medium text-emerald-400">
+                    {isKo && customSwapResult.qualify_delta != null
+                      ? `Qual ${formatSignedDelta(customSwapResult.qualify_delta)}`
+                      : `Win ${formatSignedDelta(customSwapResult.win_delta)}`}{" "}
+                    · ΔFT {customSwapResult.projected_goals_delta >= 0 ? "+" : ""}
+                    {customSwapResult.projected_goals_delta.toFixed(2)}G
+                  </span>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
         )}
 
-        {/* Top 5 Ranked Real Player-for-Player Swaps */}
-        <div className="space-y-2">
+        {/* Top 5 Ranked Real Swaps — Hairline List */}
+        <div className="divide-y divide-white/[0.06]">
           {realSwaps.length > 0
             ? realSwaps.map((sw, idx) => {
                 const delta = isKo && sw.qualify_delta != null ? sw.qualify_delta : sw.win_delta;
                 return (
                   <div
                     key={sw.swap_id}
-                    className="rounded-xl px-3.5 py-3 surface-subtle flex flex-wrap items-center justify-between gap-2.5 text-xs"
+                    className="py-3.5 flex flex-wrap items-center justify-between gap-3 text-xs"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-[11px] text-slate-500">#{idx + 1}</span>
-                        <span className="font-bold text-emerald-300">{sw.sub_in.name}</span>
-                        <span className="text-slate-500 text-[11px]">
+                        <span className="font-mono text-[10px] text-[#646B78]">0{idx + 1}</span>
+                        <span className="font-semibold text-emerald-400">{sw.sub_in.name}</span>
+                        <span className="text-[#646B78] text-[11px]">
                           {lang === "vi" ? "thay" : "for"}
                         </span>
-                        <span className="font-semibold text-rose-300">{sw.starter_out.name}</span>
-                        <span className="px-1.5 py-0.5 rounded bg-slate-800/90 font-mono text-[10px] text-slate-300">
+                        <span className="font-medium text-[#E5E7EB]">{sw.starter_out.name}</span>
+                        <span className="font-mono text-[10px] text-[#646B78]">
                           {sw.starter_out.position}→{sw.sub_in.position} · ATT{" "}
                           {sw.attack_delta_pct >= 0 ? "+" : ""}
                           {sw.attack_delta_pct.toFixed(0)}% · OPP{" "}
@@ -544,19 +534,19 @@ export function CoachTacticalLabPanel({
                           {sw.defense_delta_pct.toFixed(0)}%
                         </span>
                       </div>
-                      <p className="text-[11px] text-slate-400 mt-1">
+                      <p className="text-[11px] text-[#9CA3AF] mt-1 leading-relaxed">
                         {lang === "vi" ? sw.rationale_vi : sw.rationale_en}
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-2 font-mono tabular-nums shrink-0">
+                    <div className="flex items-center gap-3 font-mono tabular-nums shrink-0">
                       <span
-                        className={`px-2 py-1 rounded-lg font-bold ${
+                        className={`text-xs font-medium ${
                           delta >= 0.002
-                            ? "bg-emerald-500/15 text-emerald-300"
+                            ? "text-emerald-400"
                             : delta <= -0.002
-                            ? "bg-rose-500/15 text-rose-300"
-                            : "bg-slate-800 text-slate-300"
+                            ? "text-rose-400"
+                            : "text-[#9CA3AF]"
                         }`}
                       >
                         {formatSignedDelta(delta)}
@@ -565,7 +555,7 @@ export function CoachTacticalLabPanel({
                         type="button"
                         disabled={swapBusy}
                         onClick={() => void handleApplyRecommendedSwap(sw)}
-                        className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-emerald-500 hover:text-slate-950 font-sans font-bold text-[11px] text-slate-200 transition"
+                        className="px-3 py-1 rounded-full btn-editorial-ghost text-[11px] font-sans font-medium"
                       >
                         {lang === "vi" ? "Thay" : "Sub"}
                       </button>
@@ -576,15 +566,15 @@ export function CoachTacticalLabPanel({
             : coachLab.substitutions.map((sub, idx) => (
                 <div
                   key={sub.sub_key}
-                  className="rounded-xl px-3.5 py-2.5 surface-subtle flex items-center justify-between gap-2 text-xs"
+                  className="py-3 flex items-center justify-between gap-2 text-xs"
                 >
                   <div>
-                    <span className="font-mono text-slate-500 mr-2">#{idx + 1}</span>
-                    <span className="font-bold text-white">
+                    <span className="font-mono text-[10px] text-[#646B78] mr-2">0{idx + 1}</span>
+                    <span className="font-medium text-[#F5F6F8]">
                       {lang === "vi" ? sub.label_vi : sub.label_en}
                     </span>
                   </div>
-                  <span className="font-mono font-bold text-emerald-300">
+                  <span className="font-mono font-medium text-emerald-400">
                     {formatSignedDelta(sub.win_delta)}
                   </span>
                 </div>
@@ -592,169 +582,121 @@ export function CoachTacticalLabPanel({
         </div>
       </section>
 
-      {/* 3. Optimal Time-to-Pivot Curve (ECharts) */}
-      <section className="surface-card rounded-2xl p-4 sm:p-5 space-y-3">
+      {/* 3. Optimal Time-to-Pivot Curve */}
+      <section className="surface-card rounded-2xl p-5 sm:p-6 space-y-3">
         <div>
-          <h3 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
-            <Activity className="w-4 h-4 text-emerald-400" />
-            <span>
-              {lang === "vi"
-                ? "Đường Cong Thời Điểm Chuyển Trạng Thái (Optimal Pivot Timeline)"
-                : "Optimal Tactical Pivot Timeline (Low Block vs High Press)"}
-            </span>
-          </h3>
-          <p className="text-xs text-slate-400 mt-0.5">
-            {lang === "vi"
-              ? "So sánh hiệu quả Khối Thấp vs Pressing Cao theo từng mốc 5 phút từ hiện tại đến phút 90'."
-              : "Compares Low Block vs Balanced vs High Press effectiveness every 5 minutes from now to full time."}
+          <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#646B78]">
+            5-Minute Horizon Simulation
           </p>
+          <h3 className="text-base font-semibold tracking-tight text-[#F5F6F8] mt-0.5">
+            {lang === "vi"
+              ? "Đường cong thời điểm chuyển trạng thái"
+              : "Optimal Tactical Pivot Timeline"}
+          </h3>
         </div>
         <div ref={chartRef} className="w-full h-56" />
       </section>
 
-      {/* 4. Immediate Conceding Risk (5'/10'/15') & Pitch Zone xG Breakdown */}
-      <section className="surface-card rounded-2xl p-4 sm:p-5 space-y-4">
-        <h3 className="text-sm sm:text-base font-bold text-white flex items-center gap-2">
-          <Target className="w-4 h-4 text-amber-400" />
-          <span>
+      {/* 4. Immediate Risk Windows, Finishing Efficiency & 4 Tactical Pitch Zones */}
+      <section className="surface-card rounded-2xl p-5 sm:p-6 space-y-6">
+        <div>
+          <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#646B78]">
+            Threat Windows · Finishing · Pitch Zones
+          </p>
+          <h3 className="text-base font-semibold tracking-tight text-[#F5F6F8] mt-0.5">
             {lang === "vi"
-              ? "Chẩn Đoán Vùng Nguy Hiểm & Hiệu Suất Dứt Điểm (Pitch Zones & Finishing)"
-              : "Pitch Zone Threat & Finishing Efficiency Diagnostics"}
-          </span>
-        </h3>
-
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
-          <div className="rounded-xl p-2.5 surface-subtle">
-            <div className="text-[11px] text-slate-400 flex items-center gap-1">
-              <Flame className="w-3 h-3 text-amber-400" />
-              <span>{lang === "vi" ? "Bàn 5' tới" : "Goal Next 5'"}</span>
-            </div>
-            <div className="font-mono font-extrabold text-base text-white mt-0.5">
-              {formatPct(gt.next_5m)}
-            </div>
-          </div>
-          <div className="rounded-xl p-2.5 surface-subtle">
-            <div className="text-[11px] text-slate-400">
-              {lang === "vi" ? "Bàn 10' tới" : "Goal Next 10'"}
-            </div>
-            <div className="font-mono font-extrabold text-base text-amber-300 mt-0.5">
-              {formatPct(gt.next_10m)}
-            </div>
-          </div>
-          <div className="rounded-xl p-2.5 surface-subtle">
-            <div className="text-[11px] text-slate-400">
-              {lang === "vi" ? "Bàn 15' tới" : "Goal Next 15'"}
-            </div>
-            <div className="font-mono font-extrabold text-base text-white mt-0.5">
-              {formatPct(gt.next_15m)}
-            </div>
-          </div>
-          <div className="rounded-xl p-2.5 surface-subtle border border-emerald-500/20">
-            <div className="text-[11px] text-emerald-300 flex items-center gap-1">
-              <AlertTriangle className="w-3 h-3" />
-              <span>
-                {match.home_short} {lang === "vi" ? "thủng 10'" : "Concede 10'"}
-              </span>
-            </div>
-            <div className="font-mono font-extrabold text-base text-emerald-200 mt-0.5">
-              {formatPct(gt.home_concede_10m)}
-            </div>
-          </div>
-          <div className="rounded-xl p-2.5 surface-subtle border border-orange-500/20">
-            <div className="text-[11px] text-orange-300 flex items-center gap-1">
-              <Shield className="w-3 h-3" />
-              <span>
-                {match.away_short} {lang === "vi" ? "thủng 10'" : "Concede 10'"}
-              </span>
-            </div>
-            <div className="font-mono font-extrabold text-base text-orange-200 mt-0.5">
-              {formatPct(gt.away_concede_10m)}
-            </div>
-          </div>
+              ? "Chẩn đoán vùng nguy hiểm & hiệu suất dứt điểm"
+              : "Threat Windows & Finishing Diagnostics"}
+          </h3>
         </div>
 
-        {/* Finishing Efficiency Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-          {[analytics.home_finishing, analytics.away_finishing].map((diag) => {
-            const isHome = diag.team === "home";
-            const name = isHome ? match.home_team : match.away_team;
-            return (
-              <div
-                key={diag.team}
-                className={`rounded-xl p-3 surface-subtle border space-y-1.5 ${
-                  isHome ? "border-emerald-500/25" : "border-orange-500/25"
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span className={`font-bold ${isHome ? "text-emerald-300" : "text-orange-300"}`}>
-                    {name}
-                  </span>
-                  <span
-                    className={`font-mono font-bold px-2 py-0.5 rounded ${
-                      diag.finishing_delta >= 0.2
-                        ? "bg-emerald-500/15 text-emerald-300"
-                        : diag.finishing_delta <= -0.4
-                        ? "bg-rose-500/15 text-rose-300"
-                        : "bg-slate-800 text-slate-300"
-                    }`}
-                  >
-                    G−xG {diag.finishing_delta >= 0 ? "+" : ""}
-                    {diag.finishing_delta.toFixed(2)}
-                  </span>
-                </div>
-                <div className="flex items-center gap-3 font-mono text-[11px] text-slate-300 tabular-nums">
-                  <span>
-                    {diag.goals}G / {diag.xg.toFixed(2)} xG
-                  </span>
-                  <span>·</span>
-                  <span>{diag.xg_per_shot.toFixed(2)} xG/shot</span>
-                  <span>·</span>
-                  <span>
-                    {diag.big_chances} {lang === "vi" ? "cơ hội lớn" : "big chances"}
-                  </span>
-                </div>
-                <div className="text-[11px] text-slate-400">
-                  {lang === "vi" ? diag.verdict_vi : diag.verdict_en}
-                </div>
+        {/* 5-KPI Flat Hairline Bar */}
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 py-4 hairline-t hairline-b font-mono tabular-nums">
+          {[
+            { lbl: lang === "vi" ? "Bàn 5' tới" : "Goal Next 5'", val: gt.next_5m, cls: "text-[#F5F6F8]" },
+            { lbl: lang === "vi" ? "Bàn 10' tới" : "Goal Next 10'", val: gt.next_10m, cls: "text-amber-400" },
+            { lbl: lang === "vi" ? "Bàn 15' tới" : "Goal Next 15'", val: gt.next_15m, cls: "text-[#F5F6F8]" },
+            { lbl: `${match.home_short} ${lang === "vi" ? "thủng 10'" : "Concede 10'"}`, val: gt.home_concede_10m, cls: "text-emerald-400" },
+            { lbl: `${match.away_short} ${lang === "vi" ? "thủng 10'" : "Concede 10'"}`, val: gt.away_concede_10m, cls: "text-amber-400" },
+          ].map((item) => (
+            <div key={item.lbl}>
+              <div className="text-[10px] font-sans text-[#646B78]">{item.lbl}</div>
+              <div className={`text-lg font-medium mt-0.5 ${item.cls}`}>
+                <AnimatedNumber value={item.val * 100} decimals={1} suffix="%" />
               </div>
-            );
-          })}
+            </div>
+          ))}
         </div>
 
-        {/* 4 Pitch Zones Breakdown */}
-        <div className="space-y-2">
-          <div className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
-            <ArrowUpRight className="w-3.5 h-3.5 text-emerald-400" />
-            <span>
-              {lang === "vi"
-                ? "Phân bổ xG theo 4 khu vực dứt điểm trên sân"
-                : "xG Distribution Across 4 Tactical Pitch Zones"}
-            </span>
+        {/* Finishing Efficiency Split (Pro Telemetry) */}
+        {showProMetrics && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 text-xs">
+            {[analytics.home_finishing, analytics.away_finishing].map((diag) => {
+              const isHome = diag.team === "home";
+              const name = isHome ? match.home_team : match.away_team;
+              return (
+                <div key={diag.team} className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className={`font-semibold ${isHome ? "text-emerald-400" : "text-amber-400"}`}>
+                      {name}
+                    </span>
+                    <span
+                      className={`font-mono font-medium ${
+                        diag.finishing_delta >= 0.2
+                          ? "text-emerald-400"
+                          : diag.finishing_delta <= -0.4
+                          ? "text-rose-400"
+                          : "text-[#D1D5DB]"
+                      }`}
+                    >
+                      G−xG {diag.finishing_delta >= 0 ? "+" : ""}
+                      {diag.finishing_delta.toFixed(2)}
+                    </span>
+                  </div>
+                  <div className="font-mono text-[11px] text-[#9CA3AF] tabular-nums">
+                    {diag.goals}G / {diag.xg.toFixed(2)} xG · {diag.xg_per_shot.toFixed(2)} xG/sh ·{" "}
+                    {diag.big_chances} {lang === "vi" ? "cơ hội lớn" : "big chances"}
+                  </div>
+                  <div className="text-[11px] text-[#646B78] leading-relaxed">
+                    {lang === "vi" ? diag.verdict_vi : diag.verdict_en}
+                  </div>
+                </div>
+              );
+            })}
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+        )}
+
+        {/* 4 Tactical Pitch Zones */}
+        <div className="pt-4 hairline-t space-y-3">
+          <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#646B78]">
+            {lang === "vi" ? "Phân bổ xG theo 4 vùng sân" : "xG Distribution · 4 Pitch Zones"}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
             {analytics.pitch_zones.map((z) => (
-              <div key={z.zone} className="rounded-xl p-2.5 surface-subtle space-y-1.5">
+              <div key={z.zone} className="space-y-1.5">
                 <div className="flex items-center justify-between text-[11px]">
-                  <span className="font-semibold text-slate-200">
+                  <span className="font-medium text-[#E5E7EB]">
                     {lang === "vi" ? z.label_vi : z.label_en}
                   </span>
                 </div>
                 <div className="flex items-center justify-between font-mono text-[11px] tabular-nums">
-                  <span className="text-emerald-300">
-                    {match.home_short}: {z.home_xg.toFixed(2)} xG ({z.home_shots}) · {z.home_share_pct}%
+                  <span className="text-emerald-400">
+                    {match.home_short} {z.home_xg.toFixed(2)} ({z.home_shots}) · {z.home_share_pct}%
                   </span>
-                  <span className="text-orange-300">
-                    {match.away_short}: {z.away_xg.toFixed(2)} xG ({z.away_shots}) · {z.away_share_pct}%
+                  <span className="text-amber-400">
+                    {match.away_short} {z.away_xg.toFixed(2)} ({z.away_shots}) · {z.away_share_pct}%
                   </span>
                 </div>
-                <div className="h-1.5 rounded-full bg-slate-900 overflow-hidden flex">
-                  <div
-                    className="h-full bg-emerald-500"
-                    style={{ width: `${Math.min(100, z.home_share_pct)}%` }}
+                <div className="h-[3px] rounded-full bg-white/[0.06] overflow-hidden flex">
+                  <motion.div
+                    className="h-full bg-emerald-400"
+                    animate={{ width: `${Math.min(100, z.home_share_pct)}%` }}
+                    transition={SPRING_SNAPPY}
                   />
-                  <div
-                    className="h-full bg-orange-500 ml-auto"
-                    style={{ width: `${Math.min(100, z.away_share_pct)}%` }}
+                  <motion.div
+                    className="h-full bg-amber-400 ml-auto"
+                    animate={{ width: `${Math.min(100, z.away_share_pct)}%` }}
+                    transition={SPRING_SNAPPY}
                   />
                 </div>
               </div>

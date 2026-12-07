@@ -1,42 +1,59 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { AnimatePresence, motion } from "framer-motion";
 import {
-  Activity,
-  ArrowRight,
+  ArrowUpRight,
   Award,
-  Clock,
-  Crosshair,
+  ChevronDown,
   Database,
-  Flame,
-  PlusCircle,
-  Radio,
+  Plus,
   Search,
+  SlidersHorizontal,
   Tv,
 } from "lucide-react";
 import { ModelCalibrationModal } from "@/components/analytics/ModelCalibrationModal";
 import { CustomMatchModal } from "@/components/match/CustomMatchModal";
 import { RealDataImportModal } from "@/components/match/RealDataImportModal";
+import {
+  AnimatedNumber,
+  EASE_EDITORIAL,
+  SPRING_SNAPPY,
+  staggerContainerVariants,
+  staggerItemVariants,
+} from "@/components/motion/MotionPrimitives";
 import { PwaInstallBanner } from "@/components/pwa/PwaInstallBanner";
 import { fetchMatches } from "@/lib/apiClient";
 import { t } from "@/lib/i18n";
-import { formatMinuteDisplay, formatPct } from "@/lib/probabilityFormatters";
+import { formatMinuteDisplay } from "@/lib/probabilityFormatters";
 import { useMatchStore } from "@/store/useMatchStore";
 
 type LobbyFilter = "all" | "live" | "knockout" | "replay" | "custom";
 
+const STATIC_BUNDLED_IDS = new Set([
+  "sb-3943043",
+  "sb-3942226",
+  "sb-3869685",
+  "sb-2302764",
+  "sb-18245",
+]);
+
 export default function LobbyPage() {
   const lang = useMatchStore((s) => s.lang);
   const setLang = useMatchStore((s) => s.setLang);
+  const showProMetrics = useMatchStore((s) => s.showProMetrics);
+  const setShowProMetrics = useMatchStore((s) => s.setShowProMetrics);
   const matches = useMatchStore((s) => s.matches);
   const setMatches = useMatchStore((s) => s.setMatches);
 
   const [customModalOpen, setCustomModalOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [calibrationOpen, setCalibrationOpen] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [filter, setFilter] = useState<LobbyFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const toolsRef = useRef<HTMLDivElement | null>(null);
 
   const copy = t(lang);
 
@@ -53,6 +70,24 @@ export default function LobbyPage() {
       clearInterval(timer);
     };
   }, [setMatches]);
+
+  useEffect(() => {
+    if (!toolsOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (toolsRef.current && !toolsRef.current.contains(e.target as Node)) {
+        setToolsOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setToolsOpen(false);
+    };
+    document.addEventListener("mousedown", onDocClick);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [toolsOpen]);
 
   const radarHighlights = useMemo(() => {
     if (matches.length === 0) return null;
@@ -83,359 +118,546 @@ export default function LobbyPage() {
     });
   }, [matches, filter, searchQuery]);
 
-  const STATIC_BUNDLED_IDS = new Set([
-    "sb-3943043",
-    "sb-3942226",
-    "sb-3869685",
-    "sb-2302764",
-    "sb-18245",
-  ]);
+  const matchHref = (id: string) =>
+    STATIC_BUNDLED_IDS.has(id)
+      ? `/match/${id}`
+      : `/match/custom?id=${encodeURIComponent(id)}`;
+
+  const filterItems: { id: LobbyFilter; lbl: string }[] = [
+    { id: "all", lbl: copy.filterAll },
+    { id: "live", lbl: copy.filterLive },
+    { id: "knockout", lbl: copy.filterKnockout },
+    { id: "replay", lbl: copy.filterReplay },
+    { id: "custom", lbl: copy.filterCustom },
+  ];
 
   return (
-    <main className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-9 space-y-6">
-      {/* Top Header Bar */}
-      <header className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 pb-6 border-b border-slate-800/80">
-        <div className="space-y-2.5 max-w-2xl">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center text-emerald-400">
-              <Activity className="w-5 h-5" />
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
-              {copy.appTitle}
-            </h1>
-            <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/35 font-mono text-[11px] font-bold text-emerald-300">
-              v3.0 · StatsBomb Calibrated
+    <div className="min-h-screen flex flex-col">
+      {/* Quiet Sticky Top Navigation */}
+      <nav className="sticky top-0 z-30 bg-[#090A0C]/80 backdrop-blur-xl hairline-b">
+        <div className="max-w-[1120px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+          <Link href="/" className="flex items-center gap-2.5 group">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 group-hover:scale-125 transition-transform" />
+            <span className="text-[15px] font-semibold tracking-tight text-[#F5F6F8]">
+              LiveProb
             </span>
-          </div>
-          <p className="text-sm text-slate-400 leading-relaxed">{copy.appSubtitle}</p>
-          <PwaInstallBanner />
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <button
-            type="button"
-            id="open-real-import-modal-btn"
-            onClick={() => setImportModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-bold hover:bg-emerald-400 transition"
-          >
-            <Database className="w-4 h-4" />
-            <span>{copy.syncLiveBtn}</span>
-          </button>
-
-          <button
-            type="button"
-            id="open-custom-match-modal-btn"
-            onClick={() => setCustomModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl surface-subtle text-slate-200 hover:text-white font-semibold transition"
-          >
-            <PlusCircle className="w-4 h-4 text-emerald-400" />
-            <span>{copy.createCustomBtn}</span>
-          </button>
-
-          <button
-            type="button"
-            id="open-calibration-modal-btn"
-            onClick={() => setCalibrationOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-amber-500/12 border border-amber-500/35 text-amber-200 hover:bg-amber-500/20 font-semibold transition"
-          >
-            <Award className="w-4 h-4 text-amber-400" />
-            <span>{copy.calibrationBtn}</span>
-          </button>
-
-          <Link
-            href="/broadcast"
-            id="lobby-broadcast-link"
-            className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-sky-500/15 border border-sky-500/35 text-sky-200 hover:bg-sky-500/25 font-semibold transition"
-          >
-            <Tv className="w-4 h-4 text-sky-400" />
-            <span>{copy.broadcastStudioBtn}</span>
+            <span className="hidden sm:inline text-xs text-[#646B78] font-mono">
+              / StatsBomb
+            </span>
           </Link>
 
-          <div
-            className="inline-flex rounded-xl p-0.5 surface-subtle"
-            role="group"
-            aria-label="Language"
-          >
+          <div className="flex items-center gap-2 text-xs">
             <button
               type="button"
-              id="lobby-lang-vi"
-              onClick={() => setLang("vi")}
-              className={`px-3 py-2 rounded-lg font-bold transition ${
-                lang === "vi"
-                  ? "bg-emerald-500 text-slate-950"
-                  : "text-slate-400 hover:text-white"
-              }`}
+              id="open-real-import-modal-btn"
+              onClick={() => setImportModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full btn-editorial-primary"
             >
-              VI
+              <Database className="w-3.5 h-3.5" />
+              <span>{lang === "vi" ? "Nhập trận" : "Import Match"}</span>
             </button>
+
             <button
               type="button"
-              id="lobby-lang-en"
-              onClick={() => setLang("en")}
-              className={`px-3 py-2 rounded-lg font-bold transition ${
-                lang === "en"
-                  ? "bg-emerald-500 text-slate-950"
-                  : "text-slate-400 hover:text-white"
-              }`}
+              id="open-custom-match-modal-btn"
+              onClick={() => setCustomModalOpen(true)}
+              className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full btn-editorial-ghost font-medium"
             >
-              EN
+              <Plus className="w-3.5 h-3.5" />
+              <span>{lang === "vi" ? "Tự tạo" : "Custom"}</span>
             </button>
+
+            {/* Simple / Pro Specialist Telemetry Toggle */}
+            <div
+              className="hidden md:inline-flex relative items-center rounded-full p-0.5 bg-white/[0.04] border border-white/[0.08]"
+              role="group"
+              aria-label="Metrics Detail Level"
+            >
+              {(
+                [
+                  { val: false, id: "lobby-metrics-simple", lbl: copy.simpleMode },
+                  { val: true, id: "lobby-metrics-pro", lbl: copy.proMode },
+                ] as const
+              ).map((opt) => {
+                const active = showProMetrics === opt.val;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    id={opt.id}
+                    onClick={() => setShowProMetrics(opt.val)}
+                    className={`relative z-10 px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors ${
+                      active ? "text-[#090A0C]" : "text-[#9CA3AF] hover:text-white"
+                    }`}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="lobby-metrics-pill"
+                        transition={SPRING_SNAPPY}
+                        className="absolute inset-0 -z-10 rounded-full bg-[#F5F6F8]"
+                      />
+                    )}
+                    {opt.lbl}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Sliding VI / EN Toggle */}
+            <div
+              className="relative inline-flex items-center rounded-full p-0.5 bg-white/[0.04] border border-white/[0.08]"
+              role="group"
+              aria-label="Language"
+            >
+              {(["vi", "en"] as const).map((code) => {
+                const active = lang === code;
+                return (
+                  <button
+                    key={code}
+                    type="button"
+                    id={`lobby-lang-${code}`}
+                    onClick={() => setLang(code)}
+                    className={`relative z-10 px-2.5 py-1 rounded-full font-mono text-[11px] font-semibold transition-colors ${
+                      active ? "text-[#090A0C]" : "text-[#9CA3AF] hover:text-white"
+                    }`}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="lobby-lang-pill"
+                        transition={SPRING_SNAPPY}
+                        className="absolute inset-0 -z-10 rounded-full bg-[#F5F6F8]"
+                      />
+                    )}
+                    {code.toUpperCase()}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Quiet Animated Utilities Menu (Calibration, OBS Studio, Custom Mobile, APK/iOS) */}
+            <div className="relative" ref={toolsRef}>
+              <button
+                type="button"
+                id="lobby-tools-menu-btn"
+                onClick={() => setToolsOpen((p) => !p)}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full btn-editorial-ghost font-medium"
+                aria-expanded={toolsOpen}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">{lang === "vi" ? "Tiện ích" : "Studio"}</span>
+                <ChevronDown
+                  className={`w-3 h-3 transition-transform duration-200 ${
+                    toolsOpen ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+
+              <AnimatePresence>
+                {toolsOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 8, scale: 0.97 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 6, scale: 0.98 }}
+                    transition={SPRING_SNAPPY}
+                    id="lobby-tools-popover"
+                    className="absolute right-0 mt-2 w-72 rounded-2xl surface-elevated p-2.5 z-40 space-y-1"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setToolsOpen(false);
+                        setCustomModalOpen(true);
+                      }}
+                      className="sm:hidden w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-left text-xs text-[#E5E7EB] hover:bg-white/[0.06] transition"
+                    >
+                      <span className="inline-flex items-center gap-2 font-medium">
+                        <Plus className="w-3.5 h-3.5 text-[#9CA3AF]" />
+                        <span>{copy.createCustomBtn}</span>
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      id="open-calibration-modal-btn"
+                      onClick={() => {
+                        setToolsOpen(false);
+                        setCalibrationOpen(true);
+                      }}
+                      className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-left text-xs text-[#E5E7EB] hover:bg-white/[0.06] transition"
+                    >
+                      <span className="inline-flex items-center gap-2 font-medium">
+                        <Award className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>{copy.calibrationBtn}</span>
+                      </span>
+                      <span className="font-mono text-[10px] text-[#646B78]">AUC 0.74</span>
+                    </button>
+
+                    <Link
+                      href="/broadcast"
+                      id="lobby-broadcast-link"
+                      onClick={() => setToolsOpen(false)}
+                      className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-left text-xs text-[#E5E7EB] hover:bg-white/[0.06] transition"
+                    >
+                      <span className="inline-flex items-center gap-2 font-medium">
+                        <Tv className="w-3.5 h-3.5 text-[#9CA3AF]" />
+                        <span>{copy.broadcastStudioBtn}</span>
+                      </span>
+                      <ArrowUpRight className="w-3.5 h-3.5 text-[#646B78]" />
+                    </Link>
+
+                    <div className="my-1.5 hairline-t pt-2.5 px-1">
+                      <div className="text-[10px] font-mono uppercase tracking-wider text-[#646B78] px-2 mb-2">
+                        {lang === "vi" ? "Ứng dụng di động" : "Mobile Distribution"}
+                      </div>
+                      <PwaInstallBanner compact />
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
           </div>
         </div>
-      </header>
+      </nav>
 
-      {/* Match-Day Broadcast Drama, Tactical Pressure Surge & Upset Radar */}
-      {radarHighlights && (
-        <section
-          id="match-day-radar-strip"
-          className="surface-card rounded-2xl p-4 space-y-3"
+      {/* Main Centered Editorial Container */}
+      <main className="max-w-[1120px] w-full mx-auto px-4 sm:px-6 py-10 sm:py-14 space-y-10 flex-1">
+        {/* Minimalist Hero Header */}
+        <motion.header
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.36, ease: EASE_EDITORIAL }}
+          className="space-y-3 max-w-2xl"
         >
-          <div className="flex items-center gap-2 text-xs font-bold text-emerald-300 uppercase tracking-wider">
-            <Radio className="w-3.5 h-3.5" />
-            <span>{copy.radarTitle}</span>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-            {[
-              {
-                m: radarHighlights.hottestTension,
-                title: `⚡ ${copy.next10mTension}`,
-                tCls: "text-amber-300",
-                bCls: "hover:border-amber-500/40",
-                val: formatPct(radarHighlights.hottestTension.radar?.late_goal_tension_10m ?? 0, 0),
-                sub: `${radarHighlights.hottestTension.home_short} ${radarHighlights.hottestTension.state.home_goals}–${radarHighlights.hottestTension.state.away_goals} ${radarHighlights.hottestTension.away_short}`,
-              },
-              {
-                m: radarHighlights.topSurge,
-                title: `📈 ${lang === "vi" ? "Áp Lực Ép Sân (Bayesian)" : "Peak Tactical Surge (Bayesian)"}`,
-                tCls: "text-emerald-400",
-                bCls: "hover:border-emerald-500/40",
-                val: `×${(radarHighlights.topSurge.radar?.tactical_surge_mult ?? 1).toFixed(2)}`,
-                sub: `${radarHighlights.topSurge.radar?.tactical_surge_team || radarHighlights.topSurge.home_short} (${radarHighlights.topSurge.home_short} vs ${radarHighlights.topSurge.away_short})`,
-              },
-              {
-                m: radarHighlights.biggestUpset,
-                title: `🔥 ${lang === "vi" ? "Chỉ Số Đảo Chiều / Bất Ngờ" : "Live Upset Watch"}`,
-                tCls: "text-orange-400",
-                bCls: "hover:border-orange-500/40",
-                val: `${Math.round(radarHighlights.biggestUpset.radar?.upset_score ?? 0)}/100`,
-                sub: `${radarHighlights.biggestUpset.home_short} vs ${radarHighlights.biggestUpset.away_short}`,
-              },
-            ].map((item, idx) => {
-              const rHref = STATIC_BUNDLED_IDS.has(item.m.match_id)
-                ? `/match/${item.m.match_id}`
-                : `/match/custom?id=${encodeURIComponent(item.m.match_id)}`;
+          <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-[#646B78]">
+            {lang === "vi"
+              ? "Định Lượng Chiến Thuật & Tỉ Số Chính Xác · StatsBomb 118 Trận"
+              : "Live Football Probability & Exact Scoreline Telemetry"}
+          </p>
+          <h1 className="text-3xl sm:text-[42px] font-light tracking-[-0.03em] leading-[1.1] text-[#F5F6F8]">
+            {lang === "vi"
+              ? "Phân tích từng phút, dự báo từng tỉ số."
+              : "Every minute modeled. Every scoreline quantified."}
+          </h1>
+          <p className="text-sm text-[#9CA3AF] leading-relaxed max-w-xl">
+            {lang === "vi"
+              ? "Mô hình Dixon-Coles hiệu chỉnh từ sự kiện StatsBomb thực tế, cập nhật ESPN trực tiếp mỗi 20 giây, thay người cầu thủ thực tế và mô phỏng What-If tức thì."
+              : "Calibrated Dixon-Coles exact scorelines, 20-second live ESPN polling, real squad substitutions, geometric shot xG, and interactive counterfactual simulation."}
+          </p>
+        </motion.header>
+
+        {/* Single-Line Editorial Live Insight Strip */}
+        {radarHighlights && (
+          <motion.section
+            id="match-day-radar-strip"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.34, delay: 0.06, ease: EASE_EDITORIAL }}
+            className="py-3.5 hairline-t hairline-b flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs"
+          >
+            <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.14em] text-[#646B78] shrink-0">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+              <span>{lang === "vi" ? "Tín hiệu trực tiếp" : "Live Signals"}</span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+              <Link
+                href={matchHref(radarHighlights.hottestTension.match_id)}
+                className="group inline-flex items-center gap-2 hover:text-white transition"
+              >
+                <span className="text-[#646B78]">
+                  {lang === "vi" ? "Bàn 10' tới" : "10' Goal Threat"}
+                </span>
+                <span className="font-medium text-[#E5E7EB] group-hover:text-white">
+                  {radarHighlights.hottestTension.home_short}{" "}
+                  {radarHighlights.hottestTension.state.home_goals}–
+                  {radarHighlights.hottestTension.state.away_goals}{" "}
+                  {radarHighlights.hottestTension.away_short}
+                </span>
+                <span className="font-mono font-semibold text-amber-400">
+                  <AnimatedNumber
+                    value={(radarHighlights.hottestTension.radar?.late_goal_tension_10m ?? 0) * 100}
+                    decimals={0}
+                    suffix="%"
+                  />
+                </span>
+              </Link>
+
+              <span className="hidden md:inline-block w-px h-3.5 bg-white/[0.1]" />
+
+              <Link
+                href={matchHref(radarHighlights.topSurge.match_id)}
+                className="group inline-flex items-center gap-2 hover:text-white transition"
+              >
+                <span className="text-[#646B78]">
+                  {showProMetrics
+                    ? lang === "vi"
+                      ? "Áp lực Bayesian"
+                      : "Bayesian Surge"
+                    : lang === "vi"
+                    ? "Đang ép sân"
+                    : "Momentum"}
+                </span>
+                <span className="font-medium text-[#E5E7EB] group-hover:text-white">
+                  {radarHighlights.topSurge.radar?.tactical_surge_team ||
+                    radarHighlights.topSurge.home_short}
+                </span>
+                {showProMetrics && (
+                  <span className="font-mono font-semibold text-emerald-400">
+                    ×
+                    <AnimatedNumber
+                      value={radarHighlights.topSurge.radar?.tactical_surge_mult ?? 1}
+                      decimals={2}
+                    />
+                  </span>
+                )}
+              </Link>
+
+              <span className="hidden md:inline-block w-px h-3.5 bg-white/[0.1]" />
+
+              <Link
+                href={matchHref(radarHighlights.biggestUpset.match_id)}
+                className="group inline-flex items-center gap-2 hover:text-white transition"
+              >
+                <span className="text-[#646B78]">
+                  {lang === "vi" ? "Đảo chiều" : "Upset Index"}
+                </span>
+                <span className="font-medium text-[#E5E7EB] group-hover:text-white">
+                  {radarHighlights.biggestUpset.home_short} vs{" "}
+                  {radarHighlights.biggestUpset.away_short}
+                </span>
+                <span className="font-mono font-semibold text-[#F5F6F8]">
+                  <AnimatedNumber
+                    value={radarHighlights.biggestUpset.radar?.upset_score ?? 0}
+                    decimals={0}
+                  />
+                  <span className="text-[#646B78]">/100</span>
+                </span>
+              </Link>
+            </div>
+          </motion.section>
+        )}
+
+        {/* Sliding Underline Filter Bar + Minimalist Search */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 hairline-b">
+          <div className="flex items-center gap-5 overflow-x-auto no-scrollbar">
+            {filterItems.map((f) => {
+              const active = filter === f.id;
               return (
-                <Link
-                  key={idx}
-                  href={rHref}
-                  className={`rounded-xl p-3 surface-subtle ${item.bCls} transition flex items-center justify-between gap-2`}
+                <button
+                  key={f.id}
+                  type="button"
+                  id={`lobby-filter-${f.id}`}
+                  onClick={() => setFilter(f.id)}
+                  className={`relative pb-3 text-xs font-medium whitespace-nowrap transition-colors ${
+                    active ? "text-[#F5F6F8]" : "text-[#646B78] hover:text-[#D1D5DB]"
+                  }`}
                 >
-                  <div className="min-w-0">
-                    <div className={`text-[11px] font-semibold ${item.tCls}`}>{item.title}</div>
-                    <div className="font-bold text-white truncate mt-0.5">{item.sub}</div>
-                  </div>
-                  <div className={`font-mono font-extrabold text-lg shrink-0 ${item.tCls}`}>
-                    {item.val}
-                  </div>
-                </Link>
+                  {f.lbl}
+                  {active && (
+                    <motion.span
+                      layoutId="lobby-filter-underline"
+                      transition={SPRING_SNAPPY}
+                      className="absolute left-0 right-0 bottom-0 h-[1.5px] bg-[#F5F6F8]"
+                    />
+                  )}
+                </button>
               );
             })}
           </div>
-        </section>
-      )}
 
-      {/* Filter Pills + Search Input */}
-      <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {(
-            [
-              { id: "all", lbl: copy.filterAll },
-              { id: "live", lbl: copy.filterLive },
-              { id: "knockout", lbl: copy.filterKnockout },
-              { id: "replay", lbl: copy.filterReplay },
-              { id: "custom", lbl: copy.filterCustom },
-            ] as { id: LobbyFilter; lbl: string }[]
-          ).map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              id={`lobby-filter-${f.id}`}
-              onClick={() => setFilter(f.id)}
-              className={`px-3 py-1.5 rounded-xl font-semibold transition ${
-                filter === f.id
-                  ? "bg-emerald-500 text-slate-950"
-                  : "surface-subtle text-slate-300 hover:text-white"
-              }`}
-            >
-              {f.lbl}
-            </button>
-          ))}
+          <label className="relative pb-2.5 sm:pb-2 w-full sm:w-64">
+            <Search className="w-3.5 h-3.5 text-[#646B78] absolute left-0 top-1.5" />
+            <input
+              type="text"
+              id="lobby-search-input"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={copy.searchPlaceholder}
+              className="w-full pl-6 pr-2 py-0.5 bg-transparent text-xs text-[#F5F6F8] placeholder:text-[#646B78] focus:outline-none"
+            />
+          </label>
         </div>
 
-        <label className="relative flex-1 min-w-[200px] max-w-xs">
-          <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            id="lobby-search-input"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={copy.searchPlaceholder}
-            className="w-full rounded-xl pl-8 pr-3 py-2 bg-slate-950/85 border border-slate-800 text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-500/60"
-          />
-        </label>
-      </div>
+        {/* Staggered Editorial Match Fixtures Grid */}
+        <motion.section
+          variants={staggerContainerVariants}
+          initial="hidden"
+          animate="visible"
+          className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5"
+        >
+          {filteredMatches.map((m) => {
+            const statusLabel = m.auto_polling_seconds
+              ? `LIVE · ${m.auto_polling_seconds}s`
+              : m.knockout?.enabled
+              ? lang === "vi"
+                ? "KNOCKOUT"
+                : "KNOCKOUT"
+              : m.mode === "custom"
+              ? "CUSTOM"
+              : "STATSBOMB";
 
-      {/* Match Cards Grid */}
-      <section className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
-        {filteredMatches.map((m) => {
-          const href = STATIC_BUNDLED_IDS.has(m.match_id)
-            ? `/match/${m.match_id}`
-            : `/match/custom?id=${encodeURIComponent(m.match_id)}`;
-
-          const modeBadge = m.auto_polling_seconds
-            ? {
-                text: `LIVE AUTO ${m.auto_polling_seconds}s`,
-                cls: "bg-rose-500/20 text-rose-300 border-rose-500/40",
-              }
-            : m.knockout?.enabled
-            ? { text: copy.knockoutTag, cls: "bg-amber-500/15 text-amber-300 border-amber-500/35" }
-            : m.mode === "live"
-            ? { text: copy.liveTag, cls: "bg-emerald-500/15 text-emerald-300 border-emerald-500/35" }
-            : m.mode === "replay"
-            ? { text: copy.replayTag, cls: "bg-slate-700/60 text-slate-200 border-slate-600" }
-            : m.mode === "custom"
-            ? { text: copy.customTag, cls: "bg-sky-500/15 text-sky-300 border-sky-500/35" }
-            : { text: copy.externalTag, cls: "bg-slate-700/60 text-slate-200 border-slate-600" };
-
-          return (
-            <Link
-              key={m.match_id}
-              href={href}
-              id={`match-card-${m.match_id}`}
-              className="group surface-card rounded-2xl p-5 flex flex-col justify-between gap-4 hover:border-slate-600/80 transition"
-            >
-              {/* Card Top Meta */}
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="text-slate-400 font-medium truncate">
-                  {lang === "vi" ? m.league_vi : m.league_en}
-                </span>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <span
-                    className={`px-2 py-0.5 rounded-md border text-[10px] font-bold tracking-wide ${modeBadge.cls}`}
-                  >
-                    {modeBadge.text}
-                  </span>
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-900 font-mono tabular-nums text-slate-200">
-                    <Clock className="w-3 h-3 text-emerald-400" />
-                    {formatMinuteDisplay(m.current_minute, m.total_minutes)}
-                  </span>
-                </div>
-              </div>
-
-              {/* Scoreboard Line */}
-              <div className="grid grid-cols-12 items-center gap-2">
-                <div className="col-span-5 flex items-center gap-2.5 min-w-0">
-                  <div className="w-9 h-9 rounded-lg bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center font-mono font-bold text-xs text-emerald-300 shrink-0">
-                    {m.home_short}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="font-bold text-white text-sm sm:text-base truncate">
-                      {m.home_team}
-                    </div>
-                    <div className="text-[11px] font-mono text-slate-400 flex items-center gap-1.5">
-                      <span>xG {m.live_stats?.home_xg?.toFixed(2) ?? "0.00"}</span>
-                      {m.state.home_reds > 0 && (
-                        <span className="text-red-400">🟥×{m.state.home_reds}</span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="col-span-2 text-center font-mono font-extrabold text-xl sm:text-2xl tabular-nums text-white">
-                  {m.state.home_goals}–{m.state.away_goals}
-                </div>
-
-                <div className="col-span-5 flex items-center justify-end gap-2.5 min-w-0 text-right">
-                  <div className="min-w-0">
-                    <div className="font-bold text-white text-sm sm:text-base truncate">
-                      {m.away_team}
-                    </div>
-                    <div className="text-[11px] font-mono text-slate-400 flex items-center justify-end gap-1.5">
-                      {m.state.away_reds > 0 && (
-                        <span className="text-red-400">🟥×{m.state.away_reds}</span>
-                      )}
-                      <span>xG {m.live_stats?.away_xg?.toFixed(2) ?? "0.00"}</span>
-                    </div>
-                  </div>
-                  <div className="w-9 h-9 rounded-lg bg-orange-500/15 border border-orange-500/30 flex items-center justify-center font-mono font-bold text-xs text-orange-300 shrink-0">
-                    {m.away_short}
-                  </div>
-                </div>
-              </div>
-
-              {/* 3-Way Probability Strip */}
-              <div className="space-y-1.5">
-                <div className="grid grid-cols-3 text-xs font-mono tabular-nums">
-                  <span className="text-emerald-400 font-semibold">
-                    {m.home_short} {formatPct(m.probabilities.home_win)}
-                  </span>
-                  <span className="text-center text-slate-300">
-                    {copy.draw} {formatPct(m.probabilities.draw)}
-                  </span>
-                  <span className="text-right text-orange-400 font-semibold">
-                    {m.away_short} {formatPct(m.probabilities.away_win)}
-                  </span>
-                </div>
-                <div className="w-full h-2 rounded-full overflow-hidden flex bg-slate-900">
-                  <div
-                    className="h-full bg-emerald-500"
-                    style={{ width: `${(m.probabilities.home_win * 100).toFixed(1)}%` }}
-                  />
-                  <div
-                    className="h-full bg-slate-400"
-                    style={{ width: `${(m.probabilities.draw * 100).toFixed(1)}%` }}
-                  />
-                  <div
-                    className="h-full bg-orange-500"
-                    style={{ width: `${(m.probabilities.away_win * 100).toFixed(1)}%` }}
-                  />
-                </div>
-              </div>
-
-              {/* Exact Scoreline Forecast Pill + Headline CTA */}
-              <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {m.most_likely_score && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/12 border border-emerald-500/30 font-mono text-[11px] font-bold text-emerald-300">
-                      <Crosshair className="w-3 h-3" />
-                      <span>
-                        {lang === "vi" ? "Dự báo FT #1:" : "#1 FT Score:"}{" "}
-                        {m.most_likely_score.score.replace("-", "–")} (
-                        {formatPct(m.most_likely_score.probability, 0)})
+            return (
+              <motion.div
+                key={m.match_id}
+                variants={staggerItemVariants}
+                whileHover={{ y: -2 }}
+                transition={SPRING_SNAPPY}
+              >
+                <Link
+                  href={matchHref(m.match_id)}
+                  id={`match-card-${m.match_id}`}
+                  className="group surface-card hover:border-white/[0.16] rounded-2xl p-5 sm:p-6 flex flex-col justify-between gap-6 transition-colors h-full"
+                >
+                  {/* Top Meta */}
+                  <div className="flex items-center justify-between gap-3 text-[11px]">
+                    <span className="text-[#9CA3AF] truncate">
+                      {lang === "vi" ? m.league_vi : m.league_en}
+                    </span>
+                    <div className="flex items-center gap-2.5 shrink-0 font-mono tabular-nums">
+                      <span className="text-[10px] tracking-wider text-[#646B78]">
+                        {statusLabel}
                       </span>
-                    </span>
-                  )}
-                  {(m.radar?.late_goal_tension_10m ?? 0) >= 0.25 && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/12 border border-amber-500/30 font-mono text-[11px] text-amber-300">
-                      <Flame className="w-3 h-3" />
-                      <span>10&apos; {formatPct(m.radar.late_goal_tension_10m, 0)}</span>
-                    </span>
-                  )}
-                </div>
+                      <span className="inline-flex items-center gap-1.5 text-[#F5F6F8]">
+                        {m.status === "live" && (
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                        )}
+                        {formatMinuteDisplay(m.current_minute, m.total_minutes)}
+                      </span>
+                    </div>
+                  </div>
 
-                <span className="inline-flex items-center gap-1 font-semibold text-emerald-400 group-hover:translate-x-0.5 transition ml-auto">
-                  <span>{copy.openMatch}</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </span>
-              </div>
-            </Link>
-          );
-        })}
-      </section>
+                  {/* Clean Editorial Scoreline Row */}
+                  <div className="grid grid-cols-12 items-center gap-2">
+                    <div className="col-span-5 min-w-0">
+                      <div className="text-base sm:text-lg font-semibold tracking-tight text-[#F5F6F8] truncate">
+                        {m.home_team}
+                      </div>
+                      {(showProMetrics || m.state.home_reds > 0) && (
+                        <div className="mt-1 flex items-center gap-2 text-[11px] font-mono text-[#646B78] tabular-nums">
+                          {showProMetrics && <span>xG {m.live_stats?.home_xg?.toFixed(2) ?? "0.00"}</span>}
+                          {m.state.home_reds > 0 && (
+                            <span className="text-rose-400">RC ×{m.state.home_reds}</span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="col-span-2 text-center font-mono text-2xl sm:text-3xl font-light tracking-tight tabular-nums text-[#F5F6F8]">
+                      {m.state.home_goals}
+                      <span className="text-[#4B5260] mx-0.5">–</span>
+                      {m.state.away_goals}
+                    </div>
+
+                    <div className="col-span-5 min-w-0 text-right">
+                      <div className="text-base sm:text-lg font-semibold tracking-tight text-[#F5F6F8] truncate">
+                        {m.away_team}
+                      </div>
+                      {(showProMetrics || m.state.away_reds > 0) && (
+                        <div className="mt-1 flex items-center justify-end gap-2 text-[11px] font-mono text-[#646B78] tabular-nums">
+                          {m.state.away_reds > 0 && (
+                            <span className="text-rose-400">RC ×{m.state.away_reds}</span>
+                          )}
+                          {showProMetrics && <span>xG {m.live_stats?.away_xg?.toFixed(2) ?? "0.00"}</span>}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Minimalist 2px Spring Probability Track */}
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-3 text-[11px] font-mono tabular-nums">
+                      <span className="text-emerald-400">
+                        {m.home_short}{" "}
+                        <AnimatedNumber value={m.probabilities.home_win * 100} decimals={1} suffix="%" />
+                      </span>
+                      <span className="text-center text-[#9CA3AF]">
+                        <AnimatedNumber value={m.probabilities.draw * 100} decimals={1} suffix="%" />
+                      </span>
+                      <span className="text-right text-amber-400">
+                        {m.away_short}{" "}
+                        <AnimatedNumber value={m.probabilities.away_win * 100} decimals={1} suffix="%" />
+                      </span>
+                    </div>
+
+                    <div className="w-full h-[3px] rounded-full overflow-hidden flex bg-white/[0.06] gap-[2px]">
+                      <motion.div
+                        className="h-full bg-emerald-400 rounded-l-full"
+                        animate={{ width: `${(m.probabilities.home_win * 100).toFixed(2)}%` }}
+                        transition={SPRING_SNAPPY}
+                      />
+                      <motion.div
+                        className="h-full bg-white/35"
+                        animate={{ width: `${(m.probabilities.draw * 100).toFixed(2)}%` }}
+                        transition={SPRING_SNAPPY}
+                      />
+                      <motion.div
+                        className="h-full bg-amber-400 rounded-r-full"
+                        animate={{ width: `${(m.probabilities.away_win * 100).toFixed(2)}%` }}
+                        transition={SPRING_SNAPPY}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Quiet Footer: #1 Exact Scoreline Forecast + Arrow Cue */}
+                  <div className="pt-3.5 hairline-t flex items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-3 font-mono text-[11px] tabular-nums">
+                      {m.most_likely_score && (
+                        <span className="text-[#9CA3AF]">
+                          {lang === "vi" ? "Tỉ số FT #1" : "#1 FT"}{" "}
+                          <strong className="text-[#F5F6F8] font-semibold">
+                            {m.most_likely_score.score.replace("-", "–")}
+                          </strong>{" "}
+                          <span className="text-emerald-400">
+                            ({Math.round(m.most_likely_score.probability * 100)}%)
+                          </span>
+                        </span>
+                      )}
+                      {(m.radar?.late_goal_tension_10m ?? 0) >= 0.25 && (
+                        <span className="text-amber-400/90">
+                          10&apos; {Math.round(m.radar.late_goal_tension_10m * 100)}%
+                        </span>
+                      )}
+                    </div>
+
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#9CA3AF] group-hover:text-[#F5F6F8] transition-colors">
+                      <span>{lang === "vi" ? "Mở" : "Open"}</span>
+                      <ArrowUpRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+                    </span>
+                  </div>
+                </Link>
+              </motion.div>
+            );
+          })}
+        </motion.section>
+      </main>
+
+      {/* Quiet Editorial Footer */}
+      <footer className="max-w-[1120px] w-full mx-auto px-4 sm:px-6 py-6 hairline-t flex flex-wrap items-center justify-between gap-3 text-[11px] text-[#646B78]">
+        <span>LiveProb · Dixon-Coles · StatsBomb Open Data Calibration</span>
+        <div className="flex items-center gap-4">
+          <button
+            type="button"
+            onClick={() => setCalibrationOpen(true)}
+            className="hover:text-[#F5F6F8] transition-colors"
+          >
+            {copy.calibrationBtn}
+          </button>
+          <Link href="/broadcast" className="hover:text-[#F5F6F8] transition-colors">
+            OBS Studio
+          </Link>
+          <a
+            href="/downloads/football-live-prob.apk"
+            download="football-live-prob.apk"
+            className="hover:text-[#F5F6F8] transition-colors"
+          >
+            Android .APK
+          </a>
+        </div>
+      </footer>
 
       <CustomMatchModal open={customModalOpen} onClose={() => setCustomModalOpen(false)} />
       <RealDataImportModal open={importModalOpen} onClose={() => setImportModalOpen(false)} />
       <ModelCalibrationModal open={calibrationOpen} onClose={() => setCalibrationOpen(false)} />
-    </main>
+    </div>
   );
 }

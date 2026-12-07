@@ -2,7 +2,13 @@
 
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { AnimatePresence, motion } from "framer-motion";
 import { Database, Globe, Link2, RefreshCw, Search, X } from "lucide-react";
+import {
+  EASE_EDITORIAL,
+  MotionModal,
+  SPRING_SNAPPY,
+} from "@/components/motion/MotionPrimitives";
 import {
   fetchStatsBombCatalog,
   importEspnMatch,
@@ -80,8 +86,6 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
     };
   }, [open, tab, sbSeasonIdx]);
 
-  if (!open) return null;
-
   const toggleSlug = (slug: string) => {
     setSelectedSlugs((prev) =>
       prev.includes(slug) ? prev.filter((s) => s !== slug) : [...prev, slug]
@@ -156,239 +160,269 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
     return `${c.home_team} ${c.away_team} ${c.stage} ${c.match_date}`.toLowerCase().includes(q);
   });
 
+  const tabs: { id: "espn_url" | "multi_sync" | "statsbomb"; domId: string; label: string; icon: React.ReactNode }[] = [
+    { id: "espn_url", domId: "import-tab-espn-url", label: "ESPN ID / URL", icon: <Link2 className="w-3.5 h-3.5" /> },
+    {
+      id: "multi_sync",
+      domId: "import-tab-multi-sync",
+      label: lang === "vi" ? "12 Giải & Ngày" : "12 Leagues & Date",
+      icon: <Globe className="w-3.5 h-3.5" />,
+    },
+    { id: "statsbomb", domId: "import-tab-statsbomb", label: "StatsBomb Open Data", icon: <Database className="w-3.5 h-3.5" /> },
+  ];
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
-      <div
-        id="real-data-import-modal"
-        className="surface-card rounded-2xl max-w-2xl w-full p-5 sm:p-6 space-y-4 max-h-[90vh] overflow-y-auto"
-      >
-        <div className="flex items-start justify-between gap-3">
+    <MotionModal open={open} onClose={onClose} id="real-data-import-modal" maxWidthClass="max-w-2xl">
+      <div className="space-y-5">
+        <div className="flex items-start justify-between gap-4">
           <div>
-            <h2 className="text-lg font-bold text-white">
+            <h2 className="text-lg font-semibold tracking-tight text-[#F5F6F8]">
               {lang === "vi"
-                ? "Nhập Bất Kỳ Trận Đấu Thực Tế Nào (ESPN Live 20s · UCL/UEL · StatsBomb)"
-                : "Import Any Real Football Match (ESPN 20s Live · UCL/UEL · StatsBomb)"}
+                ? "Nhập trận đấu thực tế"
+                : "Import Any Real Football Match"}
             </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
+            <p className="text-xs text-[#9CA3AF] mt-1">
               {lang === "vi"
-                ? "Trận đang đá trên ESPN sẽ tự động cập nhật tỉ số, thẻ đỏ, phút và dự báo tỉ số mỗi 20 giây."
-                : "In-play ESPN matches automatically poll every 20 seconds to recalculate live win & exact scoreline probabilities."}
+                ? "Trận đang LIVE trên ESPN tự động cập nhật tỉ số, thẻ đỏ & dự báo tỉ số mỗi 20 giây."
+                : "In-play ESPN matches auto-poll every 20 seconds to recalculate live win & exact scoreline probabilities."}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg surface-subtle text-slate-400 hover:text-white"
+            aria-label="Close"
+            className="p-2 rounded-full text-[#9CA3AF] hover:text-white hover:bg-white/[0.06] transition"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* 3-Tab Switcher */}
-        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl surface-subtle text-xs">
-          <button
-            type="button"
-            id="import-tab-espn-url"
-            onClick={() => setTab("espn_url")}
-            className={`py-2 px-2 rounded-lg font-bold inline-flex items-center justify-center gap-1.5 transition ${
-              tab === "espn_url" ? "bg-emerald-500 text-slate-950" : "text-slate-400 hover:text-white"
-            }`}
-          >
-            <Link2 className="w-3.5 h-3.5" />
-            <span>ESPN ID / URL</span>
-          </button>
-          <button
-            type="button"
-            id="import-tab-multi-sync"
-            onClick={() => setTab("multi_sync")}
-            className={`py-2 px-2 rounded-lg font-bold inline-flex items-center justify-center gap-1.5 transition ${
-              tab === "multi_sync" ? "bg-emerald-500 text-slate-950" : "text-slate-400 hover:text-white"
-            }`}
-          >
-            <Globe className="w-3.5 h-3.5" />
-            <span>{lang === "vi" ? "12 Giải Đấu & Ngày" : "12 Leagues & Date"}</span>
-          </button>
-          <button
-            type="button"
-            id="import-tab-statsbomb"
-            onClick={() => setTab("statsbomb")}
-            className={`py-2 px-2 rounded-lg font-bold inline-flex items-center justify-center gap-1.5 transition ${
-              tab === "statsbomb" ? "bg-emerald-500 text-slate-950" : "text-slate-400 hover:text-white"
-            }`}
-          >
-            <Database className="w-3.5 h-3.5" />
-            <span>StatsBomb Open Data</span>
-          </button>
+        {/* Shared-Element Sliding Tabs */}
+        <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-white/[0.03] border border-white/[0.07] text-xs">
+          {tabs.map((item) => {
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                id={item.domId}
+                onClick={() => setTab(item.id)}
+                className={`relative z-10 py-2 px-2 rounded-lg font-medium inline-flex items-center justify-center gap-1.5 transition-colors ${
+                  active ? "text-[#090A0C]" : "text-[#9CA3AF] hover:text-white"
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="import-modal-tab-pill"
+                    transition={SPRING_SNAPPY}
+                    className="absolute inset-0 -z-10 rounded-lg bg-[#F5F6F8]"
+                  />
+                )}
+                {item.icon}
+                <span className="truncate">{item.label}</span>
+              </button>
+            );
+          })}
         </div>
 
         {errorMsg && (
-          <div className="rounded-xl p-3 bg-rose-500/15 border border-rose-500/40 text-xs text-rose-200">
+          <div className="rounded-xl p-3 bg-rose-500/10 border border-rose-500/25 text-xs text-rose-300">
             {errorMsg}
           </div>
         )}
 
-        {/* Tab 1: Direct ESPN Event ID / URL */}
-        {tab === "espn_url" && (
-          <form onSubmit={(e) => void handleImportEspn(e)} className="space-y-3 text-xs">
-            <label className="block space-y-1.5">
-              <span className="text-slate-300 font-semibold">
-                {lang === "vi"
-                  ? "Dán đường dẫn trận đấu ESPN hoặc mã gameId (mọi giải đấu toàn cầu):"
-                  : "Paste any ESPN Soccer Match URL or numeric Event ID (all global competitions):"}
-              </span>
-              <input
-                type="text"
-                id="espn-url-or-id-input"
-                value={espnInput}
-                onChange={(e) => setEspnInput(e.target.value)}
-                placeholder="https://www.espn.com/soccer/match/_/gameId/704279/... or 704279"
-                className="w-full rounded-xl px-3.5 py-2.5 bg-slate-950 border border-slate-800 text-white font-mono"
-              />
-            </label>
-            <div className="rounded-xl p-3 surface-subtle text-[11px] text-slate-400 space-y-1">
-              <div>
-                • {lang === "vi"
-                  ? "Tự động lấy đội hình 20+ cầu thủ, bàn thắng, thẻ đỏ, thống kê trận & BXH giải đấu để tính λ₀."
-                  : "Automatically extracts 20+ squad rosters, goals, red cards, boxscore stats & league standings priors (λ₀)."}
-              </div>
-              <div>
-                • {lang === "vi"
-                  ? "Trận đang LIVE sẽ tự động làm mới mỗi 20 giây (không dùng cache 1 giờ)."
-                  : "LIVE in-play matches auto-poll every 20 seconds (1-hour Redis cache is used only for finished/scheduled games)."}
-              </div>
-            </div>
-            <button
-              type="submit"
-              id="submit-espn-import-btn"
-              disabled={busy || !espnInput.trim()}
-              className="w-full py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-bold hover:bg-emerald-400 transition disabled:opacity-50"
+        <AnimatePresence mode="wait">
+          {tab === "espn_url" && (
+            <motion.form
+              key="espn_url"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.2, ease: EASE_EDITORIAL }}
+              onSubmit={(e) => void handleImportEspn(e)}
+              className="space-y-4 text-xs"
             >
-              {busy
-                ? lang === "vi"
-                  ? "Đang tải dữ liệu trận đấu..."
-                  : "Importing ESPN Match..."
-                : lang === "vi"
-                ? "Nhập Trận Đấu & Mở Phòng Phân Tích"
-                : "Import Match & Open Tactical Room"}
-            </button>
-          </form>
-        )}
-
-        {/* Tab 2: 12-Competition Sync + Matchday Date */}
-        {tab === "multi_sync" && (
-          <div className="space-y-3.5 text-xs">
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {ESPN_COMP_OPTIONS.map((c) => {
-                const checked = selectedSlugs.includes(c.slug);
-                return (
-                  <button
-                    key={c.slug}
-                    type="button"
-                    onClick={() => toggleSlug(c.slug)}
-                    className={`px-2.5 py-2 rounded-xl border text-left font-semibold transition ${
-                      checked
-                        ? "bg-emerald-500/15 border-emerald-500/45 text-emerald-200"
-                        : "surface-subtle border-slate-800 text-slate-400 hover:text-white"
-                    }`}
-                  >
-                    {c.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            <label className="block space-y-1">
-              <span className="text-slate-300 font-semibold">
-                {lang === "vi"
-                  ? "Ngày thi đấu tùy chọn (để trống = lịch hôm nay / trực tiếp):"
-                  : "Optional Matchday Date (leave blank for today / live scoreboard):"}
-              </span>
-              <input
-                type="date"
-                id="sync-date-input"
-                value={matchDate}
-                onChange={(e) => setMatchDate(e.target.value)}
-                className="w-full sm:w-60 rounded-xl px-3 py-2 bg-slate-950 border border-slate-800 text-white font-mono"
-              />
-            </label>
-
-            <button
-              type="button"
-              id="run-multi-league-sync-btn"
-              disabled={busy}
-              onClick={() => void handleMultiSync()}
-              className="w-full py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-bold inline-flex items-center justify-center gap-2 hover:bg-emerald-400 transition disabled:opacity-50"
-            >
-              <RefreshCw className={`w-4 h-4 ${busy ? "animate-spin" : ""}`} />
-              <span>
-                {lang === "vi"
-                  ? `Đồng Bộ ${selectedSlugs.length} Giải Đấu Vào Sảnh`
-                  : `Sync ${selectedSlugs.length} Competitions to Lobby`}
-              </span>
-            </button>
-          </div>
-        )}
-
-        {/* Tab 3: StatsBomb Open Data Browser */}
-        {tab === "statsbomb" && (
-          <div className="space-y-3 text-xs">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <select
-                id="statsbomb-season-select"
-                value={sbSeasonIdx}
-                onChange={(e) => setSbSeasonIdx(Number(e.target.value))}
-                className="rounded-xl px-3 py-2 bg-slate-950 border border-slate-800 text-white font-semibold"
-              >
-                {SB_SEASONS.map((s, idx) => (
-                  <option key={`${s.compId}-${s.seasonId}`} value={idx}>
-                    {s.label}
-                  </option>
-                ))}
-              </select>
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+              <label className="block space-y-2">
+                <span className="text-[#D1D5DB] font-medium">
+                  {lang === "vi"
+                    ? "Dán đường dẫn trận đấu ESPN hoặc mã gameId:"
+                    : "Paste any ESPN Soccer Match URL or numeric Event ID:"}
+                </span>
                 <input
                   type="text"
-                  value={sbSearch}
-                  onChange={(e) => setSbSearch(e.target.value)}
-                  placeholder={lang === "vi" ? "Tìm đội hoặc vòng đấu..." : "Filter teams or stage..."}
-                  className="w-full rounded-xl pl-8 pr-3 py-2 bg-slate-950 border border-slate-800 text-white"
+                  id="espn-url-or-id-input"
+                  value={espnInput}
+                  onChange={(e) => setEspnInput(e.target.value)}
+                  placeholder="https://www.espn.com/soccer/match/_/gameId/704279/... or 704279"
+                  className="w-full rounded-xl px-3.5 py-2.5 bg-[#090A0C] border border-white/[0.1] text-[#F5F6F8] placeholder:text-[#646B78] font-mono focus:outline-none focus:border-white/30 transition"
                 />
-              </div>
-            </div>
+              </label>
 
-            <div className="max-h-72 overflow-y-auto space-y-1.5 pr-1">
-              {filteredSb.map((item) => (
-                <div
-                  key={item.statsbomb_match_id}
-                  className="rounded-xl px-3 py-2.5 surface-subtle flex items-center justify-between gap-2"
+              <div className="py-3 hairline-t hairline-b text-[11px] text-[#9CA3AF] space-y-1.5 leading-relaxed">
+                <p>
+                  {lang === "vi"
+                    ? "• Tự động lấy đội hình 20+ cầu thủ, bàn thắng, thẻ đỏ, thống kê trận & BXH giải đấu để tính λ₀."
+                    : "• Automatically extracts 20+ squad rosters, goals, red cards, boxscore stats & league standings priors (λ₀)."}
+                </p>
+                <p>
+                  {lang === "vi"
+                    ? "• Trận đang LIVE tự động làm mới mỗi 20 giây (cache Redis 1 giờ chỉ áp dụng cho lịch chưa đá / đã kết thúc)."
+                    : "• LIVE in-play matches auto-poll every 20 seconds (1-hour Redis cache applies only to finished/scheduled games)."}
+                </p>
+              </div>
+
+              <button
+                type="submit"
+                id="submit-espn-import-btn"
+                disabled={busy || !espnInput.trim()}
+                className="w-full py-2.5 rounded-xl btn-editorial-primary disabled:opacity-40"
+              >
+                {busy
+                  ? lang === "vi"
+                    ? "Đang tải dữ liệu..."
+                    : "Importing ESPN Match..."
+                  : lang === "vi"
+                  ? "Nhập trận đấu & Mở phòng phân tích"
+                  : "Import Match & Open Tactical Room"}
+              </button>
+            </motion.form>
+          )}
+
+          {tab === "multi_sync" && (
+            <motion.div
+              key="multi_sync"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.2, ease: EASE_EDITORIAL }}
+              className="space-y-4 text-xs"
+            >
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {ESPN_COMP_OPTIONS.map((c) => {
+                  const checked = selectedSlugs.includes(c.slug);
+                  return (
+                    <button
+                      key={c.slug}
+                      type="button"
+                      onClick={() => toggleSlug(c.slug)}
+                      className={`px-3 py-2.5 rounded-xl border text-left font-medium transition-all ${
+                        checked
+                          ? "bg-white/[0.09] border-white/[0.24] text-[#F5F6F8]"
+                          : "bg-white/[0.02] border-white/[0.06] text-[#9CA3AF] hover:text-white hover:border-white/[0.14]"
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full transition-colors ${
+                            checked ? "bg-emerald-400" : "bg-white/20"
+                          }`}
+                        />
+                        <span className="truncate">{c.label}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <label className="block space-y-1.5">
+                <span className="text-[#9CA3AF]">
+                  {lang === "vi"
+                    ? "Ngày thi đấu tùy chọn (để trống = hôm nay / đang đá):"
+                    : "Optional Matchday Date (leave blank for today / live):"}
+                </span>
+                <input
+                  type="date"
+                  id="sync-date-input"
+                  value={matchDate}
+                  onChange={(e) => setMatchDate(e.target.value)}
+                  className="w-full sm:w-60 rounded-xl px-3 py-2 bg-[#090A0C] border border-white/[0.1] text-[#F5F6F8] font-mono focus:outline-none focus:border-white/30"
+                />
+              </label>
+
+              <button
+                type="button"
+                id="run-multi-league-sync-btn"
+                disabled={busy}
+                onClick={() => void handleMultiSync()}
+                className="w-full py-2.5 rounded-xl btn-editorial-primary inline-flex items-center justify-center gap-2 disabled:opacity-40"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${busy ? "animate-spin" : ""}`} />
+                <span>
+                  {lang === "vi"
+                    ? `Đồng bộ ${selectedSlugs.length} giải đấu vào sảnh`
+                    : `Sync ${selectedSlugs.length} Competitions to Lobby`}
+                </span>
+              </button>
+            </motion.div>
+          )}
+
+          {tab === "statsbomb" && (
+            <motion.div
+              key="statsbomb"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.2, ease: EASE_EDITORIAL }}
+              className="space-y-3 text-xs"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <select
+                  id="statsbomb-season-select"
+                  value={sbSeasonIdx}
+                  onChange={(e) => setSbSeasonIdx(Number(e.target.value))}
+                  className="rounded-xl px-3 py-2 bg-[#090A0C] border border-white/[0.1] text-[#F5F6F8] font-medium focus:outline-none focus:border-white/30"
                 >
-                  <div className="min-w-0">
-                    <div className="font-bold text-white truncate">
-                      {item.home_team}{" "}
-                      <span className="font-mono text-emerald-400">
-                        {item.home_score}–{item.away_score}
-                      </span>{" "}
-                      {item.away_team}
-                    </div>
-                    <div className="text-[11px] text-slate-400">
-                      {item.stage} · {item.match_date} · ID #{item.statsbomb_match_id}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleImportStatsBomb(item)}
-                    className="px-3 py-1.5 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500 hover:text-slate-950 font-bold shrink-0 transition"
-                  >
-                    {lang === "vi" ? "Mở trận" : "Load"}
-                  </button>
+                  {SB_SEASONS.map((s, idx) => (
+                    <option key={`${s.compId}-${s.seasonId}`} value={idx}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-[#646B78] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={sbSearch}
+                    onChange={(e) => setSbSearch(e.target.value)}
+                    placeholder={lang === "vi" ? "Tìm đội hoặc vòng đấu..." : "Filter teams or stage..."}
+                    className="w-full rounded-xl pl-8 pr-3 py-2 bg-[#090A0C] border border-white/[0.1] text-[#F5F6F8] placeholder:text-[#646B78] focus:outline-none focus:border-white/30"
+                  />
                 </div>
-              ))}
-            </div>
-          </div>
-        )}
+              </div>
+
+              <div className="max-h-72 overflow-y-auto divide-y divide-white/[0.06] pr-1">
+                {filteredSb.map((item) => (
+                  <div
+                    key={item.statsbomb_match_id}
+                    className="py-2.5 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-medium text-[#F5F6F8] truncate">
+                        {item.home_team}{" "}
+                        <span className="font-mono text-emerald-400 mx-1">
+                          {item.home_score}–{item.away_score}
+                        </span>{" "}
+                        {item.away_team}
+                      </div>
+                      <div className="text-[11px] text-[#646B78] mt-0.5">
+                        {item.stage} · {item.match_date} · #{item.statsbomb_match_id}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleImportStatsBomb(item)}
+                      className="px-3 py-1.5 rounded-full btn-editorial-ghost text-[11px] font-medium shrink-0"
+                    >
+                      {lang === "vi" ? "Mở trận" : "Load"}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
-    </div>
+    </MotionModal>
   );
 }

@@ -28,21 +28,21 @@ export function AttackMomentumWave({
     const bars = wave.map((pt) => ({
       value: [pt.minute, pt.pressure],
       itemStyle: {
-        color: pt.pressure >= 0 ? "#10B981" : "#F97316",
-        borderRadius: pt.pressure >= 0 ? [3, 3, 0, 0] : [0, 0, 3, 3],
-        opacity: Math.min(1, 0.45 + (Math.abs(pt.pressure) / 100) * 0.55),
+        color: pt.pressure >= 0 ? "#10B981" : "#F59E0B",
+        borderRadius: pt.pressure >= 0 ? [2, 2, 0, 0] : [0, 0, 2, 2],
+        opacity: Math.min(0.95, 0.35 + (Math.abs(pt.pressure) / 100) * 0.6),
       },
     }));
 
     return {
       backgroundColor: "transparent",
-      animationDuration: 220,
-      grid: { top: 10, right: 16, bottom: 22, left: 38 },
+      animationDuration: 260,
+      grid: { top: 8, right: 12, bottom: 20, left: 36 },
       tooltip: {
         trigger: "axis",
-        backgroundColor: "rgba(11, 17, 29, 0.95)",
-        borderColor: "rgba(148, 163, 184, 0.22)",
-        textStyle: { color: "#F1F5F9", fontSize: 11 },
+        backgroundColor: "rgba(13, 15, 19, 0.96)",
+        borderColor: "rgba(255, 255, 255, 0.12)",
+        textStyle: { color: "#F5F6F8", fontSize: 11 },
         formatter: (params: unknown) => {
           const arr = Array.isArray(params) ? params : [params];
           const item = arr[0] as { value?: [number, number] };
@@ -57,8 +57,8 @@ export function AttackMomentumWave({
         min: 0,
         max: maxAxisMinute,
         interval: 15,
-        axisLabel: { color: "#64748B", fontSize: 10, formatter: (v: number) => `${v}'` },
-        axisLine: { lineStyle: { color: "rgba(148, 163, 184, 0.16)" } },
+        axisLabel: { color: "#646B78", fontSize: 10, formatter: (v: number) => `${v}'` },
+        axisLine: { lineStyle: { color: "rgba(255, 255, 255, 0.07)" } },
         splitLine: { show: false },
       },
       yAxis: {
@@ -67,15 +67,9 @@ export function AttackMomentumWave({
         max: 100,
         interval: 100,
         axisLabel: { show: false },
-        splitLine: { lineStyle: { color: "rgba(148, 163, 184, 0.14)" } },
+        splitLine: { lineStyle: { color: "rgba(255, 255, 255, 0.06)" } },
       },
-      series: [
-        {
-          type: "bar",
-          barWidth: "70%",
-          data: bars,
-        },
-      ],
+      series: [{ type: "bar", barWidth: "65%", data: bars }],
     };
   }, [wave, homeTeam, awayTeam, maxAxisMinute]);
 
@@ -100,18 +94,20 @@ export function AttackMomentumWave({
   }, [option]);
 
   return (
-    <div className="pt-2 border-t border-slate-800/80 space-y-1.5">
-      <div className="flex items-center justify-between text-[11px] text-slate-400">
-        <span className="font-semibold text-slate-300">{copy.momentumTitle}</span>
-        <div className="flex items-center gap-3 font-mono">
+    <div className="pt-3.5 hairline-t space-y-1.5">
+      <div className="flex items-center justify-between text-[11px]">
+        <span className="font-mono uppercase tracking-[0.12em] text-[#646B78]">
+          {copy.momentumTitle}
+        </span>
+        <div className="flex items-center gap-3 font-mono text-[10px]">
           <span className="text-emerald-400">▲ {homeTeam}</span>
-          <span className="text-orange-400">▼ {awayTeam}</span>
+          <span className="text-amber-400">▼ {awayTeam}</span>
         </div>
       </div>
       <div
         ref={containerRef}
         id="attack-momentum-wave-chart"
-        className="w-full h-[96px]"
+        className="w-full h-[88px]"
       />
     </div>
   );

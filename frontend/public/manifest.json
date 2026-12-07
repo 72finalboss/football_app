@@ -1,12 +1,12 @@
 {
-  "name": "LiveProb Football — Win-Probability & What-If Simulator",
+  "name": "LiveProb — Football Scoreline & Tactical Probability",
   "short_name": "LiveProb",
-  "description": "Live football win-probability ribbon (0'->90'+), 11x11 exact score matrix heatmap & bilingual What-If Simulator.",
+  "description": "StatsBomb-calibrated live football exact scoreline forecast, win-probability trajectory & counterfactual What-If simulator.",
   "start_url": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#070B12",
-  "theme_color": "#070B12",
+  "background_color": "#090A0C",
+  "theme_color": "#090A0C",
   "icons": [
     {
       "src": "/icons/icon-192.png",

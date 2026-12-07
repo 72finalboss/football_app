@@ -16,11 +16,15 @@ import { localTrQuery } from "@/lib/localEngineFallback";
 
 export type HeatmapZoom = "11x11" | "6x6";
 export type HeatmapDisplayMode = "live" | "whatif" | "delta";
-export type DashboardWorkspaceTab = "overview" | "coach" | "broadcast" | "knockout";
+export type DashboardWorkspaceTab = "overview" | "coach" | "broadcast" | "knockout" | "methodology";
 
 interface MatchStoreState {
   lang: Language;
   setLang: (lang: Language) => void;
+
+  showProMetrics: boolean;
+  setShowProMetrics: (show: boolean) => void;
+  toggleProMetrics: () => void;
 
   matches: MatchSummary[];
   setMatches: (matches: MatchSummary[]) => void;
@@ -68,6 +72,10 @@ interface MatchStoreState {
 export const useMatchStore = create<MatchStoreState>((set, get) => ({
   lang: "vi",
   setLang: (lang) => set({ lang }),
+
+  showProMetrics: true,
+  setShowProMetrics: (showProMetrics) => set({ showProMetrics }),
+  toggleProMetrics: () => set((s) => ({ showProMetrics: !s.showProMetrics })),
 
   matches: [],
   setMatches: (matches) => set({ matches }),

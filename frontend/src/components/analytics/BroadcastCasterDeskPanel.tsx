@@ -2,16 +2,10 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import {
-  Check,
-  Copy,
-  FileText,
-  Mic,
-  Radio,
-  Tv,
-  Zap,
-} from "lucide-react";
+import { AnimatePresence, motion } from "framer-motion";
+import { ArrowUpRight, Check, Copy, FileText } from "lucide-react";
 import { TacticalShotMapPanel } from "@/components/analytics/TacticalShotMapPanel";
+import { AnimatedNumber, EASE_EDITORIAL } from "@/components/motion/MotionPrimitives";
 import { formatPct } from "@/lib/probabilityFormatters";
 import { useMatchStore } from "@/store/useMatchStore";
 import type {
@@ -27,14 +21,15 @@ interface BroadcastCasterDeskPanelProps {
   onStatsUpdated: () => Promise<void>;
 }
 
-const CATEGORY_COLORS: Record<string, string> = {
-  breaking: "bg-rose-500/15 border-rose-500/35 text-rose-300",
-  next_goal: "bg-amber-500/15 border-amber-500/35 text-amber-300",
-  knockout: "bg-purple-500/15 border-purple-500/35 text-purple-300",
-  finishing: "bg-sky-500/15 border-sky-500/35 text-sky-300",
-  momentum: "bg-emerald-500/15 border-emerald-500/35 text-emerald-300",
-  coach_call: "bg-teal-500/15 border-teal-500/35 text-teal-300",
-  mvp: "bg-yellow-500/15 border-yellow-500/35 text-yellow-300",
+// Restrained Editorial Obsidian tag tones — zero purple-on-dark
+const CATEGORY_TONES: Record<string, string> = {
+  breaking: "text-rose-400",
+  next_goal: "text-amber-400",
+  knockout: "text-amber-300",
+  finishing: "text-[#D1D5DB]",
+  momentum: "text-emerald-400",
+  coach_call: "text-emerald-300",
+  mvp: "text-[#F5F6F8]",
 };
 
 export function BroadcastCasterDeskPanel({
@@ -64,182 +59,174 @@ export function BroadcastCasterDeskPanel({
     lang === "vi" ? desk.briefing_markdown_vi : desk.briefing_markdown_en;
 
   return (
-    <div id="broadcast-caster-desk-panel" className="space-y-4">
-      {/* 1. Live Commentary Teleprompter & Next-Goal On-Air Cue */}
-      <section className="surface-card rounded-2xl p-4 sm:p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
+    <div id="broadcast-caster-desk-panel" className="space-y-7">
+      {/* 1. Live Broadcast & Caster Desk */}
+      <section className="surface-card rounded-2xl p-5 sm:p-6 space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
-              <Mic className="w-4 h-4 text-sky-400" />
-              <span>
-                {lang === "vi"
-                  ? "Bàn Bình Luận Viên Trực Tiếp (Live Caster Desk)"
-                  : "Live Football Caster & Broadcast Desk"}
-              </span>
-            </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
-              {lang === "vi"
-                ? "Câu dẫn trực tiếp sẵn sàng đọc trên sóng, đòn bẩy bàn thắng kế tiếp & xuất đồ họa OBS Lower-Third."
-                : "Ready-to-read on-air stat nuggets, instant next-goal swing cues & OBS lower-third overlay studio."}
+            <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#646B78]">
+              On-Air Teleprompter · Next-Goal Leverage
             </p>
+            <h2 className="text-base sm:text-lg font-semibold tracking-tight text-[#F5F6F8] mt-0.5">
+              {lang === "vi" ? "Bàn bình luận viên trực tiếp" : "Live Football Caster Desk"}
+            </h2>
           </div>
 
           <div className="flex items-center gap-2 text-xs">
             <Link
               href={`/broadcast?match=${encodeURIComponent(match.match_id)}`}
               id="open-obs-studio-link"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/20 border border-sky-500/40 text-sky-200 hover:bg-sky-500/30 font-bold transition"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full btn-editorial-primary"
             >
-              <Tv className="w-3.5 h-3.5" />
-              <span>{lang === "vi" ? "Mở OBS Overlay Studio" : "Open OBS Overlay Studio"}</span>
+              <span>{lang === "vi" ? "OBS Overlay Studio" : "OBS Overlay Studio"}</span>
+              <ArrowUpRight className="w-3.5 h-3.5" />
             </Link>
             <button
               type="button"
               id="toggle-briefing-btn"
               onClick={() => setBriefingOpen((p) => !p)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl surface-subtle text-slate-200 hover:text-white font-semibold transition"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full btn-editorial-ghost font-medium"
             >
-              <FileText className="w-3.5 h-3.5 text-emerald-400" />
-              <span>{lang === "vi" ? "Báo Cáo H1/Live" : "Tactical Briefing"}</span>
+              <FileText className="w-3.5 h-3.5" />
+              <span>{lang === "vi" ? "Báo cáo H1/Live" : "Briefing"}</span>
             </button>
           </div>
         </div>
 
-        {/* Instant Next-Goal Swing On-Air Preview */}
-        <div className="rounded-xl p-3.5 bg-gradient-to-r from-emerald-500/10 via-slate-900/90 to-orange-500/10 border border-slate-700/80 space-y-2.5">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-bold text-amber-300 flex items-center gap-1.5">
-              <Zap className="w-3.5 h-3.5" />
-              <span>
-                {lang === "vi"
-                  ? "Đòn Bẩy Bàn Thắng Kế Tiếp (Dùng ngay trước Phạt góc / Đá phạt)"
-                  : "Instant Next-Goal Leverage (Live Set-Piece & Attack Cue)"}
-              </span>
-            </span>
+        {/* Instant Next-Goal Leverage — Flat Hairline Two-Column Split */}
+        <div className="py-4 hairline-t hairline-b space-y-3">
+          <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#646B78]">
+            {lang === "vi"
+              ? "Đòn bẩy bàn thắng kế tiếp (Trước phạt góc / đá phạt)"
+              : "Instant Next-Goal Leverage (Set-Piece Cue)"}
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-            <div className="rounded-lg p-3 bg-slate-950/75 border border-emerald-500/30 space-y-1">
-              <div className="text-[11px] text-emerald-300 font-semibold">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 text-xs">
+            <div className="space-y-1">
+              <div className="text-[11px] text-[#9CA3AF]">
                 {lang === "vi"
-                  ? `Nếu ${match.home_team} ghi bàn tới →`
-                  : `If ${match.home_team} score next →`}
+                  ? `Nếu ${match.home_team} ghi bàn tới`
+                  : `If ${match.home_team} score next`}
               </div>
-              <div className="flex items-baseline justify-between font-mono tabular-nums">
-                <span className="text-lg font-extrabold text-white">
-                  {formatPct(sw.if_home_scores.home_win)}
+              <div className="flex items-baseline gap-3 font-mono tabular-nums">
+                <span className="text-2xl font-light text-[#F5F6F8]">
+                  <AnimatedNumber value={sw.if_home_scores.home_win * 100} decimals={1} suffix="%" />
                 </span>
-                <span className="text-emerald-400 font-bold">
+                <span className="text-xs font-medium text-emerald-400">
                   +{sw.home_goal_swing_pct.toFixed(1)}% {match.home_short}
                 </span>
               </div>
               {hasKoSwing && (
-                <div className="text-[11px] font-mono text-amber-300">
+                <div className="text-[11px] font-mono text-[#646B78]">
                   {lang === "vi" ? "Đi tiếp Knockout:" : "Knockout Qualify:"}{" "}
-                  {formatPct(sw.home_qualify_if_home_scores!)}
+                  <span className="text-[#D1D5DB]">{formatPct(sw.home_qualify_if_home_scores!)}</span>
                 </div>
               )}
             </div>
 
-            <div className="rounded-lg p-3 bg-slate-950/75 border border-orange-500/30 space-y-1">
-              <div className="text-[11px] text-orange-300 font-semibold">
+            <div className="sm:pl-5 sm:border-l sm:border-white/[0.075] space-y-1">
+              <div className="text-[11px] text-[#9CA3AF]">
                 {lang === "vi"
-                  ? `Nếu ${match.away_team} ghi bàn tới →`
-                  : `If ${match.away_team} score next →`}
+                  ? `Nếu ${match.away_team} ghi bàn tới`
+                  : `If ${match.away_team} score next`}
               </div>
-              <div className="flex items-baseline justify-between font-mono tabular-nums">
-                <span className="text-lg font-extrabold text-white">
-                  {formatPct(sw.if_away_scores.away_win)}
+              <div className="flex items-baseline gap-3 font-mono tabular-nums">
+                <span className="text-2xl font-light text-[#F5F6F8]">
+                  <AnimatedNumber value={sw.if_away_scores.away_win * 100} decimals={1} suffix="%" />
                 </span>
-                <span className="text-orange-400 font-bold">
+                <span className="text-xs font-medium text-amber-400">
                   +{sw.away_goal_swing_pct.toFixed(1)}% {match.away_short}
                 </span>
               </div>
               {hasKoSwing && (
-                <div className="text-[11px] font-mono text-amber-300">
-                  {lang === "vi" ? `Đi tiếp ${match.home_short} tụt còn:` : `${match.home_short} Qualify drops to:`}{" "}
-                  {formatPct(sw.home_qualify_if_away_scores!)}
+                <div className="text-[11px] font-mono text-[#646B78]">
+                  {lang === "vi" ? `Đi tiếp ${match.home_short} còn:` : `${match.home_short} Qualify:`}{" "}
+                  <span className="text-[#D1D5DB]">{formatPct(sw.home_qualify_if_away_scores!)}</span>
                 </div>
               )}
             </div>
           </div>
 
-          <p className="text-xs text-slate-300 leading-relaxed">
+          <p className="text-xs text-[#9CA3AF] leading-relaxed">
             {lang === "vi" ? sw.summary_vi : sw.summary_en}
           </p>
         </div>
 
-        {/* Collapsible Copyable Tactical Briefing */}
-        {briefingOpen && (
-          <div className="rounded-xl p-3.5 bg-slate-950/90 border border-slate-700 space-y-2">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-bold text-emerald-300">
-                {lang === "vi"
-                  ? "Bản Tóm Tắt Chiến Thuật & Bình Luận (Markdown)"
-                  : "Halftime / Live Tactical & Broadcast Briefing (Markdown)"}
-              </span>
-              <button
-                type="button"
-                id="copy-briefing-btn"
-                onClick={() => void handleCopy("briefing", briefingText)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 font-semibold hover:bg-emerald-500/30 transition"
-              >
-                {copiedId === "briefing" ? (
-                  <Check className="w-3.5 h-3.5" />
-                ) : (
-                  <Copy className="w-3.5 h-3.5" />
-                )}
-                <span>{copiedId === "briefing" ? "Copied!" : "Copy Briefing"}</span>
-              </button>
-            </div>
-            <pre className="text-[11px] text-slate-300 whitespace-pre-wrap font-mono leading-relaxed max-h-60 overflow-y-auto">
-              {briefingText}
-            </pre>
-          </div>
-        )}
+        {/* Animated Collapsible Tactical Briefing */}
+        <AnimatePresence initial={false}>
+          {briefingOpen && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.24, ease: EASE_EDITORIAL }}
+              className="overflow-hidden"
+            >
+              <div className="rounded-xl p-4 surface-subtle space-y-2.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-medium text-[#F5F6F8]">
+                    {lang === "vi"
+                      ? "Bản tóm tắt chiến thuật & bình luận (Markdown)"
+                      : "Halftime / Live Tactical Briefing (Markdown)"}
+                  </span>
+                  <button
+                    type="button"
+                    id="copy-briefing-btn"
+                    onClick={() => void handleCopy("briefing", briefingText)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full btn-editorial-ghost text-[11px]"
+                  >
+                    {copiedId === "briefing" ? (
+                      <Check className="w-3 h-3 text-emerald-400" />
+                    ) : (
+                      <Copy className="w-3 h-3" />
+                    )}
+                    <span>{copiedId === "briefing" ? "Copied" : "Copy"}</span>
+                  </button>
+                </div>
+                <pre className="text-[11px] text-[#9CA3AF] whitespace-pre-wrap font-mono leading-relaxed max-h-60 overflow-y-auto">
+                  {briefingText}
+                </pre>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-        {/* Prioritized On-Air Talking Points Feed */}
-        <div className="space-y-2.5">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-300">
-            <Radio className="w-3.5 h-3.5 text-rose-400 animate-pulse" />
+        {/* On-Air Talking Points — Clean Hairline Feed */}
+        <div className="space-y-1">
+          <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-[0.14em] text-[#646B78] pb-2">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
             <span>
               {lang === "vi"
-                ? `Thẻ Thông Tin Lên Sóng Tự Động (${desk.talking_points.length} điểm nhấn)`
-                : `Auto-Generated On-Air Talking Points (${desk.talking_points.length} cues)`}
+                ? `Thẻ lên sóng tự động (${desk.talking_points.length})`
+                : `On-Air Talking Points (${desk.talking_points.length})`}
             </span>
           </div>
 
-          <div className="space-y-2">
+          <div className="divide-y divide-white/[0.06]">
             {desk.talking_points.map((tp) => {
-              const badgeCls =
-                CATEGORY_COLORS[tp.category] ?? "bg-slate-800 border-slate-700 text-slate-300";
+              const toneCls = CATEGORY_TONES[tp.category] ?? "text-[#9CA3AF]";
               const script = lang === "vi" ? tp.script_vi : tp.script_en;
               return (
-                <div
-                  key={tp.id}
-                  className="rounded-xl p-3 surface-subtle border border-slate-800 space-y-1.5"
-                >
+                <div key={tp.id} className="py-3.5 space-y-1.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span
-                        className={`px-2 py-0.5 rounded-md border font-mono text-[10px] font-bold shrink-0 ${badgeCls}`}
-                      >
+                    <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+                      <span className={`font-mono text-[10px] uppercase tracking-wider font-medium shrink-0 ${toneCls}`}>
                         {lang === "vi" ? tp.badge_vi : tp.badge_en}
                       </span>
-                      <span className="text-xs font-bold text-white truncate">
+                      <span className="text-xs font-medium text-[#F5F6F8] truncate">
                         {lang === "vi" ? tp.headline_vi : tp.headline_en}
                       </span>
                     </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center gap-2.5 shrink-0">
                       {tp.metric_highlight && (
-                        <span className="px-2 py-0.5 rounded bg-slate-900 font-mono text-[10px] text-slate-300">
+                        <span className="font-mono text-[11px] text-[#9CA3AF]">
                           {tp.metric_highlight}
                         </span>
                       )}
                       <button
                         type="button"
                         onClick={() => void handleCopy(tp.id, script)}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200 font-semibold transition"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full btn-editorial-ghost text-[11px]"
                       >
                         {copiedId === tp.id ? (
                           <Check className="w-3 h-3 text-emerald-400" />
@@ -250,7 +237,7 @@ export function BroadcastCasterDeskPanel({
                       </button>
                     </div>
                   </div>
-                  <p className="text-xs text-slate-300 leading-relaxed">{script}</p>
+                  <p className="text-xs text-[#9CA3AF] leading-relaxed">{script}</p>
                 </div>
               );
             })}

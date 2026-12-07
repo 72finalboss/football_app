@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import { Lock } from "lucide-react";
+import { EASE_EDITORIAL, SPRING_SNAPPY } from "@/components/motion/MotionPrimitives";
 import { t } from "@/lib/i18n";
 import {
   formatPct,
@@ -30,35 +32,23 @@ export function ScoreMatrixHeatmap11x11({ data }: ScoreMatrixHeatmap11x11Props) 
   const copy = t(lang);
   const { match, current_query } = data;
   const baseQuery = scrubbedQuery ?? current_query;
-
-  const effectiveMode =
-    activeWhatIf === null && heatmapMode !== "live" ? "live" : heatmapMode;
-
+  const effectiveMode = activeWhatIf === null && heatmapMode !== "live" ? "live" : heatmapMode;
   const activeQuery =
-    effectiveMode === "whatif" && activeWhatIf
-      ? activeWhatIf.counterfactual
-      : baseQuery;
-
+    effectiveMode === "whatif" && activeWhatIf ? activeWhatIf.counterfactual : baseQuery;
   const matrix =
     effectiveMode === "delta" && activeWhatIf
       ? activeWhatIf.delta_matrix_11x11
       : activeQuery.score_matrix_11x11;
-
   const activeState = activeQuery.state;
 
-  // Determine 6x6 Focus Zoom window starting from current goals (clamped to 0..5)
   const rowIndices = useMemo(() => {
-    if (heatmapZoom === "11x11") {
-      return Array.from({ length: 11 }, (_, i) => i);
-    }
+    if (heatmapZoom === "11x11") return Array.from({ length: 11 }, (_, i) => i);
     const startRow = Math.min(5, Math.max(0, activeState.home_goals));
     return Array.from({ length: 6 }, (_, k) => startRow + k);
   }, [heatmapZoom, activeState.home_goals]);
 
   const colIndices = useMemo(() => {
-    if (heatmapZoom === "11x11") {
-      return Array.from({ length: 11 }, (_, j) => j);
-    }
+    if (heatmapZoom === "11x11") return Array.from({ length: 11 }, (_, j) => j);
     const startCol = Math.min(5, Math.max(0, activeState.away_goals));
     return Array.from({ length: 6 }, (_, k) => startCol + k);
   }, [heatmapZoom, activeState.away_goals]);
@@ -94,152 +84,147 @@ export function ScoreMatrixHeatmap11x11({ data }: ScoreMatrixHeatmap11x11Props) 
   }, [selectedCell, effectiveMode, activeState, activeQuery, activeWhatIf]);
 
   return (
-    <section className="surface-card rounded-2xl p-4 sm:p-5 space-y-4">
-      {/* Header & Controls */}
+    <section className="surface-card rounded-2xl p-5 sm:p-6 space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-base sm:text-lg font-bold text-white">
+          <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#646B78]">
+            Full Joint Distribution · 0–10+
+          </p>
+          <h2 className="text-base sm:text-lg font-semibold tracking-tight text-[#F5F6F8] mt-0.5">
             {copy.heatmapTitle}
           </h2>
-          <p className="text-xs text-slate-400 mt-0.5">{copy.heatmapSubtitle}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          {/* Matrix Mode Switcher (Live / What-If / Delta) */}
           {activeWhatIf && (
-            <div className="inline-flex rounded-lg p-0.5 surface-subtle">
-              <button
-                type="button"
-                id="heatmap-mode-live-btn"
-                onClick={() => setHeatmapMode("live")}
-                className={`px-2.5 py-1 rounded-md font-semibold transition ${
-                  effectiveMode === "live"
-                    ? "bg-slate-700 text-white"
-                    : "text-slate-400 hover:text-white"
-                }`}
-              >
-                {copy.modeLiveMatrix}
-              </button>
-              <button
-                type="button"
-                id="heatmap-mode-whatif-btn"
-                onClick={() => setHeatmapMode("whatif")}
-                className={`px-2.5 py-1 rounded-md font-semibold transition ${
-                  effectiveMode === "whatif"
-                    ? "bg-emerald-500 text-slate-950"
-                    : "text-slate-400 hover:text-white"
-                }`}
-              >
-                {copy.modeWhatIfMatrix}
-              </button>
-              <button
-                type="button"
-                id="heatmap-mode-delta-btn"
-                onClick={() => setHeatmapMode("delta")}
-                className={`px-2.5 py-1 rounded-md font-semibold transition ${
-                  effectiveMode === "delta"
-                    ? "bg-amber-500 text-slate-950"
-                    : "text-slate-400 hover:text-white"
-                }`}
-              >
-                {copy.modeDeltaMatrix}
-              </button>
+            <div className="inline-flex rounded-full p-0.5 bg-white/[0.03] border border-white/[0.08]">
+              {(
+                [
+                  { id: "live", domId: "heatmap-mode-live-btn", lbl: copy.modeLiveMatrix },
+                  { id: "whatif", domId: "heatmap-mode-whatif-btn", lbl: copy.modeWhatIfMatrix },
+                  { id: "delta", domId: "heatmap-mode-delta-btn", lbl: copy.modeDeltaMatrix },
+                ] as const
+              ).map((m) => {
+                const active = effectiveMode === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    id={m.domId}
+                    onClick={() => setHeatmapMode(m.id)}
+                    className={`relative z-10 px-3 py-1 rounded-full text-[11px] font-medium transition-colors ${
+                      active ? "text-[#090A0C]" : "text-[#9CA3AF] hover:text-white"
+                    }`}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="heatmap-mode-pill"
+                        transition={SPRING_SNAPPY}
+                        className="absolute inset-0 -z-10 rounded-full bg-[#F5F6F8]"
+                      />
+                    )}
+                    {m.lbl}
+                  </button>
+                );
+              })}
             </div>
           )}
 
-          {/* 11x11 vs 6x6 Focus Zoom Toggle */}
-          <div className="inline-flex rounded-lg p-0.5 surface-subtle">
-            <button
-              type="button"
-              id="heatmap-zoom-11x11-btn"
-              onClick={() => setHeatmapZoom("11x11")}
-              className={`px-2.5 py-1 rounded-md font-semibold transition ${
-                heatmapZoom === "11x11"
-                  ? "bg-slate-700 text-white"
-                  : "text-slate-400 hover:text-white"
-              }`}
-            >
-              {copy.viewFull11}
-            </button>
-            <button
-              type="button"
-              id="heatmap-zoom-6x6-btn"
-              onClick={() => setHeatmapZoom("6x6")}
-              className={`px-2.5 py-1 rounded-md font-semibold transition ${
-                heatmapZoom === "6x6"
-                  ? "bg-slate-700 text-white"
-                  : "text-slate-400 hover:text-white"
-              }`}
-            >
-              {copy.viewCompact6}
-            </button>
+          <div className="inline-flex rounded-full p-0.5 bg-white/[0.03] border border-white/[0.08]">
+            {(
+              [
+                { id: "11x11", domId: "heatmap-zoom-11x11-btn", lbl: copy.viewFull11 },
+                { id: "6x6", domId: "heatmap-zoom-6x6-btn", lbl: copy.viewCompact6 },
+              ] as const
+            ).map((z) => {
+              const active = heatmapZoom === z.id;
+              return (
+                <button
+                  key={z.id}
+                  type="button"
+                  id={z.domId}
+                  onClick={() => setHeatmapZoom(z.id)}
+                  className={`relative z-10 px-3 py-1 rounded-full text-[11px] font-medium transition-colors ${
+                    active ? "text-[#090A0C]" : "text-[#9CA3AF] hover:text-white"
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="heatmap-zoom-pill"
+                      transition={SPRING_SNAPPY}
+                      className="absolute inset-0 -z-10 rounded-full bg-[#F5F6F8]"
+                    />
+                  )}
+                  {z.lbl}
+                </button>
+              );
+            })}
           </div>
         </div>
       </div>
 
-      {/* Top 3 Exact Score Badges */}
+      {/* Minimalist Top Scoreline Quick Selectors */}
       <div className="flex flex-wrap items-center gap-2 text-xs">
-        <span className="text-slate-400 font-medium">{copy.topExactScores}:</span>
+        <span className="text-[11px] text-[#646B78] font-mono uppercase tracking-wider mr-1">
+          {copy.topExactScores}
+        </span>
         {activeQuery.top_exact_scores.slice(0, 4).map((sc, idx) => {
-          const zoneColor =
+          const accent =
             sc.home_goals > sc.away_goals
-              ? "text-emerald-300 border-emerald-500/35 bg-emerald-500/10"
+              ? "text-emerald-400"
               : sc.home_goals === sc.away_goals
-              ? "text-amber-300 border-amber-500/35 bg-amber-500/10"
-              : "text-orange-300 border-orange-500/35 bg-orange-500/10";
+              ? "text-[#D1D5DB]"
+              : "text-amber-400";
           return (
             <button
               key={sc.score}
               type="button"
               onClick={() => setSelectedCell([sc.home_goals, sc.away_goals])}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-mono tabular-nums transition ${zoneColor}`}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full btn-editorial-ghost font-mono text-[11px] tabular-nums"
             >
-              <span className="font-bold opacity-80">#{idx + 1}</span>
-              <span className="font-bold text-white">{sc.score}</span>
-              <span>{formatPct(sc.probability)}</span>
+              <span className="text-[#646B78]">#{idx + 1}</span>
+              <span className="text-[#F5F6F8] font-medium">{sc.score.replace("-", "–")}</span>
+              <span className={accent}>{formatPct(sc.probability)}</span>
             </button>
           );
         })}
       </div>
 
-      {/* 11x11 (or 6x6) Matrix Grid */}
+      {/* Matrix Grid */}
       <div className="w-full overflow-x-auto pb-1">
         <div
           id="score-matrix-heatmap-grid"
           className={heatmapZoom === "11x11" ? "min-w-[620px]" : "min-w-[320px]"}
         >
-          {/* Column Header: Away Goals */}
           <div
             className="grid gap-1 mb-1"
             style={{
-              gridTemplateColumns: `46px repeat(${colIndices.length}, minmax(0, 1fr))`,
+              gridTemplateColumns: `44px repeat(${colIndices.length}, minmax(0, 1fr))`,
             }}
           >
-            <div className="text-[10px] font-mono text-slate-500 flex items-center justify-center">
-              H \ A
+            <div className="text-[10px] font-mono text-[#646B78] flex items-center justify-center">
+              H\A
             </div>
             {colIndices.map((j) => (
               <div
                 key={`col-h-${j}`}
-                className="text-center text-xs font-mono font-semibold text-orange-300/90 py-1 rounded bg-orange-500/10"
+                className="text-center text-[11px] font-mono font-medium text-amber-400/80 py-1"
               >
                 {j === 10 ? "10+" : j}
               </div>
             ))}
           </div>
 
-          {/* Matrix Rows: Home Goals */}
           <div className="space-y-1">
             {rowIndices.map((i) => (
               <div
                 key={`row-${i}`}
                 className="grid gap-1"
                 style={{
-                  gridTemplateColumns: `46px repeat(${colIndices.length}, minmax(0, 1fr))`,
+                  gridTemplateColumns: `44px repeat(${colIndices.length}, minmax(0, 1fr))`,
                 }}
               >
-                {/* Row Header */}
-                <div className="flex items-center justify-center text-xs font-mono font-semibold text-emerald-300/90 rounded bg-emerald-500/10">
+                <div className="flex items-center justify-center text-[11px] font-mono font-medium text-emerald-400/80">
                   {i === 10 ? "10+" : i}
                 </div>
 
@@ -248,10 +233,8 @@ export function ScoreMatrixHeatmap11x11({ data }: ScoreMatrixHeatmap11x11Props) 
                   const isImpossible =
                     effectiveMode !== "delta" &&
                     (i < activeState.home_goals || j < activeState.away_goals);
-                  const rank =
-                    effectiveMode !== "delta" ? rankMap.get(`${i}-${j}`) : undefined;
-                  const isSelected =
-                    selectedCell?.[0] === i && selectedCell?.[1] === j;
+                  const rank = effectiveMode !== "delta" ? rankMap.get(`${i}-${j}`) : undefined;
+                  const isSelected = selectedCell?.[0] === i && selectedCell?.[1] === j;
 
                   const colors =
                     effectiveMode === "delta"
@@ -277,9 +260,9 @@ export function ScoreMatrixHeatmap11x11({ data }: ScoreMatrixHeatmap11x11Props) 
                       style={{
                         backgroundColor: colors.backgroundColor,
                         color: colors.textColor,
-                        borderColor: isSelected ? "#F8FAFC" : colors.borderColor,
+                        borderColor: isSelected ? "#F5F6F8" : "rgba(255,255,255,0.045)",
                       }}
-                      className={`relative h-10 sm:h-11 rounded-md border text-[11px] font-mono tabular-nums flex flex-col items-center justify-center transition hover:brightness-125 ${
+                      className={`relative h-10 sm:h-11 rounded-lg border text-[11px] font-mono tabular-nums flex flex-col items-center justify-center transition-all duration-150 hover:scale-[1.04] hover:z-10 ${
                         isImpossible ? "cell-impossible" : ""
                       }`}
                       title={`${match.home_short} ${i === 10 ? "10+" : i} - ${
@@ -287,16 +270,14 @@ export function ScoreMatrixHeatmap11x11({ data }: ScoreMatrixHeatmap11x11Props) 
                       } ${match.away_short}: ${cellDisplay}`}
                     >
                       {rank && (
-                        <span className="absolute top-0.5 right-1 text-[9px] font-bold text-amber-300 leading-none">
+                        <span className="absolute top-0.5 right-1 text-[9px] font-medium text-[#F5F6F8]/80 leading-none">
                           #{rank}
                         </span>
                       )}
                       {isImpossible ? (
-                        <Lock className="w-3 h-3 opacity-30" />
+                        <Lock className="w-2.5 h-2.5 opacity-25" />
                       ) : (
-                        <span className="font-semibold leading-tight">
-                          {cellDisplay}
-                        </span>
+                        <span className="font-medium leading-tight">{cellDisplay}</span>
                       )}
                     </button>
                   );
@@ -307,43 +288,48 @@ export function ScoreMatrixHeatmap11x11({ data }: ScoreMatrixHeatmap11x11Props) 
         </div>
       </div>
 
-      {/* Selected Cell Readout Footer */}
-      {inspected && (
-        <div className="rounded-xl px-3.5 py-2.5 surface-subtle flex flex-wrap items-center justify-between gap-2 text-xs font-mono tabular-nums">
-          <div className="text-slate-200">
-            <span className="font-bold text-white">
-              {match.home_team} {inspected.scoreStr} {match.away_team}
-            </span>
-            {inspected.isImp && (
-              <span className="ml-2 text-slate-400 font-sans">
-                — {copy.impossibleCell}
+      {/* Animated Selected Cell Inspector */}
+      <AnimatePresence initial={false}>
+        {inspected && (
+          <motion.div
+            key={`${inspected.r}-${inspected.c}`}
+            initial={{ opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -2 }}
+            transition={{ duration: 0.18, ease: EASE_EDITORIAL }}
+            className="pt-3 hairline-t flex flex-wrap items-center justify-between gap-2 text-xs font-mono tabular-nums"
+          >
+            <div className="text-[#D1D5DB]">
+              <span className="font-medium text-[#F5F6F8]">
+                {match.home_team} {inspected.scoreStr} {match.away_team}
               </span>
-            )}
-          </div>
-          {!inspected.isImp && (
-            <div className="flex items-center gap-3">
-              <span>
-                P ={" "}
-                <strong className="text-emerald-300">
-                  {formatPct(inspected.prob, 2)}
-                </strong>
-              </span>
-              {inspected.delta !== null && (
-                <span>
-                  Δ What-If ={" "}
-                  <strong
-                    className={
-                      inspected.delta >= 0 ? "text-emerald-400" : "text-red-400"
-                    }
-                  >
-                    {formatSignedDelta(inspected.delta, 2)}
-                  </strong>
-                </span>
+              {inspected.isImp && (
+                <span className="ml-2 text-[#646B78] font-sans">— {copy.impossibleCell}</span>
               )}
             </div>
-          )}
-        </div>
-      )}
+            {!inspected.isImp && (
+              <div className="flex items-center gap-4">
+                <span className="text-[#9CA3AF]">
+                  P{" "}
+                  <strong className="text-emerald-400 font-medium">
+                    {formatPct(inspected.prob, 2)}
+                  </strong>
+                </span>
+                {inspected.delta !== null && (
+                  <span className="text-[#9CA3AF]">
+                    Δ What-If{" "}
+                    <strong
+                      className={inspected.delta >= 0 ? "text-emerald-400" : "text-rose-400"}
+                    >
+                      {formatSignedDelta(inspected.delta, 2)}
+                    </strong>
+                  </span>
+                )}
+              </div>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </section>
   );
 }

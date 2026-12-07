@@ -10,9 +10,14 @@ import type { MatchAnalyticsResponse, MatchFullStateResponse } from "@/types/mat
 interface MatchCardExporterProps {
   data: MatchFullStateResponse;
   analytics: MatchAnalyticsResponse | null;
+  menuItem?: boolean;
 }
 
-export function MatchCardExporter({ data, analytics }: MatchCardExporterProps) {
+export function MatchCardExporter({
+  data,
+  analytics,
+  menuItem = false,
+}: MatchCardExporterProps) {
   const lang = useMatchStore((s) => s.lang);
   const copy = t(lang);
   const [exported, setExported] = useState(false);
@@ -27,25 +32,25 @@ export function MatchCardExporter({ data, analytics }: MatchCardExporterProps) {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    // 1. Background Deep Pitch Gradient
+    // 1. Background Editorial Obsidian Gradient
     const bg = ctx.createLinearGradient(0, 0, W, H);
-    bg.addColorStop(0, "#070B12");
-    bg.addColorStop(1, "#0E1728");
+    bg.addColorStop(0, "#090A0C");
+    bg.addColorStop(1, "#11141B");
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, W, H);
 
-    // Subtle card border
-    ctx.strokeStyle = "rgba(148,163,184,0.22)";
-    ctx.lineWidth = 2;
+    // Subtle hairline border
+    ctx.strokeStyle = "rgba(255,255,255,0.10)";
+    ctx.lineWidth = 1.5;
     ctx.strokeRect(24, 24, W - 48, H - 48);
 
     // 2. Top Header
     ctx.fillStyle = "#10B981";
-    ctx.font = "bold 22px Inter, system-ui, sans-serif";
-    ctx.fillText("LIVEPROB PRO · MATCH ANALYTICS CARD", 54, 70);
+    ctx.font = "600 20px 'Plus Jakarta Sans', system-ui, sans-serif";
+    ctx.fillText("LIVEPROB · TACTICAL MATCH FORECAST", 54, 70);
 
-    ctx.fillStyle = "#94A3B8";
-    ctx.font = "500 18px Inter, system-ui, sans-serif";
+    ctx.fillStyle = "#9CA3AF";
+    ctx.font = "500 18px 'Plus Jakarta Sans', system-ui, sans-serif";
     ctx.textAlign = "right";
     ctx.fillText(
       `${lang === "vi" ? match.league_vi : match.league_en}  ·  ${formatMinuteDisplay(match.current_minute, match.total_minutes)}`,
@@ -55,40 +60,40 @@ export function MatchCardExporter({ data, analytics }: MatchCardExporterProps) {
     ctx.textAlign = "left";
 
     // 3. Scoreboard
-    ctx.fillStyle = "#F8FAFC";
-    ctx.font = "800 42px Inter, system-ui, sans-serif";
+    ctx.fillStyle = "#F5F6F8";
+    ctx.font = "700 42px 'Plus Jakarta Sans', system-ui, sans-serif";
     ctx.fillText(match.home_team, 54, 140);
 
     ctx.textAlign = "center";
-    ctx.font = "800 56px ui-monospace, monospace";
+    ctx.font = "700 56px 'JetBrains Mono', ui-monospace, monospace";
     ctx.fillText(`${match.state.home_goals} – ${match.state.away_goals}`, W / 2, 144);
 
     ctx.textAlign = "right";
-    ctx.font = "800 42px Inter, system-ui, sans-serif";
+    ctx.font = "700 42px 'Plus Jakarta Sans', system-ui, sans-serif";
     ctx.fillText(match.away_team, W - 54, 140);
     ctx.textAlign = "left";
 
     // 4. Stacked Probability Bar
     const probs = current_query.probabilities;
     const barX = 54;
-    const barY = 175;
+    const barY = 178;
     const barW = W - 108;
-    const barH = 18;
+    const barH = 12;
     ctx.fillStyle = "#10B981";
     ctx.fillRect(barX, barY, barW * probs.home_win, barH);
-    ctx.fillStyle = "#94A3B8";
+    ctx.fillStyle = "rgba(255,255,255,0.32)";
     ctx.fillRect(barX + barW * probs.home_win, barY, barW * probs.draw, barH);
-    ctx.fillStyle = "#F97316";
+    ctx.fillStyle = "#F59E0B";
     ctx.fillRect(barX + barW * (probs.home_win + probs.draw), barY, barW * probs.away_win, barH);
 
-    ctx.font = "700 20px ui-monospace, monospace";
+    ctx.font = "600 20px 'JetBrains Mono', ui-monospace, monospace";
     ctx.fillStyle = "#34D399";
     ctx.fillText(`${match.home_short} ${formatPct(probs.home_win)}`, barX, 224);
     ctx.textAlign = "center";
-    ctx.fillStyle = "#CBD5E1";
+    ctx.fillStyle = "#E5E7EB";
     ctx.fillText(`DRAW ${formatPct(probs.draw)}`, W / 2, 224);
     ctx.textAlign = "right";
-    ctx.fillStyle = "#FB923C";
+    ctx.fillStyle = "#FBBF24";
     ctx.fillText(`${match.away_short} ${formatPct(probs.away_win)}`, W - 54, 224);
     ctx.textAlign = "left";
 
@@ -97,9 +102,9 @@ export function MatchCardExporter({ data, analytics }: MatchCardExporterProps) {
     const plotY = 250;
     const plotW = W - 108;
     const plotH = 250;
-    ctx.fillStyle = "rgba(11,17,29,0.85)";
+    ctx.fillStyle = "rgba(16,18,22,0.92)";
     ctx.fillRect(plotX, plotY, plotW, plotH);
-    ctx.strokeStyle = "rgba(148,163,184,0.16)";
+    ctx.strokeStyle = "rgba(255,255,255,0.08)";
     ctx.strokeRect(plotX, plotY, plotW, plotH);
 
     // Gridlines
@@ -108,7 +113,7 @@ export function MatchCardExporter({ data, analytics }: MatchCardExporterProps) {
       ctx.beginPath();
       ctx.moveTo(plotX, y);
       ctx.lineTo(plotX + plotW, y);
-      ctx.strokeStyle = "rgba(148,163,184,0.1)";
+      ctx.strokeStyle = "rgba(255,255,255,0.06)";
       ctx.stroke();
     }
 
@@ -126,18 +131,22 @@ export function MatchCardExporter({ data, analytics }: MatchCardExporterProps) {
       ctx.lineWidth = width;
       ctx.stroke();
     };
-    drawCurve("home_win", "#10B981", 3.5);
-    drawCurve("draw", "#94A3B8", 2.2);
-    drawCurve("away_win", "#F97316", 3.5);
+    drawCurve("home_win", "#10B981", 3.2);
+    drawCurve("draw", "rgba(255,255,255,0.38)", 2.0);
+    drawCurve("away_win", "#F59E0B", 3.2);
 
-    // 6. Bottom Insights Strip (Top 3 Exact Scores + Probability MVP)
-    const footY = 540;
-    ctx.fillStyle = "#94A3B8";
-    ctx.font = "600 16px Inter, system-ui, sans-serif";
-    ctx.fillText("TOP EXACT SCORES (11×11 MATRIX)", 54, footY);
+    // 6. Bottom Insights Strip (#1 FT Exact Score + Top 3 + Probability MVP)
+    const footY = 542;
+    ctx.fillStyle = "#646B78";
+    ctx.font = "600 15px 'JetBrains Mono', ui-monospace, monospace";
+    const bestFt = current_query.scoreline_prediction?.most_likely_score;
+    const topLabel = bestFt
+      ? `#1 FT ${bestFt.score} (${formatPct(bestFt.probability)}) · TOP EXACT SCORES`
+      : "TOP EXACT SCORES (11×11 MATRIX)";
+    ctx.fillText(topLabel, 54, footY);
 
-    ctx.fillStyle = "#F8FAFC";
-    ctx.font = "700 22px ui-monospace, monospace";
+    ctx.fillStyle = "#F5F6F8";
+    ctx.font = "600 21px 'JetBrains Mono', ui-monospace, monospace";
     const topStr = current_query.top_exact_scores
       .slice(0, 3)
       .map((s) => `${s.score} (${formatPct(s.probability)})`)
@@ -146,11 +155,11 @@ export function MatchCardExporter({ data, analytics }: MatchCardExporterProps) {
 
     if (analytics?.mvp) {
       ctx.textAlign = "right";
-      ctx.fillStyle = "#F59E0B";
-      ctx.font = "600 16px Inter, system-ui, sans-serif";
+      ctx.fillStyle = "#FBBF24";
+      ctx.font = "600 15px 'JetBrains Mono', ui-monospace, monospace";
       ctx.fillText("PROBABILITY MVP (WPA)", W - 54, footY);
-      ctx.fillStyle = "#F8FAFC";
-      ctx.font = "700 22px Inter, system-ui, sans-serif";
+      ctx.fillStyle = "#F5F6F8";
+      ctx.font = "600 21px 'Plus Jakarta Sans', system-ui, sans-serif";
       ctx.fillText(
         `${analytics.mvp.player}  (${formatSignedDelta(analytics.mvp.total_wpa)})`,
         W - 54,
@@ -174,14 +183,18 @@ export function MatchCardExporter({ data, analytics }: MatchCardExporterProps) {
       type="button"
       id="export-match-card-png-btn"
       onClick={handleExportPng}
-      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg surface-subtle text-slate-200 hover:text-white hover:border-emerald-500/40 transition font-semibold text-xs"
+      className={
+        menuItem
+          ? "w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-[#E5E7EB] hover:bg-white/[0.06] transition text-left font-medium"
+          : "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full btn-editorial-ghost text-xs font-medium"
+      }
     >
       {exported ? (
         <Check className="w-3.5 h-3.5 text-emerald-400" />
       ) : (
-        <Share2 className="w-3.5 h-3.5 text-emerald-400" />
+        <Share2 className="w-3.5 h-3.5 text-[#9CA3AF]" />
       )}
-      <span>{exported ? "PNG Saved!" : copy.sharePngBtn}</span>
+      <span>{exported ? "PNG Saved" : copy.sharePngBtn}</span>
     </button>
   );
 }

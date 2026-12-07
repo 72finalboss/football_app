@@ -10,7 +10,7 @@ const config: CapacitorConfig = {
   },
   ios: {
     contentInset: "automatic",
-    backgroundColor: "#070B12",
+    backgroundColor: "#090A0C",
     allowsLinkPreview: false,
     preferredContentMode: "mobile",
     scrollEnabled: true,

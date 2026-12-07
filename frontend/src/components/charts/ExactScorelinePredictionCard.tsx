@@ -1,7 +1,9 @@
 "use client";
 
 import React from "react";
-import { Crosshair, Sparkles, TrendingUp } from "lucide-react";
+import { motion } from "framer-motion";
+import { Sparkles } from "lucide-react";
+import { AnimatedNumber, SPRING_SNAPPY } from "@/components/motion/MotionPrimitives";
 import { formatPct } from "@/lib/probabilityFormatters";
 import { useMatchStore } from "@/store/useMatchStore";
 import type { MatchFullStateResponse, ScorelinePredictionSummary } from "@/types/match";
@@ -42,6 +44,7 @@ function fallbackScorelineSummary(data: MatchFullStateResponse): ScorelinePredic
 
 export function ExactScorelinePredictionCard({ data }: ExactScorelinePredictionCardProps) {
   const lang = useMatchStore((s) => s.lang);
+  const showProMetrics = useMatchStore((s) => s.showProMetrics);
   const scrubbedQuery = useMatchStore((s) => s.scrubbedQuery);
   const activeWhatIf = useMatchStore((s) => s.activeWhatIf);
 
@@ -56,123 +59,134 @@ export function ExactScorelinePredictionCard({ data }: ExactScorelinePredictionC
   const labels = sp.grid_labels?.length === 6 ? sp.grid_labels : ["0", "1", "2", "3", "4", "5+"];
   const maxTopProb = Math.max(0.05, ...(sp.top_5_scores.map((s) => s.probability) || [0.2]));
 
-  const bestOutcomeTone =
+  const bestAccent =
     best.home_goals > best.away_goals
-      ? "border-emerald-500/45 bg-emerald-500/12 text-emerald-300"
+      ? "text-emerald-400"
       : best.home_goals < best.away_goals
-      ? "border-orange-500/45 bg-orange-500/12 text-orange-300"
-      : "border-slate-500/45 bg-slate-800/80 text-slate-200";
+      ? "text-amber-400"
+      : "text-[#D1D5DB]";
 
   return (
     <section
       id="exact-scoreline-prediction-card"
-      className="surface-card rounded-2xl p-4 sm:p-5 space-y-4"
+      className="surface-card rounded-2xl p-5 sm:p-6 space-y-6"
     >
-      {/* Card Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      {/* Header */}
+      <div className="flex flex-wrap items-baseline justify-between gap-3">
         <div>
-          <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
-            <Crosshair className="w-4 h-4 text-emerald-400" />
-            <span>
-              {lang === "vi"
-                ? "Dự Báo Tỉ Số Chung Cuộc Chính Xác (Dixon-Coles Bivariate)"
-                : "Exact Final Scoreline Forecast (Calibrated Dixon-Coles)"}
-            </span>
-          </h2>
-          <p className="text-xs text-slate-400 mt-0.5">
+          {showProMetrics ? (
+            <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#646B78]">
+              Dixon-Coles Bivariate · <span className="normal-case">ρ</span> = −0.102
+            </p>
+          ) : (
+            <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#646B78]">
+              {lang === "vi" ? "Dự báo kết quả trận đấu" : "Match Score Forecast"}
+            </p>
+          )}
+          <h2 className="text-base sm:text-lg font-semibold tracking-tight text-[#F5F6F8] mt-0.5">
             {lang === "vi"
-              ? "Tích hợp tỉ số hiện tại + phân phối bàn thắng còn lại (ρ = -0.102 hiệu chỉnh từ StatsBomb)"
-              : "Convolves live score with calibrated bivariate remaining-goals distribution (StatsBomb ρ = -0.102)"}
-          </p>
+              ? "Dự báo tỉ số chung cuộc chính xác"
+              : "Exact Final Scoreline Forecast"}
+          </h2>
         </div>
 
         {activeWhatIf && (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/35 text-[11px] font-bold text-amber-300">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-amber-400">
             <Sparkles className="w-3 h-3" />
-            <span>{lang === "vi" ? "Đang hiện kịch bản What-If" : "Showing What-If Forecast"}</span>
+            <span>{lang === "vi" ? "Kịch bản What-If" : "What-If Active"}</span>
           </span>
         )}
       </div>
 
-      {/* Top Row: #1 Most Likely Score + Projected Final Goals & xG + Top 5 Bars */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
-        {/* Left: Hero #1 Score + Projected Totals + Top 5 */}
-        <div className="xl:col-span-5 flex flex-col justify-between gap-3">
-          <div className="grid grid-cols-2 gap-2.5">
-            {/* #1 Most Likely Final Score */}
-            <div
-              id="most-likely-final-score-box"
-              className={`rounded-xl p-3.5 border ${bestOutcomeTone} flex flex-col justify-between`}
-            >
-              <span className="text-[11px] font-semibold uppercase tracking-wide opacity-90">
-                {lang === "vi" ? "Tỉ Số Khả Dĩ #1" : "#1 Likely Final Score"}
-              </span>
-              <div className="mt-1 flex items-baseline justify-between gap-2 font-mono tabular-nums">
-                <span className="text-2xl sm:text-3xl font-black text-white">
+      {/* Flattened Two-Column Editorial Split (Hairline Separated, Zero Nested Cards) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+        {/* Left: Hero #1 Scoreline + Projected Totals + Top 5 */}
+        <div className="lg:col-span-5 space-y-6">
+          <div className="grid grid-cols-2 gap-4 pb-5 hairline-b items-end">
+            <div id="most-likely-final-score-box">
+              <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#646B78]">
+                {lang === "vi" ? "Tỉ số khả dĩ #1" : "#1 Likely Final"}
+              </div>
+              <div className="mt-1.5 flex items-baseline gap-2.5 font-mono tabular-nums">
+                <span className="text-4xl font-light tracking-[-0.04em] text-[#F5F6F8]">
                   {best.score.replace("-", "–")}
                 </span>
-                <span className="text-sm font-extrabold">{formatPct(best.probability)}</span>
+                <span className={`text-sm font-medium ${bestAccent}`}>
+                  <AnimatedNumber value={best.probability * 100} decimals={1} suffix="%" />
+                </span>
               </div>
-              <span className="text-[11px] text-slate-400 mt-1">
+              <div className="text-[11px] text-[#9CA3AF] mt-1">
                 {best.home_goals > best.away_goals
-                  ? `${match.home_short} ${lang === "vi" ? "thắng" : "win"}`
+                  ? `${match.home_team} ${lang === "vi" ? "thắng" : "win"}`
                   : best.home_goals < best.away_goals
-                  ? `${match.away_short} ${lang === "vi" ? "thắng" : "win"}`
+                  ? `${match.away_team} ${lang === "vi" ? "thắng" : "win"}`
                   : lang === "vi"
                   ? "Hòa chung cuộc"
                   : "Full-time Draw"}
-              </span>
+              </div>
             </div>
 
-            {/* Projected Final Goals & Final xG */}
-            <div className="rounded-xl p-3.5 surface-subtle flex flex-col justify-between space-y-2">
+            <div className="space-y-3 pl-4 border-l border-white/[0.075]">
               <div>
-                <div className="text-[11px] text-slate-400 flex items-center gap-1">
-                  <TrendingUp className="w-3 h-3 text-emerald-400" />
-                  <span>{lang === "vi" ? "Bàn thắng dự kiến (FT)" : "Projected FT Goals"}</span>
+                <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#646B78]">
+                  {lang === "vi" ? "Bàn thắng dự kiến" : "Expected Goals"}
                 </div>
-                <div className="font-mono font-extrabold text-lg text-white tabular-nums mt-0.5">
-                  <span className="text-emerald-400">{sp.projected_final_goals.home.toFixed(2)}</span>
-                  <span className="text-slate-500 mx-1">–</span>
-                  <span className="text-orange-400">{sp.projected_final_goals.away.toFixed(2)}</span>
-                </div>
-              </div>
-              <div className="pt-1.5 border-t border-slate-800/80">
-                <div className="text-[10px] text-slate-400">
-                  {lang === "vi" ? "Tổng xG cả trận dự kiến" : "Projected Final xG"}
-                </div>
-                <div className="font-mono font-bold text-xs text-slate-200 tabular-nums">
-                  {match.home_short} {sp.projected_final_xg.home.toFixed(2)} –{" "}
-                  {sp.projected_final_xg.away.toFixed(2)} {match.away_short}
+                <div className="font-mono text-lg font-medium tabular-nums mt-0.5">
+                  <span className="text-emerald-400">
+                    <AnimatedNumber value={sp.projected_final_goals.home} decimals={2} />
+                  </span>
+                  <span className="text-[#4B5260] mx-1">–</span>
+                  <span className="text-amber-400">
+                    <AnimatedNumber value={sp.projected_final_goals.away} decimals={2} />
+                  </span>
                 </div>
               </div>
+              {showProMetrics && (
+                <div>
+                  <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#646B78]">
+                    {lang === "vi" ? "Tổng xG cả trận" : "Proj. Final xG"}
+                  </div>
+                  <div className="font-mono text-xs text-[#D1D5DB] tabular-nums mt-0.5">
+                    {match.home_short} {sp.projected_final_xg.home.toFixed(2)} –{" "}
+                    {sp.projected_final_xg.away.toFixed(2)} {match.away_short}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
-          {/* Top 5 Most Likely Scorelines */}
-          <div className="rounded-xl p-3 surface-subtle space-y-2">
-            <div className="text-[11px] font-bold text-slate-300 uppercase tracking-wide">
-              {lang === "vi" ? "Top 5 Tỉ Số Chung Cuộc Dễ Xảy Ra Nhất" : "Top 5 Most Likely Final Scorelines"}
+          {/* Top 5 Most Likely Scorelines with Spring Bars */}
+          <div className="space-y-2.5">
+            <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#646B78]">
+              {lang === "vi" ? "Top 5 tỉ số khả dĩ nhất" : "Top 5 Most Likely Scorelines"}
             </div>
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               {sp.top_5_scores.slice(0, 5).map((sc, idx) => {
-                const barPct = Math.max(4, (sc.probability / maxTopProb) * 100);
+                const barPct = Math.max(3, (sc.probability / maxTopProb) * 100);
                 const barCls =
                   sc.home_goals > sc.away_goals
-                    ? "bg-emerald-500"
+                    ? "bg-emerald-400"
                     : sc.home_goals < sc.away_goals
-                    ? "bg-orange-500"
-                    : "bg-slate-400";
+                    ? "bg-amber-400"
+                    : "bg-white/45";
                 return (
-                  <div key={sc.score} className="grid grid-cols-12 items-center gap-2 text-xs font-mono tabular-nums">
-                    <span className="col-span-3 font-bold text-white flex items-center gap-1.5">
-                      <span className="text-[10px] text-slate-500">#{idx + 1}</span>
-                      <span>{sc.score.replace("-", "–")}</span>
+                  <div
+                    key={sc.score}
+                    className="grid grid-cols-12 items-center gap-2.5 text-xs font-mono tabular-nums"
+                  >
+                    <span className="col-span-3 text-[#F5F6F8] flex items-center gap-2">
+                      <span className="text-[10px] text-[#646B78] w-3">0{idx + 1}</span>
+                      <span className="font-medium">{sc.score.replace("-", "–")}</span>
                     </span>
-                    <div className="col-span-6 h-2 rounded-full bg-slate-900 overflow-hidden">
-                      <div className={`h-full rounded-full ${barCls}`} style={{ width: `${barPct}%` }} />
+                    <div className="col-span-6 h-[3px] rounded-full bg-white/[0.06] overflow-hidden">
+                      <motion.div
+                        className={`h-full rounded-full ${barCls}`}
+                        initial={{ width: 0 }}
+                        animate={{ width: `${barPct}%` }}
+                        transition={SPRING_SNAPPY}
+                      />
                     </div>
-                    <span className="col-span-3 text-right font-semibold text-slate-200">
+                    <span className="col-span-3 text-right text-[#D1D5DB]">
                       {formatPct(sc.probability)}
                     </span>
                   </div>
@@ -182,28 +196,28 @@ export function ExactScorelinePredictionCard({ data }: ExactScorelinePredictionC
           </div>
         </div>
 
-        {/* Right: Compact 0-5+ x 0-5+ Folded Scoreline Probability Grid */}
-        <div className="xl:col-span-7 rounded-xl p-3.5 surface-subtle flex flex-col justify-between space-y-2.5 overflow-x-auto">
-          <div className="flex items-center justify-between gap-2 text-xs">
-            <span className="font-bold text-slate-200">
+        {/* Right: Minimalist 0-5+ x 0-5+ Folded Scoreline Probability Grid */}
+        <div className="lg:col-span-7 lg:pl-8 lg:border-l lg:border-white/[0.075] space-y-3 overflow-x-auto">
+          <div className="flex items-center justify-between gap-2 text-[11px]">
+            <span className="font-mono uppercase tracking-[0.12em] text-[#9CA3AF]">
               {lang === "vi"
-                ? `Lưới Xác Suất Tỉ Số 0–5+ (${match.home_short} hàng dọc × ${match.away_short} cột ngang)`
-                : `0–5+ Scoreline Probability Grid (Rows: ${match.home_short} · Cols: ${match.away_short})`}
+                ? `Lưới xác suất 0–5+ (${match.home_short} × ${match.away_short})`
+                : `0–5+ Probability Grid (${match.home_short} × ${match.away_short})`}
             </span>
-            <span className="text-[11px] font-mono text-slate-400">Σ = 100.0%</span>
+            <span className="font-mono text-[10px] text-[#646B78]">Σ = 100.0%</span>
           </div>
 
           <table
             id="compact-scoreline-grid-6x6"
-            className="w-full border-collapse text-center font-mono text-[11px] tabular-nums"
+            className="w-full border-separate border-spacing-1 text-center font-mono text-[11px] tabular-nums"
           >
             <thead>
               <tr>
-                <th className="p-1 text-[10px] text-slate-500 font-semibold">
+                <th className="p-1 text-[10px] text-[#646B78] font-normal">
                   {match.home_short}\{match.away_short}
                 </th>
                 {labels.map((lbl) => (
-                  <th key={`col-${lbl}`} className="p-1 text-orange-300 font-bold">
+                  <th key={`col-${lbl}`} className="p-1 text-amber-400/80 font-medium">
                     {lbl}
                   </th>
                 ))}
@@ -212,31 +226,33 @@ export function ExactScorelinePredictionCard({ data }: ExactScorelinePredictionC
             <tbody>
               {sp.score_grid_6x6.slice(0, 6).map((row, rIdx) => (
                 <tr key={`row-${labels[rIdx]}`}>
-                  <th className="p-1 text-emerald-300 font-bold text-center">{labels[rIdx]}</th>
+                  <th className="p-1 text-emerald-400/80 font-medium text-center">
+                    {labels[rIdx]}
+                  </th>
                   {row.slice(0, 6).map((prob, cIdx) => {
                     const impossible =
                       (rIdx < 5 && rIdx < st.home_goals) || (cIdx < 5 && cIdx < st.away_goals);
                     const isBestCell =
                       Math.min(5, best.home_goals) === rIdx && Math.min(5, best.away_goals) === cIdx;
-                    const alpha = Math.min(0.65, Math.max(0.06, prob * 2.6));
+                    const alpha = Math.min(0.5, Math.max(0.035, prob * 2.1));
                     const bgStyle = impossible
                       ? undefined
                       : rIdx > cIdx
                       ? { backgroundColor: `rgba(16, 185, 129, ${alpha.toFixed(3)})` }
                       : rIdx < cIdx
-                      ? { backgroundColor: `rgba(249, 115, 22, ${alpha.toFixed(3)})` }
-                      : { backgroundColor: `rgba(148, 163, 184, ${alpha.toFixed(3)})` };
+                      ? { backgroundColor: `rgba(245, 158, 11, ${alpha.toFixed(3)})` }
+                      : { backgroundColor: `rgba(255, 255, 255, ${(alpha * 0.45).toFixed(3)})` };
 
                     return (
                       <td
                         key={`cell-${rIdx}-${cIdx}`}
                         style={bgStyle}
-                        className={`p-1.5 rounded border ${
+                        className={`py-2 px-1.5 rounded-lg border transition-transform duration-150 ${
                           impossible
-                            ? "border-slate-900/60 bg-slate-950/60 text-slate-700"
+                            ? "border-white/[0.03] bg-white/[0.015] text-white/15"
                             : isBestCell
-                            ? "border-emerald-300 ring-1 ring-emerald-300 text-white font-extrabold"
-                            : "border-slate-900/70 text-slate-100"
+                            ? "border-[#F5F6F8] text-white font-semibold scale-[1.03]"
+                            : "border-white/[0.05] text-[#E5E7EB] hover:scale-[1.04] hover:border-white/25"
                         }`}
                       >
                         {impossible ? "—" : prob < 0.001 ? "<0.1%" : `${(prob * 100).toFixed(1)}%`}

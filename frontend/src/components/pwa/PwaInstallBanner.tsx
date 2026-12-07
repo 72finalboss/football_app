@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import { Download, ExternalLink, Smartphone } from "lucide-react";
+import { EASE_EDITORIAL } from "@/components/motion/MotionPrimitives";
 import { t } from "@/lib/i18n";
 import { useMatchStore } from "@/store/useMatchStore";
 
@@ -13,7 +15,11 @@ interface BeforeInstallPromptEvent extends Event {
 const IOS_IPA_WORKFLOW_URL =
   "https://github.com/72finalboss/football_app/actions/workflows/build-ios.yml";
 
-export function PwaInstallBanner() {
+interface PwaInstallBannerProps {
+  compact?: boolean;
+}
+
+export function PwaInstallBanner({ compact = false }: PwaInstallBannerProps) {
   const lang = useMatchStore((s) => s.lang);
   const copy = t(lang);
 
@@ -46,94 +52,115 @@ export function PwaInstallBanner() {
   };
 
   return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2 text-xs">
+    <div className="space-y-2.5">
+      <div className={`flex flex-wrap items-center gap-2 text-xs ${compact ? "flex-col items-stretch" : ""}`}>
         <a
           href="/downloads/football-live-prob.apk"
           download="football-live-prob.apk"
           id="download-android-apk-btn"
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 hover:bg-emerald-500/25 font-semibold transition"
+          className="inline-flex items-center justify-between gap-2 px-3 py-2 rounded-lg btn-editorial-ghost text-[#E5E7EB] font-medium"
         >
-          <Download className="w-3.5 h-3.5" />
-          <span>{copy.downloadApkBtn}</span>
+          <span className="inline-flex items-center gap-2">
+            <Download className="w-3.5 h-3.5 text-emerald-400" />
+            <span>{copy.downloadApkBtn}</span>
+          </span>
+          <span className="font-mono text-[10px] text-[#646B78]">APK</span>
         </a>
 
         <button
           type="button"
           id="install-ios-app-btn"
           onClick={() => setInstallPanel((prev) => (prev === "ios" ? "none" : "ios"))}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-sky-500/15 border border-sky-500/35 text-sky-300 hover:bg-sky-500/25 font-semibold transition"
+          className="inline-flex items-center justify-between gap-2 px-3 py-2 rounded-lg btn-editorial-ghost text-[#E5E7EB] font-medium"
         >
-          <Smartphone className="w-3.5 h-3.5" />
-          <span>{copy.downloadIosBtn}</span>
+          <span className="inline-flex items-center gap-2">
+            <Smartphone className="w-3.5 h-3.5 text-[#9CA3AF]" />
+            <span>{copy.downloadIosBtn}</span>
+          </span>
+          <span className="font-mono text-[10px] text-[#646B78]">IPA</span>
         </button>
 
         <button
           type="button"
           id="install-pwa-btn"
           onClick={() => void handleInstallClick()}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl surface-subtle text-slate-200 hover:text-white font-semibold transition"
+          className="inline-flex items-center justify-between gap-2 px-3 py-2 rounded-lg btn-editorial-ghost text-[#E5E7EB] font-medium"
         >
-          <Smartphone className="w-3.5 h-3.5 text-emerald-400" />
-          <span>{copy.installPwaBtn}</span>
+          <span className="inline-flex items-center gap-2">
+            <Smartphone className="w-3.5 h-3.5 text-[#9CA3AF]" />
+            <span>{copy.installPwaBtn}</span>
+          </span>
+          <span className="font-mono text-[10px] text-[#646B78]">PWA</span>
         </button>
       </div>
 
-      {installPanel === "ios" && (
-        <div
-          id="ios-install-guide-panel"
-          className="rounded-xl p-3.5 surface-subtle border border-sky-500/30 text-xs text-slate-300 space-y-2"
-        >
-          <div className="font-semibold text-sky-300">
-            {lang === "vi"
-              ? "🍎 Cài đặt LiveProb Pro trên iPhone / iPad (2 cách):"
-              : "🍎 Install LiveProb Pro on iPhone / iPad (2 options):"}
-          </div>
-          <div className="space-y-1.5 text-slate-300 leading-relaxed">
-            <p>
-              <strong className="text-white">
-                {lang === "vi" ? "1. Cài file .IPA gốc (AltStore / Sideloadly / Xcode): " : "1. Native iOS .IPA (AltStore / Sideloadly / Xcode): "}
-              </strong>
-              {lang === "vi" ? (
-                <>
-                  Tải artifact <code className="px-1 py-0.5 rounded bg-slate-900 text-sky-200 font-mono text-[11px]">LiveProb-Football-iOS-unsigned.ipa</code> từ GitHub Actions macOS build, rồi ký &amp; cài qua AltStore, SideStore, Sideloadly hoặc mở <code className="px-1 py-0.5 rounded bg-slate-900 text-sky-200 font-mono text-[11px]">frontend/ios/App/App.xcodeproj</code> trong Xcode.
-                </>
-              ) : (
-                <>
-                  Download <code className="px-1 py-0.5 rounded bg-slate-900 text-sky-200 font-mono text-[11px]">LiveProb-Football-iOS-unsigned.ipa</code> from the macOS GitHub Actions build and sideload via AltStore, SideStore, or Sideloadly — or open <code className="px-1 py-0.5 rounded bg-slate-900 text-sky-200 font-mono text-[11px]">frontend/ios/App/App.xcodeproj</code> in Xcode.
-                </>
-              )}
-            </p>
-            <p>
-              <strong className="text-white">
-                {lang === "vi" ? "2. Cài nhanh không cần máy Mac (Safari PWA): " : "2. Instant Install — No Mac Needed (Safari PWA): "}
-              </strong>
-              {lang === "vi"
-                ? "Mở bằng Safari → bấm nút Chia sẻ (Share) → chọn \"Thêm vào MH chính\" (Add to Home Screen) để chạy toàn màn hình & dùng offline."
-                : "Open in Safari → tap Share → select \"Add to Home Screen\" for full-screen standalone mode with offline engine."}
-            </p>
-          </div>
-          <a
-            href={IOS_IPA_WORKFLOW_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-500/20 border border-sky-500/40 text-sky-200 hover:bg-sky-500/30 font-semibold transition"
+      <AnimatePresence initial={false}>
+        {installPanel === "ios" && (
+          <motion.div
+            key="ios-guide"
+            id="ios-install-guide-panel"
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: "auto" }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.24, ease: EASE_EDITORIAL }}
+            className="overflow-hidden"
           >
-            <ExternalLink className="w-3.5 h-3.5" />
-            <span>
-              {lang === "vi" ? "Mở Bản Build iOS (.IPA) trên GitHub Actions" : "Open iOS (.IPA) Builds on GitHub Actions"}
-            </span>
-          </a>
-        </div>
-      )}
+            <div className="rounded-xl p-3.5 surface-subtle text-xs text-[#9CA3AF] space-y-2">
+              <div className="font-semibold text-[#F5F6F8]">
+                {lang === "vi"
+                  ? "Cài đặt LiveProb trên iPhone / iPad"
+                  : "Install LiveProb on iPhone / iPad"}
+              </div>
+              <div className="space-y-1.5 leading-relaxed">
+                <p>
+                  <strong className="text-[#F5F6F8]">
+                    {lang === "vi" ? "1. Native iOS .IPA: " : "1. Native iOS .IPA: "}
+                  </strong>
+                  {lang === "vi"
+                    ? "Tải LiveProb-Football-iOS-unsigned.ipa từ GitHub Actions rồi ký & cài qua AltStore, SideStore, Sideloadly hoặc mở Xcode."
+                    : "Download LiveProb-Football-iOS-unsigned.ipa from GitHub Actions and sideload via AltStore, SideStore, Sideloadly, or Xcode."}
+                </p>
+                <p>
+                  <strong className="text-[#F5F6F8]">
+                    {lang === "vi" ? "2. Safari PWA: " : "2. Safari PWA: "}
+                  </strong>
+                  {lang === "vi"
+                    ? "Mở bằng Safari → Chia sẻ → Thêm vào màn hình chính để chạy toàn màn hình."
+                    : "Open in Safari → Share → Add to Home Screen for full-screen standalone mode."}
+                </p>
+              </div>
+              <a
+                href={IOS_IPA_WORKFLOW_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-400 hover:text-emerald-300 transition"
+              >
+                <ExternalLink className="w-3 h-3" />
+                <span>
+                  {lang === "vi" ? "Mở bản build iOS (.IPA) trên GitHub Actions" : "Open iOS (.IPA) Builds on GitHub Actions"}
+                </span>
+              </a>
+            </div>
+          </motion.div>
+        )}
 
-      {installPanel === "pwa" && (
-        <div className="rounded-xl p-3 surface-subtle text-xs text-slate-300">
-          {lang === "vi"
-            ? "📲 Để cài nhanh như App gốc: Trên Chrome Android chọn Menu ⋮ → 'Cài đặt ứng dụng'; trên Safari iOS bấm Chia sẻ (Share) → 'Thêm vào MH chính' (Add to Home Screen)."
-            : "📲 To install as a standalone app: On Android Chrome tap Menu ⋮ → 'Install app'; on iOS Safari tap Share → 'Add to Home Screen'."}
-        </div>
-      )}
+        {installPanel === "pwa" && (
+          <motion.div
+            key="pwa-guide"
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: "auto" }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.22, ease: EASE_EDITORIAL }}
+            className="overflow-hidden"
+          >
+            <div className="rounded-xl p-3 surface-subtle text-xs text-[#9CA3AF] leading-relaxed">
+              {lang === "vi"
+                ? "Trên Chrome Android chọn Menu ⋮ → Cài đặt ứng dụng; trên Safari iOS bấm Chia sẻ → Thêm vào màn hình chính."
+                : "On Android Chrome tap Menu ⋮ → Install app; on iOS Safari tap Share → Add to Home Screen."}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

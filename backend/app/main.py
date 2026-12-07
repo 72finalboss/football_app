@@ -58,10 +58,12 @@ def create_app() -> FastAPI:
     application.include_router(whatif_router)
     application.include_router(ws_router)
 
+    health_engine = TrajectoryEngine()
+
     @application.get("/api/v1/health", tags=["system"])
     async def health_check() -> dict[str, Any]:
         t0 = time.perf_counter()
-        sample = TrajectoryEngine().query(minute=65.0, home_goals=1, away_goals=0)
+        sample = health_engine.query(minute=65.0, home_goals=1, away_goals=0)
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
         return {
             "status": "ok",

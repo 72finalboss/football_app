@@ -2,7 +2,13 @@
 
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Crosshair, FileSpreadsheet, PlusCircle, Shield, X } from "lucide-react";
+import { AnimatePresence, motion } from "framer-motion";
+import { ChevronDown, FileSpreadsheet, Plus, X } from "lucide-react";
+import {
+  EASE_EDITORIAL,
+  MotionModal,
+  SPRING_SNAPPY,
+} from "@/components/motion/MotionPrimitives";
 import {
   convertTeamSeasonStats,
   convertTeamStrength,
@@ -44,7 +50,6 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
   const [league, setLeague] = useState("UEFA Champions League");
   const [mode, setMode] = useState<"season" | "ratings" | "xg">("season");
 
-  // Season Stats (Empirical-Bayes Prior Calibration)
   const [homeMP, setHomeMP] = useState("28");
   const [homeGF, setHomeGF] = useState("64");
   const [homeGA, setHomeGA] = useState("24");
@@ -57,13 +62,11 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
   const [awayXG90, setAwayXG90] = useState("");
   const [awayXGA90, setAwayXGA90] = useState("");
 
-  // Team Ratings (1-100)
   const [homeAtt, setHomeAtt] = useState(87);
   const [homeDef, setHomeDef] = useState(83);
   const [awayAtt, setAwayAtt] = useState(85);
   const [awayDef, setAwayDef] = useState(81);
 
-  // Direct xG
   const [lambdaH, setLambdaH] = useState("1.64");
   const [lambdaA, setLambdaA] = useState("1.32");
 
@@ -131,8 +134,6 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
     awayDef,
   ]);
 
-  if (!open) return null;
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!homeTeam.trim() || !awayTeam.trim() || submitting) return;
@@ -197,453 +198,374 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
     }
   };
 
+  const modeTabs: { id: "season" | "ratings" | "xg"; domId: string; label: string }[] = [
+    { id: "season", domId: "custom-mode-season-btn", label: copy.inputModeSeason },
+    { id: "ratings", domId: "custom-mode-ratings-btn", label: copy.inputModeRatings },
+    { id: "xg", domId: "custom-mode-xg-btn", label: copy.inputModeXG },
+  ];
+
+  const inputCls =
+    "w-full rounded-xl px-3 py-2 bg-[#090A0C] border border-white/[0.09] text-[#F5F6F8] placeholder:text-[#646B78] focus:outline-none focus:border-white/30 transition";
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
-      <div className="surface-card rounded-2xl max-w-xl w-full p-5 sm:p-6 space-y-4 max-h-[92vh] overflow-y-auto">
+    <MotionModal open={open} onClose={onClose} id="custom-match-modal" maxWidthClass="max-w-xl">
+      <div className="space-y-5">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 className="text-lg font-bold text-white">{copy.customModalTitle}</h2>
-            <p className="text-xs text-slate-400 mt-0.5">{copy.customModalDesc}</p>
+            <h2 className="text-lg font-semibold tracking-tight text-[#F5F6F8]">
+              {copy.customModalTitle}
+            </h2>
+            <p className="text-xs text-[#9CA3AF] mt-1">{copy.customModalDesc}</p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg surface-subtle text-slate-400 hover:text-white"
+            aria-label="Close"
+            className="p-2 rounded-full text-[#9CA3AF] hover:text-white hover:bg-white/[0.06] transition"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4 text-xs">
-          {/* Team Names & Competition */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className="space-y-1">
-              <span className="text-slate-300 font-medium">{copy.homeTeamLabel}</span>
+            <label className="space-y-1.5">
+              <span className="text-[#9CA3AF] font-medium">{copy.homeTeamLabel}</span>
               <input
                 type="text"
                 id="custom-home-team-input"
                 required
                 value={homeTeam}
                 onChange={(e) => setHomeTeam(e.target.value)}
-                className="w-full rounded-xl px-3 py-2 bg-slate-950 border border-slate-800 text-white"
+                className={inputCls}
               />
             </label>
-            <label className="space-y-1">
-              <span className="text-slate-300 font-medium">{copy.awayTeamLabel}</span>
+            <label className="space-y-1.5">
+              <span className="text-[#9CA3AF] font-medium">{copy.awayTeamLabel}</span>
               <input
                 type="text"
                 id="custom-away-team-input"
                 required
                 value={awayTeam}
                 onChange={(e) => setAwayTeam(e.target.value)}
-                className="w-full rounded-xl px-3 py-2 bg-slate-950 border border-slate-800 text-white"
+                className={inputCls}
               />
             </label>
           </div>
 
-          <label className="block space-y-1">
-            <span className="text-slate-300 font-medium">{copy.leagueLabel}</span>
+          <label className="block space-y-1.5">
+            <span className="text-[#9CA3AF] font-medium">{copy.leagueLabel}</span>
             <input
               type="text"
               value={league}
               onChange={(e) => setLeague(e.target.value)}
-              className="w-full rounded-xl px-3 py-2 bg-slate-950 border border-slate-800 text-white"
+              className={inputCls}
             />
           </label>
 
-          {/* 3-Mode Prior Selector */}
-          <div className="grid grid-cols-3 gap-1 p-1 rounded-xl surface-subtle">
-            <button
-              type="button"
-              id="custom-mode-season-btn"
-              onClick={() => setMode("season")}
-              className={`py-2 px-2 rounded-lg font-semibold transition ${
-                mode === "season"
-                  ? "bg-emerald-500 text-slate-950"
-                  : "text-slate-400 hover:text-white"
-              }`}
-            >
-              {copy.inputModeSeason}
-            </button>
-            <button
-              type="button"
-              id="custom-mode-ratings-btn"
-              onClick={() => setMode("ratings")}
-              className={`py-2 px-2 rounded-lg font-semibold transition ${
-                mode === "ratings"
-                  ? "bg-emerald-500 text-slate-950"
-                  : "text-slate-400 hover:text-white"
-              }`}
-            >
-              {copy.inputModeRatings}
-            </button>
-            <button
-              type="button"
-              id="custom-mode-xg-btn"
-              onClick={() => setMode("xg")}
-              className={`py-2 px-2 rounded-lg font-semibold transition ${
-                mode === "xg"
-                  ? "bg-emerald-500 text-slate-950"
-                  : "text-slate-400 hover:text-white"
-              }`}
-            >
-              {copy.inputModeXG}
-            </button>
+          {/* Sliding Prior Mode Switcher */}
+          <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-white/[0.03] border border-white/[0.07]">
+            {modeTabs.map((item) => {
+              const active = mode === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  id={item.domId}
+                  onClick={() => setMode(item.id)}
+                  className={`relative z-10 py-2 px-2 rounded-lg font-medium transition-colors ${
+                    active ? "text-[#090A0C]" : "text-[#9CA3AF] hover:text-white"
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="custom-modal-mode-pill"
+                      transition={SPRING_SNAPPY}
+                      className="absolute inset-0 -z-10 rounded-lg bg-[#F5F6F8]"
+                    />
+                  )}
+                  <span className="truncate block">{item.label}</span>
+                </button>
+              );
+            })}
           </div>
 
-          {mode === "season" ? (
-            <div className="rounded-xl p-3.5 surface-subtle space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {/* Home Season Stats */}
-                <div className="space-y-2">
-                  <div className="font-bold text-emerald-300 truncate">{homeTeam || "Home"}</div>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    <label className="space-y-0.5">
-                      <span className="text-[10px] text-slate-400">MP</span>
+          <AnimatePresence mode="wait">
+            {mode === "season" && (
+              <motion.div
+                key="season"
+                initial={{ opacity: 0, y: 5 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.18, ease: EASE_EDITORIAL }}
+                className="py-3.5 hairline-t hairline-b space-y-4"
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <div className="font-medium text-emerald-400 truncate">{homeTeam || "Home"}</div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {[
+                        { id: "season-home-mp", lbl: "MP", val: homeMP, set: setHomeMP, max: 65 },
+                        { id: "season-home-gf", lbl: "GF", val: homeGF, set: setHomeGF, max: 200 },
+                        { id: "season-home-ga", lbl: "GA", val: homeGA, set: setHomeGA, max: 200 },
+                      ].map((f) => (
+                        <label key={f.id} className="space-y-1">
+                          <span className="text-[10px] font-mono text-[#646B78]">{f.lbl}</span>
+                          <input
+                            type="number"
+                            id={f.id}
+                            min={0}
+                            max={f.max}
+                            value={f.val}
+                            onChange={(e) => f.set(e.target.value)}
+                            className="w-full rounded-lg px-2 py-1.5 bg-[#090A0C] border border-white/[0.09] text-[#F5F6F8] font-mono"
+                          />
+                        </label>
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
                       <input
                         type="number"
-                        id="season-home-mp"
-                        min={1}
-                        max={65}
-                        value={homeMP}
-                        onChange={(e) => setHomeMP(e.target.value)}
-                        className="w-full rounded-lg px-2 py-1.5 bg-slate-950 border border-slate-800 text-white font-mono"
+                        step="0.05"
+                        placeholder="xG/90 (opt)"
+                        value={homeXG90}
+                        onChange={(e) => setHomeXG90(e.target.value)}
+                        className="rounded-lg px-2 py-1.5 bg-[#090A0C] border border-white/[0.09] text-[#F5F6F8] placeholder:text-[#646B78] font-mono text-[11px]"
                       />
-                    </label>
-                    <label className="space-y-0.5">
-                      <span className="text-[10px] text-slate-400">GF</span>
                       <input
                         type="number"
-                        id="season-home-gf"
-                        min={0}
-                        max={200}
-                        value={homeGF}
-                        onChange={(e) => setHomeGF(e.target.value)}
-                        className="w-full rounded-lg px-2 py-1.5 bg-slate-950 border border-slate-800 text-white font-mono"
+                        step="0.05"
+                        placeholder="xGA/90 (opt)"
+                        value={homeXGA90}
+                        onChange={(e) => setHomeXGA90(e.target.value)}
+                        className="rounded-lg px-2 py-1.5 bg-[#090A0C] border border-white/[0.09] text-[#F5F6F8] placeholder:text-[#646B78] font-mono text-[11px]"
                       />
-                    </label>
-                    <label className="space-y-0.5">
-                      <span className="text-[10px] text-slate-400">GA</span>
-                      <input
-                        type="number"
-                        id="season-home-ga"
-                        min={0}
-                        max={200}
-                        value={homeGA}
-                        onChange={(e) => setHomeGA(e.target.value)}
-                        className="w-full rounded-lg px-2 py-1.5 bg-slate-950 border border-slate-800 text-white font-mono"
-                      />
-                    </label>
+                    </div>
                   </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <input
-                      type="number"
-                      step="0.05"
-                      placeholder="xG/90 (opt)"
-                      value={homeXG90}
-                      onChange={(e) => setHomeXG90(e.target.value)}
-                      className="rounded-lg px-2 py-1.5 bg-slate-950 border border-slate-800 text-white font-mono text-[11px]"
-                    />
-                    <input
-                      type="number"
-                      step="0.05"
-                      placeholder="xGA/90 (opt)"
-                      value={homeXGA90}
-                      onChange={(e) => setHomeXGA90(e.target.value)}
-                      className="rounded-lg px-2 py-1.5 bg-slate-950 border border-slate-800 text-white font-mono text-[11px]"
-                    />
+
+                  <div className="space-y-2">
+                    <div className="font-medium text-amber-400 truncate">{awayTeam || "Away"}</div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {[
+                        { id: "season-away-mp", lbl: "MP", val: awayMP, set: setAwayMP, max: 65 },
+                        { id: "season-away-gf", lbl: "GF", val: awayGF, set: setAwayGF, max: 200 },
+                        { id: "season-away-ga", lbl: "GA", val: awayGA, set: setAwayGA, max: 200 },
+                      ].map((f) => (
+                        <label key={f.id} className="space-y-1">
+                          <span className="text-[10px] font-mono text-[#646B78]">{f.lbl}</span>
+                          <input
+                            type="number"
+                            id={f.id}
+                            min={0}
+                            max={f.max}
+                            value={f.val}
+                            onChange={(e) => f.set(e.target.value)}
+                            className="w-full rounded-lg px-2 py-1.5 bg-[#090A0C] border border-white/[0.09] text-[#F5F6F8] font-mono"
+                          />
+                        </label>
+                      ))}
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <input
+                        type="number"
+                        step="0.05"
+                        placeholder="xG/90 (opt)"
+                        value={awayXG90}
+                        onChange={(e) => setAwayXG90(e.target.value)}
+                        className="rounded-lg px-2 py-1.5 bg-[#090A0C] border border-white/[0.09] text-[#F5F6F8] placeholder:text-[#646B78] font-mono text-[11px]"
+                      />
+                      <input
+                        type="number"
+                        step="0.05"
+                        placeholder="xGA/90 (opt)"
+                        value={awayXGA90}
+                        onChange={(e) => setAwayXGA90(e.target.value)}
+                        className="rounded-lg px-2 py-1.5 bg-[#090A0C] border border-white/[0.09] text-[#F5F6F8] placeholder:text-[#646B78] font-mono text-[11px]"
+                      />
+                    </div>
                   </div>
                 </div>
 
-                {/* Away Season Stats */}
-                <div className="space-y-2">
-                  <div className="font-bold text-orange-300 truncate">{awayTeam || "Away"}</div>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    <label className="space-y-0.5">
-                      <span className="text-[10px] text-slate-400">MP</span>
-                      <input
-                        type="number"
-                        id="season-away-mp"
-                        min={1}
-                        max={65}
-                        value={awayMP}
-                        onChange={(e) => setAwayMP(e.target.value)}
-                        className="w-full rounded-lg px-2 py-1.5 bg-slate-950 border border-slate-800 text-white font-mono"
-                      />
-                    </label>
-                    <label className="space-y-0.5">
-                      <span className="text-[10px] text-slate-400">GF</span>
-                      <input
-                        type="number"
-                        id="season-away-gf"
-                        min={0}
-                        max={200}
-                        value={awayGF}
-                        onChange={(e) => setAwayGF(e.target.value)}
-                        className="w-full rounded-lg px-2 py-1.5 bg-slate-950 border border-slate-800 text-white font-mono"
-                      />
-                    </label>
-                    <label className="space-y-0.5">
-                      <span className="text-[10px] text-slate-400">GA</span>
-                      <input
-                        type="number"
-                        id="season-away-ga"
-                        min={0}
-                        max={200}
-                        value={awayGA}
-                        onChange={(e) => setAwayGA(e.target.value)}
-                        className="w-full rounded-lg px-2 py-1.5 bg-slate-950 border border-slate-800 text-white font-mono"
-                      />
-                    </label>
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <input
-                      type="number"
-                      step="0.05"
-                      placeholder="xG/90 (opt)"
-                      value={awayXG90}
-                      onChange={(e) => setAwayXG90(e.target.value)}
-                      className="rounded-lg px-2 py-1.5 bg-slate-950 border border-slate-800 text-white font-mono text-[11px]"
-                    />
-                    <input
-                      type="number"
-                      step="0.05"
-                      placeholder="xGA/90 (opt)"
-                      value={awayXGA90}
-                      onChange={(e) => setAwayXGA90(e.target.value)}
-                      className="rounded-lg px-2 py-1.5 bg-slate-950 border border-slate-800 text-white font-mono text-[11px]"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {solvedStrength && (
-                <div className="pt-2.5 border-t border-slate-800 space-y-1 font-mono text-[11px]">
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-400 font-sans flex items-center gap-1">
-                      <Shield className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>Empirical-Bayes Priors:</span>
-                    </span>
-                    <span className="text-emerald-300 font-bold">
-                      λ₀ = ({solvedStrength.lambda_home_pre.toFixed(2)},{" "}
-                      {solvedStrength.lambda_away_pre.toFixed(2)})
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between text-slate-200">
-                    <span>
-                      1X2: {formatPct(solvedStrength.kickoff_probabilities.home_win)} /{" "}
+                {solvedStrength && (
+                  <div className="pt-3 hairline-t flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] tabular-nums">
+                    <span className="text-[#9CA3AF]">
+                      λ₀{" "}
+                      <strong className="text-[#F5F6F8]">
+                        ({solvedStrength.lambda_home_pre.toFixed(2)},{" "}
+                        {solvedStrength.lambda_away_pre.toFixed(2)})
+                      </strong>
+                      <span className="mx-2 text-[#4B5260]">·</span>
+                      1X2 {formatPct(solvedStrength.kickoff_probabilities.home_win)} /{" "}
                       {formatPct(solvedStrength.kickoff_probabilities.draw)} /{" "}
                       {formatPct(solvedStrength.kickoff_probabilities.away_win)}
                     </span>
                     {solvedStrength.most_likely_score && (
-                      <span className="inline-flex items-center gap-1 text-amber-300 font-bold">
-                        <Crosshair className="w-3 h-3" />
-                        <span>
-                          #1 Score {solvedStrength.most_likely_score.score} (
-                          {formatPct(solvedStrength.most_likely_score.probability)})
-                        </span>
+                      <span className="text-emerald-400 font-semibold">
+                        #1 FT {solvedStrength.most_likely_score.score.replace("-", "–")} (
+                        {formatPct(solvedStrength.most_likely_score.probability)})
                       </span>
                     )}
                   </div>
-                </div>
-              )}
-            </div>
-          ) : mode === "ratings" ? (
-            <div className="rounded-xl p-3.5 surface-subtle space-y-3">
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-2">
-                  <div className="font-bold text-emerald-300 truncate">{homeTeam || "Home"}</div>
-                  <label className="block space-y-1">
-                    <div className="flex justify-between text-[11px] text-slate-400">
-                      <span>{lang === "vi" ? "Tấn công" : "Attack"}</span>
-                      <span className="font-mono text-white font-bold">{homeAtt}</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={40}
-                      max={99}
-                      value={homeAtt}
-                      onChange={(e) => setHomeAtt(Number(e.target.value))}
-                      className="w-full pitch-slider"
-                    />
-                  </label>
-                  <label className="block space-y-1">
-                    <div className="flex justify-between text-[11px] text-slate-400">
-                      <span>{lang === "vi" ? "Phòng ngự" : "Defense"}</span>
-                      <span className="font-mono text-white font-bold">{homeDef}</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={40}
-                      max={99}
-                      value={homeDef}
-                      onChange={(e) => setHomeDef(Number(e.target.value))}
-                      className="w-full pitch-slider"
-                    />
-                  </label>
-                </div>
+                )}
+              </motion.div>
+            )}
 
-                <div className="space-y-2">
-                  <div className="font-bold text-orange-300 truncate">{awayTeam || "Away"}</div>
-                  <label className="block space-y-1">
-                    <div className="flex justify-between text-[11px] text-slate-400">
-                      <span>{lang === "vi" ? "Tấn công" : "Attack"}</span>
-                      <span className="font-mono text-white font-bold">{awayAtt}</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={40}
-                      max={99}
-                      value={awayAtt}
-                      onChange={(e) => setAwayAtt(Number(e.target.value))}
-                      className="w-full pitch-slider"
-                    />
-                  </label>
-                  <label className="block space-y-1">
-                    <div className="flex justify-between text-[11px] text-slate-400">
-                      <span>{lang === "vi" ? "Phòng ngự" : "Defense"}</span>
-                      <span className="font-mono text-white font-bold">{awayDef}</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={40}
-                      max={99}
-                      value={awayDef}
-                      onChange={(e) => setAwayDef(Number(e.target.value))}
-                      className="w-full pitch-slider"
-                    />
-                  </label>
+            {mode === "ratings" && (
+              <motion.div
+                key="ratings"
+                initial={{ opacity: 0, y: 5 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.18, ease: EASE_EDITORIAL }}
+                className="py-3.5 hairline-t hairline-b space-y-3"
+              >
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2.5">
+                    <div className="font-medium text-emerald-400 truncate">{homeTeam || "Home"}</div>
+                    <label className="block space-y-1">
+                      <div className="flex justify-between text-[11px] text-[#9CA3AF]">
+                        <span>{lang === "vi" ? "Tấn công" : "Attack"}</span>
+                        <span className="font-mono text-[#F5F6F8]">{homeAtt}</span>
+                      </div>
+                      <input type="range" min={40} max={99} value={homeAtt} onChange={(e) => setHomeAtt(Number(e.target.value))} className="w-full pitch-slider" />
+                    </label>
+                    <label className="block space-y-1">
+                      <div className="flex justify-between text-[11px] text-[#9CA3AF]">
+                        <span>{lang === "vi" ? "Phòng ngự" : "Defense"}</span>
+                        <span className="font-mono text-[#F5F6F8]">{homeDef}</span>
+                      </div>
+                      <input type="range" min={40} max={99} value={homeDef} onChange={(e) => setHomeDef(Number(e.target.value))} className="w-full pitch-slider" />
+                    </label>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    <div className="font-medium text-amber-400 truncate">{awayTeam || "Away"}</div>
+                    <label className="block space-y-1">
+                      <div className="flex justify-between text-[11px] text-[#9CA3AF]">
+                        <span>{lang === "vi" ? "Tấn công" : "Attack"}</span>
+                        <span className="font-mono text-[#F5F6F8]">{awayAtt}</span>
+                      </div>
+                      <input type="range" min={40} max={99} value={awayAtt} onChange={(e) => setAwayAtt(Number(e.target.value))} className="w-full pitch-slider" />
+                    </label>
+                    <label className="block space-y-1">
+                      <div className="flex justify-between text-[11px] text-[#9CA3AF]">
+                        <span>{lang === "vi" ? "Phòng ngự" : "Defense"}</span>
+                        <span className="font-mono text-[#F5F6F8]">{awayDef}</span>
+                      </div>
+                      <input type="range" min={40} max={99} value={awayDef} onChange={(e) => setAwayDef(Number(e.target.value))} className="w-full pitch-slider" />
+                    </label>
+                  </div>
                 </div>
-              </div>
-              {solvedStrength && (
-                <div className="pt-2 border-t border-slate-800 flex justify-between font-mono text-[11px] text-emerald-300">
-                  <span>
-                    λ₀ = ({solvedStrength.lambda_home_pre.toFixed(2)},{" "}
-                    {solvedStrength.lambda_away_pre.toFixed(2)})
-                  </span>
-                  {solvedStrength.most_likely_score && (
-                    <span>#1 Score: {solvedStrength.most_likely_score.score}</span>
-                  )}
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 gap-3 rounded-xl p-3.5 surface-subtle">
-              <label className="space-y-1">
-                <span className="text-emerald-300 font-medium">λ₀ {homeTeam || "Home"}</span>
-                <input
-                  type="number"
-                  step="0.05"
-                  min="0.1"
-                  max="5"
-                  value={lambdaH}
-                  onChange={(e) => setLambdaH(e.target.value)}
-                  className="w-full rounded-lg px-2.5 py-2 bg-slate-950 border border-slate-800 text-white font-mono"
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-orange-300 font-medium">λ₀ {awayTeam || "Away"}</span>
-                <input
-                  type="number"
-                  step="0.05"
-                  min="0.1"
-                  max="5"
-                  value={lambdaA}
-                  onChange={(e) => setLambdaA(e.target.value)}
-                  className="w-full rounded-lg px-2.5 py-2 bg-slate-950 border border-slate-800 text-white font-mono"
-                />
-              </label>
-            </div>
-          )}
+                {solvedStrength && (
+                  <div className="pt-2.5 hairline-t flex justify-between font-mono text-[11px] text-[#9CA3AF]">
+                    <span>
+                      λ₀ = ({solvedStrength.lambda_home_pre.toFixed(2)},{" "}
+                      {solvedStrength.lambda_away_pre.toFixed(2)})
+                    </span>
+                    {solvedStrength.most_likely_score && (
+                      <span className="text-emerald-400">
+                        #1 Score {solvedStrength.most_likely_score.score.replace("-", "–")}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </motion.div>
+            )}
+
+            {mode === "xg" && (
+              <motion.div
+                key="xg"
+                initial={{ opacity: 0, y: 5 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.18, ease: EASE_EDITORIAL }}
+                className="grid grid-cols-2 gap-3 py-3.5 hairline-t hairline-b"
+              >
+                <label className="space-y-1.5">
+                  <span className="text-emerald-400 font-medium">λ₀ {homeTeam || "Home"}</span>
+                  <input type="number" step="0.05" min="0.1" max="5" value={lambdaH} onChange={(e) => setLambdaH(e.target.value)} className={`${inputCls} font-mono`} />
+                </label>
+                <label className="space-y-1.5">
+                  <span className="text-amber-400 font-medium">λ₀ {awayTeam || "Away"}</span>
+                  <input type="number" step="0.05" min="0.1" max="5" value={lambdaA} onChange={(e) => setLambdaA(e.target.value)} className={`${inputCls} font-mono`} />
+                </label>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           {/* Current Match Clock & Score */}
           <div className="grid grid-cols-4 gap-2">
-            <label className="space-y-1">
-              <span className="text-slate-400">{copy.currentMinuteLabel}</span>
-              <input
-                type="number"
-                min={0}
-                max={115}
-                value={initialMinute}
-                onChange={(e) => setInitialMinute(e.target.value)}
-                className="w-full rounded-lg px-2 py-2 bg-slate-950 border border-slate-800 text-white font-mono text-center"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-emerald-300">{lang === "vi" ? "Bàn Chủ" : "Home G"}</span>
-              <input
-                type="number"
-                min={0}
-                max={12}
-                value={homeGoals}
-                onChange={(e) => setHomeGoals(e.target.value)}
-                className="w-full rounded-lg px-2 py-2 bg-slate-950 border border-slate-800 text-white font-mono text-center"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-orange-300">{lang === "vi" ? "Bàn Khách" : "Away G"}</span>
-              <input
-                type="number"
-                min={0}
-                max={12}
-                value={awayGoals}
-                onChange={(e) => setAwayGoals(e.target.value)}
-                className="w-full rounded-lg px-2 py-2 bg-slate-950 border border-slate-800 text-white font-mono text-center"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="text-slate-400">{lang === "vi" ? "Bù giờ" : "Added"}</span>
-              <input
-                type="number"
-                min={0}
-                max={15}
-                value={addedTime}
-                onChange={(e) => setAddedTime(e.target.value)}
-                className="w-full rounded-lg px-2 py-2 bg-slate-950 border border-slate-800 text-white font-mono text-center"
-              />
-            </label>
+            {[
+              { lbl: copy.currentMinuteLabel, val: initialMinute, set: setInitialMinute, max: 115, tone: "text-[#9CA3AF]" },
+              { lbl: lang === "vi" ? "Bàn Chủ" : "Home G", val: homeGoals, set: setHomeGoals, max: 12, tone: "text-emerald-400" },
+              { lbl: lang === "vi" ? "Bàn Khách" : "Away G", val: awayGoals, set: setAwayGoals, max: 12, tone: "text-amber-400" },
+              { lbl: lang === "vi" ? "Bù giờ" : "Added", val: addedTime, set: setAddedTime, max: 15, tone: "text-[#9CA3AF]" },
+            ].map((fld) => (
+              <label key={fld.lbl} className="space-y-1">
+                <span className={`text-[11px] ${fld.tone}`}>{fld.lbl}</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={fld.max}
+                  value={fld.val}
+                  onChange={(e) => fld.set(e.target.value)}
+                  className="w-full rounded-xl px-2 py-2 bg-[#090A0C] border border-white/[0.09] text-[#F5F6F8] font-mono text-center focus:outline-none focus:border-white/30"
+                />
+              </label>
+            ))}
           </div>
 
-          {/* Optional CSV Squad Roster Importer */}
-          <div className="rounded-xl p-3 surface-subtle space-y-2">
+          {/* Collapsible CSV Squad Roster */}
+          <div className="pt-2 hairline-t space-y-2">
             <div className="flex items-center justify-between">
               <button
                 type="button"
                 id="toggle-csv-roster-btn"
                 onClick={() => setShowCsvRoster((p) => !p)}
-                className="inline-flex items-center gap-1.5 font-semibold text-sky-300 hover:text-sky-200"
+                className="inline-flex items-center gap-1.5 font-medium text-[#D1D5DB] hover:text-white transition"
               >
-                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <FileSpreadsheet className="w-3.5 h-3.5 text-[#9CA3AF]" />
                 <span>
                   {lang === "vi"
-                    ? "Nhập Đội Hình Cầu Thủ CSV (Thay người & Luân lưu thực tế)"
-                    : "Optional CSV Squad Roster (Real Sub Swaps & 5-Taker Shootout)"}
+                    ? "Đội hình cầu thủ CSV (tùy chọn)"
+                    : "Optional CSV Squad Roster"}
                 </span>
+                <ChevronDown className={`w-3.5 h-3.5 text-[#646B78] transition-transform ${showCsvRoster ? "rotate-180" : ""}`} />
               </button>
               {showCsvRoster && (
                 <button
                   type="button"
                   onClick={() => setRosterCsv(SAMPLE_ROSTER_CSV)}
-                  className="text-[11px] text-emerald-400 hover:underline font-semibold"
+                  className="text-[11px] text-emerald-400 hover:text-emerald-300 font-medium"
                 >
-                  {lang === "vi" ? "Điền mẫu CSV" : "Load Sample CSV"}
+                  {lang === "vi" ? "Điền mẫu CSV" : "Load Sample"}
                 </button>
               )}
             </div>
-            {showCsvRoster && (
-              <textarea
-                rows={4}
-                value={rosterCsv}
-                onChange={(e) => setRosterCsv(e.target.value)}
-                placeholder="team,name,position,is_starter,xg_per90,xa_per90,defensive_impact_per90,penalty_conversion"
-                className="w-full rounded-lg p-2 bg-slate-950 border border-slate-800 text-slate-200 font-mono text-[11px]"
-              />
-            )}
+            <AnimatePresence initial={false}>
+              {showCsvRoster && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: "auto" }}
+                  exit={{ opacity: 0, height: 0 }}
+                  transition={{ duration: 0.22, ease: EASE_EDITORIAL }}
+                  className="overflow-hidden"
+                >
+                  <textarea
+                    rows={4}
+                    value={rosterCsv}
+                    onChange={(e) => setRosterCsv(e.target.value)}
+                    placeholder="team,name,position,is_starter,xg_per90,xa_per90,defensive_impact_per90,penalty_conversion"
+                    className="w-full rounded-xl p-2.5 bg-[#090A0C] border border-white/[0.09] text-[#D1D5DB] font-mono text-[11px] focus:outline-none focus:border-white/30"
+                  />
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
 
           {/* Optional 2-Leg Knockout */}
-          <div className="rounded-xl p-3 surface-subtle space-y-2">
-            <label className="inline-flex items-center gap-2 text-slate-200 font-semibold cursor-pointer">
+          <div className="pt-2 hairline-t space-y-2.5">
+            <label className="inline-flex items-center gap-2 text-[#D1D5DB] font-medium cursor-pointer">
               <input
                 type="checkbox"
                 checked={koEnabled}
@@ -656,43 +578,39 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
                   : "2-Leg Knockout Tie (Extra Time + 5-Taker Penalties)"}
               </span>
             </label>
-            {koEnabled && (
-              <div className="grid grid-cols-2 gap-3 pt-1">
-                <label className="space-y-1">
-                  <span className="text-emerald-300">
-                    {lang === "vi" ? "Tỉ số Lượt đi (Chủ)" : "1st Leg Home Goals"}
-                  </span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={10}
-                    value={koLeg1H}
-                    onChange={(e) => setKoLeg1H(e.target.value)}
-                    className="w-full rounded-lg px-2 py-1.5 bg-slate-950 border border-slate-800 text-white font-mono"
-                  />
-                </label>
-                <label className="space-y-1">
-                  <span className="text-orange-300">
-                    {lang === "vi" ? "Tỉ số Lượt đi (Khách)" : "1st Leg Away Goals"}
-                  </span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={10}
-                    value={koLeg1A}
-                    onChange={(e) => setKoLeg1A(e.target.value)}
-                    className="w-full rounded-lg px-2 py-1.5 bg-slate-950 border border-slate-800 text-white font-mono"
-                  />
-                </label>
-              </div>
-            )}
+            <AnimatePresence initial={false}>
+              {koEnabled && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: "auto" }}
+                  exit={{ opacity: 0, height: 0 }}
+                  transition={{ duration: 0.2, ease: EASE_EDITORIAL }}
+                  className="overflow-hidden"
+                >
+                  <div className="grid grid-cols-2 gap-3 pt-1">
+                    <label className="space-y-1">
+                      <span className="text-emerald-400">
+                        {lang === "vi" ? "Lượt đi (Chủ)" : "1st Leg Home"}
+                      </span>
+                      <input type="number" min={0} max={10} value={koLeg1H} onChange={(e) => setKoLeg1H(e.target.value)} className={`${inputCls} font-mono`} />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="text-amber-400">
+                        {lang === "vi" ? "Lượt đi (Khách)" : "1st Leg Away"}
+                      </span>
+                      <input type="number" min={0} max={10} value={koLeg1A} onChange={(e) => setKoLeg1A(e.target.value)} className={`${inputCls} font-mono`} />
+                    </label>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-1">
+          <div className="flex items-center justify-end gap-2 pt-2">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl surface-subtle text-slate-300 hover:text-white font-semibold"
+              className="px-4 py-2 rounded-full btn-editorial-ghost font-medium"
             >
               {copy.cancel}
             </button>
@@ -700,14 +618,14 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
               type="submit"
               id="submit-custom-match-btn"
               disabled={submitting}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 font-bold hover:bg-emerald-400 transition"
+              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-full btn-editorial-primary disabled:opacity-40"
             >
-              <PlusCircle className="w-4 h-4" />
+              <Plus className="w-3.5 h-3.5" />
               <span>{copy.createAndOpen}</span>
             </button>
           </div>
         </form>
       </div>
-    </div>
+    </MotionModal>
   );
 }
