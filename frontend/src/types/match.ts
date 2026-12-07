@@ -87,6 +87,8 @@ export interface LiveTacticalStats {
   away_dangerous_attacks: number;
   home_corners: number;
   away_corners: number;
+  home_shots_10m?: number;
+  away_shots_10m?: number;
 }
 
 export interface KnockoutConfig {
@@ -318,6 +320,8 @@ export interface TeamPresetEntry {
   matches_played: number;
   goals_for: number;
   goals_against: number;
+  glm_attack?: number | null;
+  glm_defense?: number | null;
 }
 
 export interface ShotEvent {

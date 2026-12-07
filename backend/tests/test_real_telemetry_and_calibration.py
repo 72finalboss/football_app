@@ -362,7 +362,104 @@ def test_calibration_shot_logger_swap_simulation_and_catalog_endpoints() -> None
         )
         assert sh_resp.status_code == 200
         assert sh_resp.json()["match"]["live_stats"]["home_shots"] == 1
+        assert sh_resp.json()["match"]["live_stats"]["home_shots_10m"] == 1
         assert sh_resp.json()["match"]["live_stats"]["home_xg"] > 0.20
+
+
+def test_time_decayed_poisson_glm_and_cluster_se() -> None:
+    import numpy as np
+
+    from app.engine.poisson_glm_priors import (
+        canonicalize_team_name,
+        clustered_logloss_diff,
+        fit_poisson_glm_league_model,
+        predict_cross_league_glm_lambdas,
+        predict_poisson_glm_lambdas,
+    )
+
+    # 1. Canonical Big-5 club name normalization across ESPN, OpenFootball, and StatsBomb
+    assert canonicalize_team_name("FC Bayern München") == "Bayern Munich"
+    assert canonicalize_team_name("Manchester United FC") == "Man United"
+    assert canonicalize_team_name("FC Internazionale Milano") == "Inter"
+    assert canonicalize_team_name("Club Atlético de Madrid") == "Ath Madrid"
+    assert canonicalize_team_name("Paris Saint-Germain FC") == "Paris SG"
+
+    # 2. Fit Time-Decayed L2 Poisson GLM (strength-of-schedule aware)
+    rows: list[tuple[str, str, str, int, int]] = []
+    # 4-team mini-league with clear hierarchy: Alpha > Beta > Gamma > Delta, repeated over recent dates
+    fixtures = [
+        ("2026-01-10", "Alpha FC", "Delta FC", 3, 0),
+        ("2026-01-17", "Alpha FC", "Gamma FC", 2, 0),
+        ("2026-01-24", "Alpha FC", "Beta FC", 2, 1),
+        ("2026-02-01", "Delta FC", "Alpha FC", 0, 2),
+        ("2026-02-08", "Gamma FC", "Alpha FC", 1, 2),
+        ("2026-02-15", "Beta FC", "Alpha FC", 1, 2),
+        ("2026-02-22", "Beta FC", "Delta FC", 2, 0),
+        ("2026-03-01", "Beta FC", "Gamma FC", 2, 1),
+        ("2026-03-08", "Delta FC", "Beta FC", 0, 1),
+        ("2026-03-15", "Gamma FC", "Beta FC", 1, 1),
+        ("2026-03-22", "Gamma FC", "Delta FC", 2, 0),
+        ("2026-03-29", "Delta FC", "Gamma FC", 1, 1),
+    ]
+    rows.extend(fixtures)
+    rows.extend([(d.replace("2026-", "2025-"), h, a, gh, ga) for d, h, a, gh, ga in fixtures])
+
+    mod = fit_poisson_glm_league_model(rows, league_code="en.1", half_life_days=365.0, alpha=0.03)
+    assert mod is not None
+    assert mod.attack["Alpha FC"] > mod.attack["Delta FC"]
+    assert mod.defense["Alpha FC"] < mod.defense["Delta FC"]
+    assert mod.home_advantage > 0.0
+
+    pred = predict_poisson_glm_lambdas(mod, "Alpha FC", "Delta FC")
+    assert pred is not None
+    lam_h, lam_a = pred
+    assert lam_h > lam_a + 0.8
+
+    # Cross-league prediction (e.g. UCL tie between two distinct league models)
+    mod_es = fit_poisson_glm_league_model(
+        [(d, h.replace("FC", "CF"), a.replace("FC", "CF"), gh, ga) for d, h, a, gh, ga in rows],
+        league_code="es.1",
+    )
+    assert mod_es is not None
+    cross_pred = predict_cross_league_glm_lambdas(mod, mod_es, "Alpha FC", "Delta CF")
+    assert cross_pred is not None and cross_pred[0] > cross_pred[1]
+
+    # 3. Cluster-Robust SE paired Log-Loss difference
+    mids = [m for m in range(30) for _ in range(4)]
+    y_true = [0] * len(mids)
+    probs_good = np.tile(np.array([[0.72, 0.18, 0.10]]), (len(mids), 1))
+    probs_base = np.tile(np.array([[0.50, 0.25, 0.25]]), (len(mids), 1))
+    # Add small per-match noise so cluster variance > 0
+    rng = np.random.default_rng(42)
+    probs_good = np.clip(probs_good + rng.normal(0.0, 0.02, probs_good.shape), 0.02, 0.96)
+    probs_good /= probs_good.sum(axis=1, keepdims=True)
+    cl = clustered_logloss_diff(mids, y_true, probs_good, probs_base)
+    assert cl["n_matches"] == 30
+    assert cl["n_rows"] == 120
+    assert cl["diff"] > 0.20
+    assert cl["n_sd"] > 5.0
+
+
+def test_rolling_10m_shots_momentum_monotonicity() -> None:
+    from app.engine.bayesian_live_stats import compute_bayesian_lambda_multipliers
+
+    base_stats = LiveTacticalStats(
+        home_xg=0.90,
+        away_xg=0.90,
+        home_shots=8,
+        away_shots=8,
+        home_sot=3,
+        away_sot=3,
+        home_possession=50.0,
+        away_possession=50.0,
+        home_shots_10m=0,
+        away_shots_10m=0,
+    )
+    surge_home_stats = base_stats.model_copy(update={"home_shots_10m": 5, "away_shots_10m": 0})
+    m_h0, m_a0, _ = compute_bayesian_lambda_multipliers(1.45, 1.30, 60.0, base_stats)
+    m_h1, m_a1, _ = compute_bayesian_lambda_multipliers(1.45, 1.30, 60.0, surge_home_stats)
+    assert m_h1 > m_h0
+    assert m_a1 < m_a0
 
 
 def test_strict_zero_betting_source_code_audit() -> None:

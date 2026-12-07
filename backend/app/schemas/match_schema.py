@@ -51,6 +51,8 @@ class LiveTacticalStats(BaseModel):
     away_dangerous_attacks: int = Field(default=0, ge=0, le=400)
     home_corners: int = Field(default=0, ge=0, le=40)
     away_corners: int = Field(default=0, ge=0, le=40)
+    home_shots_10m: int = Field(default=0, ge=0, le=30)
+    away_shots_10m: int = Field(default=0, ge=0, le=30)
 
 
 class KnockoutConfig(BaseModel):
@@ -358,3 +360,5 @@ class TeamPresetEntry(BaseModel):
     matches_played: int
     goals_for: int
     goals_against: int
+    glm_attack: float | None = None
+    glm_defense: float | None = None

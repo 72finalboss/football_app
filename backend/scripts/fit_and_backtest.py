@@ -19,6 +19,7 @@ from __future__ import annotations
 import gc
 import json
 import math
+import sys
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -29,6 +30,11 @@ import numpy as np
 from scipy.optimize import minimize
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
+
+from app.engine.poisson_glm_priors import clustered_logloss_diff  # noqa: E402
+
 CACHE_DIR = ROOT_DIR / ".statsbomb_cache"
 BUNDLED_DIR = ROOT_DIR / "app" / "data" / "statsbomb_bundled"
 CALIBRATED_OUT = ROOT_DIR / "app" / "engine" / "calibrated_params.json"
@@ -739,7 +745,13 @@ def main() -> None:
         return max(0.0, min(1.0, rem / tot_w))
 
     # 8. Out-of-Sample Validation across Euro 2024 + Copa America 2024 + AFCON 2023 + UCL Finals (138 unseen matches)
-    def _eval_snapshots(snaps: list[dict[str, Any]], kappa_val: float, compute_full_metrics: bool = True) -> dict[str, Any]:
+    def _eval_snapshots(
+        snaps: list[dict[str, Any]],
+        kappa_val: float,
+        compute_full_metrics: bool = True,
+        use_rolling_10m_shots: bool = True,
+        return_cluster_arrays: bool = False,
+    ) -> dict[str, Any]:
         brier_list: list[float] = []
         logloss_list: list[float] = []
         rps_all: list[float] = []
@@ -753,8 +765,11 @@ def main() -> None:
 
         y_true_all: list[int] = []
         probs_all: list[list[float]] = []
+        mids_all: list[int] = []
         y_true_in: list[int] = []
         probs_in: list[list[float]] = []
+        mids_in: list[int] = []
+        prematch_repeated_probs: list[list[float]] = []
 
         by_min_stats: dict[int, dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
         rel_pairs: list[tuple[float, int]] = []
@@ -765,6 +780,7 @@ def main() -> None:
             actual_1x2 = [1.0 if ft_h > ft_a else 0.0, 1.0 if ft_h == ft_a else 0.0, 1.0 if ft_h < ft_a else 0.0]
             true_cls = 0 if ft_h > ft_a else (1 if ft_h == ft_a else 2)
             ht, at = sn["h_team"], sn["a_team"]
+            pre_preds_match: list[float] | None = None
 
             for ck_min in (0, 15, 30, 45, 60, 75):
                 gh = sum(1 for tm, tn in sn["goals"] if tm <= ck_min and tn == ht)
@@ -777,11 +793,22 @@ def main() -> None:
                 phi = _phi_rem(float(ck_min))
                 phi_el = max(0.05, 1.0 - phi)
                 if ck_min >= 10:
+                    pace_h = live_h_xg / phi_el
+                    pace_a = live_a_xg / phi_el
+                    if use_rolling_10m_shots:
+                        win_lo = max(0.0, float(ck_min) - 10.0)
+                        h_sh_10 = sum(1 for tm, tn, _ in sn["shots"] if win_lo < tm <= ck_min and tn == ht)
+                        a_sh_10 = sum(1 for tm, tn, _ in sn["shots"] if win_lo < tm <= ck_min and tn == at)
+                        if h_sh_10 != a_sh_10:
+                            roll_tilt = 0.06 * math.tanh(float(h_sh_10 - a_sh_10) / 4.0)
+                            pace_h *= 1.0 + roll_tilt
+                            pace_a *= 1.0 - roll_tilt
+
                     w_l = (kappa_val * phi_el) / (1.0 + kappa_val * phi_el)
                     if ck_min < 15:
                         w_l *= ck_min / 15.0
-                    mult_h = max(0.65, min(1.50, ((1.0 - w_l) * lam_h0 + w_l * (live_h_xg / phi_el)) / lam_h0))
-                    mult_a = max(0.65, min(1.50, ((1.0 - w_l) * lam_a0 + w_l * (live_a_xg / phi_el)) / lam_a0))
+                    mult_h = max(0.65, min(1.50, ((1.0 - w_l) * lam_h0 + w_l * pace_h) / lam_h0))
+                    mult_a = max(0.65, min(1.50, ((1.0 - w_l) * lam_a0 + w_l * pace_a) / lam_a0))
                 else:
                     mult_h, mult_a = 1.0, 1.0
 
@@ -807,6 +834,8 @@ def main() -> None:
                     float(np.trace(mat)),
                     float(np.triu(mat, k=1).sum()),
                 ]
+                if ck_min == 0:
+                    pre_preds_match = preds
                 ll = -math.log(max(1e-6, preds[true_cls]))
                 logloss_list.append(ll)
                 if not compute_full_metrics:
@@ -818,6 +847,8 @@ def main() -> None:
                 rps_all.append(rps)
                 y_true_all.append(true_cls)
                 probs_all.append(preds)
+                mids_all.append(int(sn["mid"]))
+                prematch_repeated_probs.append(pre_preds_match or preds)
                 for k in range(3):
                     rel_pairs.append((preds[k], int(actual_1x2[k])))
 
@@ -843,6 +874,7 @@ def main() -> None:
                     rps_inplay_list.append(rps)
                     y_true_in.append(true_cls)
                     probs_in.append(preds)
+                    mids_in.append(int(sn["mid"]))
 
         if not compute_full_metrics:
             return {"multiclass_log_loss": float(np.mean(logloss_list))}
@@ -867,7 +899,7 @@ def main() -> None:
         tot_rel = max(1, sum(b["count"] for b in bins_out))
         ece = float(sum((b["count"] / tot_rel) * abs(b["observed_freq"] - b["predicted_mean"]) for b in bins_out))
 
-        return {
+        out_dict: dict[str, Any] = {
             "multiclass_brier": round(float(np.mean(brier_list)), 4),
             "multiclass_log_loss": round(float(np.mean(logloss_list)), 4),
             "rps_overall": round(float(np.mean(rps_all)), 4),
@@ -896,6 +928,17 @@ def main() -> None:
             ],
             "reliability_bins": bins_out,
         }
+        if return_cluster_arrays:
+            out_dict["_cluster"] = {
+                "mids_all": mids_all,
+                "y_true_all": y_true_all,
+                "probs_all": np.array(probs_all, dtype=np.float64),
+                "probs_pre": np.array(prematch_repeated_probs, dtype=np.float64),
+                "mids_in": mids_in,
+                "y_true_in": y_true_in,
+                "probs_in": np.array(probs_in, dtype=np.float64),
+            }
+        return out_dict
 
     # Grid search optimal kappa on full training corpus (zero test leakage)
     best_kappa = 0.65
@@ -907,13 +950,30 @@ def main() -> None:
             best_kappa = cand_k
 
     test_snaps = [s for s in match_snapshots if s["split"] == "test_full"]
-    test_eval = _eval_snapshots(test_snaps, best_kappa, compute_full_metrics=True)
+    test_eval_full = _eval_snapshots(
+        test_snaps, best_kappa, compute_full_metrics=True, use_rolling_10m_shots=True, return_cluster_arrays=True
+    )
+    test_eval_noroll = _eval_snapshots(
+        test_snaps, best_kappa, compute_full_metrics=True, use_rolling_10m_shots=False, return_cluster_arrays=True
+    )
+    cl_full = test_eval_full.pop("_cluster")
+    cl_noroll = test_eval_noroll.pop("_cluster")
+
+    inplay_vs_pre_se = clustered_logloss_diff(
+        cl_full["mids_all"], cl_full["y_true_all"], cl_full["probs_all"], cl_full["probs_pre"]
+    )
+    roll_vs_noroll_se = clustered_logloss_diff(
+        cl_full["mids_in"], cl_full["y_true_in"], cl_full["probs_in"], cl_noroll["probs_in"]
+    )
+    test_eval = test_eval_full
     print(
         f"5. Out-of-Sample Holdout Validation ({len(test_snaps)} unseen matches, kappa={best_kappa}):\n"
         f"   Pre-Match Top-1={test_eval['exact_score_top1_prematch_pct']}%, Top-3={test_eval['exact_score_top3_prematch_pct']}%, MAE={test_eval['goal_mae_prematch']}\n"
         f"   In-Play   Top-1={test_eval['exact_score_top1_inplay_pct']}%, Top-3={test_eval['exact_score_top3_inplay_pct']}%, MAE={test_eval['goal_mae_inplay']}\n"
         f"   Overall Macro F1={test_eval['macro_f1_overall']}, ROC-AUC={test_eval['macro_roc_auc_overall']} | In-Play Macro F1={test_eval['macro_f1_inplay']}, ROC-AUC={test_eval['macro_roc_auc_inplay']}\n"
-        f"   Brier={test_eval['multiclass_brier']}, Log-Loss={test_eval['multiclass_log_loss']}, RPS={test_eval['rps_overall']}, ECE={test_eval['calibration_ece']}"
+        f"   Brier={test_eval['multiclass_brier']}, Log-Loss={test_eval['multiclass_log_loss']}, RPS={test_eval['rps_overall']}, ECE={test_eval['calibration_ece']}\n"
+        f"   Cluster-SE (In-Play vs Pre-Match, N={inplay_vs_pre_se['n_matches']} matches): diff={inplay_vs_pre_se['diff']:+.4f} +/- {inplay_vs_pre_se['se_cluster']:.4f} (n_sd={inplay_vs_pre_se['n_sd']:+.2f})\n"
+        f"   Cluster-SE (+10m Shots Momentum vs Base, N={roll_vs_noroll_se['n_matches']} matches): diff={roll_vs_noroll_se['diff']:+.5f} +/- {roll_vs_noroll_se['se_cluster']:.5f} (n_sd={roll_vs_noroll_se['n_sd']:+.2f})"
     )
 
     calibrated_payload = {

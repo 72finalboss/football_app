@@ -346,6 +346,10 @@ class ManagedMatch:
             h_cor = sum(1 for s in h_shots_list if s.is_set_piece)
             a_cor = sum(1 for s in a_shots_list if s.is_set_piece)
 
+        win_lo = max(0.0, float(self.current_minute) - 10.0)
+        h_shots_10m = sum(1 for s in h_shots_list if s.minute > win_lo - 1e-9)
+        a_shots_10m = sum(1 for s in a_shots_list if s.minute > win_lo - 1e-9)
+
         return LiveTacticalStats(
             home_xg=h_xg,
             away_xg=a_xg,
@@ -361,6 +365,8 @@ class ManagedMatch:
             away_dangerous_attacks=a_da,
             home_corners=h_cor,
             away_corners=a_cor,
+            home_shots_10m=min(30, h_shots_10m),
+            away_shots_10m=min(30, a_shots_10m),
         )
 
     def _normalized_events_for_engine(self, evs: list[MatchEvent]) -> list[MatchEvent]:

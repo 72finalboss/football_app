@@ -191,8 +191,14 @@ export function computeLocalBayesianMultipliers(
   const sigH = stats.home_xg > 0 || stats.away_xg > 0 ? 0.72 * stats.home_xg + 0.28 * proxyH : proxyH;
   const sigA = stats.home_xg > 0 || stats.away_xg > 0 ? 0.72 * stats.away_xg + 0.28 * proxyA : proxyA;
   const possEdge = (stats.home_possession - 50) / 100;
-  const paceH = (sigH / phiElapsed) * (1 + 0.12 * possEdge);
-  const paceA = (sigA / phiElapsed) * (1 - 0.12 * possEdge);
+  let paceH = (sigH / phiElapsed) * (1 + 0.12 * possEdge);
+  let paceA = (sigA / phiElapsed) * (1 - 0.12 * possEdge);
+  const rollDiff = (stats.home_shots_10m ?? 0) - (stats.away_shots_10m ?? 0);
+  if (rollDiff !== 0) {
+    const rollTilt = 0.06 * Math.tanh(rollDiff / 4.0);
+    paceH *= 1 + rollTilt;
+    paceA *= 1 - rollTilt;
+  }
   let w = (CALIBRATED_KAPPA * phiElapsed) / (1 + CALIBRATED_KAPPA * phiElapsed);
   if (minute < 15) w *= minute / 15;
   const postH = (1 - w) * lambdaHomePre + w * paceH;

@@ -89,20 +89,20 @@
     }
   },
   "backtest_metrics": {
-    "multiclass_brier": 0.5343,
-    "multiclass_log_loss": 0.885,
+    "multiclass_brier": 0.5342,
+    "multiclass_log_loss": 0.8848,
     "rps_overall": 0.1571,
-    "rps_inplay": 0.1473,
-    "macro_f1_overall": 0.5557,
-    "weighted_f1_overall": 0.5557,
-    "macro_roc_auc_overall": 0.7662,
-    "macro_f1_inplay": 0.5889,
-    "macro_roc_auc_inplay": 0.7899,
-    "calibration_ece": 0.0241,
+    "rps_inplay": 0.1472,
+    "macro_f1_overall": 0.5543,
+    "weighted_f1_overall": 0.5542,
+    "macro_roc_auc_overall": 0.7663,
+    "macro_f1_inplay": 0.5874,
+    "macro_roc_auc_inplay": 0.79,
+    "calibration_ece": 0.0235,
     "exact_score_top1_prematch_pct": 18.84,
     "exact_score_top3_prematch_pct": 41.3,
     "goal_mae_prematch": 0.8352,
-    "exact_score_top1_inplay_pct": 29.71,
+    "exact_score_top1_inplay_pct": 29.42,
     "exact_score_top3_inplay_pct": 64.64,
     "goal_mae_inplay": 0.6381,
     "checkpoint_accuracy": [
@@ -115,70 +115,70 @@
       },
       {
         "minute": 15,
-        "top1_exact_pct": 11.59,
+        "top1_exact_pct": 10.87,
         "top3_exact_pct": 45.65,
-        "goal_mae": 0.765,
-        "brier": 0.6202
+        "goal_mae": 0.7649,
+        "brier": 0.6201
       },
       {
         "minute": 30,
         "top1_exact_pct": 18.84,
         "top3_exact_pct": 51.45,
-        "goal_mae": 0.7227,
-        "brier": 0.5742
+        "goal_mae": 0.7229,
+        "brier": 0.5741
       },
       {
         "minute": 45,
-        "top1_exact_pct": 27.54,
+        "top1_exact_pct": 26.81,
         "top3_exact_pct": 60.14,
-        "goal_mae": 0.6752,
-        "brier": 0.5304
+        "goal_mae": 0.6749,
+        "brier": 0.53
       },
       {
         "minute": 60,
         "top1_exact_pct": 38.41,
         "top3_exact_pct": 74.64,
-        "goal_mae": 0.5841,
-        "brier": 0.4343
+        "goal_mae": 0.584,
+        "brier": 0.4344
       },
       {
         "minute": 75,
         "top1_exact_pct": 52.17,
         "top3_exact_pct": 91.3,
-        "goal_mae": 0.4436,
+        "goal_mae": 0.4437,
         "brier": 0.3953
       }
     ],
     "reliability_bins": [
       {
         "bin_label": "0\u201310%",
-        "predicted_mean": 0.0407,
-        "observed_freq": 0.0175,
-        "count": 286
+        "predicted_mean": 0.0409,
+        "observed_freq": 0.0174,
+        "count": 287
       },
       {
         "bin_label": "10\u201320%",
-        "predicted_mean": 0.1584,
-        "observed_freq": 0.1241,
-        "count": 274
+        "predicted_mean": 0.1587,
+        "observed_freq": 0.1236,
+        "count": 275
       },
       {
         "bin_label": "20\u201330%",
-        "predicted_mean": 0.2575,
-        "observed_freq": 0.2593,
-        "count": 617
+        "predicted_mean": 0.2573,
+        "observed_freq": 0.2602,
+        "count": 611
       },
       {
         "bin_label": "30\u201340%",
-        "predicted_mean": 0.3424,
-        "observed_freq": 0.3492,
-        "count": 733
+        "predicted_mean": 0.3421,
+        "observed_freq": 0.3488,
+        "count": 734
       },
       {
         "bin_label": "40\u201350%",
-        "predicted_mean": 0.4381,
-        "observed_freq": 0.5469,
-        "count": 192
+        "predicted_mean": 0.4377,
+        "observed_freq": 0.5436,
+        "count": 195
       },
       {
         "bin_label": "50\u201360%",
@@ -188,25 +188,25 @@
       },
       {
         "bin_label": "60\u201370%",
-        "predicted_mean": 0.6544,
-        "observed_freq": 0.5431,
-        "count": 116
+        "predicted_mean": 0.6535,
+        "observed_freq": 0.5526,
+        "count": 114
       },
       {
         "bin_label": "70\u201380%",
-        "predicted_mean": 0.749,
-        "observed_freq": 0.7615,
-        "count": 109
+        "predicted_mean": 0.747,
+        "observed_freq": 0.75,
+        "count": 108
       },
       {
         "bin_label": "80\u201390%",
-        "predicted_mean": 0.8369,
-        "observed_freq": 0.8065,
-        "count": 31
+        "predicted_mean": 0.8339,
+        "observed_freq": 0.7941,
+        "count": 34
       },
       {
         "bin_label": "90\u2013100%",
-        "predicted_mean": 0.9599,
+        "predicted_mean": 0.9601,
         "observed_freq": 0.9677,
         "count": 62
       }

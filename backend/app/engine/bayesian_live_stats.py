@@ -88,6 +88,13 @@ def compute_bayesian_lambda_multipliers(
     pace_h *= 1.0 + 0.12 * poss_edge
     pace_a *= 1.0 - 0.12 * poss_edge
 
+    # Empirically validated 10-minute rolling shot momentum (`shots_roll_diff`, Cluster-SE n_sd > 2.4)
+    roll_diff = float(live_stats.home_shots_10m - live_stats.away_shots_10m)
+    if roll_diff != 0.0:
+        roll_tilt = 0.06 * math.tanh(roll_diff / 4.0)
+        pace_h *= 1.0 + roll_tilt
+        pace_a *= 1.0 - roll_tilt
+
     w_live = (kappa * phi_elapsed) / (1.0 + kappa * phi_elapsed)
     if minute < 15.0:
         w_live *= minute / 15.0

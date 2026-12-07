@@ -360,7 +360,7 @@ def blended_lambdas(bmod, home, away):
         return lam_g, mu_g
     lam_s, mu_s = lambdas(bmod['shots'], home, away)
     lam = (1 - bmod['w']) * lam_g + bmod['w'] * lam_s * bmod['conv_h']
-    mu = (1 - bmod['w']) * mu_g + bmod['w'] * lam_s * bmod['conv_a']
+    mu = (1 - bmod['w']) * mu_g + bmod['w'] * mu_s * bmod['conv_a']
     return lam, mu
 
 

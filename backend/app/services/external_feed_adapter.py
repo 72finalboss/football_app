@@ -10,6 +10,7 @@ from typing import Any
 import httpx
 
 from app.config import get_settings
+from app.engine.poisson_glm_priors import canonicalize_team_name
 from app.engine.strength_model import compute_lambdas_from_season_stats
 from app.schemas.match_schema import (
     LiveTacticalStats,
@@ -21,6 +22,10 @@ from app.schemas.match_schema import (
     TeamSide,
 )
 from app.services.cache_service import cache_service
+from app.services.openfootball_service import (
+    get_cached_glm_priors_sync,
+    get_openfootball_glm_models,
+)
 
 ESPN_SITE_BASE = "https://site.api.espn.com/apis/site/v2/sports/soccer"
 ESPN_STANDINGS_BASE = "https://site.api.espn.com/apis/v2/sports/soccer"
@@ -224,13 +229,33 @@ def _resolve_team_lambdas(
     home_name: str,
     away_id: str,
     away_name: str,
+    league_slug: str | None = None,
 ) -> tuple[float, float]:
-    """Resolve Empirical-Bayes (lambda_H^0, lambda_A^0) from league standings or balanced prior."""
-    h_st = standings.get(home_id) or standings.get(home_name.lower())
-    a_st = standings.get(away_id) or standings.get(away_name.lower())
+    """
+    Resolve pre-match `(lambda_H^0, lambda_A^0)` combining:
+      1. Strength-of-Schedule Time-Decayed L2 Poisson GLM over Big-5 OpenFootball (`2025-26` + `2026-27`)
+      2. Empirical-Bayes league standings (`MP, GF, GA`) matched via canonical team names.
+    """
+    glm_pair = get_cached_glm_priors_sync(home_name, away_name, league_slug=league_slug)
+
+    h_canon = canonicalize_team_name(home_name).lower()
+    a_canon = canonicalize_team_name(away_name).lower()
+    h_st = standings.get(home_id) or standings.get(home_name.lower()) or standings.get(h_canon)
+    a_st = standings.get(away_id) or standings.get(away_name.lower()) or standings.get(a_canon)
+    standings_pair: tuple[float, float] | None = None
     if h_st and a_st:
         res = compute_lambdas_from_season_stats(h_st, a_st)
-        return res.lambda_home_pre, res.lambda_away_pre
+        standings_pair = (res.lambda_home_pre, res.lambda_away_pre)
+
+    if glm_pair is not None and standings_pair is not None:
+        return (
+            round(0.65 * glm_pair[0] + 0.35 * standings_pair[0], 2),
+            round(0.65 * glm_pair[1] + 0.35 * standings_pair[1], 2),
+        )
+    if glm_pair is not None:
+        return glm_pair
+    if standings_pair is not None:
+        return standings_pair
     return 1.48, 1.22
 
 
@@ -376,7 +401,9 @@ def parse_espn_summary_payload(
     h_xg_est = round(0.30 * h_sot + 0.055 * max(0, h_shots - h_sot), 2)
     a_xg_est = round(0.30 * a_sot + 0.055 * max(0, a_shots - a_sot), 2)
 
-    lam_h0, lam_a0 = _resolve_team_lambdas(standings or {}, h_id, h_name, a_id, a_name)
+    lam_h0, lam_a0 = _resolve_team_lambdas(
+        standings or {}, h_id, h_name, a_id, a_name, league_slug=slug
+    )
 
     # Parse real squad rosters (Starting XI + Bench)
     roster_out: list[PlayerProfile] = []
@@ -521,6 +548,7 @@ async def fetch_espn_match_by_id_or_url(
                 return None
             summary = resp.json()
             slug = str(((summary.get("header") or {}).get("league") or {}).get("slug") or "")
+            await get_openfootball_glm_models()
             standings = await fetch_league_standings_priors(client, slug)
             parsed = parse_espn_summary_payload(eid, summary, standings)
             if parsed is None:
@@ -601,6 +629,7 @@ async def fetch_external_live_fixtures(
         params_sb = {"dates": clean_date} if len(clean_date) == 8 else {}
 
         try:
+            await get_openfootball_glm_models()
             async with httpx.AsyncClient(timeout=4.5) as client:
                 for slug in selected_slugs:
                     lg_vi, lg_en = _COMP_LABELS_BY_SLUG[slug]
@@ -649,7 +678,9 @@ async def fetch_external_live_fixtures(
                                 fixtures.append(rich)
                                 continue
 
-                        lam_h0, lam_a0 = _resolve_team_lambdas(standings, h_id, h_team, a_id, a_team)
+                        lam_h0, lam_a0 = _resolve_team_lambdas(
+                            standings, h_id, h_team, a_id, a_team, league_slug=slug
+                        )
 
                         def _stat(comp_obj: dict[str, Any], name: str, default: float = 0.0) -> float:
                             for st in comp_obj.get("statistics") or []:
