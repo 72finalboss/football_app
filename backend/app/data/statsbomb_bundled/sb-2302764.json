@@ -747,7 +747,7 @@
       "xg_per90": 0.124,
       "xa_per90": 0.153,
       "defensive_impact_per90": 0.082,
-      "penalty_conversion": 0.73,
+      "penalty_conversion": 0.748,
       "gk_penalty_save_pct": 0.05,
       "source": "statsbomb"
     },
@@ -763,7 +763,7 @@
       "xg_per90": 0.098,
       "xa_per90": 0.136,
       "defensive_impact_per90": 0.144,
-      "penalty_conversion": 0.73,
+      "penalty_conversion": 0.748,
       "gk_penalty_save_pct": 0.05,
       "source": "statsbomb"
     },
@@ -779,7 +779,7 @@
       "xg_per90": 0.059,
       "xa_per90": 0.044,
       "defensive_impact_per90": 0.161,
-      "penalty_conversion": 0.73,
+      "penalty_conversion": 0.748,
       "gk_penalty_save_pct": 0.05,
       "source": "statsbomb"
     },
@@ -795,7 +795,7 @@
       "xg_per90": 0.284,
       "xa_per90": 0.151,
       "defensive_impact_per90": -0.04,
-      "penalty_conversion": 0.8,
+      "penalty_conversion": 0.811,
       "gk_penalty_save_pct": 0.05,
       "source": "statsbomb"
     },
@@ -811,7 +811,7 @@
       "xg_per90": 0.026,
       "xa_per90": 0.038,
       "defensive_impact_per90": 0.161,
-      "penalty_conversion": 0.73,
+      "penalty_conversion": 0.748,
       "gk_penalty_save_pct": 0.05,
       "source": "statsbomb"
     },
@@ -827,7 +827,7 @@
       "xg_per90": 0.073,
       "xa_per90": 0.036,
       "defensive_impact_per90": 0.183,
-      "penalty_conversion": 0.73,
+      "penalty_conversion": 0.748,
       "gk_penalty_save_pct": 0.05,
       "source": "statsbomb"
     },
@@ -843,7 +843,7 @@
       "xg_per90": 0.088,
       "xa_per90": 0.144,
       "defensive_impact_per90": 0.082,
-      "penalty_conversion": 0.547,
+      "penalty_conversion": 0.561,
       "gk_penalty_save_pct": 0.05,
       "source": "statsbomb"
     },
@@ -859,7 +859,7 @@
       "xg_per90": 0.082,
       "xa_per90": 0.108,
       "defensive_impact_per90": 0.204,
-      "penalty_conversion": 0.73,
+      "penalty_conversion": 0.748,
       "gk_penalty_save_pct": 0.05,
       "source": "statsbomb"
     },
@@ -891,7 +891,7 @@
       "xg_per90": 0.255,
       "xa_per90": 0.237,
       "defensive_impact_per90": 0.036,
-      "penalty_conversion": 0.797,
+      "penalty_conversion": 0.811,
       "gk_penalty_save_pct": 0.05,
       "source": "statsbomb"
     },
@@ -907,7 +907,7 @@
       "xg_per90": 0.109,
       "xa_per90": 0.183,
       "defensive_impact_per90": 0.061,
-      "penalty_conversion": 0.547,
+      "penalty_conversion": 0.561,
       "gk_penalty_save_pct": 0.05,
       "source": "statsbomb"
     },
@@ -923,7 +923,7 @@
       "xg_per90": 0.0,
       "xa_per90": 0.006,
       "defensive_impact_per90": 0.023,
-      "penalty_conversion": 0.73,
+      "penalty_conversion": 0.748,
       "gk_penalty_save_pct": 0.22,
       "source": "statsbomb"
     },
@@ -955,7 +955,7 @@
       "xg_per90": 0.026,
       "xa_per90": 0.058,
       "defensive_impact_per90": 0.154,
-      "penalty_conversion": 0.73,
+      "penalty_conversion": 0.748,
       "gk_penalty_save_pct": 0.05,
       "source": "statsbomb"
     },
@@ -971,7 +971,7 @@
       "xg_per90": 0.103,
       "xa_per90": 0.114,
       "defensive_impact_per90": 0.091,
-      "penalty_conversion": 0.797,
+      "penalty_conversion": 0.811,
       "gk_penalty_save_pct": 0.05,
       "source": "statsbomb"
     },
@@ -987,7 +987,7 @@
       "xg_per90": 0.039,
       "xa_per90": 0.061,
       "defensive_impact_per90": 0.178,
-      "penalty_conversion": 0.797,
+      "penalty_conversion": 0.811,
       "gk_penalty_save_pct": 0.05,
       "source": "statsbomb"
     },
@@ -1003,7 +1003,7 @@
       "xg_per90": 0.106,
       "xa_per90": 0.13,
       "defensive_impact_per90": 0.164,
-      "penalty_conversion": 0.73,
+      "penalty_conversion": 0.748,
       "gk_penalty_save_pct": 0.05,
       "source": "statsbomb"
     },
@@ -1035,7 +1035,7 @@
       "xg_per90": 0.478,
       "xa_per90": 0.096,
       "defensive_impact_per90": 0.127,
-      "penalty_conversion": 0.547,
+      "penalty_conversion": 0.561,
       "gk_penalty_save_pct": 0.05,
       "source": "statsbomb"
     },
@@ -1051,7 +1051,7 @@
       "xg_per90": 0.113,
       "xa_per90": 0.111,
       "defensive_impact_per90": 0.059,
-      "penalty_conversion": 0.73,
+      "penalty_conversion": 0.748,
       "gk_penalty_save_pct": 0.05,
       "source": "statsbomb"
     },
@@ -1067,7 +1067,7 @@
       "xg_per90": 0.286,
       "xa_per90": 0.15,
       "defensive_impact_per90": -0.031,
-      "penalty_conversion": 0.8,
+      "penalty_conversion": 0.811,
       "gk_penalty_save_pct": 0.05,
       "source": "statsbomb"
     },
@@ -1083,7 +1083,7 @@
       "xg_per90": 0.101,
       "xa_per90": 0.117,
       "defensive_impact_per90": 0.074,
-      "penalty_conversion": 0.547,
+      "penalty_conversion": 0.561,
       "gk_penalty_save_pct": 0.05,
       "source": "statsbomb"
     },
@@ -1099,7 +1099,7 @@
       "xg_per90": 0.024,
       "xa_per90": 0.036,
       "defensive_impact_per90": 0.123,
-      "penalty_conversion": 0.73,
+      "penalty_conversion": 0.748,
       "gk_penalty_save_pct": 0.05,
       "source": "statsbomb"
     },
@@ -1115,7 +1115,7 @@
       "xg_per90": 0.024,
       "xa_per90": 0.036,
       "defensive_impact_per90": 0.191,
-      "penalty_conversion": 0.73,
+      "penalty_conversion": 0.748,
       "gk_penalty_save_pct": 0.05,
       "source": "statsbomb"
     },
@@ -1131,7 +1131,7 @@
       "xg_per90": 0.034,
       "xa_per90": 0.036,
       "defensive_impact_per90": 0.221,
-      "penalty_conversion": 0.73,
+      "penalty_conversion": 0.748,
       "gk_penalty_save_pct": 0.05,
       "source": "statsbomb"
     },
@@ -1147,7 +1147,7 @@
       "xg_per90": 0.0,
       "xa_per90": 0.006,
       "defensive_impact_per90": 0.045,
-      "penalty_conversion": 0.73,
+      "penalty_conversion": 0.748,
       "gk_penalty_save_pct": 0.22,
       "source": "statsbomb"
     },
@@ -1163,7 +1163,7 @@
       "xg_per90": 0.116,
       "xa_per90": 0.142,
       "defensive_impact_per90": 0.093,
-      "penalty_conversion": 0.73,
+      "penalty_conversion": 0.748,
       "gk_penalty_save_pct": 0.05,
       "source": "statsbomb"
     },
@@ -1179,7 +1179,7 @@
       "xg_per90": 0.032,
       "xa_per90": 0.062,
       "defensive_impact_per90": 0.141,
-      "penalty_conversion": 0.73,
+      "penalty_conversion": 0.748,
       "gk_penalty_save_pct": 0.05,
       "source": "statsbomb"
     }

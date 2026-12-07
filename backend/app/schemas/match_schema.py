@@ -309,6 +309,19 @@ class ESPNImportRequest(BaseModel):
     event_id_or_url: str = Field(..., min_length=3, max_length=350)
 
 
+class StatsBombSeasonEntry(BaseModel):
+    """Competition-season entry parsed dynamically from Hudl/StatsBomb Open Data competitions.json."""
+
+    competition_id: int
+    season_id: int
+    competition_name: str
+    season_name: str
+    country_name: str = ""
+    competition_gender: str = "male"
+    label: str
+    is_featured: bool = False
+
+
 class StatsBombCatalogEntry(BaseModel):
     """Entry in the browsable StatsBomb Open Data match catalog."""
 
@@ -332,3 +345,16 @@ class StatsBombImportRequest(BaseModel):
     competition_id: int = 55
     season_id: int = 282
     initial_minute: float | None = Field(default=None, ge=0.0, le=120.0)
+
+
+class TeamPresetEntry(BaseModel):
+    """Real Big-5 club season record (MP, GF, GA) aggregated from OpenFootball open datasets."""
+
+    team_id: str
+    team_name: str
+    league_code: str
+    league_name: str
+    season: str
+    matches_played: int
+    goals_for: int
+    goals_against: int

@@ -281,23 +281,45 @@ def test_espn_id_extractor_summary_parser_and_20s_live_poller() -> None:
 
 
 def test_calibration_shot_logger_swap_simulation_and_catalog_endpoints() -> None:
+    from app.services.external_feed_adapter import SUPPORTED_ESPN_COMPETITIONS
+
+    assert len(SUPPORTED_ESPN_COMPETITIONS) >= 30
+
     with TestClient(app) as client:
-        # 1. Calibration & Backtest report endpoint
+        # 1. Calibration & Backtest report endpoint (1,940 StatsBomb matches + F1 / ROC-AUC / RPS / ECE)
         cal_resp = client.get("/api/v1/model/calibration")
         assert cal_resp.status_code == 200
         cal = cal_resp.json()
-        assert cal["dataset_summary"]["total_matches"] >= 100
+        assert cal["dataset_summary"]["total_matches"] >= 1900
         assert cal["exact_score_top1_prematch_pct"] > 10.0
         assert cal["exact_score_top1_inplay_pct"] > cal["exact_score_top1_prematch_pct"]
         assert cal["goal_mae_inplay"] < cal["goal_mae_prematch"]
+        assert cal["macro_f1_overall"] is not None and cal["macro_f1_overall"] > 0.50
+        assert cal["macro_roc_auc_overall"] is not None and cal["macro_roc_auc_overall"] > 0.72
+        assert cal["rps_overall"] is not None and cal["rps_overall"] < 0.22
+        assert cal["calibration_ece"] is not None and cal["calibration_ece"] < 0.10
+        assert cal["shot_xg_pr_auc"] is not None and cal["shot_xg_pr_auc"] > 0.18
         assert len(cal["reliability_bins"]) >= 6
 
-        # 2. StatsBomb catalog endpoint (cached locally)
+        # 2. All StatsBomb competitions & Euro 2024 catalog endpoint (cached locally)
+        comp_resp = client.get("/api/v1/statsbomb/competitions")
+        assert comp_resp.status_code == 200
+        comps = comp_resp.json()
+        assert len(comps) >= 5
+        assert any(c["competition_id"] == 55 and c["season_id"] == 282 for c in comps)
+
         cat_resp = client.get("/api/v1/statsbomb/catalog?competition_id=55&season_id=282")
         assert cat_resp.status_code == 200
         cat = cat_resp.json()
         assert len(cat) == 51  # UEFA Euro 2024 has 51 matches
         assert any(item["statsbomb_match_id"] == 3943043 and item["is_bundled"] for item in cat)
+
+        # 2b. OpenFootball Big-5 Club Season Presets
+        presets_resp = client.get("/api/v1/team-presets?season=2026-27")
+        assert presets_resp.status_code == 200
+        presets = presets_resp.json()
+        assert len(presets) >= 10
+        assert all(p["matches_played"] >= 1 for p in presets[:10])
 
         # 3. Real Player-for-Player Swap simulation on UCL 2018 Final (Real Madrid vs Liverpool at 60', Gareth Bale on bench!)
         lab_resp = client.get("/api/v1/matches/sb-18245/coach-lab?side=home")

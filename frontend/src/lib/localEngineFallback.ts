@@ -33,9 +33,11 @@ import type {
   RibbonPoint,
   ScorelinePredictionSummary,
   ShotEvent,
+  StatsBombSeasonEntry,
   SubstitutionImpactOption,
   TacticalPostureOption,
   TeamFinishingDiagnostic,
+  TeamPresetEntry,
   TeamSeasonStatsInput,
   TeamSide,
   TeamStrengthConvertResponse,
@@ -45,19 +47,19 @@ import type {
 } from "@/types/match";
 import { formatMinuteDisplay } from "@/lib/probabilityFormatters";
 
-// Empirically calibrated 15-minute goal arrival bands from 118 StatsBomb matches (`calibrated_params.json`)
+// Empirically calibrated 15-minute goal arrival bands from 1,940 StatsBomb matches (`calibrated_params.json` v3.1.0)
 const EMPIRICAL_BANDS: [number, number, number][] = [
-  [0, 15, 0.1119],
-  [15, 30, 0.1322],
-  [30, 45, 0.1695],
-  [45, 60, 0.1729],
+  [0, 15, 0.1278],
+  [15, 30, 0.1399],
+  [30, 45, 0.169],
+  [45, 60, 0.1686],
   [60, 75, 0.1661],
-  [75, 90, 0.2474],
+  [75, 90, 0.2286],
 ];
-const LATE_INTENSITY = 0.2474 / 15.0;
-const CALIBRATED_RHO = -0.1017;
-const CALIBRATED_KAPPA = 0.55;
-const SHOT_XG_WEIGHTS = [-1.68193, -0.15159, 0.99429, 0.22047, -1.23896, 0.41138, -0.30226];
+const LATE_INTENSITY = 0.2286 / 15.0;
+const CALIBRATED_RHO = -0.071;
+const CALIBRATED_KAPPA = 0.45;
+const SHOT_XG_WEIGHTS = [-1.26544, -0.1346, 1.34875, 0.07689, -1.2789, 0.99238, -0.24515];
 
 const FACTORIALS: number[] = [1];
 for (let k = 1; k <= 26; k++) FACTORIALS[k] = FACTORIALS[k - 1] * k;
@@ -1721,52 +1723,111 @@ export function getOfflineEmptyAlerts(): AlertRuleResponse[] {
 
 export function getOfflineCalibrationReport(): ModelCalibrationReport {
   return {
-    schema_version: "3.0.0",
+    schema_version: "3.1.0",
     dataset_summary: {
-      source: "StatsBomb Open Data (Official Event & Lineup Streams)",
-      competitions: ["FIFA World Cup 2022", "UEFA Euro 2024", "UEFA Champions League Finals"],
-      total_matches: 118,
-      train_matches: 64,
-      test_matches: 54,
-      total_shots_fitted: 2831,
-      total_pitch_events: 433871,
+      source: "Hudl / StatsBomb Open Data (Official Event & Lineup Streams)",
+      competitions: [
+        "Premier League 2015/2016",
+        "La Liga 2015/2016",
+        "Serie A 2015/2016",
+        "1. Bundesliga 2015/2016",
+        "Ligue 1 2015/2016",
+        "FIFA World Cup 2018",
+        "UEFA Euro 2020",
+        "FIFA World Cup 2022",
+        "1. Bundesliga 2023/2024 (Bayer Leverkusen)",
+        "Premier League 2003/2004 (Arsenal Invincibles)",
+        "UEFA Euro 2024",
+        "CONMEBOL Copa America 2024",
+        "Africa Cup of Nations 2023",
+        "UEFA Champions League 2004/05 Final",
+        "UEFA Champions League 2017/18 Final",
+        "UEFA Champions League 2018/19 Final",
+      ],
+      total_matches: 1940,
+      train_matches: 1802,
+      test_matches: 138,
+      total_shots_fitted: 47750,
+      total_pitch_events: 6821452,
     },
-    dixon_coles_rho: -0.1017,
-    bayesian_prior_kappa: 0.55,
-    extra_time_intensity_factor: 0.26,
-    time_intensity_15min_shares: [0.1119, 0.1322, 0.1695, 0.1729, 0.1661, 0.2475],
-    shot_xg_brier: 0.066,
-    shot_xg_roc_auc: 0.7415,
-    penalty_conversion_rate: 0.7297,
-    multiclass_brier: 0.5296,
-    multiclass_log_loss: 0.8823,
-    exact_score_top1_prematch_pct: 20.37,
-    exact_score_top3_prematch_pct: 46.3,
-    goal_mae_prematch: 0.7632,
-    exact_score_top1_inplay_pct: 32.59,
-    exact_score_top3_inplay_pct: 65.56,
-    goal_mae_inplay: 0.6176,
+    dixon_coles_rho: -0.071,
+    bayesian_prior_kappa: 0.45,
+    extra_time_intensity_factor: 0.2288,
+    time_intensity_15min_shares: [0.1278, 0.1399, 0.169, 0.1686, 0.1661, 0.2286],
+    shot_xg_brier: 0.0707,
+    shot_xg_roc_auc: 0.7411,
+    shot_xg_pr_auc: 0.2311,
+    shot_xg_f1_max: 0.2837,
+    penalty_conversion_rate: 0.7482,
+    multiclass_brier: 0.5343,
+    multiclass_log_loss: 0.885,
+    rps_overall: 0.1571,
+    rps_inplay: 0.1473,
+    macro_f1_overall: 0.5557,
+    weighted_f1_overall: 0.5557,
+    macro_roc_auc_overall: 0.7662,
+    macro_f1_inplay: 0.5889,
+    macro_roc_auc_inplay: 0.7899,
+    calibration_ece: 0.0241,
+    exact_score_top1_prematch_pct: 18.84,
+    exact_score_top3_prematch_pct: 41.3,
+    goal_mae_prematch: 0.8352,
+    exact_score_top1_inplay_pct: 29.71,
+    exact_score_top3_inplay_pct: 64.64,
+    goal_mae_inplay: 0.6381,
     checkpoint_accuracy: [
-      { minute: 0, top1_exact_pct: 20.37, top3_exact_pct: 46.3, goal_mae: 0.7632, brier: 0.6466 },
-      { minute: 30, top1_exact_pct: 25.93, top3_exact_pct: 57.41, goal_mae: 0.6899, brier: 0.5375 },
-      { minute: 45, top1_exact_pct: 29.63, top3_exact_pct: 61.11, goal_mae: 0.6694, brier: 0.5123 },
-      { minute: 60, top1_exact_pct: 42.59, top3_exact_pct: 72.22, goal_mae: 0.5812, brier: 0.4339 },
-      { minute: 75, top1_exact_pct: 48.15, top3_exact_pct: 94.44, goal_mae: 0.4391, brier: 0.4492 },
+      { minute: 0, top1_exact_pct: 18.84, top3_exact_pct: 41.3, goal_mae: 0.8352, brier: 0.6512 },
+      { minute: 15, top1_exact_pct: 11.59, top3_exact_pct: 45.65, goal_mae: 0.765, brier: 0.6202 },
+      { minute: 30, top1_exact_pct: 18.84, top3_exact_pct: 51.45, goal_mae: 0.7227, brier: 0.5742 },
+      { minute: 45, top1_exact_pct: 27.54, top3_exact_pct: 60.14, goal_mae: 0.6752, brier: 0.5304 },
+      { minute: 60, top1_exact_pct: 38.41, top3_exact_pct: 74.64, goal_mae: 0.5841, brier: 0.4343 },
+      { minute: 75, top1_exact_pct: 52.17, top3_exact_pct: 91.3, goal_mae: 0.4436, brier: 0.3953 },
     ],
     reliability_bins: [
-      { bin_label: "0–10%", predicted_mean: 0.0418, observed_freq: 0.02, count: 100 },
-      { bin_label: "10–20%", predicted_mean: 0.1629, observed_freq: 0.1493, count: 134 },
-      { bin_label: "20–30%", predicted_mean: 0.2509, observed_freq: 0.1937, count: 222 },
-      { bin_label: "30–40%", predicted_mean: 0.3441, observed_freq: 0.3668, count: 289 },
-      { bin_label: "50–60%", predicted_mean: 0.5584, observed_freq: 0.6, count: 30 },
-      { bin_label: "70–80%", predicted_mean: 0.7443, observed_freq: 0.7447, count: 47 },
-      { bin_label: "90–100%", predicted_mean: 0.9681, observed_freq: 0.9474, count: 19 },
+      { bin_label: "0–10%", predicted_mean: 0.0407, observed_freq: 0.0175, count: 286 },
+      { bin_label: "10–20%", predicted_mean: 0.1584, observed_freq: 0.1241, count: 274 },
+      { bin_label: "20–30%", predicted_mean: 0.2575, observed_freq: 0.2593, count: 617 },
+      { bin_label: "30–40%", predicted_mean: 0.3424, observed_freq: 0.3492, count: 733 },
+      { bin_label: "40–50%", predicted_mean: 0.4381, observed_freq: 0.5469, count: 192 },
+      { bin_label: "50–60%", predicted_mean: 0.5617, observed_freq: 0.5781, count: 64 },
+      { bin_label: "60–70%", predicted_mean: 0.6544, observed_freq: 0.5431, count: 116 },
+      { bin_label: "70–80%", predicted_mean: 0.749, observed_freq: 0.7615, count: 109 },
+      { bin_label: "80–90%", predicted_mean: 0.8369, observed_freq: 0.8065, count: 31 },
+      { bin_label: "90–100%", predicted_mean: 0.9599, observed_freq: 0.9677, count: 62 },
     ],
     formation_postures: {
-      low_block: { attack_mult: 0.7967, defense_mult: 0.84, sample_minutes: 2846.1 },
-      balanced: { attack_mult: 1.0, defense_mult: 1.0, sample_minutes: 8602.2 },
-      high_press: { attack_mult: 1.1468, defense_mult: 1.09, sample_minutes: 9791.7 },
-      all_out_attack: { attack_mult: 1.39, defense_mult: 1.32, sample_minutes: 0 },
+      low_block: { attack_mult: 0.84, defense_mult: 0.86, sample_minutes: 32115.3 },
+      balanced: { attack_mult: 1.0, defense_mult: 1.0, sample_minutes: 191543.6 },
+      high_press: { attack_mult: 1.12, defense_mult: 1.07, sample_minutes: 125535.1 },
+      all_out_attack: { attack_mult: 1.3637, defense_mult: 1.2894, sample_minutes: 6.0 },
     },
   };
+}
+
+export function getOfflineStatsBombSeasons(): StatsBombSeasonEntry[] {
+  return [
+    { competition_id: 55, season_id: 282, competition_name: "UEFA Euro", season_name: "2024", country_name: "Europe", competition_gender: "male", label: "UEFA Euro · 2024", is_featured: true },
+    { competition_id: 43, season_id: 106, competition_name: "FIFA World Cup", season_name: "2022", country_name: "International", competition_gender: "male", label: "FIFA World Cup · 2022", is_featured: true },
+    { competition_id: 223, season_id: 282, competition_name: "Copa America", season_name: "2024", country_name: "South America", competition_gender: "male", label: "Copa America · 2024", is_featured: true },
+    { competition_id: 1267, season_id: 107, competition_name: "African Cup of Nations", season_name: "2023", country_name: "Africa", competition_gender: "male", label: "African Cup of Nations · 2023", is_featured: true },
+    { competition_id: 2, season_id: 27, competition_name: "Premier League", season_name: "2015/2016", country_name: "England", competition_gender: "male", label: "Premier League · 2015/2016", is_featured: true },
+    { competition_id: 11, season_id: 27, competition_name: "La Liga", season_name: "2015/2016", country_name: "Spain", competition_gender: "male", label: "La Liga · 2015/2016", is_featured: true },
+    { competition_id: 9, season_id: 281, competition_name: "1. Bundesliga", season_name: "2023/2024", country_name: "Germany", competition_gender: "male", label: "1. Bundesliga · 2023/2024", is_featured: true },
+    { competition_id: 16, season_id: 4, competition_name: "Champions League", season_name: "2018/2019", country_name: "Europe", competition_gender: "male", label: "Champions League · 2018/2019", is_featured: true },
+    { competition_id: 16, season_id: 1, competition_name: "Champions League", season_name: "2017/2018", country_name: "Europe", competition_gender: "male", label: "Champions League · 2017/2018", is_featured: true },
+    { competition_id: 16, season_id: 37, competition_name: "Champions League", season_name: "2004/2005", country_name: "Europe", competition_gender: "male", label: "Champions League · 2004/2005", is_featured: true },
+  ];
+}
+
+export function getOfflineTeamPresets(): TeamPresetEntry[] {
+  return [
+    { team_id: "of-arsenal", team_name: "Arsenal FC", league_code: "en.1", league_name: "Premier League", season: "2025-26", matches_played: 38, goals_for: 84, goals_against: 31 },
+    { team_id: "of-liverpool", team_name: "Liverpool FC", league_code: "en.1", league_name: "Premier League", season: "2025-26", matches_played: 38, goals_for: 86, goals_against: 36 },
+    { team_id: "of-mancity", team_name: "Manchester City FC", league_code: "en.1", league_name: "Premier League", season: "2025-26", matches_played: 38, goals_for: 82, goals_against: 34 },
+    { team_id: "of-realmadrid", team_name: "Real Madrid CF", league_code: "es.1", league_name: "La Liga", season: "2025-26", matches_played: 38, goals_for: 83, goals_against: 33 },
+    { team_id: "of-barcelona", team_name: "FC Barcelona", league_code: "es.1", league_name: "La Liga", season: "2025-26", matches_played: 38, goals_for: 92, goals_against: 37 },
+    { team_id: "of-bayern", team_name: "FC Bayern München", league_code: "de.1", league_name: "1. Bundesliga", season: "2025-26", matches_played: 34, goals_for: 88, goals_against: 32 },
+    { team_id: "of-inter", team_name: "FC Internazionale Milano", league_code: "it.1", league_name: "Serie A", season: "2025-26", matches_played: 38, goals_for: 80, goals_against: 32 },
+    { team_id: "of-psg", team_name: "Paris Saint-Germain FC", league_code: "fr.1", league_name: "Ligue 1", season: "2025-26", matches_played: 34, goals_for: 82, goals_against: 29 },
+  ];
 }

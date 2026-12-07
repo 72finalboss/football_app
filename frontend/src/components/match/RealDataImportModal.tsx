@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { Database, Globe, Link2, RefreshCw, Search, X } from "lucide-react";
@@ -11,39 +11,55 @@ import {
 } from "@/components/motion/MotionPrimitives";
 import {
   fetchStatsBombCatalog,
+  fetchStatsBombCompetitions,
   importEspnMatch,
   importStatsBombMatch,
   syncExternalMatches,
 } from "@/lib/apiClient";
+import { getOfflineStatsBombSeasons } from "@/lib/localEngineFallback";
 import { useMatchStore } from "@/store/useMatchStore";
-import type { StatsBombCatalogEntry } from "@/types/match";
+import type { StatsBombCatalogEntry, StatsBombSeasonEntry } from "@/types/match";
 
 interface RealDataImportModalProps {
   open: boolean;
   onClose: () => void;
 }
 
-const ESPN_COMP_OPTIONS: { slug: string; label: string }[] = [
-  { slug: "eng.1", label: "Premier League" },
-  { slug: "esp.1", label: "La Liga" },
-  { slug: "ita.1", label: "Serie A" },
-  { slug: "ger.1", label: "Bundesliga" },
-  { slug: "fra.1", label: "Ligue 1" },
-  { slug: "uefa.champions", label: "UEFA Champions League" },
-  { slug: "uefa.europa", label: "UEFA Europa League" },
-  { slug: "uefa.europa.conf", label: "Conference League" },
-  { slug: "uefa.nations", label: "UEFA Nations League" },
-  { slug: "fifa.worldq.uefa", label: "WC Qualifiers (UEFA)" },
-  { slug: "fifa.worldq.conmebol", label: "WC Qualifiers (CONMEBOL)" },
-  { slug: "fifa.friendly", label: "International Friendlies" },
-];
+type CompGroup = "top5" | "euro_club" | "cups_global" | "americas_asia" | "intl";
 
-const SB_SEASONS: { compId: number; seasonId: number; label: string }[] = [
-  { compId: 55, seasonId: 282, label: "UEFA Euro 2024 (51 Matches)" },
-  { compId: 43, seasonId: 106, label: "FIFA World Cup 2022 (64 Matches)" },
-  { compId: 16, seasonId: 4, label: "Champions League 2018/19 Final" },
-  { compId: 16, seasonId: 1, label: "Champions League 2017/18 Final" },
-  { compId: 16, seasonId: 37, label: "Champions League 2004/05 Final" },
+const ESPN_COMP_OPTIONS: { slug: string; label: string; group: CompGroup }[] = [
+  { slug: "eng.1", label: "Premier League", group: "top5" },
+  { slug: "esp.1", label: "La Liga", group: "top5" },
+  { slug: "ita.1", label: "Serie A", group: "top5" },
+  { slug: "ger.1", label: "Bundesliga", group: "top5" },
+  { slug: "fra.1", label: "Ligue 1", group: "top5" },
+  { slug: "uefa.champions", label: "UEFA Champions League", group: "cups_global" },
+  { slug: "uefa.europa", label: "UEFA Europa League", group: "cups_global" },
+  { slug: "uefa.europa.conf", label: "UEFA Conference League", group: "cups_global" },
+  { slug: "ned.1", label: "Eredivisie", group: "euro_club" },
+  { slug: "por.1", label: "Primeira Liga", group: "euro_club" },
+  { slug: "eng.2", label: "EFL Championship", group: "euro_club" },
+  { slug: "sco.1", label: "Scottish Premiership", group: "euro_club" },
+  { slug: "bel.1", label: "Belgian Pro League", group: "euro_club" },
+  { slug: "tur.1", label: "Turkish Süper Lig", group: "euro_club" },
+  { slug: "conmebol.libertadores", label: "Copa Libertadores", group: "cups_global" },
+  { slug: "conmebol.sudamericana", label: "Copa Sudamericana", group: "cups_global" },
+  { slug: "afc.champions", label: "AFC Champions League", group: "cups_global" },
+  { slug: "concacaf.champions", label: "Concacaf Champions Cup", group: "cups_global" },
+  { slug: "fifa.cwc", label: "FIFA Club World Cup", group: "cups_global" },
+  { slug: "usa.1", label: "MLS (USA)", group: "americas_asia" },
+  { slug: "mex.1", label: "Liga MX", group: "americas_asia" },
+  { slug: "bra.1", label: "Brasileirão Série A", group: "americas_asia" },
+  { slug: "arg.1", label: "Argentine Liga Prof.", group: "americas_asia" },
+  { slug: "jpn.1", label: "J1 League (Japan)", group: "americas_asia" },
+  { slug: "ksa.1", label: "Saudi Pro League", group: "americas_asia" },
+  { slug: "aus.1", label: "A-League Men", group: "americas_asia" },
+  { slug: "uefa.euro", label: "UEFA Euro", group: "intl" },
+  { slug: "conmebol.america", label: "Copa América", group: "intl" },
+  { slug: "uefa.nations", label: "UEFA Nations League", group: "intl" },
+  { slug: "fifa.worldq.uefa", label: "WC Qualifiers (UEFA)", group: "intl" },
+  { slug: "fifa.worldq.conmebol", label: "WC Qualifiers (CONMEBOL)", group: "intl" },
+  { slug: "fifa.friendly", label: "International Friendlies", group: "intl" },
 ];
 
 export function RealDataImportModal({ open, onClose }: RealDataImportModalProps) {
@@ -62,8 +78,14 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
     "ita.1",
     "ger.1",
   ]);
+  const [espnFilter, setEspnFilter] = useState("");
   const [matchDate, setMatchDate] = useState("");
-  const [sbSeasonIdx, setSbSeasonIdx] = useState(0);
+
+  const [sbSeasons, setSbSeasons] = useState<StatsBombSeasonEntry[]>(() =>
+    getOfflineStatsBombSeasons()
+  );
+  const [sbSeasonKey, setSbSeasonKey] = useState("55:282");
+  const [sbSeasonSearch, setSbSeasonSearch] = useState("");
   const [sbCatalog, setSbCatalog] = useState<StatsBombCatalogEntry[]>([]);
   const [sbSearch, setSbSearch] = useState("");
   const [busy, setBusy] = useState(false);
@@ -72,9 +94,39 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
   useEffect(() => {
     if (!open || tab !== "statsbomb") return;
     let active = true;
-    const sel = SB_SEASONS[sbSeasonIdx] ?? SB_SEASONS[0];
+    void fetchStatsBombCompetitions().then((items) => {
+      if (active && items.length > 0) {
+        setSbSeasons(items);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [open, tab]);
+
+  const filteredSeasons = useMemo(() => {
+    const q = sbSeasonSearch.trim().toLowerCase();
+    const list = q
+      ? sbSeasons.filter((s) =>
+          `${s.label} ${s.country_name} ${s.competition_name} ${s.season_name} ${s.competition_gender}`
+            .toLowerCase()
+            .includes(q)
+        )
+      : sbSeasons;
+    if (list.length > 0 && !list.some((s) => `${s.competition_id}:${s.season_id}` === sbSeasonKey)) {
+      return list;
+    }
+    return list;
+  }, [sbSeasons, sbSeasonSearch, sbSeasonKey]);
+
+  useEffect(() => {
+    if (!open || tab !== "statsbomb") return;
+    const activeSeason =
+      sbSeasons.find((s) => `${s.competition_id}:${s.season_id}` === sbSeasonKey) ?? sbSeasons[0];
+    if (!activeSeason) return;
+    let active = true;
     setBusy(true);
-    void fetchStatsBombCatalog(sel.compId, sel.seasonId)
+    void fetchStatsBombCatalog(activeSeason.competition_id, activeSeason.season_id)
       .then((items) => {
         if (active) setSbCatalog(items);
       })
@@ -84,13 +136,25 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
     return () => {
       active = false;
     };
-  }, [open, tab, sbSeasonIdx]);
+  }, [open, tab, sbSeasonKey, sbSeasons]);
 
   const toggleSlug = (slug: string) => {
     setSelectedSlugs((prev) =>
       prev.includes(slug) ? prev.filter((s) => s !== slug) : [...prev, slug]
     );
   };
+
+  const applySlugPreset = (slugs: string[]) => {
+    setSelectedSlugs(slugs);
+  };
+
+  const filteredEspnComps = useMemo(() => {
+    const q = espnFilter.trim().toLowerCase();
+    if (!q) return ESPN_COMP_OPTIONS;
+    return ESPN_COMP_OPTIONS.filter(
+      (c) => c.label.toLowerCase().includes(q) || c.slug.toLowerCase().includes(q)
+    );
+  }, [espnFilter]);
 
   const handleImportEspn = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -165,10 +229,15 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
     {
       id: "multi_sync",
       domId: "import-tab-multi-sync",
-      label: lang === "vi" ? "12 Giải & Ngày" : "12 Leagues & Date",
+      label: lang === "vi" ? "32 Giải & Ngày" : "32 Leagues & Date",
       icon: <Globe className="w-3.5 h-3.5" />,
     },
-    { id: "statsbomb", domId: "import-tab-statsbomb", label: "StatsBomb Open Data", icon: <Database className="w-3.5 h-3.5" /> },
+    {
+      id: "statsbomb",
+      domId: "import-tab-statsbomb",
+      label: `StatsBomb (${sbSeasons.length})`,
+      icon: <Database className="w-3.5 h-3.5" />,
+    },
   ];
 
   return (
@@ -183,8 +252,8 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
             </h2>
             <p className="text-xs text-[#9CA3AF] mt-1">
               {lang === "vi"
-                ? "Trận đang LIVE trên ESPN tự động cập nhật tỉ số, thẻ đỏ & dự báo tỉ số mỗi 20 giây."
-                : "In-play ESPN matches auto-poll every 20 seconds to recalculate live win & exact scoreline probabilities."}
+                ? "32 giải đấu ESPN toàn cầu (polling 20s) + kho Hudl/StatsBomb 80 mùa giải (3,961 trận đấu)."
+                : "32 global ESPN competitions (20s live polling) + 80 Hudl/StatsBomb Open Data seasons (3,961 matches)."}
             </p>
           </div>
           <button
@@ -295,25 +364,89 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -4 }}
               transition={{ duration: 0.2, ease: EASE_EDITORIAL }}
-              className="space-y-4 text-xs"
+              className="space-y-3 text-xs"
             >
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {ESPN_COMP_OPTIONS.map((c) => {
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="relative flex-1 min-w-[180px]">
+                  <Search className="w-3.5 h-3.5 text-[#646B78] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    id="espn-league-search"
+                    value={espnFilter}
+                    onChange={(e) => setEspnFilter(e.target.value)}
+                    placeholder={lang === "vi" ? "Lọc trong 32 giải đấu..." : "Search 32 leagues..."}
+                    className="w-full rounded-xl pl-8 pr-3 py-1.5 bg-[#090A0C] border border-white/[0.1] text-[#F5F6F8] placeholder:text-[#646B78] focus:outline-none focus:border-white/30"
+                  />
+                </div>
+                <div className="flex flex-wrap gap-1.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      applySlugPreset([
+                        "eng.1",
+                        "uefa.champions",
+                        "uefa.europa",
+                        "esp.1",
+                        "ita.1",
+                        "ger.1",
+                        "fra.1",
+                      ])
+                    }
+                    className="px-2.5 py-1 rounded-full btn-editorial-ghost"
+                  >
+                    Top 5 + UCL
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      applySlugPreset(
+                        ESPN_COMP_OPTIONS.filter(
+                          (c) => c.group === "top5" || c.group === "euro_club" || c.slug.startsWith("uefa.")
+                        ).map((c) => c.slug)
+                      )
+                    }
+                    className="px-2.5 py-1 rounded-full btn-editorial-ghost"
+                  >
+                    {lang === "vi" ? "Châu Âu" : "Europe"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      applySlugPreset(
+                        ESPN_COMP_OPTIONS.filter((c) => c.group === "americas_asia").map((c) => c.slug)
+                      )
+                    }
+                    className="px-2.5 py-1 rounded-full btn-editorial-ghost"
+                  >
+                    MLS / LatAm / Asia
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applySlugPreset(ESPN_COMP_OPTIONS.map((c) => c.slug))}
+                    className="px-2.5 py-1 rounded-full btn-editorial-ghost text-emerald-400"
+                  >
+                    All 32
+                  </button>
+                </div>
+              </div>
+
+              <div className="max-h-56 overflow-y-auto pr-1 grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {filteredEspnComps.map((c) => {
                   const checked = selectedSlugs.includes(c.slug);
                   return (
                     <button
                       key={c.slug}
                       type="button"
                       onClick={() => toggleSlug(c.slug)}
-                      className={`px-3 py-2.5 rounded-xl border text-left font-medium transition-all ${
+                      className={`px-2.5 py-2 rounded-xl border text-left font-medium transition-all ${
                         checked
                           ? "bg-white/[0.09] border-white/[0.24] text-[#F5F6F8]"
                           : "bg-white/[0.02] border-white/[0.06] text-[#9CA3AF] hover:text-white hover:border-white/[0.14]"
                       }`}
                     >
-                      <span className="inline-flex items-center gap-2">
+                      <span className="inline-flex items-center gap-2 w-full">
                         <span
-                          className={`w-1.5 h-1.5 rounded-full transition-colors ${
+                          className={`w-1.5 h-1.5 rounded-full shrink-0 transition-colors ${
                             checked ? "bg-emerald-400" : "bg-white/20"
                           }`}
                         />
@@ -365,26 +498,43 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
               transition={{ duration: 0.2, ease: EASE_EDITORIAL }}
               className="space-y-3 text-xs"
             >
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <select
-                  id="statsbomb-season-select"
-                  value={sbSeasonIdx}
-                  onChange={(e) => setSbSeasonIdx(Number(e.target.value))}
-                  className="rounded-xl px-3 py-2 bg-[#090A0C] border border-white/[0.1] text-[#F5F6F8] font-medium focus:outline-none focus:border-white/30"
-                >
-                  {SB_SEASONS.map((s, idx) => (
-                    <option key={`${s.compId}-${s.seasonId}`} value={idx}>
-                      {s.label}
-                    </option>
-                  ))}
-                </select>
-                <div className="relative">
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                <div className="relative sm:col-span-4">
                   <Search className="w-3.5 h-3.5 text-[#646B78] absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
+                    id="statsbomb-season-filter"
+                    value={sbSeasonSearch}
+                    onChange={(e) => setSbSeasonSearch(e.target.value)}
+                    placeholder={lang === "vi" ? `Lọc ${sbSeasons.length} mùa...` : `Filter ${sbSeasons.length} seasons...`}
+                    className="w-full rounded-xl pl-8 pr-3 py-2 bg-[#090A0C] border border-white/[0.1] text-[#F5F6F8] placeholder:text-[#646B78] focus:outline-none focus:border-white/30"
+                  />
+                </div>
+                <select
+                  id="statsbomb-season-select"
+                  value={sbSeasonKey}
+                  onChange={(e) => setSbSeasonKey(e.target.value)}
+                  className="sm:col-span-4 rounded-xl px-3 py-2 bg-[#090A0C] border border-white/[0.1] text-[#F5F6F8] font-medium focus:outline-none focus:border-white/30"
+                >
+                  {filteredSeasons.map((s) => (
+                    <option
+                      key={`${s.competition_id}:${s.season_id}`}
+                      value={`${s.competition_id}:${s.season_id}`}
+                    >
+                      {s.is_featured ? "★ " : ""}
+                      {s.label}
+                      {s.competition_gender === "female" ? " (W)" : ""}
+                    </option>
+                  ))}
+                </select>
+                <div className="relative sm:col-span-4">
+                  <Search className="w-3.5 h-3.5 text-[#646B78] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    id="statsbomb-match-search"
                     value={sbSearch}
                     onChange={(e) => setSbSearch(e.target.value)}
-                    placeholder={lang === "vi" ? "Tìm đội hoặc vòng đấu..." : "Filter teams or stage..."}
+                    placeholder={lang === "vi" ? "Tìm đội / vòng..." : "Filter match / stage..."}
                     className="w-full rounded-xl pl-8 pr-3 py-2 bg-[#090A0C] border border-white/[0.1] text-[#F5F6F8] placeholder:text-[#646B78] focus:outline-none focus:border-white/30"
                   />
                 </div>

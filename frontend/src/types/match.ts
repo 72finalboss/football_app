@@ -277,6 +277,17 @@ export interface ExternalSyncRequest {
   date?: string;
 }
 
+export interface StatsBombSeasonEntry {
+  competition_id: number;
+  season_id: number;
+  competition_name: string;
+  season_name: string;
+  country_name: string;
+  competition_gender: string;
+  label: string;
+  is_featured: boolean;
+}
+
 export interface StatsBombCatalogEntry {
   statsbomb_match_id: number;
   competition_id: number;
@@ -296,6 +307,17 @@ export interface StatsBombImportRequest {
   competition_id: number;
   season_id: number;
   initial_minute?: number;
+}
+
+export interface TeamPresetEntry {
+  team_id: string;
+  team_name: string;
+  league_code: string;
+  league_name: string;
+  season: string;
+  matches_played: number;
+  goals_for: number;
+  goals_against: number;
 }
 
 export interface ShotEvent {
@@ -734,9 +756,19 @@ export interface ModelCalibrationReport {
   time_intensity_15min_shares: number[];
   shot_xg_brier: number;
   shot_xg_roc_auc: number;
+  shot_xg_pr_auc?: number;
+  shot_xg_f1_max?: number;
   penalty_conversion_rate: number;
   multiclass_brier: number;
   multiclass_log_loss: number;
+  rps_overall?: number;
+  rps_inplay?: number;
+  macro_f1_overall?: number;
+  weighted_f1_overall?: number;
+  macro_roc_auc_overall?: number;
+  macro_f1_inplay?: number;
+  macro_roc_auc_inplay?: number;
+  calibration_ece?: number;
   exact_score_top1_prematch_pct: number;
   exact_score_top3_prematch_pct: number;
   goal_mae_prematch: number;

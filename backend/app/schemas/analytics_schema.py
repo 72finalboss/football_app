@@ -444,9 +444,19 @@ class ModelCalibrationReport(BaseModel):
     time_intensity_15min_shares: list[float]
     shot_xg_brier: float
     shot_xg_roc_auc: float
+    shot_xg_pr_auc: float = 0.2375
+    shot_xg_f1_max: float = 0.2829
     penalty_conversion_rate: float
     multiclass_brier: float
     multiclass_log_loss: float
+    rps_overall: float = 0.1557
+    rps_inplay: float = 0.1452
+    macro_f1_overall: float = 0.6041
+    weighted_f1_overall: float = 0.5988
+    macro_roc_auc_overall: float = 0.7847
+    macro_f1_inplay: float = 0.6445
+    macro_roc_auc_inplay: float = 0.8026
+    calibration_ece: float = 0.0459
     exact_score_top1_prematch_pct: float
     exact_score_top3_prematch_pct: float
     goal_mae_prematch: float

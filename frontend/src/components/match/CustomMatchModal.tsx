@@ -13,11 +13,12 @@ import {
   convertTeamSeasonStats,
   convertTeamStrength,
   createCustomMatch,
+  fetchTeamPresets,
 } from "@/lib/apiClient";
 import { t } from "@/lib/i18n";
 import { formatPct } from "@/lib/probabilityFormatters";
 import { useMatchStore } from "@/store/useMatchStore";
-import type { TeamStrengthConvertResponse } from "@/types/match";
+import type { TeamPresetEntry, TeamStrengthConvertResponse } from "@/types/match";
 
 interface CustomMatchModalProps {
   open: boolean;
@@ -49,6 +50,8 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
   const [awayTeam, setAwayTeam] = useState("Real Madrid");
   const [league, setLeague] = useState("UEFA Champions League");
   const [mode, setMode] = useState<"season" | "ratings" | "xg">("season");
+  const [presetSeason, setPresetSeason] = useState<"2026-27" | "2025-26">("2026-27");
+  const [clubPresets, setClubPresets] = useState<TeamPresetEntry[]>([]);
 
   const [homeMP, setHomeMP] = useState("28");
   const [homeGF, setHomeGF] = useState("64");
@@ -84,6 +87,34 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
   const [showCsvRoster, setShowCsvRoster] = useState(false);
   const [rosterCsv, setRosterCsv] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!open || mode !== "season") return;
+    let active = true;
+    void fetchTeamPresets(presetSeason).then((items) => {
+      if (active) setClubPresets(items);
+    });
+    return () => {
+      active = false;
+    };
+  }, [open, mode, presetSeason]);
+
+  const applyClubPreset = (side: "home" | "away", teamId: string) => {
+    const found = clubPresets.find((c) => c.team_id === teamId);
+    if (!found) return;
+    if (side === "home") {
+      setHomeTeam(found.team_name);
+      setHomeMP(String(found.matches_played));
+      setHomeGF(String(found.goals_for));
+      setHomeGA(String(found.goals_against));
+      setLeague(found.league_name);
+    } else {
+      setAwayTeam(found.team_name);
+      setAwayMP(String(found.matches_played));
+      setAwayGF(String(found.goals_for));
+      setAwayGA(String(found.goals_against));
+    }
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -300,6 +331,68 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
                 transition={{ duration: 0.18, ease: EASE_EDITORIAL }}
                 className="py-3.5 hairline-t hairline-b space-y-4"
               >
+                <div className="space-y-2 pb-3 hairline-b">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#646B78]">
+                      {lang === "vi"
+                        ? `Điền nhanh CLB Top-5 (${clubPresets.length} đội OpenFootball)`
+                        : `Quick-Fill Top-5 Club Stats (${clubPresets.length} OpenFootball Clubs)`}
+                    </span>
+                    <div className="flex items-center gap-1 text-[10px] font-mono">
+                      {(["2026-27", "2025-26"] as const).map((s) => (
+                        <button
+                          key={s}
+                          type="button"
+                          onClick={() => setPresetSeason(s)}
+                          className={`px-2 py-0.5 rounded-full transition ${
+                            presetSeason === s
+                              ? "bg-[#F5F6F8] text-[#090A0C] font-semibold"
+                              : "text-[#9CA3AF] hover:text-white border border-white/[0.1]"
+                          }`}
+                        >
+                          {s}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <select
+                      id="home-club-preset-select"
+                      defaultValue=""
+                      onChange={(e) => {
+                        applyClubPreset("home", e.target.value);
+                      }}
+                      className="rounded-lg px-2.5 py-1.5 bg-[#090A0C] border border-white/[0.1] text-[#D1D5DB] text-[11px] focus:outline-none focus:border-white/30"
+                    >
+                      <option value="">
+                        {lang === "vi" ? "— Chọn CLB Chủ Nhà —" : "— Pick Home Club —"}
+                      </option>
+                      {clubPresets.map((c) => (
+                        <option key={c.team_id} value={c.team_id}>
+                          {c.team_name} ({c.league_name}: {c.matches_played}MP · {c.goals_for}:{c.goals_against})
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      id="away-club-preset-select"
+                      defaultValue=""
+                      onChange={(e) => {
+                        applyClubPreset("away", e.target.value);
+                      }}
+                      className="rounded-lg px-2.5 py-1.5 bg-[#090A0C] border border-white/[0.1] text-[#D1D5DB] text-[11px] focus:outline-none focus:border-white/30"
+                    >
+                      <option value="">
+                        {lang === "vi" ? "— Chọn CLB Đội Khách —" : "— Pick Away Club —"}
+                      </option>
+                      {clubPresets.map((c) => (
+                        <option key={c.team_id} value={c.team_id}>
+                          {c.team_name} ({c.league_name}: {c.matches_played}MP · {c.goals_for}:{c.goals_against})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="space-y-2">
                     <div className="font-medium text-emerald-400 truncate">{homeTeam || "Home"}</div>

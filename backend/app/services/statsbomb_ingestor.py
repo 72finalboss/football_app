@@ -1,4 +1,4 @@
-"""StatsBomb Open Data Bundled Loader, Competition Catalog Browser & Live Match Stream Importer."""
+"""StatsBomb / Hudl Open Data Bundled Loader, 80-Season Catalog Browser & Live Match Stream Importer."""
 
 from __future__ import annotations
 
@@ -11,12 +11,12 @@ from typing import Any
 import httpx
 
 from app.engine.calibration_loader import get_calibrated_params
-from app.schemas.match_schema import StatsBombCatalogEntry
+from app.schemas.match_schema import StatsBombCatalogEntry, StatsBombSeasonEntry
 from app.services.cache_service import cache_service
 
 BUNDLED_DIR = Path(__file__).resolve().parents[1] / "data" / "statsbomb_bundled"
 LOCAL_SB_CACHE = Path(__file__).resolve().parents[2] / ".statsbomb_cache"
-SB_RAW_BASE = "https://raw.githubusercontent.com/statsbomb/open-data/master/data"
+SB_RAW_BASE = "https://raw.githubusercontent.com/hudl/open-data/master/data"
 
 FLAGSHIP_BUNDLE_ORDER: tuple[str, ...] = (
     "sb-3943043",  # UEFA Euro 2024 Final: Spain vs England
@@ -26,12 +26,45 @@ FLAGSHIP_BUNDLE_ORDER: tuple[str, ...] = (
     "sb-18245",    # UEFA Champions League 2018 Final: Real Madrid vs Liverpool (Bale bench impact)
 )
 
+# Prioritized featured competition-seasons (shown first ahead of the remaining ~80 open-data seasons)
+FEATURED_SB_PRIORITY: dict[tuple[int, int], int] = {
+    (55, 282): 1,    # UEFA Euro 2024 (51)
+    (43, 106): 2,    # FIFA World Cup 2022 (64)
+    (223, 282): 3,   # Copa America 2024 (32)
+    (9, 281): 4,     # Bundesliga 2023/24 Leverkusen Invincibles (34)
+    (1267, 107): 5,  # AFCON 2023 (52)
+    (55, 43): 6,     # UEFA Euro 2020 (51)
+    (43, 3): 7,      # FIFA World Cup 2018 (64)
+    (2, 27): 8,      # Premier League 2015/16 (380)
+    (11, 27): 9,     # La Liga 2015/16 (380)
+    (12, 27): 10,    # Serie A 2015/16 (380)
+    (9, 27): 11,     # 1. Bundesliga 2015/16 (306)
+    (7, 27): 12,     # Ligue 1 2015/16 (377)
+    (2, 44): 13,     # Premier League 2003/04 Arsenal Invincibles (38)
+    (16, 4): 14,     # UCL 2018/19 Final
+    (16, 1): 15,     # UCL 2017/18 Final
+    (16, 37): 16,    # UCL 2004/05 Final
+    (72, 107): 17,   # Women's World Cup 2023 (64)
+}
+
 SUPPORTED_SB_COMPETITIONS: dict[tuple[int, int], str] = {
-    (55, 282): "UEFA Euro 2024",
-    (43, 106): "FIFA World Cup 2022",
-    (16, 4): "UEFA Champions League 2018/19",
-    (16, 1): "UEFA Champions League 2017/18",
-    (16, 37): "UEFA Champions League 2004/05",
+    (55, 282): "UEFA Euro (2024)",
+    (43, 106): "FIFA World Cup (2022)",
+    (223, 282): "Copa America (2024)",
+    (9, 281): "1. Bundesliga (2023/2024)",
+    (1267, 107): "African Cup of Nations (2023)",
+    (55, 43): "UEFA Euro (2020)",
+    (43, 3): "FIFA World Cup (2018)",
+    (2, 27): "Premier League (2015/2016)",
+    (11, 27): "La Liga (2015/2016)",
+    (12, 27): "Serie A (2015/2016)",
+    (9, 27): "1. Bundesliga (2015/2016)",
+    (7, 27): "Ligue 1 (2015/2016)",
+    (2, 44): "Premier League (2003/2004)",
+    (16, 4): "Champions League (2018/2019)",
+    (16, 1): "Champions League (2017/2018)",
+    (16, 37): "Champions League (2004/2005)",
+    (72, 107): "Women's World Cup (2023)",
 }
 
 
@@ -63,8 +96,8 @@ def load_bundled_statsbomb_dicts() -> list[dict[str, Any]]:
     return loaded
 
 
-async def _fetch_sb_json_async(rel_path: str) -> Any:
-    """Fetch JSON from local StatsBomb cache, Redis (1h), or GitHub raw StatsBomb Open Data."""
+async def _fetch_sb_json_async(rel_path: str, ttl_seconds: int = 3600) -> Any:
+    """Fetch JSON from local StatsBomb cache, Redis, or GitHub raw Hudl/StatsBomb Open Data."""
     local_file = LOCAL_SB_CACHE / rel_path
     if local_file.exists():
         return json.loads(local_file.read_text(encoding="utf-8"))
@@ -74,23 +107,85 @@ async def _fetch_sb_json_async(rel_path: str) -> Any:
     if cached:
         return json.loads(cached)
 
-    async with httpx.AsyncClient(timeout=12.0) as client:
+    async with httpx.AsyncClient(timeout=14.0, follow_redirects=True) as client:
         resp = await client.get(f"{SB_RAW_BASE}/{rel_path}")
         resp.raise_for_status()
         text = resp.text
-    await cache_service.set(redis_key, text, ttl_seconds=3600)
+    await cache_service.set(redis_key, text, ttl_seconds=ttl_seconds)
     return json.loads(text)
+
+
+async def list_statsbomb_competitions() -> list[StatsBombSeasonEntry]:
+    """List all ~80 Hudl/StatsBomb Open Data competition-seasons (3,960+ real matches)."""
+    try:
+        raw_comps = await _fetch_sb_json_async("competitions.json", ttl_seconds=21600)
+    except Exception:
+        return [
+            StatsBombSeasonEntry(
+                competition_id=cid,
+                season_id=sid,
+                competition_name=lbl,
+                season_name="",
+                label=lbl,
+                is_featured=(cid, sid) in FEATURED_SB_PRIORITY,
+            )
+            for (cid, sid), lbl in SUPPORTED_SB_COMPETITIONS.items()
+        ]
+
+    seen: set[tuple[int, int]] = set()
+    entries: list[StatsBombSeasonEntry] = []
+    for item in raw_comps:
+        cid = int(item["competition_id"])
+        sid = int(item["season_id"])
+        if (cid, sid) in seen:
+            continue
+        seen.add((cid, sid))
+        c_name = str(item.get("competition_name") or f"Comp {cid}")
+        s_name = str(item.get("season_name") or f"{sid}")
+        country = str(item.get("country_name") or "")
+        gender = str(item.get("competition_gender") or "male")
+        SUPPORTED_SB_COMPETITIONS[(cid, sid)] = f"{c_name} ({s_name})"
+        gender_tag = " [Women]" if gender == "female" else ""
+        entries.append(
+            StatsBombSeasonEntry(
+                competition_id=cid,
+                season_id=sid,
+                competition_name=c_name,
+                season_name=s_name,
+                country_name=country,
+                competition_gender=gender,
+                label=f"{c_name} · {s_name}{gender_tag}",
+                is_featured=(cid, sid) in FEATURED_SB_PRIORITY,
+            )
+        )
+
+    entries.sort(
+        key=lambda e: (
+            0 if (e.competition_id, e.season_id) in FEATURED_SB_PRIORITY else 1,
+            FEATURED_SB_PRIORITY.get((e.competition_id, e.season_id), 999),
+            e.competition_name,
+            e.season_name,
+        )
+    )
+    return entries
+
+
+async def _resolve_sb_comp_label(competition_id: int, season_id: int) -> str:
+    if (competition_id, season_id) in SUPPORTED_SB_COMPETITIONS:
+        return SUPPORTED_SB_COMPETITIONS[(competition_id, season_id)]
+    await list_statsbomb_competitions()
+    return SUPPORTED_SB_COMPETITIONS.get(
+        (competition_id, season_id),
+        f"StatsBomb Comp {competition_id}/{season_id}",
+    )
 
 
 async def list_statsbomb_catalog(
     competition_id: int = 55,
     season_id: int = 282,
 ) -> list[StatsBombCatalogEntry]:
-    """List real matches from a StatsBomb Open Data tournament season."""
-    comp_name = SUPPORTED_SB_COMPETITIONS.get(
-        (competition_id, season_id),
-        f"StatsBomb Comp {competition_id}/{season_id}",
-    )
+    """List real matches from any Hudl/StatsBomb Open Data competition-season."""
+    comp_name = await _resolve_sb_comp_label(competition_id, season_id)
     bundled_ids = {
         int(p.stem.replace("sb-", ""))
         for p in BUNDLED_DIR.glob("sb-*.json")
@@ -120,13 +215,56 @@ async def list_statsbomb_catalog(
     return entries
 
 
+def _compute_season_priors_from_matches(
+    matches_list: list[dict[str, Any]],
+    statsbomb_match_id: int,
+    h_name: str,
+    a_name: str,
+    is_domestic: bool,
+) -> tuple[float, float]:
+    """Empirical-Bayes leave-one-out season scoring priors (lambda_H^0, lambda_A^0) from matches list."""
+    h_hist: list[tuple[int, int]] = []
+    a_hist: list[tuple[int, int]] = []
+    for row in matches_list:
+        if int(row.get("match_id", 0)) == int(statsbomb_match_id):
+            continue
+        ht = (row.get("home_team") or {}).get("home_team_name")
+        at = (row.get("away_team") or {}).get("away_team_name")
+        if row.get("home_score") is None or row.get("away_score") is None:
+            continue
+        hs, as_ = int(row["home_score"]), int(row["away_score"])
+        if ht == h_name:
+            h_hist.append((hs, as_))
+        elif at == h_name:
+            h_hist.append((as_, hs))
+        if ht == a_name:
+            a_hist.append((hs, as_))
+        elif at == a_name:
+            a_hist.append((as_, hs))
+
+    if len(h_hist) < 2 and len(a_hist) < 2:
+        return (1.42, 1.24)
+    base_lg = 1.32
+    k0 = 4.0
+    h_att = (sum(x[0] for x in h_hist) + k0 * base_lg) / (len(h_hist) + k0)
+    h_def = (sum(x[1] for x in h_hist) + k0 * base_lg) / (len(h_hist) + k0)
+    a_att = (sum(x[0] for x in a_hist) + k0 * base_lg) / (len(a_hist) + k0)
+    a_def = (sum(x[1] for x in a_hist) + k0 * base_lg) / (len(a_hist) + k0)
+    hfa_h = 1.08 if is_domestic else 1.03
+    hfa_a = 0.93 if is_domestic else 0.97
+    return (
+        round(max(0.45, min(3.3, math.sqrt(h_att * a_def) * hfa_h)), 2),
+        round(max(0.45, min(3.3, math.sqrt(a_att * h_def) * hfa_a)), 2),
+    )
+
+
 async def fetch_or_build_statsbomb_bundle(
     statsbomb_match_id: int,
     competition_id: int = 55,
     season_id: int = 282,
     initial_minute: float | None = None,
 ) -> dict[str, Any]:
-    """Load bundled StatsBomb match JSON if present, or fetch & parse live from StatsBomb Open Data."""
+    """Load bundled StatsBomb match JSON if present, or fetch & parse live from Hudl/StatsBomb Open Data."""
     bundled_path = BUNDLED_DIR / f"sb-{statsbomb_match_id}.json"
     if bundled_path.exists():
         data = json.loads(bundled_path.read_text(encoding="utf-8"))
@@ -151,7 +289,14 @@ async def fetch_or_build_statsbomb_bundle(
         m_date = ""
         stage = ""
 
-    comp_label = SUPPORTED_SB_COMPETITIONS.get((competition_id, season_id), "StatsBomb Open Data")
+    comp_label = await _resolve_sb_comp_label(competition_id, season_id)
+    lam_h_pre, lam_a_pre = _compute_season_priors_from_matches(
+        matches_list=matches_list,
+        statsbomb_match_id=statsbomb_match_id,
+        h_name=h_name,
+        a_name=a_name,
+        is_domestic=(competition_id in (2, 7, 9, 11, 12, 37, 44, 49, 81, 87, 131, 135, 182)),
+    )
     pen_conv = float(get_calibrated_params().get("shot_xg_logistic", {}).get("penalty_conversion_rate", 0.76))
 
     starters_set: dict[str, set[str]] = {h_name: set(), a_name: set()}
@@ -380,8 +525,8 @@ async def fetch_or_build_statsbomb_bundle(
         "league_en": f"{comp_label}{stage_lbl} (StatsBomb)",
         "home_team": h_name,
         "away_team": a_name,
-        "lambda_home_pre": 1.42,
-        "lambda_away_pre": 1.24,
+        "lambda_home_pre": lam_h_pre,
+        "lambda_away_pre": lam_a_pre,
         "initial_minute": float(initial_minute) if initial_minute is not None else 65.0,
         "total_minutes": total_reg,
         "added_time": max(2, max_match_min - total_reg),

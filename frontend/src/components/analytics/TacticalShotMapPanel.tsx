@@ -141,7 +141,7 @@ export function TacticalShotMapPanel({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#646B78]">
-              StatsBomb Shot Telemetry · Logistic Geometry (AUC 0.742)
+              StatsBomb Shot Telemetry · Logistic Geometry (ROC-AUC 0.741 · PR-AUC 0.231)
             </p>
             <h2 className="text-base sm:text-lg font-semibold tracking-tight text-[#F5F6F8] mt-0.5">
               {lang === "vi"

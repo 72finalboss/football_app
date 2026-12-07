@@ -25,16 +25,36 @@ from app.services.cache_service import cache_service
 ESPN_SITE_BASE = "https://site.api.espn.com/apis/site/v2/sports/soccer"
 ESPN_STANDINGS_BASE = "https://site.api.espn.com/apis/v2/sports/soccer"
 
-# Expanded multi-competition catalog (5 domestic top flights + UCL + UEL + UECL + Internationals)
+# Expanded 32-competition global catalog (Big-5 + European Domestic + Continental Cups + Americas/Asia + Internationals)
 SUPPORTED_ESPN_COMPETITIONS: list[tuple[str, str, str]] = [
     ("eng.1", "Ngoại Hạng Anh · ESPN", "Premier League · ESPN"),
     ("esp.1", "La Liga · ESPN", "La Liga · ESPN"),
     ("ita.1", "Serie A · ESPN", "Serie A · ESPN"),
     ("ger.1", "Bundesliga · ESPN", "Bundesliga · ESPN"),
     ("fra.1", "Ligue 1 · ESPN", "Ligue 1 · ESPN"),
+    ("ned.1", "Eredivisie · ESPN", "Eredivisie · ESPN"),
+    ("por.1", "Primeira Liga · ESPN", "Primeira Liga · ESPN"),
+    ("eng.2", "EFL Championship · ESPN", "EFL Championship · ESPN"),
+    ("sco.1", "VĐQG Scotland · ESPN", "Scottish Premiership · ESPN"),
+    ("bel.1", "VĐQG Bỉ · ESPN", "Belgian Pro League · ESPN"),
+    ("tur.1", "Süper Lig · ESPN", "Turkish Süper Lig · ESPN"),
     ("uefa.champions", "UEFA Champions League · ESPN", "UEFA Champions League · ESPN"),
     ("uefa.europa", "UEFA Europa League · ESPN", "UEFA Europa League · ESPN"),
     ("uefa.europa.conf", "UEFA Conference League · ESPN", "UEFA Conference League · ESPN"),
+    ("conmebol.libertadores", "Copa Libertadores · ESPN", "Copa Libertadores · ESPN"),
+    ("conmebol.sudamericana", "Copa Sudamericana · ESPN", "Copa Sudamericana · ESPN"),
+    ("afc.champions", "AFC Champions League · ESPN", "AFC Champions League · ESPN"),
+    ("concacaf.champions", "Concacaf Champions · ESPN", "Concacaf Champions Cup · ESPN"),
+    ("fifa.cwc", "FIFA Club World Cup · ESPN", "FIFA Club World Cup · ESPN"),
+    ("usa.1", "MLS · ESPN", "MLS · ESPN"),
+    ("mex.1", "Liga MX · ESPN", "Liga MX · ESPN"),
+    ("bra.1", "Brasileirão Série A · ESPN", "Brasileirão Série A · ESPN"),
+    ("arg.1", "VĐQG Argentina · ESPN", "Argentine Liga Profesional · ESPN"),
+    ("jpn.1", "J.League · ESPN", "J1 League · ESPN"),
+    ("ksa.1", "Saudi Pro League · ESPN", "Saudi Pro League · ESPN"),
+    ("aus.1", "A-League · ESPN", "A-League Men · ESPN"),
+    ("uefa.euro", "UEFA Euro · ESPN", "UEFA Euro · ESPN"),
+    ("conmebol.america", "Copa América · ESPN", "Copa América · ESPN"),
     ("uefa.nations", "UEFA Nations League · ESPN", "UEFA Nations League · ESPN"),
     ("fifa.worldq.uefa", "Vòng Loại World Cup (UEFA)", "World Cup Qualifiers (UEFA)"),
     ("fifa.worldq.conmebol", "Vòng Loại World Cup (Nam Mỹ)", "World Cup Qualifiers (CONMEBOL)"),

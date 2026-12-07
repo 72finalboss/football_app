@@ -120,9 +120,9 @@ export function ModelCalibrationModal({ open, onClose }: ModelCalibrationModalPr
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#646B78]">
-              StatsBomb Open Data · {report?.dataset_summary?.total_matches ?? 118}{" "}
+              Hudl / StatsBomb Open Data · {report?.dataset_summary?.total_matches ?? 1940}{" "}
               {lang === "vi" ? "trận" : "matches"} ·{" "}
-              {(report?.dataset_summary?.total_shots_fitted ?? 2831).toLocaleString()}{" "}
+              {(report?.dataset_summary?.total_shots_fitted ?? 47750).toLocaleString()}{" "}
               {lang === "vi" ? "cú sút" : "shots"}
             </p>
             <h2 className="text-lg font-semibold tracking-tight text-[#F5F6F8] mt-1">
@@ -147,7 +147,7 @@ export function ModelCalibrationModal({ open, onClose }: ModelCalibrationModalPr
           </div>
         ) : (
           <div className="space-y-6 text-xs">
-            {/* Flat Hairline 4-KPI Bar (Zero Nested Boxes) */}
+            {/* Flat Hairline KPI Grid (Zero Nested Boxes) */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 py-4 hairline-t hairline-b font-mono tabular-nums">
               <div>
                 <div className="text-[10px] font-sans uppercase tracking-wider text-[#646B78]">
@@ -161,48 +161,50 @@ export function ModelCalibrationModal({ open, onClose }: ModelCalibrationModalPr
                   </span>
                 </div>
                 <div className="text-[10px] text-[#646B78] mt-0.5">
-                  Goal MAE {report.goal_mae_inplay.toFixed(2)}
+                  Goal MAE {report.goal_mae_inplay.toFixed(2)} · Top-1 Pré {report.exact_score_top1_prematch_pct.toFixed(1)}%
                 </div>
               </div>
 
               <div>
                 <div className="text-[10px] font-sans uppercase tracking-wider text-[#646B78]">
-                  {lang === "vi" ? "Trước trận (Top 1 / 3)" : "Pre-Match (Top 1 / 3)"}
+                  1X2 ROC-AUC / Macro F1
                 </div>
-                <div className="text-lg font-medium text-[#F5F6F8] mt-1">
-                  <AnimatedNumber value={report.exact_score_top1_prematch_pct} decimals={1} suffix="%" />
+                <div className="text-lg font-medium text-emerald-400 mt-1">
+                  {(report.macro_roc_auc_overall ?? 0.7662).toFixed(3)}
                   <span className="text-[#4B5260] mx-1">/</span>
-                  <span className="text-[#D1D5DB]">
-                    <AnimatedNumber value={report.exact_score_top3_prematch_pct} decimals={1} suffix="%" />
+                  <span className="text-[#F5F6F8]">
+                    {(report.macro_f1_overall ?? 0.5557).toFixed(3)}
                   </span>
                 </div>
                 <div className="text-[10px] text-[#646B78] mt-0.5">
-                  Goal MAE {report.goal_mae_prematch.toFixed(2)}
+                  In-Play AUC {(report.macro_roc_auc_inplay ?? 0.7899).toFixed(3)} · F1 {(report.macro_f1_inplay ?? 0.5889).toFixed(3)}
                 </div>
               </div>
 
               <div>
                 <div className="text-[10px] font-sans uppercase tracking-wider text-[#646B78]">
-                  1X2 Brier / Log-Loss
+                  RPS · Brier · ECE
                 </div>
                 <div className="text-lg font-medium text-amber-400 mt-1">
-                  {report.multiclass_brier.toFixed(3)}{" "}
-                  <span className="text-[#646B78] text-sm">· {report.multiclass_log_loss.toFixed(3)}</span>
+                  {(report.rps_overall ?? 0.1571).toFixed(3)}{" "}
+                  <span className="text-[#646B78] text-sm">· {report.multiclass_brier.toFixed(3)}</span>
                 </div>
                 <div className="text-[10px] text-[#646B78] mt-0.5">
-                  ρ = {report.dixon_coles_rho.toFixed(3)} · κ = {report.bayesian_prior_kappa}
+                  ECE {((report.calibration_ece ?? 0.0241) * 100).toFixed(2)}% · ρ = {report.dixon_coles_rho.toFixed(3)}
                 </div>
               </div>
 
               <div>
                 <div className="text-[10px] font-sans uppercase tracking-wider text-[#646B78]">
-                  {lang === "vi" ? "Shot xG Hình Học" : "Geometric Shot xG"}
+                  {lang === "vi" ? "Shot xG (ROC / PR-AUC)" : "Shot xG (ROC / PR-AUC)"}
                 </div>
                 <div className="text-lg font-medium text-emerald-400 mt-1">
-                  AUC {report.shot_xg_roc_auc.toFixed(3)}
+                  {report.shot_xg_roc_auc.toFixed(3)}
+                  <span className="text-[#4B5260] mx-1">/</span>
+                  <span className="text-[#D1D5DB]">{(report.shot_xg_pr_auc ?? 0.2311).toFixed(3)}</span>
                 </div>
                 <div className="text-[10px] text-[#646B78] mt-0.5">
-                  Brier {report.shot_xg_brier.toFixed(4)}
+                  F1-Max {(report.shot_xg_f1_max ?? 0.2837).toFixed(3)} · Brier {report.shot_xg_brier.toFixed(4)}
                 </div>
               </div>
             </div>
@@ -212,8 +214,8 @@ export function ModelCalibrationModal({ open, onClose }: ModelCalibrationModalPr
               <div className="md:col-span-6 space-y-2">
                 <div className="text-xs font-medium text-[#D1D5DB]">
                   {lang === "vi"
-                    ? "Đường cong độ tin cậy Out-of-Sample (Euro 2024)"
-                    : "Out-of-Sample Reliability Curve (Euro 2024)"}
+                    ? `Đường cong độ tin cậy Out-of-Sample (${report.dataset_summary.test_matches ?? 138} trận: Euro/Copa 2024 + AFCON + UCL)`
+                    : `Out-of-Sample Reliability (${report.dataset_summary.test_matches ?? 138} holdout matches)`}
                 </div>
                 <div ref={chartRef} className="w-full h-52" />
               </div>

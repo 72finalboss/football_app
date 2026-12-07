@@ -76,7 +76,7 @@ export function ExactScorelinePredictionCard({ data }: ExactScorelinePredictionC
         <div>
           {showProMetrics ? (
             <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#646B78]">
-              Dixon-Coles Bivariate · <span className="normal-case">ρ</span> = −0.102
+              Dixon-Coles Bivariate · <span className="normal-case">ρ</span> = −0.071
             </p>
           ) : (
             <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#646B78]">

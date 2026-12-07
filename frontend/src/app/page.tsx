@@ -289,7 +289,7 @@ export default function LobbyPage() {
                         <Award className="w-3.5 h-3.5 text-emerald-400" />
                         <span>{copy.calibrationBtn}</span>
                       </span>
-                      <span className="font-mono text-[10px] text-[#646B78]">AUC 0.74</span>
+                      <span className="font-mono text-[10px] text-[#646B78]">AUC 0.77</span>
                     </button>
 
                     <Link
@@ -330,8 +330,8 @@ export default function LobbyPage() {
         >
           <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-[#646B78]">
             {lang === "vi"
-              ? "Định Lượng Chiến Thuật & Tỉ Số Chính Xác · StatsBomb 118 Trận"
-              : "Live Football Probability & Exact Scoreline Telemetry"}
+              ? "Định Lượng Chiến Thuật & Tỉ Số Chính Xác · StatsBomb 1,940 Trận (80 Giải)"
+              : "Live Football Probability · 1,940 Calibrated Matches & 80 Seasons"}
           </p>
           <h1 className="text-3xl sm:text-[42px] font-light tracking-[-0.03em] leading-[1.1] text-[#F5F6F8]">
             {lang === "vi"

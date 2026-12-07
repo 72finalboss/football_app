@@ -15,12 +15,15 @@ from app.schemas.match_schema import (
     MatchSummary,
     StatsBombCatalogEntry,
     StatsBombImportRequest,
+    StatsBombSeasonEntry,
+    TeamPresetEntry,
     TeamStrengthConvertRequest,
     TeamStrengthConvertResponse,
     TrajectoryQueryResult,
 )
 from app.services.live_feed_ingestor import live_match_manager
-from app.services.statsbomb_ingestor import list_statsbomb_catalog
+from app.services.openfootball_service import list_team_presets
+from app.services.statsbomb_ingestor import list_statsbomb_catalog, list_statsbomb_competitions
 
 router = APIRouter(prefix="/api/v1", tags=["matches"])
 
@@ -35,7 +38,7 @@ async def list_matches() -> list[MatchSummary]:
 async def sync_external_live_matches(
     payload: ExternalSyncRequest | None = Body(default=None),
 ) -> list[MatchSummary]:
-    """Sync real fixtures across 12 global leagues/tournaments (EPL, UCL, UEL, Top 5, Internationals) & optional date."""
+    """Sync real fixtures across 32 global leagues/tournaments (Top 5, UCL, UEL, Americas, Asia, Internationals) & optional date."""
     return await live_match_manager.sync_external_matches(payload)
 
 
@@ -51,16 +54,31 @@ async def import_espn_match_by_id_or_url(payload: ESPNImportRequest) -> MatchFul
     return imported
 
 
+@router.get("/statsbomb/competitions", response_model=list[StatsBombSeasonEntry])
+async def get_statsbomb_open_data_competitions() -> list[StatsBombSeasonEntry]:
+    """List all 80 Hudl/StatsBomb Open Data competition-seasons (~3,961 real matches)."""
+    return await list_statsbomb_competitions()
+
+
 @router.get("/statsbomb/catalog", response_model=list[StatsBombCatalogEntry])
 async def get_statsbomb_open_data_catalog(
     competition_id: int = Query(default=55),
     season_id: int = Query(default=282),
 ) -> list[StatsBombCatalogEntry]:
-    """Browse real matches from StatsBomb Open Data (Euro 2024, World Cup 2022, Champions League Finals)."""
+    """Browse real matches from any Hudl/StatsBomb Open Data competition-season."""
     try:
         return await list_statsbomb_catalog(competition_id=competition_id, season_id=season_id)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"StatsBomb catalog fetch failed: {exc}") from exc
+
+
+@router.get("/team-presets", response_model=list[TeamPresetEntry])
+async def get_club_season_presets(
+    season: str = Query(default="2026-27"),
+    league: str | None = Query(default=None),
+) -> list[TeamPresetEntry]:
+    """List real Big-5 club season statistics (MP, GF, GA) from openfootball/football.json."""
+    return await list_team_presets(season=season, league=league)
 
 
 @router.post("/statsbomb/import", response_model=MatchFullStateResponse)

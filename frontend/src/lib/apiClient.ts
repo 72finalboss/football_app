@@ -20,7 +20,9 @@ import type {
   ShotLogCreateRequest,
   StatsBombCatalogEntry,
   StatsBombImportRequest,
+  StatsBombSeasonEntry,
   SwapSimulateRequest,
+  TeamPresetEntry,
   TeamSeasonStatsInput,
   TeamSide,
   TeamStrengthConvertResponse,
@@ -36,6 +38,8 @@ import {
   getOfflineEmptyAlerts,
   getOfflineMatchState,
   getOfflineMatchSummaries,
+  getOfflineStatsBombSeasons,
+  getOfflineTeamPresets,
   localConvertSeasonStats,
   localConvertTeamStrength,
   runOfflineChainedWhatIf,
@@ -113,6 +117,18 @@ export async function importEspnMatch(
   }
 }
 
+export async function fetchStatsBombCompetitions(): Promise<StatsBombSeasonEntry[]> {
+  try {
+    return await fetchJsonWithTimeout<StatsBombSeasonEntry[]>(
+      `${API_BASE}/statsbomb/competitions`,
+      undefined,
+      8000
+    );
+  } catch {
+    return getOfflineStatsBombSeasons();
+  }
+}
+
 export async function fetchStatsBombCatalog(
   competitionId = 55,
   seasonId = 282
@@ -125,6 +141,23 @@ export async function fetchStatsBombCatalog(
     );
   } catch {
     return [];
+  }
+}
+
+export async function fetchTeamPresets(
+  season = "2026-27",
+  league?: string
+): Promise<TeamPresetEntry[]> {
+  try {
+    const qs = new URLSearchParams({ season });
+    if (league) qs.set("league", league);
+    return await fetchJsonWithTimeout<TeamPresetEntry[]>(
+      `${API_BASE}/team-presets?${qs.toString()}`,
+      undefined,
+      8000
+    );
+  } catch {
+    return getOfflineTeamPresets();
   }
 }
 
