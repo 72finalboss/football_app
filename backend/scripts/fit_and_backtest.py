@@ -297,6 +297,9 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
     pen_attempts = 0
     pen_goals = 0
     band_goals = np.zeros(6, dtype=np.float64)
+    bins_5m = np.zeros(18, dtype=np.float64)
+    stop_1h_goals = 0.0
+    stop_2h_goals = 0.0
     reg_total_goals = 0
     et_total_goals = 0
     has_et = False
@@ -312,7 +315,11 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
     # Compact checkpoints & timeline for in-play backtesting
     goal_evs: list[tuple[float, str]] = []
     red_evs: list[tuple[float, str]] = []
-    shot_evs: list[tuple[float, str, float]] = []
+    shot_evs: list[tuple[float, str, float, int]] = []  # (t_eff, team, sb_xg, in_box)
+    f3_h = np.zeros(105, dtype=np.int16)
+    f3_a = np.zeros(105, dtype=np.int16)
+    pass_h = np.zeros(105, dtype=np.int16)
+    pass_a = np.zeros(105, dtype=np.int16)
 
     # Player per-90 collection (used primarily when building flagship bundles cleanly)
     flagship_player_deltas: dict[str, dict[str, Any]] = defaultdict(
@@ -321,6 +328,7 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
     collect_players = mid in FLAGSHIP_IDS or cid in (43, 55, 16)
     pass_by_id: dict[str, str] = {}
     on_pitch_start: dict[str, float] = {}
+    max_p1_min = 45.0
     max_reg_min = 90.0
 
     if collect_players:
@@ -342,11 +350,37 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
             has_et = True
         raw_t = float(e.get("minute", 0)) + float(e.get("second", 0)) / 60.0
         t_m_90 = 45.0 if (period == 1 and raw_t > 45.0) else raw_t
-        if period <= 2:
-            max_reg_min = max(max_reg_min, min(98.0, raw_t))
+        if period == 1:
+            max_p1_min = max(max_p1_min, min(55.0, raw_t))
+        elif period == 2:
+            max_reg_min = max(max_reg_min, min(102.0, raw_t))
 
         etype = e["type"]["name"]
         tname = e.get("team", {}).get("name", "")
+        if period <= 2:
+            m_idx = max(0, min(104, int(t_m_90)))
+            if etype == "Pass":
+                if tname == h_team:
+                    pass_h[m_idx] += 1
+                elif tname == a_team:
+                    pass_a[m_idx] += 1
+                end_loc = (e.get("pass") or {}).get("end_location")
+                loc = e.get("location")
+                x_chk = float(end_loc[0]) if (end_loc and len(end_loc) >= 1) else (float(loc[0]) if (loc and len(loc) >= 1) else 0.0)
+                if x_chk >= 80.0:
+                    if tname == h_team:
+                        f3_h[m_idx] += 1
+                    elif tname == a_team:
+                        f3_a[m_idx] += 1
+            elif etype == "Carry":
+                end_loc = (e.get("carry") or {}).get("end_location")
+                loc = e.get("location")
+                x_chk = float(end_loc[0]) if (end_loc and len(end_loc) >= 1) else (float(loc[0]) if (loc and len(loc) >= 1) else 0.0)
+                if x_chk >= 80.0:
+                    if tname == h_team:
+                        f3_h[m_idx] += 1
+                    elif tname == a_team:
+                        f3_a[m_idx] += 1
 
         if etype == "Starting XI":
             form = e.get("tactics", {}).get("formation")
@@ -395,6 +429,12 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
             goal_evs.append((t_m_90, scorer))
             b_idx = 2 if (period == 1 and raw_t >= 45.0) else min(5, max(0, int(raw_t // 15)))
             band_goals[b_idx] += 1.0
+            if period == 1 and raw_t >= 45.0:
+                stop_1h_goals += 1.0
+            elif period == 2 and raw_t >= 90.0:
+                stop_2h_goals += 1.0
+            else:
+                bins_5m[min(17, max(0, int(raw_t // 5.0)))] += 1.0
             reg_total_goals += 1
 
         if etype == "Shot":
@@ -403,6 +443,8 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
             outcome = sh["outcome"]["name"]
             is_goal = 1 if outcome == "Goal" else 0
             sb_xg = float(sh.get("statsbomb_xg", 0.08))
+            loc = e.get("location") or [108.0, 40.0]
+            in_box = 1 if (float(loc[0]) >= 102.0 and 18.0 <= float(loc[1]) <= 62.0) else 0
 
             if collect_players:
                 pname = e.get("player", {}).get("name", "")
@@ -417,7 +459,7 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
                 if tname in cur_form and opp in cur_form:
                     form_xg_for[cur_form[tname]] += sb_xg
                     form_xg_ag[cur_form[opp]] += sb_xg
-                shot_evs.append((t_m_90, tname, sb_xg))
+                shot_evs.append((t_m_90, tname, sb_xg, in_box))
 
             if is_goal:
                 if period <= 2:
@@ -428,6 +470,12 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
                     goal_evs.append((t_m_90, tname))
                     b_idx = 2 if (period == 1 and raw_t >= 45.0) else min(5, max(0, int(raw_t // 15)))
                     band_goals[b_idx] += 1.0
+                    if period == 1 and raw_t >= 45.0:
+                        stop_1h_goals += 1.0
+                    elif period == 2 and raw_t >= 90.0:
+                        stop_2h_goals += 1.0
+                    else:
+                        bins_5m[min(17, max(0, int(raw_t // 5.0)))] += 1.0
                     reg_total_goals += 1
                 elif period in (3, 4):
                     et_total_goals += 1
@@ -440,7 +488,6 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
                     flagship_player_deltas[pn]["pen_att"] += 1
                     flagship_player_deltas[pn]["pen_scored"] += is_goal
             else:
-                loc = e.get("location", [108.0, 40.0])
                 dist_m, angle_rad = shot_geometry_from_sb(loc)
                 bpart = sh.get("body_part", {}).get("name", "Right Foot")
                 is_header = 1.0 if "Head" in bpart else 0.0
@@ -457,8 +504,8 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
         for pn, st_min in on_pitch_start.items():
             flagship_player_deltas[pn]["mins"] += max(1.0, end_match_min - st_min)
 
-    tot_h_xg = sum(xv for _, tn, xv in shot_evs if tn == h_team)
-    tot_a_xg = sum(xv for _, tn, xv in shot_evs if tn == a_team)
+    tot_h_xg = sum(xv for _, tn, xv, _ in shot_evs if tn == h_team)
+    tot_a_xg = sum(xv for _, tn, xv, _ in shot_evs if tn == a_team)
 
     return {
         "mid": mid,
@@ -472,6 +519,11 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
         "pen_attempts": pen_attempts,
         "pen_goals": pen_goals,
         "band_goals": band_goals,
+        "bins_5m": bins_5m,
+        "stop_1h_goals": stop_1h_goals,
+        "stop_2h_goals": stop_2h_goals,
+        "p1_extra": max(0.0, max_p1_min - 45.0),
+        "p2_extra": max(0.0, max_reg_min - 90.0),
         "reg_total_goals": reg_total_goals,
         "et_total_goals": et_total_goals,
         "has_et": has_et,
@@ -493,6 +545,10 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
             "goals": goal_evs,
             "reds": red_evs,
             "shots": shot_evs,
+            "f3_h": f3_h,
+            "f3_a": f3_a,
+            "pass_h": pass_h,
+            "pass_a": pass_a,
         },
     }
 
@@ -529,6 +585,11 @@ def main() -> None:
         pen_attempts = 0
         pen_goals = 0
         band_goals = np.zeros(6, dtype=np.float64)
+        bins_5m_train = np.zeros(18, dtype=np.float64)
+        stop_1h_train = 0.0
+        stop_2h_train = 0.0
+        p1_extras_train: list[float] = []
+        p2_extras_train: list[float] = []
         reg_matches_count = 0
         et_matches_count = 0
         reg_total_goals = 0
@@ -565,6 +626,13 @@ def main() -> None:
                     shot_rows_test.extend(res["shot_rows"])
                 else:
                     shot_rows_train.extend(res["shot_rows"])
+
+                if split == "train_full":
+                    bins_5m_train += res["bins_5m"]
+                    stop_1h_train += res["stop_1h_goals"]
+                    stop_2h_train += res["stop_2h_goals"]
+                    p1_extras_train.append(float(res["p1_extra"]))
+                    p2_extras_train.append(float(res["p2_extra"]))
 
                 pen_attempts += res["pen_attempts"]
                 pen_goals += res["pen_goals"]
@@ -727,7 +795,20 @@ def main() -> None:
     fitted_rho = round(float(res_rho.x[0]), 4)
     print(f"4. Fitted Dixon-Coles rho={fitted_rho:.4f} over {len(train_full_snaps)} full train matches.")
 
-    def _phi_rem(minute: float) -> float:
+    # 4b. Compute empirical 18x 5-minute + 45'+/90'+ stoppage curve strictly on train_full (zero test leakage)
+    bins_5m_with_1h = bins_5m_train.copy()
+    bins_5m_with_1h[8] += stop_1h_train  # Fold 45'+ stoppage into 40'-45' so 0..90 weight == 1.0
+    reg_tot_train = max(1.0, float(bins_5m_with_1h.sum()))
+    shares_5m_raw = (bins_5m_with_1h / reg_tot_train).tolist()
+    shares_5m_rounded = [round(float(x), 5) for x in shares_5m_raw]
+    shares_15m_exact = [round(sum(shares_5m_rounded[i * 3 : (i + 1) * 3]), 5) for i in range(6)]
+    mean_p1_extra = round(float(np.mean(p1_extras_train)) if p1_extras_train else 1.46, 2)
+    mean_p2_extra = round(float(np.mean(p2_extras_train)) if p2_extras_train else 4.01, 2)
+    stop_1h_share = round(float(stop_1h_train / max(1.0, reg_tot_train + stop_2h_train)), 4)
+    stop_2h_share = round(float(stop_2h_train / max(1.0, reg_tot_train + stop_2h_train)), 4)
+    stop_2h_weight_per_min = round(float((stop_2h_train / reg_tot_train) / max(1.0, mean_p2_extra)), 5)
+
+    def _phi_rem_v31(minute: float) -> float:
         if minute >= 94.0:
             return 0.0
         if minute <= 0.0:
@@ -744,12 +825,322 @@ def main() -> None:
             rem += late_rate * (94.0 - max(minute, 90.0))
         return max(0.0, min(1.0, rem / tot_w))
 
-    # 8. Out-of-Sample Validation across Euro 2024 + Copa America 2024 + AFCON 2023 + UCL Finals (138 unseen matches)
+    def _phi_rem_v32(minute: float, added: float = 4.0) -> float:
+        if minute >= 90.0 + added:
+            return 0.0
+        if minute <= 0.0:
+            return 1.0
+        tot_5m = sum(shares_5m_rounded) or 1.0
+        tot_w = 1.0 + stop_2h_weight_per_min * added
+        rem = 0.0
+        for idx_b, sh_b in enumerate(shares_5m_rounded):
+            bs = idx_b * 5.0
+            be = (idx_b + 1) * 5.0
+            if minute < be:
+                rem += (sh_b / tot_5m) * ((be - max(minute, bs)) / 5.0)
+        if added > 0.0 and minute < 90.0 + added:
+            rem += stop_2h_weight_per_min * (90.0 + added - max(minute, 90.0))
+        return max(0.0, min(1.0, rem / tot_w))
+
+    def _interp_temp(minute: float, temps: tuple[float, float, float]) -> float:
+        t0, t1, t2 = temps
+        if minute <= 15.0:
+            return t0
+        if minute <= 45.0:
+            return t0 + ((minute - 15.0) / 30.0) * (t1 - t0)
+        if minute <= 75.0:
+            return t1 + ((minute - 45.0) / 30.0) * (t2 - t1)
+        return t2
+
+    def _apply_temp_11x11(mat: np.ndarray, temp: float) -> np.ndarray:
+        if abs(temp - 1.0) < 1e-4:
+            return mat
+        mask = mat > 0.0
+        if int(mask.sum()) <= 1:
+            return mat
+        out = np.zeros_like(mat)
+        out[mask] = np.power(mat[mask], 1.0 / temp)
+        s = float(out.sum())
+        if s > 0.0:
+            out /= s
+        return out
+
+    # 8. Pure NumPy/SciPy 5-Fold GroupKFold(match_id) Fitting strictly on train_full_snaps (ZERO test leakage)
+    def _build_ck_rows(snaps_in: list[dict[str, Any]], checkpoints: tuple[int, ...]) -> list[dict[str, Any]]:
+        out_rows: list[dict[str, Any]] = []
+        for sn in snaps_in:
+            lh0, la0 = _match_priors(sn)
+            ft_h, ft_a = sn["ft_h"], sn["ft_a"]
+            true_cls = 0 if ft_h > ft_a else (1 if ft_h == ft_a else 2)
+            ht, at = sn["h_team"], sn["a_team"]
+            f3_h, f3_a = sn["f3_h"], sn["f3_a"]
+            pass_h, pass_a = sn["pass_h"], sn["pass_a"]
+            for ck in checkpoints:
+                gh = sum(1 for tm, tn in sn["goals"] if tm <= ck and tn == ht)
+                ga = sum(1 for tm, tn in sn["goals"] if tm <= ck and tn == at)
+                rh = sum(1 for tm, tn in sn["reds"] if tm <= ck and tn == ht)
+                ra = sum(1 for tm, tn in sn["reds"] if tm <= ck and tn == at)
+                h_xg = a_xg = h_xg5 = a_xg5 = h_xg15 = a_xg15 = 0.0
+                h_sh10 = a_sh10 = h_box15 = a_box15 = 0
+                for tm, tn, xv, in_box in sn["shots"]:
+                    if tm > ck:
+                        continue
+                    dt = ck - tm
+                    if tn == ht:
+                        h_xg += xv
+                        if dt < 10.0:
+                            h_sh10 += 1
+                        if dt <= 18.0:
+                            h_xg5 += xv * math.exp(-dt / 5.0)
+                        if dt <= 45.0:
+                            h_xg15 += xv * math.exp(-dt / 15.0)
+                        if dt <= 15.0 and in_box:
+                            h_box15 += 1
+                    else:
+                        a_xg += xv
+                        if dt < 10.0:
+                            a_sh10 += 1
+                        if dt <= 18.0:
+                            a_xg5 += xv * math.exp(-dt / 5.0)
+                        if dt <= 45.0:
+                            a_xg15 += xv * math.exp(-dt / 15.0)
+                        if dt <= 15.0 and in_box:
+                            a_box15 += 1
+                if ck > 0:
+                    hi_i = min(104, ck)
+                    hp_tot = int(pass_h[: hi_i + 1].sum())
+                    ap_tot = int(pass_a[: hi_i + 1].sum())
+                    poss_h = (hp_tot / (hp_tot + ap_tot) * 100.0) if (hp_tot + ap_tot) > 0 else 50.0
+                    lo_ft = max(0, hi_i - 14)
+                    hf3_w = sum(float(f3_h[mi]) * math.exp(-(hi_i - mi) / 12.0) for mi in range(lo_ft, hi_i + 1))
+                    af3_w = sum(float(f3_a[mi]) * math.exp(-(hi_i - mi) / 12.0) for mi in range(lo_ft, hi_i + 1))
+                    ft_15m = (hf3_w / (hf3_w + af3_w)) if (hf3_w + af3_w) >= 2.5 else 0.5
+                else:
+                    poss_h = 50.0
+                    ft_15m = 0.5
+                out_rows.append(
+                    {
+                        "mid": int(sn["mid"]),
+                        "minute": float(ck),
+                        "lh0": lh0,
+                        "la0": la0,
+                        "gh": gh,
+                        "ga": ga,
+                        "rh": rh,
+                        "ra": ra,
+                        "ft_h": ft_h,
+                        "ft_a": ft_a,
+                        "true_cls": true_cls,
+                        "h_xg": h_xg,
+                        "a_xg": a_xg,
+                        "h_sh10": h_sh10,
+                        "a_sh10": a_sh10,
+                        "h_xg5": h_xg5,
+                        "a_xg5": a_xg5,
+                        "h_xg15": h_xg15,
+                        "a_xg15": a_xg15,
+                        "h_box15": h_box15,
+                        "a_box15": a_box15,
+                        "poss_h": poss_h,
+                        "ft_15m": ft_15m,
+                    }
+                )
+        return out_rows
+
+    train_full_sorted = sorted(train_full_snaps, key=lambda s: int(s["mid"]))
+    train_rows = _build_ck_rows(train_full_sorted, (0, 15, 30, 45, 60, 75, 85))
+
+    # Deterministic 5-fold GroupKFold split by match_id (pure NumPy, zero sklearn dependency)
+    unique_mids = sorted({r["mid"] for r in train_rows})
+    mid_to_fold = {mid: idx % 5 for idx, mid in enumerate(unique_mids)}
+    fold_ids = np.array([mid_to_fold[r["mid"]] for r in train_rows], dtype=np.int64)
+
+    _k_vec = np.arange(10, dtype=np.float64)
+    _log_fact = np.array([math.lgamma(k + 1.0) for k in range(10)], dtype=np.float64)
+    _di = _k_vec[:, None]
+    _dj = _k_vec[None, :]
+
+    def _vec_dc_ll(
+        lh: np.ndarray,
+        la: np.ndarray,
+        gh: np.ndarray,
+        ga: np.ndarray,
+        rho_eff: np.ndarray,
+        tc: np.ndarray,
+    ) -> float:
+        lhc = np.maximum(1e-9, lh)[:, None]
+        lac = np.maximum(1e-9, la)[:, None]
+        pmf_h = np.exp(-lhc + _k_vec[None, :] * np.log(lhc) - _log_fact[None, :])
+        pmf_a = np.exp(-lac + _k_vec[None, :] * np.log(lac) - _log_fact[None, :])
+        grid = pmf_h[:, :, None] * pmf_a[:, None, :]
+        grid[:, 0, 0] *= np.maximum(0.0, 1.0 - lh * la * rho_eff)
+        grid[:, 0, 1] *= np.maximum(0.0, 1.0 + lh * rho_eff)
+        grid[:, 1, 0] *= np.maximum(0.0, 1.0 + la * rho_eff)
+        grid[:, 1, 1] *= np.maximum(0.0, 1.0 - rho_eff)
+        grid /= np.maximum(1e-12, grid.sum(axis=(1, 2)))[:, None, None]
+        diff_m = (gh - ga)[:, None, None] + (_di - _dj)[None, :, :]
+        ph = np.where(diff_m > 0, grid, 0.0).sum(axis=(1, 2))
+        pd = np.where(diff_m == 0, grid, 0.0).sum(axis=(1, 2))
+        pa = np.where(diff_m < 0, grid, 0.0).sum(axis=(1, 2))
+        pr = np.stack([ph, pd, pa], axis=1)
+        return float(-np.mean(np.log(np.maximum(1e-6, pr[np.arange(len(tc)), tc]))))
+
+    tr_a: dict[str, np.ndarray] = {}
+    for k_f in (
+        "minute", "lh0", "la0", "gh", "ga", "rh", "ra", "true_cls",
+        "h_xg", "a_xg", "h_sh10", "a_sh10", "h_xg5", "a_xg5", "h_xg15", "a_xg15",
+        "h_box15", "a_box15", "poss_h", "ft_15m",
+    ):
+        tr_a[k_f] = np.array(
+            [r[k_f] for r in train_rows],
+            dtype=np.int64 if k_f in ("gh", "ga", "rh", "ra", "true_cls") else np.float64,
+        )
+    tr_a["phi"] = np.array([_phi_rem_v32(float(m), 4.0) for m in tr_a["minute"]], dtype=np.float64)
+    tr_a["pe"] = np.maximum(0.05, 1.0 - tr_a["phi"])
+    tr_a["gam_h"] = np.exp(-0.38 * tr_a["rh"] + 0.28 * tr_a["ra"])
+    tr_a["gam_a"] = np.exp(-0.38 * tr_a["ra"] + 0.28 * tr_a["rh"])
+    tr_a["lr"] = np.clip((tr_a["minute"] - 65.0) / 25.0, 0.0, 1.0)
+    tr_a["t_sh10"] = np.tanh((tr_a["h_sh10"] - tr_a["a_sh10"]) / 4.0)
+    tr_a["t_xg5"] = np.tanh((tr_a["h_xg5"] - tr_a["a_xg5"]) / 0.65)
+    tr_a["t_xg15"] = np.tanh((tr_a["h_xg15"] - tr_a["a_xg15"]) / 1.10)
+    tr_a["t_box15"] = np.tanh((tr_a["h_box15"] - tr_a["a_box15"]) / 3.0)
+    tr_a["t_ft15"] = np.tanh((tr_a["ft_15m"] - 0.5) / 0.25)
+    tr_a["poss_e"] = (tr_a["poss_h"] - 50.0) / 100.0
+
+    def _vec_lambdas(idx: np.ndarray, gs_p: np.ndarray, kap: float, mw: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        ck = tr_a["minute"][idx]
+        phi = tr_a["phi"][idx]
+        pe = tr_a["pe"][idx]
+        lh0 = tr_a["lh0"][idx]
+        la0 = tr_a["la0"][idx]
+        pace_h = (tr_a["h_xg"][idx] / pe) * (1.0 + 0.12 * tr_a["poss_e"][idx])
+        pace_a = (tr_a["a_xg"][idx] / pe) * (1.0 - 0.12 * tr_a["poss_e"][idx])
+        tilt = np.clip(
+            mw[0] * tr_a["t_sh10"][idx]
+            + mw[1] * tr_a["t_xg5"][idx]
+            + mw[2] * tr_a["t_xg15"][idx]
+            + mw[3] * tr_a["t_box15"][idx]
+            + mw[4] * tr_a["t_ft15"][idx],
+            -0.22,
+            0.22,
+        )
+        pace_h = pace_h * (1.0 + tilt)
+        pace_a = pace_a * (1.0 - tilt)
+        w_l = (kap * pe) / (1.0 + kap * pe)
+        w_l = np.where(ck < 15.0, w_l * (ck / 15.0), w_l)
+        w_l = np.where(ck < 10.0, 0.0, w_l)
+        mult_h = np.clip(((1.0 - w_l) * lh0 + w_l * pace_h) / lh0, 0.65, 1.50)
+        mult_a = np.clip(((1.0 - w_l) * la0 + w_l * pace_a) / la0, 0.65, 1.50)
+        diff = tr_a["gh"][idx] - tr_a["ga"][idx]
+        lr = tr_a["lr"][idx]
+        lead1 = np.clip(1.0 + gs_p[0] * (1.0 - lr) + gs_p[1] * lr, 0.80, 1.25)
+        trail1 = np.clip(1.0 + gs_p[2] + gs_p[3] * lr, 0.85, 1.32)
+        lead2 = np.clip(1.0 + gs_p[4], 0.78, 1.25)
+        trail2 = np.clip(1.0 + gs_p[5], 0.85, 1.30)
+        psi_h = np.where(diff == 0, 1.0, np.where(diff == 1, lead1, np.where(diff == -1, trail1, np.where(diff >= 2, lead2, trail2))))
+        psi_a = np.where(diff == 0, 1.0, np.where(diff == -1, lead1, np.where(diff == 1, trail1, np.where(diff <= -2, lead2, trail2))))
+        return lh0 * phi * tr_a["gam_h"][idx] * psi_h * mult_h, la0 * phi * tr_a["gam_a"][idx] * psi_a * mult_a
+
+    fold_xs: list[np.ndarray] = []
+    for f_id in range(5):
+        tr_idx = np.where((fold_ids != f_id) & (tr_a["minute"] > 0))[0]
+        gh_f, ga_f = tr_a["gh"][tr_idx], tr_a["ga"][tr_idx]
+        rho_f = fitted_rho * tr_a["phi"][tr_idx]
+        tc_f = tr_a["true_cls"][tr_idx]
+
+        def _obj_joint(
+            x: np.ndarray,
+            _tr_idx: np.ndarray = tr_idx,
+            _gh_f: np.ndarray = gh_f,
+            _ga_f: np.ndarray = ga_f,
+            _rho_f: np.ndarray = rho_f,
+            _tc_f: np.ndarray = tc_f,
+        ) -> float:
+            lh, la = _vec_lambdas(_tr_idx, x[:6], float(x[6]), x[7:12])
+            return (
+                _vec_dc_ll(lh, la, _gh_f, _ga_f, _rho_f, _tc_f)
+                + 0.004 * float(np.sum(x[:6] ** 2))
+                + 0.015 * float(np.sum(x[7:12] ** 2))
+            )
+
+        res_j = minimize(
+            _obj_joint,
+            np.array([-0.02, 0.06, 0.05, 0.08, 0.04, 0.04, 0.45, 0.03, 0.03, 0.03, 0.03, 0.04]),
+            method="L-BFGS-B",
+            bounds=[
+                (-0.12, 0.12), (-0.06, 0.18), (-0.04, 0.18), (-0.04, 0.22), (-0.15, 0.18), (-0.10, 0.20),
+                (0.20, 1.20),
+                (0.0, 0.12), (0.0, 0.14), (0.0, 0.14), (0.0, 0.12), (0.0, 0.15),
+            ],
+        )
+        fold_xs.append(res_j.x)
+
+    mean_x = np.mean(fold_xs, axis=0)
+    best_gs = tuple(round(float(v), 4) for v in mean_x[:6])
+    best_kappa = round(float(mean_x[6]), 4)
+    best_mom_w = tuple(round(float(v), 4) for v in mean_x[7:12])
+
+    # Fit Time-Bucketed Temperature Scaling via 5-fold GroupKFold(match_id) directly on the 11x11 matrix
+    all_tr_idx = np.arange(len(train_rows))
+    lh_tr_all, la_tr_all = _vec_lambdas(all_tr_idx, np.array(best_gs), best_kappa, np.array(best_mom_w))
+    raw_mats_tr = np.zeros((len(train_rows), 11, 11), dtype=np.float64)
+    for idx_r, r in enumerate(train_rows):
+        raw_mats_tr[idx_r] = poisson_dc_matrix(
+            float(lh_tr_all[idx_r]), float(la_tr_all[idx_r]), r["gh"], r["ga"], fitted_rho * float(tr_a["phi"][idx_r])
+        )
+    nz_mask = raw_mats_tr > 0.0
+    log_mats = np.where(nz_mask, np.log(np.maximum(1e-18, raw_mats_tr)), -1e9)
+    tri_h = np.tril(np.ones((11, 11), dtype=bool), k=-1)
+    tri_d = np.eye(11, dtype=bool)
+    tri_a = np.triu(np.ones((11, 11), dtype=bool), k=1)
+
+    temp_fold_xs: list[np.ndarray] = []
+    for f_id in range(5):
+        tr_idx = np.where(fold_ids != f_id)[0]
+        mins_f = tr_a["minute"][tr_idx]
+        tc_f = tr_a["true_cls"][tr_idx]
+        lm_f = log_mats[tr_idx]
+        nz_f = nz_mask[tr_idx]
+
+        def _obj_temp(
+            x: np.ndarray,
+            _mins_f: np.ndarray = mins_f,
+            _tc_f: np.ndarray = tc_f,
+            _lm_f: np.ndarray = lm_f,
+            _nz_f: np.ndarray = nz_f,
+        ) -> float:
+            t0, t1, t2 = float(x[0]), float(x[1]), float(x[2])
+            t_vec = np.where(
+                _mins_f <= 15.0,
+                t0,
+                np.where(
+                    _mins_f <= 45.0,
+                    t0 + ((_mins_f - 15.0) / 30.0) * (t1 - t0),
+                    np.where(_mins_f <= 75.0, t1 + ((_mins_f - 45.0) / 30.0) * (t2 - t1), t2),
+                ),
+            )
+            sc = np.where(_nz_f, np.exp(_lm_f / t_vec[:, None, None]), 0.0)
+            sc /= np.maximum(1e-12, sc.sum(axis=(1, 2)))[:, None, None]
+            pr = np.stack([sc[:, tri_h].sum(axis=1), sc[:, tri_d].sum(axis=1), sc[:, tri_a].sum(axis=1)], axis=1)
+            return (
+                float(-np.mean(np.log(np.maximum(1e-6, pr[np.arange(len(_tc_f)), _tc_f]))))
+                + 0.005 * float(np.sum((x - 1.0) ** 2))
+            )
+
+        res_t = minimize(_obj_temp, np.array([1.0, 1.0, 1.0]), method="L-BFGS-B", bounds=[(0.82, 1.25)] * 3)
+        temp_fold_xs.append(res_t.x)
+
+    best_temps = tuple(round(float(v), 4) for v in np.mean(temp_fold_xs, axis=0))
+    print(
+        f"4b. 5-Fold GroupKFold(match_id) on {len(train_full_sorted)} matches:\n"
+        f"    GS={best_gs} | kappa={best_kappa} | mom={best_mom_w} | temps={best_temps}"
+    )
+
+    # 8b. Out-of-Sample Validation across Euro 2024 + Copa America 2024 + AFCON 2023 + UCL Finals (138 unseen matches)
     def _eval_snapshots(
         snaps: list[dict[str, Any]],
-        kappa_val: float,
-        compute_full_metrics: bool = True,
-        use_rolling_10m_shots: bool = True,
+        *,
+        mode: str = "v32",
         return_cluster_arrays: bool = False,
     ) -> dict[str, Any]:
         brier_list: list[float] = []
@@ -774,110 +1165,115 @@ def main() -> None:
         by_min_stats: dict[int, dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
         rel_pairs: list[tuple[float, int]] = []
 
-        for sn in snaps:
-            lam_h0, lam_a0 = _match_priors(sn)
-            ft_h, ft_a = sn["ft_h"], sn["ft_a"]
-            actual_1x2 = [1.0 if ft_h > ft_a else 0.0, 1.0 if ft_h == ft_a else 0.0, 1.0 if ft_h < ft_a else 0.0]
-            true_cls = 0 if ft_h > ft_a else (1 if ft_h == ft_a else 2)
-            ht, at = sn["h_team"], sn["a_team"]
-            pre_preds_match: list[float] | None = None
+        rows_eval = _build_ck_rows(snaps, (0, 15, 30, 45, 60, 75))
+        pre_by_mid: dict[int, list[float]] = {}
 
-            for ck_min in (0, 15, 30, 45, 60, 75):
-                gh = sum(1 for tm, tn in sn["goals"] if tm <= ck_min and tn == ht)
-                ga = sum(1 for tm, tn in sn["goals"] if tm <= ck_min and tn == at)
-                rh = sum(1 for tm, tn in sn["reds"] if tm <= ck_min and tn == ht)
-                ra = sum(1 for tm, tn in sn["reds"] if tm <= ck_min and tn == at)
-                live_h_xg = sum(xv for tm, tn, xv in sn["shots"] if tm <= ck_min and tn == ht)
-                live_a_xg = sum(xv for tm, tn, xv in sn["shots"] if tm <= ck_min and tn == at)
+        for r in rows_eval:
+            ck_min = int(r["minute"])
+            lam_h0, lam_a0 = r["lh0"], r["la0"]
+            gh, ga, rh, ra = r["gh"], r["ga"], r["rh"], r["ra"]
+            ft_h, ft_a, true_cls = r["ft_h"], r["ft_a"], r["true_cls"]
+            actual_1x2 = [1.0 if true_cls == 0 else 0.0, 1.0 if true_cls == 1 else 0.0, 1.0 if true_cls == 2 else 0.0]
 
-                phi = _phi_rem(float(ck_min))
-                phi_el = max(0.05, 1.0 - phi)
-                if ck_min >= 10:
-                    pace_h = live_h_xg / phi_el
-                    pace_a = live_a_xg / phi_el
-                    if use_rolling_10m_shots:
-                        win_lo = max(0.0, float(ck_min) - 10.0)
-                        h_sh_10 = sum(1 for tm, tn, _ in sn["shots"] if win_lo < tm <= ck_min and tn == ht)
-                        a_sh_10 = sum(1 for tm, tn, _ in sn["shots"] if win_lo < tm <= ck_min and tn == at)
-                        if h_sh_10 != a_sh_10:
-                            roll_tilt = 0.06 * math.tanh(float(h_sh_10 - a_sh_10) / 4.0)
-                            pace_h *= 1.0 + roll_tilt
-                            pace_a *= 1.0 - roll_tilt
-
-                    w_l = (kappa_val * phi_el) / (1.0 + kappa_val * phi_el)
-                    if ck_min < 15:
-                        w_l *= ck_min / 15.0
-                    mult_h = max(0.65, min(1.50, ((1.0 - w_l) * lam_h0 + w_l * pace_h) / lam_h0))
-                    mult_a = max(0.65, min(1.50, ((1.0 - w_l) * lam_a0 + w_l * pace_a) / lam_a0))
+            phi = _phi_rem_v32(float(ck_min), 4.0) if mode == "v32" else _phi_rem_v31(float(ck_min))
+            phi_el = max(0.05, 1.0 - phi)
+            if ck_min >= 10:
+                pace_h = (r["h_xg"] / phi_el) * (1.0 + 0.12 * (r["poss_h"] - 50.0) / 100.0)
+                pace_a = (r["a_xg"] / phi_el) * (1.0 - 0.12 * (r["poss_h"] - 50.0) / 100.0)
+                if mode == "v32":
+                    tilt = (
+                        best_mom_w[0] * math.tanh(float(r["h_sh10"] - r["a_sh10"]) / 4.0)
+                        + best_mom_w[1] * math.tanh((r["h_xg5"] - r["a_xg5"]) / 0.65)
+                        + best_mom_w[2] * math.tanh((r["h_xg15"] - r["a_xg15"]) / 1.10)
+                        + best_mom_w[3] * math.tanh(float(r["h_box15"] - r["a_box15"]) / 3.0)
+                        + best_mom_w[4] * math.tanh((r["ft_15m"] - 0.5) / 0.25)
+                    )
+                    tilt = max(-0.22, min(0.22, tilt))
+                    kap_use = best_kappa
                 else:
-                    mult_h, mult_a = 1.0, 1.0
+                    tilt = 0.06 * math.tanh(float(r["h_sh10"] - r["a_sh10"]) / 4.0)
+                    kap_use = 0.45
+                pace_h *= 1.0 + tilt
+                pace_a *= 1.0 - tilt
+                w_l = (kap_use * phi_el) / (1.0 + kap_use * phi_el)
+                if ck_min < 15:
+                    w_l *= ck_min / 15.0
+                mult_h = max(0.65, min(1.50, ((1.0 - w_l) * lam_h0 + w_l * pace_h) / lam_h0))
+                mult_a = max(0.65, min(1.50, ((1.0 - w_l) * lam_a0 + w_l * pace_a) / lam_a0))
+            else:
+                mult_h, mult_a = 1.0, 1.0
 
-                gam_h = math.exp(-0.38 * rh + 0.28 * ra)
-                gam_a = math.exp(-0.38 * ra + 0.28 * rh)
-                diff = gh - ga
+            gam_h = math.exp(-0.38 * rh + 0.28 * ra)
+            gam_a = math.exp(-0.38 * ra + 0.28 * rh)
+            diff = gh - ga
+            if diff == 0:
+                psi_h, psi_a = 1.0, 1.0
+            elif mode == "v32":
+                lr = max(0.0, min(1.0, (ck_min - 65.0) / 25.0))
+                if abs(diff) == 1:
+                    lead = max(0.80, min(1.25, 1.0 + best_gs[0] * (1.0 - lr) + best_gs[1] * lr))
+                    trail = max(0.85, min(1.32, 1.0 + best_gs[2] + best_gs[3] * lr))
+                else:
+                    lead = max(0.78, min(1.25, 1.0 + best_gs[4]))
+                    trail = max(0.85, min(1.30, 1.0 + best_gs[5]))
+                psi_h, psi_a = (lead, trail) if diff > 0 else (trail, lead)
+            else:
                 prog = ck_min / 94.0
-                if diff > 0:
-                    psi_h = max(0.76, 1.0 - (0.03 + 0.05 * prog) * min(2, diff))
-                    psi_a = min(1.30, 1.0 + (0.06 + 0.08 * prog) * min(2, diff))
-                elif diff < 0:
-                    psi_a = max(0.76, 1.0 - (0.03 + 0.05 * prog) * min(2, -diff))
-                    psi_h = min(1.30, 1.0 + (0.06 + 0.08 * prog) * min(2, -diff))
-                else:
-                    psi_h, psi_a = 1.0, 1.0
+                c = min(2, abs(diff))
+                lead = max(0.76, 1.0 - (0.03 + 0.05 * prog) * c)
+                trail = min(1.30, 1.0 + (0.06 + 0.08 * prog) * c)
+                psi_h, psi_a = (lead, trail) if diff > 0 else (trail, lead)
 
-                lh_rem = lam_h0 * phi * gam_h * psi_h * mult_h
-                la_rem = lam_a0 * phi * gam_a * psi_a * mult_a
-                mat = poisson_dc_matrix(lh_rem, la_rem, gh, ga, fitted_rho * phi)
+            lh_rem = lam_h0 * phi * gam_h * psi_h * mult_h
+            la_rem = lam_a0 * phi * gam_a * psi_a * mult_a
+            mat = poisson_dc_matrix(lh_rem, la_rem, gh, ga, fitted_rho * phi)
+            if mode == "v32":
+                mat = _apply_temp_11x11(mat, _interp_temp(float(ck_min), best_temps))
 
-                preds = [
-                    float(np.tril(mat, k=-1).sum()),
-                    float(np.trace(mat)),
-                    float(np.triu(mat, k=1).sum()),
-                ]
-                if ck_min == 0:
-                    pre_preds_match = preds
-                ll = -math.log(max(1e-6, preds[true_cls]))
-                logloss_list.append(ll)
-                if not compute_full_metrics:
-                    continue
+            preds = [
+                float(np.tril(mat, k=-1).sum()),
+                float(np.trace(mat)),
+                float(np.triu(mat, k=1).sum()),
+            ]
+            if ck_min == 0:
+                pre_by_mid[r["mid"]] = preds
+            ll = -math.log(max(1e-6, preds[true_cls]))
+            logloss_list.append(ll)
 
-                bs = sum((preds[k] - actual_1x2[k]) ** 2 for k in range(3))
-                rps = 0.5 * ((preds[0] - actual_1x2[0]) ** 2 + ((preds[0] + preds[1]) - (actual_1x2[0] + actual_1x2[1])) ** 2)
-                brier_list.append(bs)
-                rps_all.append(rps)
-                y_true_all.append(true_cls)
-                probs_all.append(preds)
-                mids_all.append(int(sn["mid"]))
-                prematch_repeated_probs.append(pre_preds_match or preds)
-                for k in range(3):
-                    rel_pairs.append((preds[k], int(actual_1x2[k])))
+            bs = sum((preds[k] - actual_1x2[k]) ** 2 for k in range(3))
+            rps = 0.5 * ((preds[0] - actual_1x2[0]) ** 2 + ((preds[0] + preds[1]) - (actual_1x2[0] + actual_1x2[1])) ** 2)
+            brier_list.append(bs)
+            rps_all.append(rps)
+            y_true_all.append(true_cls)
+            probs_all.append(preds)
+            mids_all.append(r["mid"])
+            prematch_repeated_probs.append(pre_by_mid.get(r["mid"], preds))
+            for k in range(3):
+                rel_pairs.append((preds[k], int(actual_1x2[k])))
 
-                flat_scores = sorted([(mat[i, j], i, j) for i in range(11) for j in range(11)], reverse=True)
-                actual_pair = (min(10, ft_h), min(10, ft_a))
-                hit1 = 1 if (flat_scores[0][1], flat_scores[0][2]) == actual_pair else 0
-                hit3 = 1 if any((s[1], s[2]) == actual_pair for s in flat_scores[:3]) else 0
-                g_mae = 0.5 * (abs((gh + lh_rem) - ft_h) + abs((ga + la_rem) - ft_a))
+            flat_scores = sorted([(mat[i, j], i, j) for i in range(11) for j in range(11)], reverse=True)
+            actual_pair = (min(10, ft_h), min(10, ft_a))
+            hit1 = 1 if (flat_scores[0][1], flat_scores[0][2]) == actual_pair else 0
+            hit3 = 1 if any((s[1], s[2]) == actual_pair for s in flat_scores[:3]) else 0
+            g_mae = 0.5 * (abs((gh + lh_rem) - ft_h) + abs((ga + la_rem) - ft_a))
 
-                by_min_stats[ck_min]["top1"].append(float(hit1))
-                by_min_stats[ck_min]["top3"].append(float(hit3))
-                by_min_stats[ck_min]["goal_mae"].append(g_mae)
-                by_min_stats[ck_min]["brier"].append(bs)
+            by_min_stats[ck_min]["top1"].append(float(hit1))
+            by_min_stats[ck_min]["top3"].append(float(hit3))
+            by_min_stats[ck_min]["goal_mae"].append(g_mae)
+            by_min_stats[ck_min]["brier"].append(bs)
 
-                if ck_min == 0:
-                    pre_top1.append(hit1)
-                    pre_top3.append(hit3)
-                    pre_goal_mae.append(g_mae)
-                else:
-                    inplay_top1.append(hit1)
-                    inplay_top3.append(hit3)
-                    inplay_goal_mae.append(g_mae)
-                    rps_inplay_list.append(rps)
-                    y_true_in.append(true_cls)
-                    probs_in.append(preds)
-                    mids_in.append(int(sn["mid"]))
-
-        if not compute_full_metrics:
-            return {"multiclass_log_loss": float(np.mean(logloss_list))}
+            if ck_min == 0:
+                pre_top1.append(hit1)
+                pre_top3.append(hit3)
+                pre_goal_mae.append(g_mae)
+            else:
+                inplay_top1.append(hit1)
+                inplay_top3.append(hit3)
+                inplay_goal_mae.append(g_mae)
+                rps_inplay_list.append(rps)
+                y_true_in.append(true_cls)
+                probs_in.append(preds)
+                mids_in.append(r["mid"])
 
         macro_f1_all, weighted_f1_all, macro_auc_all = multiclass_f1_and_auc(y_true_all, np.array(probs_all))
         macro_f1_in, _, macro_auc_in = multiclass_f1_and_auc(y_true_in, np.array(probs_in))
@@ -940,44 +1336,31 @@ def main() -> None:
             }
         return out_dict
 
-    # Grid search optimal kappa on full training corpus (zero test leakage)
-    best_kappa = 0.65
-    best_train_ll = 999.0
-    for cand_k in (0.45, 0.55, 0.65, 0.85, 1.05):
-        tr_ll = _eval_snapshots(train_full_snaps, cand_k, compute_full_metrics=False)["multiclass_log_loss"]
-        if tr_ll < best_train_ll:
-            best_train_ll = tr_ll
-            best_kappa = cand_k
-
     test_snaps = [s for s in match_snapshots if s["split"] == "test_full"]
-    test_eval_full = _eval_snapshots(
-        test_snaps, best_kappa, compute_full_metrics=True, use_rolling_10m_shots=True, return_cluster_arrays=True
-    )
-    test_eval_noroll = _eval_snapshots(
-        test_snaps, best_kappa, compute_full_metrics=True, use_rolling_10m_shots=False, return_cluster_arrays=True
-    )
-    cl_full = test_eval_full.pop("_cluster")
-    cl_noroll = test_eval_noroll.pop("_cluster")
+    test_eval_v32 = _eval_snapshots(test_snaps, mode="v32", return_cluster_arrays=True)
+    test_eval_v31 = _eval_snapshots(test_snaps, mode="v31", return_cluster_arrays=True)
+    cl_v32 = test_eval_v32.pop("_cluster")
+    cl_v31 = test_eval_v31.pop("_cluster")
 
     inplay_vs_pre_se = clustered_logloss_diff(
-        cl_full["mids_all"], cl_full["y_true_all"], cl_full["probs_all"], cl_full["probs_pre"]
+        cl_v32["mids_all"], cl_v32["y_true_all"], cl_v32["probs_all"], cl_v32["probs_pre"]
     )
-    roll_vs_noroll_se = clustered_logloss_diff(
-        cl_full["mids_in"], cl_full["y_true_in"], cl_full["probs_in"], cl_noroll["probs_in"]
+    v32_vs_v31_se = clustered_logloss_diff(
+        cl_v32["mids_all"], cl_v32["y_true_all"], cl_v32["probs_all"], cl_v31["probs_all"]
     )
-    test_eval = test_eval_full
+    test_eval = test_eval_v32
     print(
-        f"5. Out-of-Sample Holdout Validation ({len(test_snaps)} unseen matches, kappa={best_kappa}):\n"
+        f"5. Out-of-Sample Holdout Validation ({len(test_snaps)} unseen matches, v3.2.0 kappa={best_kappa}):\n"
         f"   Pre-Match Top-1={test_eval['exact_score_top1_prematch_pct']}%, Top-3={test_eval['exact_score_top3_prematch_pct']}%, MAE={test_eval['goal_mae_prematch']}\n"
         f"   In-Play   Top-1={test_eval['exact_score_top1_inplay_pct']}%, Top-3={test_eval['exact_score_top3_inplay_pct']}%, MAE={test_eval['goal_mae_inplay']}\n"
         f"   Overall Macro F1={test_eval['macro_f1_overall']}, ROC-AUC={test_eval['macro_roc_auc_overall']} | In-Play Macro F1={test_eval['macro_f1_inplay']}, ROC-AUC={test_eval['macro_roc_auc_inplay']}\n"
         f"   Brier={test_eval['multiclass_brier']}, Log-Loss={test_eval['multiclass_log_loss']}, RPS={test_eval['rps_overall']}, ECE={test_eval['calibration_ece']}\n"
         f"   Cluster-SE (In-Play vs Pre-Match, N={inplay_vs_pre_se['n_matches']} matches): diff={inplay_vs_pre_se['diff']:+.4f} +/- {inplay_vs_pre_se['se_cluster']:.4f} (n_sd={inplay_vs_pre_se['n_sd']:+.2f})\n"
-        f"   Cluster-SE (+10m Shots Momentum vs Base, N={roll_vs_noroll_se['n_matches']} matches): diff={roll_vs_noroll_se['diff']:+.5f} +/- {roll_vs_noroll_se['se_cluster']:.5f} (n_sd={roll_vs_noroll_se['n_sd']:+.2f})"
+        f"   Cluster-SE (v3.2.0 Upgrades vs v3.1.0 Baseline, N={v32_vs_v31_se['n_matches']} matches): diff={v32_vs_v31_se['diff']:+.4f} +/- {v32_vs_v31_se['se_cluster']:.4f} (n_sd={v32_vs_v31_se['n_sd']:+.2f})"
     )
 
     calibrated_payload = {
-        "schema_version": "3.1.0",
+        "schema_version": "3.2.0",
         "dataset_summary": {
             "source": "Hudl / StatsBomb Open Data (Official Event & Lineup Streams)",
             "competitions": [c[2] for c in CORPUS_SEASONS],
@@ -987,10 +1370,36 @@ def main() -> None:
             "total_shots_fitted": len(shot_rows_train) + len(shot_rows_test),
             "total_pitch_events": total_events_count,
         },
-        "time_intensity_15min_shares": [round(x, 4) for x in band_shares],
+        "time_intensity_15min_shares": shares_15m_exact,
+        "time_intensity_5min_shares": shares_5m_rounded,
+        "stoppage_1h_goal_share": stop_1h_share,
+        "stoppage_2h_goal_share": stop_2h_share,
+        "mean_stoppage_1h_min": mean_p1_extra,
+        "mean_stoppage_2h_min": mean_p2_extra,
+        "stoppage_2h_weight_per_min": stop_2h_weight_per_min,
         "extra_time_intensity_factor": et_intensity_factor,
         "dixon_coles_rho": fitted_rho,
         "bayesian_prior_kappa": best_kappa,
+        "game_state_params": {
+            "lead1_early": best_gs[0],
+            "lead1_counter_late": best_gs[1],
+            "trail1_base": best_gs[2],
+            "trail1_late": best_gs[3],
+            "lead2plus": best_gs[4],
+            "trail2plus": best_gs[5],
+        },
+        "momentum_weights": {
+            "w_shots_10m": best_mom_w[0],
+            "w_xg_5m_decay": best_mom_w[1],
+            "w_xg_15m_decay": best_mom_w[2],
+            "w_box_shots_15m": best_mom_w[3],
+            "w_field_tilt_15m": best_mom_w[4],
+        },
+        "time_bucket_temperatures": {
+            "t_0_30": best_temps[0],
+            "t_30_60": best_temps[1],
+            "t_60_90p": best_temps[2],
+        },
         "red_card_beta_self": 0.38,
         "red_card_beta_opp": 0.28,
         "fatigue_onset_minute": 55.0,

@@ -15,9 +15,11 @@ from app.engine.markov_red_card import (
 from app.engine.poisson_dixon_coles import remaining_goals_distribution
 from app.engine.score_matrix import (
     aggregate_match_probabilities,
+    apply_temperature_scaling_11x11,
     build_score_matrix_11x11,
     build_scoreline_prediction_summary,
     extract_top_exact_scores,
+    get_time_bucket_temperature,
 )
 from app.schemas.match_schema import (
     LiveTacticalStats,
@@ -232,6 +234,8 @@ class TrajectoryEngine:
             home_goals=g_h,
             away_goals=g_a,
         )
+        temp_t = get_time_bucket_temperature(minute=t, total_minutes=self.total_minutes)
+        matrix_11x11 = apply_temperature_scaling_11x11(matrix_11x11, temperature=temp_t)
         probs = aggregate_match_probabilities(matrix_11x11)
         top_scores = extract_top_exact_scores(matrix_11x11, top_k=max(5, top_k_scores))
 

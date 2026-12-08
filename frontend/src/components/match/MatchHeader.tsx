@@ -12,6 +12,7 @@ import {
   Play,
   Plus,
   RotateCcw,
+  Undo2,
 } from "lucide-react";
 import { ModelCalibrationModal } from "@/components/analytics/ModelCalibrationModal";
 import { MatchCardExporter } from "@/components/match/MatchCardExporter";
@@ -21,7 +22,7 @@ import {
   SPRING_SNAPPY,
   ScoreDigit,
 } from "@/components/motion/MotionPrimitives";
-import { postLiveMatchEvent } from "@/lib/apiClient";
+import { postLiveMatchEvent, postVarRollback } from "@/lib/apiClient";
 import { t } from "@/lib/i18n";
 import { formatMinuteDisplay, formatPct } from "@/lib/probabilityFormatters";
 import { useMatchStore } from "@/store/useMatchStore";
@@ -116,6 +117,16 @@ export function MatchHeader({
       type,
       team,
     });
+    if (updated) {
+      setFullState(updated);
+    }
+  };
+
+  const handleVarRollback = async () => {
+    const updated = await postVarRollback(
+      match.match_id,
+      lang === "vi" ? "VAR hủy quyết định" : "VAR Disallowed / Overturned"
+    );
     if (updated) {
       setFullState(updated);
     }
@@ -550,8 +561,38 @@ export function MatchHeader({
               <span className="w-1.5 h-2 rounded-[1px] bg-rose-500 inline-block" />
               <span>{match.away_short}</span>
             </button>
+            {(match.var_rollback_depth ?? 0) > 0 && (
+              <button
+                type="button"
+                id="var-rollback-btn"
+                onClick={() => void handleVarRollback()}
+                title={
+                  lang === "vi"
+                    ? "Hoàn tác trạng thái trước sự kiện lớn gần nhất (khôi phục tỉ số, xG & momentum)"
+                    : "Roll back latest major event (restores exact score, xG counter & momentum)"
+                }
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full border border-sky-400/30 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20 transition-colors"
+              >
+                <Undo2 className="w-3 h-3" />
+                <span>VAR Undo ({match.var_rollback_depth})</span>
+              </button>
+            )}
           </div>
         </div>
+
+        {(match.last_var_notice_vi || match.last_var_notice_en) && (
+          <div
+            id="var-rollback-notice"
+            className="mt-3 px-3 py-2 rounded-xl border border-sky-400/25 bg-sky-500/[0.07] text-[11px] text-sky-200 flex items-center gap-2"
+          >
+            <span className="font-mono text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-sky-400/20 text-sky-300 shrink-0">
+              VAR
+            </span>
+            <span className="truncate">
+              {lang === "vi" ? match.last_var_notice_vi : match.last_var_notice_en}
+            </span>
+          </div>
+        )}
       </div>
 
       <ModelCalibrationModal open={calibrationOpen} onClose={() => setCalibrationOpen(false)} />

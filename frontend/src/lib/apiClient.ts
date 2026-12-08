@@ -416,6 +416,23 @@ export async function postLiveMatchEvent(
   }
 }
 
+export async function postVarRollback(
+  matchId: string,
+  reason = "VAR Disallowed / Overturned"
+): Promise<MatchFullStateResponse | null> {
+  try {
+    return await fetchJsonWithTimeout<MatchFullStateResponse>(
+      `${API_BASE}/matches/${encodeURIComponent(matchId)}/var-rollback`,
+      {
+        method: "POST",
+        body: JSON.stringify({ reason }),
+      }
+    );
+  } catch {
+    return null;
+  }
+}
+
 export async function postWhatIfSimulation(
   match: MatchSummary,
   payload: WhatIfQueryRequest

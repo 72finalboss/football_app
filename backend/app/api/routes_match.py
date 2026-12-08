@@ -20,6 +20,7 @@ from app.schemas.match_schema import (
     TeamStrengthConvertRequest,
     TeamStrengthConvertResponse,
     TrajectoryQueryResult,
+    VarRollbackRequest,
 )
 from app.services.live_feed_ingestor import live_match_manager
 from app.services.openfootball_service import list_team_presets
@@ -154,6 +155,28 @@ async def log_match_event(
     updated = await live_match_manager.add_live_event(match_id, payload)
     if updated is None:
         raise HTTPException(status_code=404, detail=f"Match '{match_id}' not found")
+    return updated
+
+
+@router.post("/matches/{match_id}/var-rollback", response_model=MatchFullStateResponse)
+async def rollback_var_event(
+    match_id: str,
+    payload: VarRollbackRequest | None = Body(default=None),
+) -> MatchFullStateResponse:
+    """Roll back the latest major event (Goal, Red Card, or Shot) after VAR overturn, restoring pre-event score, xG, and momentum."""
+    match = live_match_manager.get_match(match_id)
+    if match is None:
+        raise HTTPException(status_code=404, detail=f"Match '{match_id}' not found")
+    updated = await live_match_manager.rollback_var_event(
+        match_id=match_id,
+        reason=payload.reason if payload else "VAR Disallowed / Overturned",
+        snapshot_id=payload.snapshot_id if payload else None,
+    )
+    if updated is None:
+        raise HTTPException(
+            status_code=409,
+            detail="No VAR state snapshot is available to roll back for this match.",
+        )
     return updated
 
 

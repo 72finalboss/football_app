@@ -462,6 +462,182 @@ def test_rolling_10m_shots_momentum_monotonicity() -> None:
     assert m_a1 < m_a0
 
 
+def test_v32_stoppage_curve_and_late_counter_attack_game_state() -> None:
+    from app.engine.markov_red_card import game_state_multiplier, phi_time
+
+    # 1. At 85' with 4' stoppage time, empirical remaining fraction should sit cleanly near ~10.8% (matching 85'-90'+)
+    rem_85_4 = phi_time(85.0, total_minutes=90, added_time=4)
+    assert 0.095 <= rem_85_4 <= 0.125
+    # Zero added_time still collapses strictly to 0.0 at 90'
+    assert phi_time(90.0, total_minutes=90, added_time=0) == pytest.approx(0.0, abs=1e-9)
+    # Stoppage time strictly increases remaining mass at 85'
+    assert phi_time(85.0, 90, 5) > phi_time(85.0, 90, 0)
+
+    # 2. Leading by 1 goal: early caution (<65') rebounds upward in late match (85') due to counter-attack space
+    lead_early, trail_early = game_state_multiplier(1, 0, minute=40.0)
+    lead_late, trail_late = game_state_multiplier(1, 0, minute=85.0)
+    assert lead_early < 1.0
+    assert lead_late > lead_early
+    assert trail_late >= trail_early > 1.0
+
+
+def test_v32_decayed_xg_box_shots_field_tilt_and_espn_fallback() -> None:
+    from app.engine.bayesian_live_stats import compute_bayesian_lambda_multipliers
+
+    base = LiveTacticalStats(
+        home_xg=0.80,
+        away_xg=0.80,
+        home_shots=7,
+        away_shots=7,
+        home_sot=3,
+        away_sot=3,
+        home_possession=50.0,
+        away_possession=50.0,
+    )
+    # ESPN fallback (home_field_tilt_15m=None, decayed xG/box=0) stays strictly neutral
+    espn_fallback = base.model_copy(update={"home_field_tilt_15m": None})
+    m_h0, m_a0, _ = compute_bayesian_lambda_multipliers(1.40, 1.40, 55.0, espn_fallback)
+    assert m_h0 == pytest.approx(m_a0, abs=1e-4)
+
+    # Strong 5m/15m decayed xG + box shots + Field Tilt tilt rates toward home
+    surge_home = base.model_copy(
+        update={
+            "home_xg_5m_decay": 0.65,
+            "away_xg_5m_decay": 0.05,
+            "home_xg_15m_decay": 0.95,
+            "away_xg_15m_decay": 0.15,
+            "home_box_shots_15m": 4,
+            "away_box_shots_15m": 0,
+            "home_field_tilt_15m": 0.78,
+        }
+    )
+    m_h1, m_a1, _ = compute_bayesian_lambda_multipliers(1.40, 1.40, 55.0, surge_home)
+    assert m_h1 > m_h0
+    assert m_a1 < m_a0
+
+
+def test_v32_time_bucketed_temperature_scaling_invariants() -> None:
+    import numpy as np
+
+    from app.engine.poisson_dixon_coles import remaining_goals_distribution
+    from app.engine.score_matrix import (
+        aggregate_match_probabilities,
+        apply_temperature_scaling_11x11,
+        build_score_matrix_11x11,
+        get_time_bucket_temperature,
+    )
+
+    delta = remaining_goals_distribution(1.1, 0.85, rho_effective=-0.05)
+    raw = build_score_matrix_11x11(delta, home_goals=2, away_goals=1)
+    t_early = get_time_bucket_temperature(15.0)
+    scaled = apply_temperature_scaling_11x11(raw, t_early)
+
+    # Feasibility mask & exact normalization preserved
+    assert np.all(scaled[:2, :] == 0.0)
+    assert np.all(scaled[:, :1] == 0.0)
+    assert float(scaled.sum()) == pytest.approx(1.0, abs=1e-9)
+    # Top-1 scoreline order preserved
+    assert int(np.argmax(scaled)) == int(np.argmax(raw))
+    # Triangle sums match H/D/A strictly
+    probs = aggregate_match_probabilities(scaled)
+    assert float(np.tril(scaled, k=-1).sum()) == pytest.approx(probs.home_win, abs=1e-5)
+    assert float(np.trace(scaled)) == pytest.approx(probs.draw, abs=1e-5)
+    assert float(np.triu(scaled, k=1).sum()) == pytest.approx(probs.away_win, abs=1e-5)
+
+
+def test_v32_var_state_rollback_api_and_espn_auto_detection() -> None:
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.schemas.match_schema import MatchStateSnapshot
+    from app.services.external_feed_adapter import ExternalFixtureData
+    from app.services.live_feed_ingestor import live_match_manager
+
+    with TestClient(app) as client:
+        # Create a clean custom match to test lossless VAR state rollback
+        created = client.post(
+            "/api/v1/matches/custom",
+            json={
+                "home_team": "VAR Test Home",
+                "away_team": "VAR Test Away",
+                "lambda_home_pre": 1.60,
+                "lambda_away_pre": 1.25,
+                "initial_minute": 62.0,
+                "home_goals": 1,
+                "away_goals": 0,
+                "added_time": 4,
+            },
+        )
+        assert created.status_code == 200
+        before = created.json()
+        mid = before["match"]["match_id"]
+        assert before["match"]["var_rollback_depth"] == 0
+
+        # Empty rollback stack returns 409
+        empty_rb = client.post(f"/api/v1/matches/{mid}/var-rollback", json={"reason": "No event"})
+        assert empty_rb.status_code == 409
+
+        # Log a live goal -> score becomes 2-0, xG increases, rollback depth becomes 1
+        after_goal = client.post(
+            f"/api/v1/matches/{mid}/events",
+            json={"minute": 64.0, "type": "goal", "team": "home", "player": "Striker"},
+        )
+        assert after_goal.status_code == 200
+        g_data = after_goal.json()
+        assert g_data["match"]["state"]["home_goals"] == 2
+        assert g_data["match"]["live_stats"]["home_xg"] > before["match"]["live_stats"]["home_xg"]
+        assert g_data["match"]["var_rollback_depth"] == 1
+
+        # Trigger VAR rollback -> restores exact pre-goal score, xG, shots & sets audit notice
+        rolled = client.post(
+            f"/api/v1/matches/{mid}/var-rollback",
+            json={"reason": "Offside confirmed by VAR"},
+        )
+        assert rolled.status_code == 200
+        r_data = rolled.json()
+        assert r_data["match"]["state"]["home_goals"] == 1
+        assert r_data["match"]["live_stats"]["home_xg"] == pytest.approx(
+            before["match"]["live_stats"]["home_xg"], abs=1e-6
+        )
+        assert r_data["match"]["var_rollback_depth"] == 0
+        assert r_data["match"]["var_rollback_count"] == 1
+        assert "VAR" in r_data["match"]["last_var_notice_vi"]
+        assert "Offside" in r_data["match"]["last_var_notice_en"]
+
+    # Also verify automatic ESPN VAR overturn detection when score decreases between polls
+    ext_goal = ExternalFixtureData(
+        match_id="espn-var-unit-test",
+        espn_event_id="999999",
+        league_vi="Test League",
+        league_en="Test League",
+        home_team="Alpha FC",
+        away_team="Beta FC",
+        home_short="ALP",
+        away_short="BET",
+        lambda_home_pre=1.50,
+        lambda_away_pre=1.20,
+        current_minute=71.0,
+        total_minutes=90,
+        added_time=4,
+        status="live",
+        state=MatchStateSnapshot(home_goals=2, away_goals=1, home_reds=0, away_reds=0),
+        live_stats=LiveTacticalStats(home_shots=10, away_shots=6),
+    )
+    live_match_manager._upsert_external_fixture(ext_goal)
+    ext_overturned = ExternalFixtureData(
+        **{
+            **ext_goal.__dict__,
+            "current_minute": 73.0,
+            "state": MatchStateSnapshot(home_goals=1, away_goals=1, home_reds=0, away_reds=0),
+        }
+    )
+    refreshed = live_match_manager._upsert_external_fixture(ext_overturned)
+    assert refreshed.var_rollback_count == 1
+    assert "VAR" in refreshed.last_var_notice_vi
+    assert "1–1" in refreshed.last_var_notice_en
+    live_match_manager._matches.pop("espn-var-unit-test", None)
+
+
 def test_strict_zero_betting_source_code_audit() -> None:
     """Guarantee zero betting/gambling/bookmaker terminology across backend/app."""
     app_root = Path(__file__).resolve().parents[1] / "app"

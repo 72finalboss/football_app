@@ -89,6 +89,13 @@ export interface LiveTacticalStats {
   away_corners: number;
   home_shots_10m?: number;
   away_shots_10m?: number;
+  home_xg_5m_decay?: number;
+  away_xg_5m_decay?: number;
+  home_xg_15m_decay?: number;
+  away_xg_15m_decay?: number;
+  home_box_shots_15m?: number;
+  away_box_shots_15m?: number;
+  home_field_tilt_15m?: number | null;
 }
 
 export interface KnockoutConfig {
@@ -228,6 +235,10 @@ export interface MatchSummary {
   live_stats: LiveTacticalStats;
   knockout: KnockoutConfig;
   radar: MatchRadarSummary;
+  var_rollback_depth?: number;
+  var_rollback_count?: number;
+  last_var_notice_vi?: string;
+  last_var_notice_en?: string;
 }
 
 export interface MatchFullStateResponse {

@@ -6,6 +6,7 @@ import asyncio
 import csv
 import io
 import json
+import math
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -168,6 +169,24 @@ def parse_roster_csv(csv_text: str, home_team: str = "Home", away_team: str = "A
 
 
 @dataclass
+class VarStateSnapshot:
+    """Immutable pre-event checkpoint enabling lossless VAR state rollback (score + xG + shots + momentum)."""
+
+    snapshot_id: str
+    minute: float
+    action_type: str
+    team: TeamSide
+    player: str
+    label_vi: str
+    label_en: str
+    prev_minute: float
+    events_copy: list[MatchEvent]
+    shots_copy: list[ShotEvent]
+    manual_state_override: MatchStateSnapshot | None
+    manual_stats_override: LiveTacticalStats | None
+
+
+@dataclass
 class ManagedMatch:
     """In-memory live/replay/custom/external match with real telemetry, roster, shots, and knockout state."""
 
@@ -205,6 +224,46 @@ class ManagedMatch:
     manual_state_override: MatchStateSnapshot | None = None
     manual_stats_override: LiveTacticalStats | None = None
     knockout_config: KnockoutConfig = field(default_factory=KnockoutConfig)
+    var_snapshots: list[VarStateSnapshot] = field(default_factory=list)
+    var_rollback_count: int = 0
+    last_var_notice_vi: str = ""
+    last_var_notice_en: str = ""
+
+    def push_var_snapshot(
+        self,
+        action_type: str,
+        team: TeamSide,
+        player: str,
+        label_vi: str,
+        label_en: str,
+    ) -> VarStateSnapshot:
+        """Capture a lossless pre-event state snapshot before mutating goals, red cards, or shots."""
+        snap = VarStateSnapshot(
+            snapshot_id=f"var-{uuid.uuid4().hex[:6]}",
+            minute=round(self.current_minute, 2),
+            action_type=action_type,
+            team=team,
+            player=player,
+            label_vi=label_vi,
+            label_en=label_en,
+            prev_minute=self.current_minute,
+            events_copy=[ev.model_copy(deep=True) for ev in self.all_scripted_events],
+            shots_copy=[sh.model_copy(deep=True) for sh in self.all_scripted_shots],
+            manual_state_override=(
+                self.manual_state_override.model_copy(deep=True)
+                if self.manual_state_override is not None
+                else None
+            ),
+            manual_stats_override=(
+                self.manual_stats_override.model_copy(deep=True)
+                if self.manual_stats_override is not None
+                else None
+            ),
+        )
+        self.var_snapshots.append(snap)
+        if len(self.var_snapshots) > 20:
+            self.var_snapshots = self.var_snapshots[-20:]
+        return snap
 
     def active_events(self) -> list[MatchEvent]:
         """Return events that have occurred up to `current_minute`."""
@@ -346,9 +405,61 @@ class ManagedMatch:
             h_cor = sum(1 for s in h_shots_list if s.is_set_piece)
             a_cor = sum(1 for s in a_shots_list if s.is_set_piece)
 
-        win_lo = max(0.0, float(self.current_minute) - 10.0)
-        h_shots_10m = sum(1 for s in h_shots_list if s.minute > win_lo - 1e-9)
-        a_shots_10m = sum(1 for s in a_shots_list if s.minute > win_lo - 1e-9)
+        t_now = float(self.current_minute)
+        win_lo_10 = max(0.0, t_now - 10.0)
+        win_lo_15 = max(0.0, t_now - 15.0)
+        h_shots_10m = sum(1 for s in h_shots_list if s.minute > win_lo_10 - 1e-9)
+        a_shots_10m = sum(1 for s in a_shots_list if s.minute > win_lo_10 - 1e-9)
+
+        # Exponentially decayed 5m and 15m Shot xG momentum windows
+        h_xg_5m = sum(
+            s.xg * math.exp(-max(0.0, t_now - s.minute) / 5.0)
+            for s in h_shots_list
+            if t_now - s.minute <= 18.0
+        )
+        a_xg_5m = sum(
+            s.xg * math.exp(-max(0.0, t_now - s.minute) / 5.0)
+            for s in a_shots_list
+            if t_now - s.minute <= 18.0
+        )
+        h_xg_15m = sum(
+            s.xg * math.exp(-max(0.0, t_now - s.minute) / 15.0)
+            for s in h_shots_list
+            if t_now - s.minute <= 45.0
+        )
+        a_xg_15m = sum(
+            s.xg * math.exp(-max(0.0, t_now - s.minute) / 15.0)
+            for s in a_shots_list
+            if t_now - s.minute <= 45.0
+        )
+
+        # Shots inside the 16.5m penalty box over the last 15 minutes (normalized 0..100 pitch)
+        h_box_15m = sum(
+            1
+            for s in h_shots_list
+            if s.minute > win_lo_15 - 1e-9 and s.x >= 84.3 and 20.6 <= s.y <= 79.4
+        )
+        a_box_15m = sum(
+            1
+            for s in a_shots_list
+            if s.minute > win_lo_15 - 1e-9 and s.x <= 15.7 and 20.6 <= s.y <= 79.4
+        )
+
+        # Rolling 15-minute Field Tilt (final-third share), None if telemetry absent/sparse
+        h_field_tilt_15m: float | None = None
+        if self.minute_telemetry:
+            max_m_ft = max(1, int(round(t_now)))
+            min_m_ft = max(1, max_m_ft - 14)
+            h_f3_w = 0.0
+            a_f3_w = 0.0
+            for m_i in range(min_m_ft, max_m_ft + 1):
+                mt = self.minute_telemetry.get(str(m_i))
+                if mt:
+                    dec_w = math.exp(-max(0.0, max_m_ft - m_i) / 12.0)
+                    h_f3_w += float(mt.get("h_f3", 0)) * dec_w
+                    a_f3_w += float(mt.get("a_f3", 0)) * dec_w
+            if h_f3_w + a_f3_w >= 2.5:
+                h_field_tilt_15m = round(max(0.05, min(0.95, h_f3_w / (h_f3_w + a_f3_w))), 4)
 
         return LiveTacticalStats(
             home_xg=h_xg,
@@ -367,6 +478,13 @@ class ManagedMatch:
             away_corners=a_cor,
             home_shots_10m=min(30, h_shots_10m),
             away_shots_10m=min(30, a_shots_10m),
+            home_xg_5m_decay=round(min(10.0, h_xg_5m), 4),
+            away_xg_5m_decay=round(min(10.0, a_xg_5m), 4),
+            home_xg_15m_decay=round(min(12.0, h_xg_15m), 4),
+            away_xg_15m_decay=round(min(12.0, a_xg_15m), 4),
+            home_box_shots_15m=min(30, h_box_15m),
+            away_box_shots_15m=min(30, a_box_15m),
+            home_field_tilt_15m=h_field_tilt_15m,
         )
 
     def _normalized_events_for_engine(self, evs: list[MatchEvent]) -> list[MatchEvent]:
@@ -494,6 +612,10 @@ class ManagedMatch:
             live_stats=self.current_live_stats(),
             knockout=self.knockout_config,
             radar=radar,
+            var_rollback_depth=len(self.var_snapshots),
+            var_rollback_count=self.var_rollback_count,
+            last_var_notice_vi=self.last_var_notice_vi,
+            last_var_notice_en=self.last_var_notice_en,
         )
 
     def to_summary(self) -> MatchSummary:
@@ -1101,11 +1223,21 @@ class LiveMatchManager:
         if match is None:
             return None
         ev_min = req.minute if req.minute is not None else match.current_minute
+        team_label = match.home_short if req.team == "home" else match.away_short
+        player_name = req.player.strip() or (match.home_team if req.team == "home" else match.away_team)
+        lbl_vi = f"{'Bàn thắng' if req.type == 'goal' else 'Thẻ đỏ'} {team_label} ({ev_min:.0f}')"
+        lbl_en = f"{'Goal' if req.type == 'goal' else 'Red card'} {team_label} ({ev_min:.0f}')"
+        match.push_var_snapshot(
+            action_type=req.type,
+            team=req.team,
+            player=player_name,
+            label_vi=lbl_vi,
+            label_en=lbl_en,
+        )
         if ev_min > match.current_minute:
             match.current_minute = ev_min
 
         ev_id = f"ev-{uuid.uuid4().hex[:6]}"
-        player_name = req.player.strip() or (match.home_team if req.team == "home" else match.away_team)
         ev = MatchEvent(
             id=ev_id,
             minute=round(min(float(match.total_minutes), ev_min), 1),
@@ -1170,6 +1302,17 @@ class LiveMatchManager:
         if match is None:
             return None
         sh_min = req.minute if req.minute is not None else match.current_minute
+        team_label = match.home_short if req.team == "home" else match.away_short
+        player_name = req.player.strip() or (match.home_team if req.team == "home" else match.away_team)
+        lbl_vi = f"{'Bàn thắng (Sút)' if req.outcome == 'goal' else 'Cú sút'} {team_label} ({sh_min:.0f}')"
+        lbl_en = f"{'Goal (Shot)' if req.outcome == 'goal' else 'Shot'} {team_label} ({sh_min:.0f}')"
+        match.push_var_snapshot(
+            action_type="goal" if req.outcome == "goal" else "shot",
+            team=req.team,
+            player=player_name,
+            label_vi=lbl_vi,
+            label_en=lbl_en,
+        )
         if sh_min > match.current_minute:
             match.current_minute = sh_min
 
@@ -1183,7 +1326,6 @@ class LiveMatchManager:
             under_pressure=req.under_pressure,
         )
         sh_id = f"sh-{uuid.uuid4().hex[:6]}"
-        player_name = req.player.strip() or (match.home_team if req.team == "home" else match.away_team)
         shot = ShotEvent(
             id=sh_id,
             minute=round(sh_min, 2),
@@ -1221,6 +1363,74 @@ class LiveMatchManager:
 
         await cache_service.delete_prefix(f"match_state_v3:{match_id}")
         full = match.to_full_state()
+        await self._broadcast(match_id, full)
+        return full
+
+    async def rollback_var_event(
+        self,
+        match_id: str,
+        reason: str = "VAR Disallowed / Overturned",
+        snapshot_id: str | None = None,
+    ) -> MatchFullStateResponse | None:
+        """
+        Restore lossless pre-event state (score, events, shots, xG counter, momentum wave)
+        when VAR overturns a major event (goal, red card, or shot).
+        """
+        match = self._matches.get(match_id)
+        if match is None or not match.var_snapshots:
+            return None
+
+        if snapshot_id:
+            idx = next((i for i, s in enumerate(match.var_snapshots) if s.snapshot_id == snapshot_id), None)
+            if idx is None:
+                return None
+            snap = match.var_snapshots[idx]
+            match.var_snapshots = match.var_snapshots[:idx]
+        else:
+            snap = match.var_snapshots.pop()
+
+        match.all_scripted_events = [ev.model_copy(deep=True) for ev in snap.events_copy]
+        match.all_scripted_shots = [sh.model_copy(deep=True) for sh in snap.shots_copy]
+        match.manual_state_override = (
+            snap.manual_state_override.model_copy(deep=True)
+            if snap.manual_state_override is not None
+            else None
+        )
+        match.manual_stats_override = (
+            snap.manual_stats_override.model_copy(deep=True)
+            if snap.manual_stats_override is not None
+            else None
+        )
+        match.var_rollback_count += 1
+        match.last_var_notice_vi = (
+            f"VAR hoàn tác: hủy {snap.label_vi} — đã khôi phục chính xác tỉ số, bộ đếm xG & ma trận xác suất."
+        )
+        match.last_var_notice_en = (
+            f"VAR Rollback ({reason}): overturned {snap.label_en} — restored exact score, xG counter & matrix."
+        )
+
+        await cache_service.delete_prefix(f"match_state_v3:{match_id}")
+        full = match.to_full_state()
+        if match.mode == "custom":
+            st = full.match.state
+            await db_service.upsert_custom_match(
+                match_id=match.match_id,
+                home_team=match.home_team,
+                away_team=match.away_team,
+                home_short=match.home_short,
+                away_short=match.away_short,
+                league_vi=match.league_vi,
+                league_en=match.league_en,
+                lambda_home_pre=match.lambda_home_pre,
+                lambda_away_pre=match.lambda_away_pre,
+                current_minute=match.current_minute,
+                added_time=match.added_time,
+                home_goals=st.home_goals,
+                away_goals=st.away_goals,
+                home_reds=st.home_reds,
+                away_reds=st.away_reds,
+                events=match.all_scripted_events,
+            )
         await self._broadcast(match_id, full)
         return full
 
@@ -1321,6 +1531,9 @@ class LiveMatchManager:
             match.manual_stats_override = None
             match.manual_rate_mult_home = 1.0
             match.manual_rate_mult_away = 1.0
+            match.var_snapshots.clear()
+            match.last_var_notice_vi = ""
+            match.last_var_notice_en = ""
         elif req.action == "seek" and req.minute is not None:
             match.current_minute = max(0.0, min(full_end, float(req.minute)))
             if match.current_minute >= full_end:
@@ -1336,6 +1549,31 @@ class LiveMatchManager:
     def _upsert_external_fixture(self, ext: ExternalFixtureData) -> ManagedMatch:
         existing = self._matches.get(ext.match_id)
         ko_cfg = existing.knockout_config if existing else KnockoutConfig(enabled=ext.knockout_enabled)
+        var_count = existing.var_rollback_count if existing else 0
+        var_vi = existing.last_var_notice_vi if existing else ""
+        var_en = existing.last_var_notice_en if existing else ""
+
+        if existing is not None:
+            prev_st = existing.current_state_snapshot(use_stats=False)
+            goal_reverted = (
+                ext.state.home_goals < prev_st.home_goals or ext.state.away_goals < prev_st.away_goals
+            )
+            red_reverted = (
+                ext.state.home_reds < prev_st.home_reds or ext.state.away_reds < prev_st.away_reds
+            )
+            if goal_reverted or red_reverted:
+                var_count += 1
+                kind_vi = "bàn thắng" if goal_reverted else "thẻ đỏ"
+                kind_en = "goal" if goal_reverted else "red card"
+                var_vi = (
+                    f"VAR đồng bộ ESPN ({ext.current_minute:.0f}'): hủy {kind_vi} — "
+                    f"khôi phục trạng thái {ext.state.home_goals}–{ext.state.away_goals}."
+                )
+                var_en = (
+                    f"Live ESPN VAR Overturn ({ext.current_minute:.0f}'): disallowed {kind_en} — "
+                    f"restored {ext.state.home_goals}–{ext.state.away_goals} cleanly."
+                )
+
         has_stats = bool(
             ext.live_stats.home_shots
             or ext.live_stats.away_shots
@@ -1352,6 +1590,7 @@ class LiveMatchManager:
             if ext.status == "live"
             else f"Real ESPN match data · λ₀=({ext.lambda_home_pre:.2f}, {ext.lambda_away_pre:.2f})"
         )
+        effective_added = ext.added_time if ext.added_time > 0 else (4 if ext.status == "live" else 0)
         managed = ManagedMatch(
             match_id=ext.match_id,
             mode="external",
@@ -1368,7 +1607,7 @@ class LiveMatchManager:
             current_minute=ext.current_minute,
             initial_minute=ext.current_minute,
             total_minutes=ext.total_minutes,
-            added_time=ext.added_time,
+            added_time=effective_added,
             status=ext.status,
             playback_speed=1.0,
             headline_vi=hl_vi,
@@ -1379,6 +1618,9 @@ class LiveMatchManager:
             manual_state_override=ext.state,
             manual_stats_override=ext.live_stats if has_stats else None,
             knockout_config=ko_cfg,
+            var_rollback_count=var_count,
+            last_var_notice_vi=var_vi,
+            last_var_notice_en=var_en,
         )
         self._matches[ext.match_id] = managed
         return managed

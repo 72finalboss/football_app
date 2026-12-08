@@ -14,11 +14,34 @@ def get_empirical_15min_bands() -> tuple[tuple[float, float, float], ...]:
     """Return 15-minute goal arrival bands fitted on StatsBomb Open Data (`calibrated_params.json`)."""
     shares = get_calibrated_params().get(
         "time_intensity_15min_shares",
-        [0.1119, 0.1322, 0.1695, 0.1729, 0.1661, 0.2475],
+        [0.13344, 0.14848, 0.17924, 0.17738, 0.17623, 0.18525],
     )
     tot = sum(float(x) for x in shares) or 1.0
     norm = [float(x) / tot for x in shares]
     return tuple((idx * 15.0, (idx + 1) * 15.0, norm[idx]) for idx in range(6))
+
+
+def get_empirical_5min_bands() -> tuple[tuple[float, float, float], ...]:
+    """
+    Return 18 empirical 5-minute regular-time goal shares (0'–90', with 45'+ folded into 40'–45')
+    fitted on StatsBomb Open Data (`calibrated_params.json`), falling back smoothly to 15-minute bands.
+    """
+    cal = get_calibrated_params()
+    shares_5m = cal.get("time_intensity_5min_shares")
+    if isinstance(shares_5m, list) and len(shares_5m) == 18:
+        tot = sum(float(x) for x in shares_5m) or 1.0
+        norm = [float(x) / tot for x in shares_5m]
+        return tuple((idx * 5.0, (idx + 1) * 5.0, norm[idx]) for idx in range(18))
+
+    # Graceful fallback: split each 15-minute band uniformly into three 5-minute sub-bands
+    bands_15 = get_empirical_15min_bands()
+    out: list[tuple[float, float, float]] = []
+    for idx, (_s, _e, sh) in enumerate(bands_15):
+        sub = sh / 3.0
+        for j in range(3):
+            b0 = idx * 15.0 + j * 5.0
+            out.append((b0, b0 + 5.0, sub))
+    return tuple(out)
 
 
 def phi_time(
@@ -27,11 +50,13 @@ def phi_time(
     added_time: int = 0,
 ) -> float:
     """
-    Compute remaining goal-intensity fraction phi_time(t, T) = int_t^T w(u)du / int_0^T w(u)du.
+    Compute remaining goal-intensity fraction phi_time(t, T) = int_t^T w(u)du / int_0^T w(u)du
+    using the 18-band 5-minute empirical StatsBomb CDF plus dedicated empirical 90'+ stoppage-time
+    intensity (`stoppage_2h_weight_per_min`, avoiding double-counting 90'+ inside 75'–90').
 
     Satisfies:
     - phi_time(0, 90, 0) == 1.00
-    - phi_time(45, 90, 0) == 2nd-half empirical share (~0.5865 from StatsBomb calibration)
+    - phi_time(45, 90, 0) == 2nd-half empirical share from StatsBomb calibration
     - phi_time(T, total_minutes, added_time) == 0.00
     - Strictly decreasing for t in [0, T].
     """
@@ -45,11 +70,12 @@ def phi_time(
     if t <= 0.0:
         return 1.0
 
-    bands = get_empirical_15min_bands()
-    late_per_min = bands[5][2] / 15.0
+    bands = get_empirical_5min_bands()
+    cal = get_calibrated_params()
+    stop_2h_per_min = float(cal.get("stoppage_2h_weight_per_min", 0.01373))
 
     scale = reg_end / 90.0
-    total_weight = 1.0 + late_per_min * (extra / scale)
+    total_weight = 1.0 + stop_2h_per_min * (extra / scale)
 
     remaining_weight = 0.0
     for band_start_90, band_end_90, band_share in bands:
@@ -61,7 +87,7 @@ def phi_time(
 
     if extra > 0.0 and t < full_end:
         stoppage_start = max(t, reg_end)
-        remaining_weight += late_per_min * ((full_end - stoppage_start) / scale)
+        remaining_weight += stop_2h_per_min * ((full_end - stoppage_start) / scale)
 
     return max(0.0, min(1.0, remaining_weight / total_weight))
 
@@ -135,21 +161,37 @@ def game_state_multiplier(
     added_time: int = 0,
 ) -> tuple[float, float]:
     """
-    Dixon-Robinson tactical score-state modulator (psi_H, psi_A).
+    GroupKFold-calibrated Dixon-Robinson tactical score-state modulator (psi_H, psi_A).
 
-    When a team trails, attacking urgency rises progressively into the second half
-    while the leading side shifts modestly toward game management / counter-attacking.
+    Captures both:
+    - Early-match caution when leading by 1 goal (`lead1_early`),
+    - Late-match counter-attack rebound after ~65'–70' when the trailing team commits numbers forward
+      (`lead1_counter_late` + `trail1_base` / `trail1_late`),
+    - Distinct 2+-goal game-management / chasing dynamics (`lead2plus`, `trail2plus`).
     """
     diff = int(home_goals) - int(away_goals)
     if diff == 0:
         return 1.0, 1.0
 
-    full_end = float(max(1, total_minutes + max(0, added_time)))
-    progress = min(1.0, max(0.0, float(minute) / full_end))
-    capped_diff = min(abs(diff), 2)
+    cal = get_calibrated_params()
+    gs = cal.get("game_state_params") or {}
+    lead1_early = float(gs.get("lead1_early", -0.073))
+    lead1_counter_late = float(gs.get("lead1_counter_late", 0.0034))
+    trail1_base = float(gs.get("trail1_base", 0.1014))
+    trail1_late = float(gs.get("trail1_late", 0.004))
+    lead2plus = float(gs.get("lead2plus", -0.0341))
+    trail2plus = float(gs.get("trail2plus", 0.1619))
 
-    lead_factor = max(0.76, 1.0 - (0.03 + 0.05 * progress) * capped_diff)
-    trail_factor = min(1.30, 1.0 + (0.06 + 0.08 * progress) * capped_diff)
+    scale = max(1.0, float(total_minutes)) / 90.0
+    t_equiv = float(minute) / scale
+    late_ramp = max(0.0, min(1.0, (t_equiv - 65.0) / 25.0))
+
+    if abs(diff) == 1:
+        lead_factor = max(0.80, min(1.25, 1.0 + lead1_early * (1.0 - late_ramp) + lead1_counter_late * late_ramp))
+        trail_factor = max(0.85, min(1.32, 1.0 + trail1_base + trail1_late * late_ramp))
+    else:
+        lead_factor = max(0.78, min(1.25, 1.0 + lead2plus))
+        trail_factor = max(0.85, min(1.30, 1.0 + trail2plus))
 
     if diff > 0:
         return lead_factor, trail_factor

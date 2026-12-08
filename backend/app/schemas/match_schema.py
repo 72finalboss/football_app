@@ -53,6 +53,13 @@ class LiveTacticalStats(BaseModel):
     away_corners: int = Field(default=0, ge=0, le=40)
     home_shots_10m: int = Field(default=0, ge=0, le=30)
     away_shots_10m: int = Field(default=0, ge=0, le=30)
+    home_xg_5m_decay: float = Field(default=0.0, ge=0.0, le=10.0)
+    away_xg_5m_decay: float = Field(default=0.0, ge=0.0, le=10.0)
+    home_xg_15m_decay: float = Field(default=0.0, ge=0.0, le=12.0)
+    away_xg_15m_decay: float = Field(default=0.0, ge=0.0, le=12.0)
+    home_box_shots_15m: int = Field(default=0, ge=0, le=30)
+    away_box_shots_15m: int = Field(default=0, ge=0, le=30)
+    home_field_tilt_15m: float | None = Field(default=None, ge=0.0, le=1.0)
 
 
 class KnockoutConfig(BaseModel):
@@ -216,6 +223,10 @@ class MatchSummary(BaseModel):
     live_stats: LiveTacticalStats = Field(default_factory=LiveTacticalStats)
     knockout: KnockoutConfig = Field(default_factory=KnockoutConfig)
     radar: MatchRadarSummary = Field(default_factory=MatchRadarSummary)
+    var_rollback_depth: int = Field(default=0, ge=0)
+    var_rollback_count: int = Field(default=0, ge=0)
+    last_var_notice_vi: str = ""
+    last_var_notice_en: str = ""
 
 
 class MatchFullStateResponse(BaseModel):
@@ -263,6 +274,13 @@ class MatchEventCreateRequest(BaseModel):
     type: EventType
     team: TeamSide
     player: str = ""
+
+
+class VarRollbackRequest(BaseModel):
+    """Payload to roll back the latest major event (Goal, Red Card, or Shot) after VAR overturn."""
+
+    reason: str = Field(default="VAR Disallowed / Overturned", max_length=120)
+    snapshot_id: str | None = None
 
 
 class MatchControlRequest(BaseModel):

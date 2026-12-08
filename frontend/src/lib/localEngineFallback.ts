@@ -47,18 +47,32 @@ import type {
 } from "@/types/match";
 import { formatMinuteDisplay } from "@/lib/probabilityFormatters";
 
-// Empirically calibrated 15-minute goal arrival bands from 1,940 StatsBomb matches (`calibrated_params.json` v3.1.0)
-const EMPIRICAL_BANDS: [number, number, number][] = [
-  [0, 15, 0.1278],
-  [15, 30, 0.1399],
-  [30, 45, 0.169],
-  [45, 60, 0.1686],
-  [60, 75, 0.1661],
-  [75, 90, 0.2286],
+// Empirically calibrated 5-minute + stoppage goal arrival curve from 1,940 StatsBomb matches (`calibrated_params.json` v3.2.0)
+const EMPIRICAL_5M_SHARES: number[] = [
+  0.03747, 0.0481, 0.04787, 0.05065, 0.04903, 0.0488,
+  0.05389, 0.04949, 0.07586, 0.05342, 0.05828, 0.06568,
+  0.05759, 0.05944, 0.0592, 0.0599, 0.06568, 0.05967,
 ];
-const LATE_INTENSITY = 0.2286 / 15.0;
+const EMPIRICAL_5M_TOTAL = EMPIRICAL_5M_SHARES.reduce((a, b) => a + b, 0);
+const STOPPAGE_2H_WEIGHT_PER_MIN = 0.01373;
 const CALIBRATED_RHO = -0.071;
-const CALIBRATED_KAPPA = 0.45;
+const CALIBRATED_KAPPA = 0.3575;
+const GS_PARAMS = {
+  lead1Early: -0.073,
+  lead1CounterLate: 0.0034,
+  trail1Base: 0.1014,
+  trail1Late: 0.004,
+  lead2Plus: -0.0341,
+  trail2Plus: 0.1619,
+};
+const MOM_WEIGHTS = {
+  wShots10m: 0.0422,
+  wXg5mDecay: 0.0095,
+  wXg15mDecay: 0.0147,
+  wBoxShots15m: 0.0444,
+  wFieldTilt15m: 0.119,
+};
+const TIME_BUCKET_TEMPS: [number, number, number] = [0.9123, 0.9548, 0.9988];
 const SHOT_XG_WEIGHTS = [-1.26544, -0.1346, 1.34875, 0.07689, -1.2789, 0.99238, -0.24515];
 
 const FACTORIALS: number[] = [1];
@@ -139,21 +153,32 @@ export function phiTimeLocal(minute: number, totalMinutes = 90, addedTime = 0): 
   if (minute <= 0) return 1;
 
   const scale = regEnd / 90;
-  const totalWeight = 1 + LATE_INTENSITY * (extra / scale);
+  const totalWeight = 1 + STOPPAGE_2H_WEIGHT_PER_MIN * (extra / scale);
   let rem = 0;
-  for (const [b0, b1, share] of EMPIRICAL_BANDS) {
-    const start = b0 * scale;
-    const end = b1 * scale;
+  for (let idx = 0; idx < EMPIRICAL_5M_SHARES.length; idx++) {
+    const start = idx * 5 * scale;
+    const end = (idx + 1) * 5 * scale;
     if (minute < end) {
       const s = Math.max(minute, start);
+      const share = EMPIRICAL_5M_SHARES[idx] / EMPIRICAL_5M_TOTAL;
       rem += share * ((end - s) / (end - start));
     }
   }
   if (extra > 0 && minute < fullEnd) {
     const s = Math.max(minute, regEnd);
-    rem += LATE_INTENSITY * ((fullEnd - s) / scale);
+    rem += STOPPAGE_2H_WEIGHT_PER_MIN * ((fullEnd - s) / scale);
   }
   return Math.max(0, Math.min(1, rem / totalWeight));
+}
+
+function getLocalTemperature(minute: number, totalMinutes = 90): number {
+  const [t0, t1, t2] = TIME_BUCKET_TEMPS;
+  const scale = Math.max(1, totalMinutes) / 90;
+  const m = minute / scale;
+  if (m <= 15) return t0;
+  if (m <= 45) return t0 + ((m - 15) / 30) * (t1 - t0);
+  if (m <= 75) return t1 + ((m - 45) / 30) * (t2 - t1);
+  return t2;
 }
 
 function poissonPmf(k: number, lam: number): number {
@@ -193,12 +218,26 @@ export function computeLocalBayesianMultipliers(
   const possEdge = (stats.home_possession - 50) / 100;
   let paceH = (sigH / phiElapsed) * (1 + 0.12 * possEdge);
   let paceA = (sigA / phiElapsed) * (1 - 0.12 * possEdge);
+
+  let microTilt = 0;
   const rollDiff = (stats.home_shots_10m ?? 0) - (stats.away_shots_10m ?? 0);
-  if (rollDiff !== 0) {
-    const rollTilt = 0.06 * Math.tanh(rollDiff / 4.0);
-    paceH *= 1 + rollTilt;
-    paceA *= 1 - rollTilt;
+  if (rollDiff !== 0) microTilt += MOM_WEIGHTS.wShots10m * Math.tanh(rollDiff / 4.0);
+  const xg5Diff = (stats.home_xg_5m_decay ?? 0) - (stats.away_xg_5m_decay ?? 0);
+  if (xg5Diff !== 0) microTilt += MOM_WEIGHTS.wXg5mDecay * Math.tanh(xg5Diff / 0.65);
+  const xg15Diff = (stats.home_xg_15m_decay ?? 0) - (stats.away_xg_15m_decay ?? 0);
+  if (xg15Diff !== 0) microTilt += MOM_WEIGHTS.wXg15mDecay * Math.tanh(xg15Diff / 1.1);
+  const box15Diff = (stats.home_box_shots_15m ?? 0) - (stats.away_box_shots_15m ?? 0);
+  if (box15Diff !== 0) microTilt += MOM_WEIGHTS.wBoxShots15m * Math.tanh(box15Diff / 3.0);
+  if (stats.home_field_tilt_15m !== undefined && stats.home_field_tilt_15m !== null) {
+    const ftEdge = stats.home_field_tilt_15m - 0.5;
+    if (Math.abs(ftEdge) > 1e-6) microTilt += MOM_WEIGHTS.wFieldTilt15m * Math.tanh(ftEdge / 0.25);
   }
+  if (microTilt !== 0) {
+    microTilt = Math.max(-0.22, Math.min(0.22, microTilt));
+    paceH *= 1 + microTilt;
+    paceA *= 1 - microTilt;
+  }
+
   let w = (CALIBRATED_KAPPA * phiElapsed) / (1 + CALIBRATED_KAPPA * phiElapsed);
   if (minute < 15) w *= minute / 15;
   const postH = (1 - w) * lambdaHomePre + w * paceH;
@@ -263,14 +302,24 @@ export function localTrQuery(params: {
   const rA = Math.max(0, Math.round(params.awayReds));
 
   const diff = gH - gA;
-  const fullEnd = Math.max(1, totalMinutes + addedTime);
-  const progress = Math.min(1, Math.max(0, params.minute / fullEnd));
+  const scale = Math.max(1, totalMinutes) / 90;
+  const tEquiv = params.minute / scale;
+  const lateRamp = Math.max(0, Math.min(1, (tEquiv - 65) / 25));
   let psiH = 1.0;
   let psiA = 1.0;
   if (diff !== 0) {
-    const c = Math.min(Math.abs(diff), 2);
-    const lead = Math.max(0.76, 1 - (0.03 + 0.05 * progress) * c);
-    const trail = Math.min(1.3, 1 + (0.06 + 0.08 * progress) * c);
+    let lead: number;
+    let trail: number;
+    if (Math.abs(diff) === 1) {
+      lead = Math.max(
+        0.8,
+        Math.min(1.25, 1 + GS_PARAMS.lead1Early * (1 - lateRamp) + GS_PARAMS.lead1CounterLate * lateRamp)
+      );
+      trail = Math.max(0.85, Math.min(1.32, 1 + GS_PARAMS.trail1Base + GS_PARAMS.trail1Late * lateRamp));
+    } else {
+      lead = Math.max(0.78, Math.min(1.25, 1 + GS_PARAMS.lead2Plus));
+      trail = Math.max(0.85, Math.min(1.3, 1 + GS_PARAMS.trail2Plus));
+    }
     if (diff > 0) {
       psiH = lead;
       psiA = trail;
@@ -313,8 +362,31 @@ export function localTrQuery(params: {
   }
 
   let normSum = 0;
+  let nzCount = 0;
   for (let i = 0; i < 11; i++) {
-    for (let j = 0; j < 11; j++) normSum += matrix[i][j];
+    for (let j = 0; j < 11; j++) {
+      if (matrix[i][j] > 0) {
+        normSum += matrix[i][j];
+        nzCount += 1;
+      }
+    }
+  }
+
+  // Smooth time-bucketed Temperature Scaling directly on feasible 11x11 cells
+  const tempT = getLocalTemperature(params.minute, totalMinutes);
+  if (normSum > 0 && nzCount > 1 && Math.abs(tempT - 1.0) >= 1e-4) {
+    let tSum = 0;
+    for (let i = 0; i < 11; i++) {
+      for (let j = 0; j < 11; j++) {
+        if (matrix[i][j] > 0) {
+          const pNorm = matrix[i][j] / normSum;
+          const pScaled = Math.pow(pNorm, 1 / tempT);
+          matrix[i][j] = pScaled;
+          tSum += pScaled;
+        }
+      }
+    }
+    normSum = tSum;
   }
 
   let homeWin = 0;
@@ -1729,7 +1801,7 @@ export function getOfflineEmptyAlerts(): AlertRuleResponse[] {
 
 export function getOfflineCalibrationReport(): ModelCalibrationReport {
   return {
-    schema_version: "3.1.0",
+    schema_version: "3.2.0",
     dataset_summary: {
       source: "Hudl / StatsBomb Open Data (Official Event & Lineup Streams)",
       competitions: [
@@ -1757,49 +1829,49 @@ export function getOfflineCalibrationReport(): ModelCalibrationReport {
       total_pitch_events: 6821452,
     },
     dixon_coles_rho: -0.071,
-    bayesian_prior_kappa: 0.45,
+    bayesian_prior_kappa: 0.3575,
     extra_time_intensity_factor: 0.2288,
-    time_intensity_15min_shares: [0.1278, 0.1399, 0.169, 0.1686, 0.1661, 0.2286],
+    time_intensity_15min_shares: [0.13344, 0.14848, 0.17924, 0.17738, 0.17623, 0.18525],
     shot_xg_brier: 0.0707,
     shot_xg_roc_auc: 0.7411,
-    shot_xg_pr_auc: 0.2311,
+    shot_xg_pr_auc: 0.2312,
     shot_xg_f1_max: 0.2837,
     penalty_conversion_rate: 0.7482,
-    multiclass_brier: 0.5343,
-    multiclass_log_loss: 0.885,
-    rps_overall: 0.1571,
-    rps_inplay: 0.1473,
-    macro_f1_overall: 0.5557,
-    weighted_f1_overall: 0.5557,
-    macro_roc_auc_overall: 0.7662,
-    macro_f1_inplay: 0.5889,
-    macro_roc_auc_inplay: 0.7899,
-    calibration_ece: 0.0241,
+    multiclass_brier: 0.5309,
+    multiclass_log_loss: 0.8787,
+    rps_overall: 0.1564,
+    rps_inplay: 0.1466,
+    macro_f1_overall: 0.5667,
+    weighted_f1_overall: 0.5684,
+    macro_roc_auc_overall: 0.7665,
+    macro_f1_inplay: 0.6007,
+    macro_roc_auc_inplay: 0.7904,
+    calibration_ece: 0.024,
     exact_score_top1_prematch_pct: 18.84,
     exact_score_top3_prematch_pct: 41.3,
     goal_mae_prematch: 0.8352,
-    exact_score_top1_inplay_pct: 29.71,
-    exact_score_top3_inplay_pct: 64.64,
-    goal_mae_inplay: 0.6381,
+    exact_score_top1_inplay_pct: 30.0,
+    exact_score_top3_inplay_pct: 65.07,
+    goal_mae_inplay: 0.6296,
     checkpoint_accuracy: [
-      { minute: 0, top1_exact_pct: 18.84, top3_exact_pct: 41.3, goal_mae: 0.8352, brier: 0.6512 },
-      { minute: 15, top1_exact_pct: 11.59, top3_exact_pct: 45.65, goal_mae: 0.765, brier: 0.6202 },
-      { minute: 30, top1_exact_pct: 18.84, top3_exact_pct: 51.45, goal_mae: 0.7227, brier: 0.5742 },
-      { minute: 45, top1_exact_pct: 27.54, top3_exact_pct: 60.14, goal_mae: 0.6752, brier: 0.5304 },
-      { minute: 60, top1_exact_pct: 38.41, top3_exact_pct: 74.64, goal_mae: 0.5841, brier: 0.4343 },
-      { minute: 75, top1_exact_pct: 52.17, top3_exact_pct: 91.3, goal_mae: 0.4436, brier: 0.3953 },
+      { minute: 0, top1_exact_pct: 18.84, top3_exact_pct: 41.3, goal_mae: 0.8352, brier: 0.6477 },
+      { minute: 15, top1_exact_pct: 12.32, top3_exact_pct: 47.83, goal_mae: 0.7628, brier: 0.616 },
+      { minute: 30, top1_exact_pct: 18.84, top3_exact_pct: 52.17, goal_mae: 0.7207, brier: 0.5689 },
+      { minute: 45, top1_exact_pct: 28.26, top3_exact_pct: 59.42, goal_mae: 0.6736, brier: 0.5261 },
+      { minute: 60, top1_exact_pct: 38.41, top3_exact_pct: 74.64, goal_mae: 0.573, brier: 0.4295 },
+      { minute: 75, top1_exact_pct: 52.17, top3_exact_pct: 91.3, goal_mae: 0.4179, brier: 0.3973 },
     ],
     reliability_bins: [
-      { bin_label: "0–10%", predicted_mean: 0.0407, observed_freq: 0.0175, count: 286 },
-      { bin_label: "10–20%", predicted_mean: 0.1584, observed_freq: 0.1241, count: 274 },
-      { bin_label: "20–30%", predicted_mean: 0.2575, observed_freq: 0.2593, count: 617 },
-      { bin_label: "30–40%", predicted_mean: 0.3424, observed_freq: 0.3492, count: 733 },
-      { bin_label: "40–50%", predicted_mean: 0.4381, observed_freq: 0.5469, count: 192 },
-      { bin_label: "50–60%", predicted_mean: 0.5617, observed_freq: 0.5781, count: 64 },
-      { bin_label: "60–70%", predicted_mean: 0.6544, observed_freq: 0.5431, count: 116 },
-      { bin_label: "70–80%", predicted_mean: 0.749, observed_freq: 0.7615, count: 109 },
-      { bin_label: "80–90%", predicted_mean: 0.8369, observed_freq: 0.8065, count: 31 },
-      { bin_label: "90–100%", predicted_mean: 0.9599, observed_freq: 0.9677, count: 62 },
+      { bin_label: "0–10%", predicted_mean: 0.0371, observed_freq: 0.0232, count: 302 },
+      { bin_label: "10–20%", predicted_mean: 0.1594, observed_freq: 0.1424, count: 302 },
+      { bin_label: "20–30%", predicted_mean: 0.2554, observed_freq: 0.2445, count: 544 },
+      { bin_label: "30–40%", predicted_mean: 0.3397, observed_freq: 0.3529, count: 748 },
+      { bin_label: "40–50%", predicted_mean: 0.438, observed_freq: 0.5344, count: 189 },
+      { bin_label: "50–60%", predicted_mean: 0.5384, observed_freq: 0.5714, count: 49 },
+      { bin_label: "60–70%", predicted_mean: 0.65, observed_freq: 0.5745, count: 141 },
+      { bin_label: "70–80%", predicted_mean: 0.7483, observed_freq: 0.734, count: 94 },
+      { bin_label: "80–90%", predicted_mean: 0.8343, observed_freq: 0.7843, count: 51 },
+      { bin_label: "90–100%", predicted_mean: 0.9677, observed_freq: 0.9688, count: 64 },
     ],
     formation_postures: {
       low_block: { attack_mult: 0.84, defense_mult: 0.86, sample_minutes: 32115.3 },

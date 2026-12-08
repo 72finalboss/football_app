@@ -88,12 +88,37 @@ def compute_bayesian_lambda_multipliers(
     pace_h *= 1.0 + 0.12 * poss_edge
     pace_a *= 1.0 - 0.12 * poss_edge
 
-    # Empirically validated 10-minute rolling shot momentum (`shots_roll_diff`, Cluster-SE n_sd > 2.4)
+    # GroupKFold-calibrated short-term momentum: 10m shots, 5m/15m decayed xG, 15m box shots & 15m Field Tilt
+    # Gracefully degrades to neutral (0.0) for any telemetry fields omitted by ESPN live feeds.
+    mw = cal.get("momentum_weights") or {}
+    w_sh10 = float(mw.get("w_shots_10m", 0.0422))
+    w_xg5 = float(mw.get("w_xg_5m_decay", 0.0095))
+    w_xg15 = float(mw.get("w_xg_15m_decay", 0.0147))
+    w_box15 = float(mw.get("w_box_shots_15m", 0.0444))
+    w_ft15 = float(mw.get("w_field_tilt_15m", 0.119))
+
+    micro_tilt = 0.0
     roll_diff = float(live_stats.home_shots_10m - live_stats.away_shots_10m)
     if roll_diff != 0.0:
-        roll_tilt = 0.06 * math.tanh(roll_diff / 4.0)
-        pace_h *= 1.0 + roll_tilt
-        pace_a *= 1.0 - roll_tilt
+        micro_tilt += w_sh10 * math.tanh(roll_diff / 4.0)
+    xg5_diff = float(live_stats.home_xg_5m_decay - live_stats.away_xg_5m_decay)
+    if xg5_diff != 0.0:
+        micro_tilt += w_xg5 * math.tanh(xg5_diff / 0.65)
+    xg15_diff = float(live_stats.home_xg_15m_decay - live_stats.away_xg_15m_decay)
+    if xg15_diff != 0.0:
+        micro_tilt += w_xg15 * math.tanh(xg15_diff / 1.10)
+    box15_diff = float(live_stats.home_box_shots_15m - live_stats.away_box_shots_15m)
+    if box15_diff != 0.0:
+        micro_tilt += w_box15 * math.tanh(box15_diff / 3.0)
+    if live_stats.home_field_tilt_15m is not None:
+        ft_edge = float(live_stats.home_field_tilt_15m) - 0.5
+        if abs(ft_edge) > 1e-6:
+            micro_tilt += w_ft15 * math.tanh(ft_edge / 0.25)
+
+    if micro_tilt != 0.0:
+        micro_tilt = max(-0.22, min(0.22, micro_tilt))
+        pace_h *= 1.0 + micro_tilt
+        pace_a *= 1.0 - micro_tilt
 
     w_live = (kappa * phi_elapsed) / (1.0 + kappa * phi_elapsed)
     if minute < 15.0:
