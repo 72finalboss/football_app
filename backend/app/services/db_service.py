@@ -82,6 +82,49 @@ class AlertRuleRecord(Base):
     )
 
 
+class ProspectivePredictionRecord(Base):
+    """Append-only pre-match prediction, written only while the fixture had not kicked off yet."""
+
+    __tablename__ = "prospective_predictions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    event_id: Mapped[str] = mapped_column(String(64), index=True)
+    league_slug: Mapped[str] = mapped_column(String(48))
+    home_team: Mapped[str] = mapped_column(String(80))
+    away_team: Mapped[str] = mapped_column(String(80))
+    kickoff_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    predicted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    lambda_home: Mapped[float] = mapped_column(Float)
+    lambda_away: Mapped[float] = mapped_column(Float)
+    p_home: Mapped[float] = mapped_column(Float)
+    p_draw: Mapped[float] = mapped_column(Float)
+    p_away: Mapped[float] = mapped_column(Float)
+    base_p_home: Mapped[float] = mapped_column(Float)
+    base_p_draw: Mapped[float] = mapped_column(Float)
+    base_p_away: Mapped[float] = mapped_column(Float)
+    prior_source: Mapped[str] = mapped_column(String(24))
+    model_version: Mapped[str] = mapped_column(String(16))
+
+
+class ProspectiveResultRecord(Base):
+    """Regulation-time (90') result of a fixture in the prospective ledger; written once, never updated."""
+
+    __tablename__ = "prospective_results"
+
+    event_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    kickoff_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    status_name: Mapped[str] = mapped_column(String(32))
+    home_goals_90: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    away_goals_90: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    outcome: Mapped[int] = mapped_column(Integer)  # 0 home win, 1 draw, 2 away win (after 90')
+
+
+def _as_utc(dt: datetime) -> datetime:
+    """SQLite drops tz info on read: every ledger timestamp is written in UTC."""
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
+
+
 def _normalize_async_db_url(raw_url: str) -> str:
     if raw_url.startswith("postgresql://"):
         return raw_url.replace("postgresql://", "postgresql+asyncpg://", 1)
@@ -269,6 +312,94 @@ class DatabaseService:
             await session.delete(rec)
             await session.commit()
             return True
+
+    async def add_prospective_prediction(self, row: dict[str, Any]) -> bool:
+        """Append a pre-match prediction; refused at/after kick-off and skipped if identical to the latest one."""
+        if not self._connected or self._session_factory is None:
+            return False
+        if _as_utc(row["predicted_at"]) >= _as_utc(row["kickoff_utc"]):
+            return False
+        async with self._session_factory() as session:
+            latest = (
+                await session.execute(
+                    select(ProspectivePredictionRecord)
+                    .where(ProspectivePredictionRecord.event_id == row["event_id"])
+                    .order_by(ProspectivePredictionRecord.predicted_at.desc(), ProspectivePredictionRecord.id.desc())
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+            if (
+                latest is not None
+                and latest.lambda_home == row["lambda_home"]
+                and latest.lambda_away == row["lambda_away"]
+                and latest.prior_source == row["prior_source"]
+                and latest.model_version == row["model_version"]
+                and _as_utc(latest.kickoff_utc) == _as_utc(row["kickoff_utc"])
+            ):
+                return False
+            session.add(ProspectivePredictionRecord(**row))
+            await session.commit()
+            return True
+
+    async def record_prospective_result(self, row: dict[str, Any]) -> bool:
+        """Store a fixture's final 90' result once; later sightings of the same fixture never overwrite it."""
+        if not self._connected or self._session_factory is None:
+            return False
+        async with self._session_factory() as session:
+            if await session.get(ProspectiveResultRecord, row["event_id"]) is not None:
+                return False
+            session.add(ProspectiveResultRecord(**row))
+            await session.commit()
+            return True
+
+    async def load_prospective_pairs(self) -> list[dict[str, Any]]:
+        """Each finished fixture with the LAST prediction timestamped strictly before its kick-off (if any)."""
+        if not self._connected or self._session_factory is None:
+            return []
+        async with self._session_factory() as session:
+            results = (await session.execute(select(ProspectiveResultRecord))).scalars().all()
+            if not results:
+                return []
+            by_event: dict[str, list[ProspectivePredictionRecord]] = {}
+            preds = (
+                await session.execute(
+                    select(ProspectivePredictionRecord).where(
+                        ProspectivePredictionRecord.event_id.in_([r.event_id for r in results])
+                    )
+                )
+            ).scalars().all()
+            for pr in preds:
+                by_event.setdefault(pr.event_id, []).append(pr)
+        pairs: list[dict[str, Any]] = []
+        for res in results:
+            kickoff = _as_utc(res.kickoff_utc)
+            valid = [pr for pr in by_event.get(res.event_id, []) if _as_utc(pr.predicted_at) < kickoff]
+            if not valid:
+                continue
+            pr = max(valid, key=lambda x: (_as_utc(x.predicted_at), x.id))
+            pairs.append(
+                {
+                    "event_id": res.event_id,
+                    "league_slug": pr.league_slug,
+                    "prior_source": pr.prior_source,
+                    "model_version": pr.model_version,
+                    "kickoff_utc": kickoff,
+                    "predicted_at": _as_utc(pr.predicted_at),
+                    "probs": (pr.p_home, pr.p_draw, pr.p_away),
+                    "base_probs": (pr.base_p_home, pr.base_p_draw, pr.base_p_away),
+                    "outcome": res.outcome,
+                }
+            )
+        return pairs
+
+    async def count_prospective_rows(self) -> tuple[int, int]:
+        """(prediction rows, result rows) currently in the ledger."""
+        if not self._connected or self._session_factory is None:
+            return 0, 0
+        async with self._session_factory() as session:
+            n_pred = len((await session.execute(select(ProspectivePredictionRecord.id))).all())
+            n_res = len((await session.execute(select(ProspectiveResultRecord.event_id))).all())
+        return n_pred, n_res
 
     def health_status(self) -> dict[str, Any]:
         return {

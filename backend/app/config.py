@@ -47,6 +47,11 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     openai_model: str = "gpt-4o-mini"
 
+    # Prospective ledger: log 0' predictions before kick-off, score them after full time (see prospective_ledger.py)
+    enable_prospective_ledger: bool = True
+    prospective_ledger_interval_seconds: float = 1800.0
+    prospective_ledger_initial_delay_seconds: float = 120.0
+
     # Model parameters live in app/engine/calibrated_params.json (fitted by scripts/fit_and_backtest.py)
     score_matrix_size: int = 11  # 0..10 x 0..10 (121 exact score cells)
 

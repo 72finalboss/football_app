@@ -6,7 +6,7 @@
   "league_en": "Champions League 2018 Final · Bale Bench Impact (StatsBomb)",
   "home_team": "Real Madrid",
   "away_team": "Liverpool",
-  "lambda_home_pre": 1.5,
+  "lambda_home_pre": 1.51,
   "lambda_away_pre": 1.5,
   "initial_minute": 60.0,
   "total_minutes": 90,

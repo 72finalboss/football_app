@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, HTTPException, Query
 
 from app.engine.calibration_loader import get_calibrated_params
@@ -23,6 +25,7 @@ from app.schemas.analytics_schema import (
 from app.schemas.match_schema import LiveTacticalStats, MatchFullStateResponse, TeamSide
 from app.services.db_service import db_service
 from app.services.live_feed_ingestor import live_match_manager
+from app.services.prospective_ledger import prospective_ledger, score_prospective_pairs
 
 router = APIRouter(prefix="/api/v1", tags=["coach-broadcast"])
 
@@ -65,6 +68,22 @@ async def get_model_calibration_report() -> ModelCalibrationReport:
         reliability_bins=[CalibrationReliabilityBin(**b) for b in (bt.get("reliability_bins") or [])],
         formation_postures=dict(cal.get("formation_postures", {})),
     )
+
+
+@router.get("/model/prospective-scorecard")
+async def get_prospective_scorecard() -> dict[str, Any]:
+    """Forward-in-time accuracy: 0' predictions logged before kick-off, scored against the 90' result."""
+    pairs = await db_service.load_prospective_pairs()
+    n_pred, n_res = await db_service.count_prospective_rows()
+    card = score_prospective_pairs(pairs)
+    card["ledger"] = {
+        "database_connected": db_service.health_status()["connected"],
+        "prediction_rows": n_pred,
+        "result_rows": n_res,
+        "last_sweep_utc": prospective_ledger.last_sweep_utc.isoformat() if prospective_ledger.last_sweep_utc else None,
+        "last_sweep_counts": prospective_ledger.last_sweep_counts,
+    }
+    return card
 
 
 @router.get("/matches/{match_id}/analytics", response_model=MatchAnalyticsResponse)

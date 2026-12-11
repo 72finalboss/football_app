@@ -14,6 +14,7 @@
      - **Dự báo tỉ số trực tiếp trong trận**: `Top-1 = 32.8%`, `Top-3 = 66.4%`, `Goal MAE = 0.62` (đạt **`52.2%` Top-1** & **`91.3%` Top-3** ở phút `75'`).
    - **Leak-Free National-Team Priors (v3.3, `international_ratings.py`)**: Trận đội tuyển quốc gia (World Cup, Euro, Copa América, AFCON, Nations League, vòng loại, giao hữu) dùng λ₀ từ **Elo (chuẩn eloratings) × Poisson GLM suy giảm theo thời gian có xét sân trung lập**, chỉ dùng **50,093 trận quốc tế trước giờ bóng lăn** (`martj42/international_results`, CC0); siêu tham số chọn bằng walk-forward trên `4,147` trận `2016–2022`. Brier `0'` gộp `314` trận giải lớn: `0.645 → 0.601` (`+0.044 ± 0.016`). Kiểm định mới hoàn toàn chưa dùng khi tinh chỉnh (`2023-01 → 2026-11`, `3,266` trận): log-loss `0.838`.
    - **Leak-Free Club Priors (v3.4, `club_ratings.py`)**: Trận CLB dùng λ₀ từ **Elo × Poisson GLM suy giảm theo thời gian** trên **`227,300` trận của `29` hạng đấu** (`football-data.co.uk`, 1997–2026), chỉ dùng kết quả **trước ngày bóng lăn** (mốc cắt = ngày sớm hơn giữa feed và dữ liệu, chống lệch múi giờ). Siêu tham số chọn trên `2010–2015` (`40,695` trận); kiểm định mới `2016-07 → 2026-06` (`94,774` trận): log-loss **`1.016`** vs tỉ lệ cơ sở hạng đấu `1.073` (Big-5: `0.981` vs `1.073`). Giải không có dữ liệu dùng walk-forward trong mùa (chỉ trận trước ngày thi đấu); trận đã kết thúc không bao giờ dùng bảng xếp hạng hiện tại. Giả định: trận cúp châu Âu coi các giải mạnh ngang nhau.
+   - **Prospective Ledger & Leakage Canaries (`prospective_ledger.py`, `tests/test_leakage_canaries.py`)**: Mỗi 30 phút, máy chủ đọc lịch ESPN (hôm qua / hôm nay / ngày mai) và **ghi dự báo `0'` vào SQLite chỉ khi trận CHƯA bắt đầu** (kiểm tra lại ở tầng DB và khi chấm điểm; bảng chỉ thêm, không sửa), rồi ghi kết quả `90'` khi trận kết thúc. `GET /api/v1/model/prospective-scorecard` trả về Brier / log-loss / RPS thật theo thời gian thực so với mức cơ sở trung bình giải, tách theo nguồn prior. Các bài test canary chứng minh mọi prior (chỉ số CLB, đội tuyển, ESPN, StatsBomb, fallback trong mùa) không đổi khi thêm kết quả "đầu độc" sau giờ bóng lăn hoặc khi truy vấn theo thứ tự ngược thời gian; chạy tự động trên GitHub Actions (`backend-tests.yml`). Sau khi huấn luyện lại, chạy `python scripts/sync_mirrors.py` để đồng bộ tham số sang `calibration_loader.py` và `localEngineFallback.ts`.
    - **Pure Event-Driven Momentum Wave**: Sóng áp lực tấn công tính hoàn toàn từ chuỗi sự kiện thực tế có trọng số mũ ($\Delta t$), không dùng hàm lượng giác giả lập.
 
 2. **Real-Time 20-Second ESPN Live Auto-Polling & Universal "Any Match" Importer**
@@ -56,7 +57,7 @@ docker compose up --build -d
 
 ### Local Development, Calibration & Tests
 ```bash
-# Backend (63/63 tests + ruff)
+# Backend (77/77 tests + ruff)
 cd backend && pip install -r requirements.txt && pytest -v && ruff check .
 python3 scripts/fit_and_backtest.py   # Re-run StatsBomb MLE calibration & out-of-sample backtest
 uvicorn app.main:app --reload --port 8000

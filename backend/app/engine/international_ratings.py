@@ -377,15 +377,20 @@ class InternationalRatingsIndex:
             g[2 * n_t + 2] = float(np.sum(rh) + np.sum(ra))
             return loss, g
 
+        # Warm-start only from a fit on EARLIER data: a later fit's optimum would carry post-cutoff information into
+        # this one through the optimiser's stopping point (caught by tests/test_leakage_canaries.py).
         if theta0 is None and self._glm_cache:
-            nearest = min(self._glm_cache, key=lambda k: abs(k - end))
-            theta0 = self._glm_cache[nearest].theta
+            earlier = [k for k in self._glm_cache if k <= end]
+            if earlier:
+                theta0 = self._glm_cache[max(earlier)].theta
         if theta0 is None:
             theta0 = np.zeros(2 * n_t + 3)
             theta0[2 * n_t] = 0.2
             theta0[2 * n_t + 1] = -0.1
             theta0[2 * n_t + 2] = math.log(1.3)
-        th = minimize(_loss, theta0, jac=True, method="L-BFGS-B", options={"maxiter": 3000}).x
+        th = minimize(
+            _loss, theta0, jac=True, method="L-BFGS-B", options={"maxiter": 6000, "ftol": 1e-12, "gtol": 1e-8}
+        ).x
         fit = InternationalGLM(
             att=th[:n_t],
             dfn=th[n_t : 2 * n_t],

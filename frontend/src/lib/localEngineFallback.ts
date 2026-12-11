@@ -81,7 +81,7 @@ const FATIGUE_FLOOR = 0.6656;
 const POSTURE_MULTS: Partial<Record<PostureKey, [number, number]>> = {
   low_block: [0.9739, 0.9883],
   balanced: [1.0, 1.0],
-  high_press: [1.0206, 1.0104],
+  high_press: [1.0206, 1.0105],
 };
 const TIME_BUCKET_TEMPS: [number, number, number] = [0.9805, 0.9676, 0.9834];
 const SHOT_XG_WEIGHTS = [-1.26544, -0.1346, 1.34875, 0.07689, -1.2789, 0.99238, -0.24515];
@@ -1874,7 +1874,7 @@ export function getOfflineCalibrationReport(): ModelCalibrationReport {
       { minute: 0, top1_exact_pct: 21.74, top3_exact_pct: 45.65, goal_mae: 0.8005, brier: 0.6158 },
       { minute: 15, top1_exact_pct: 20.29, top3_exact_pct: 48.55, goal_mae: 0.7674, brier: 0.5993 },
       { minute: 30, top1_exact_pct: 22.46, top3_exact_pct: 55.07, goal_mae: 0.7236, brier: 0.5568 },
-      { minute: 45, top1_exact_pct: 28.26, top3_exact_pct: 63.77, goal_mae: 0.6497, brier: 0.5167 },
+      { minute: 45, top1_exact_pct: 28.26, top3_exact_pct: 63.77, goal_mae: 0.6497, brier: 0.5168 },
       { minute: 60, top1_exact_pct: 37.68, top3_exact_pct: 76.09, goal_mae: 0.5472, brier: 0.4258 },
       { minute: 75, top1_exact_pct: 52.17, top3_exact_pct: 91.3, goal_mae: 0.4027, brier: 0.3879 },
     ],
@@ -1882,7 +1882,7 @@ export function getOfflineCalibrationReport(): ModelCalibrationReport {
       { bin_label: "0–10%", predicted_mean: 0.0386, observed_freq: 0.0394, count: 432 },
       { bin_label: "10–20%", predicted_mean: 0.1502, observed_freq: 0.165, count: 406 },
       { bin_label: "20–30%", predicted_mean: 0.2533, observed_freq: 0.2629, count: 483 },
-      { bin_label: "30–40%", predicted_mean: 0.3422, observed_freq: 0.3966, count: 411 },
+      { bin_label: "30–40%", predicted_mean: 0.3421, observed_freq: 0.3966, count: 411 },
       { bin_label: "40–50%", predicted_mean: 0.4451, observed_freq: 0.4706, count: 204 },
       { bin_label: "50–60%", predicted_mean: 0.5421, observed_freq: 0.4527, count: 148 },
       { bin_label: "60–70%", predicted_mean: 0.65, observed_freq: 0.5821, count: 134 },
@@ -1893,7 +1893,7 @@ export function getOfflineCalibrationReport(): ModelCalibrationReport {
     formation_postures: {
       low_block: { attack_mult: 0.9739, defense_mult: 0.9883, sample_minutes: 28638.9 },
       balanced: { attack_mult: 1.0, defense_mult: 1.0, sample_minutes: 173744.9 },
-      high_press: { attack_mult: 1.0206, defense_mult: 1.0104, sample_minutes: 109010.3 },
+      high_press: { attack_mult: 1.0206, defense_mult: 1.0105, sample_minutes: 109010.3 },
     },
   };
 }

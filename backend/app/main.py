@@ -16,6 +16,7 @@ from app.engine.trajectory import TrajectoryEngine
 from app.services.cache_service import cache_service
 from app.services.db_service import db_service
 from app.services.live_feed_ingestor import live_match_manager
+from app.services.prospective_ledger import prospective_ledger
 
 
 @asynccontextmanager
@@ -24,9 +25,11 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     await cache_service.connect()
     await db_service.init()
     await live_match_manager.start()
+    prospective_ledger.start()
     try:
         yield
     finally:
+        await prospective_ledger.stop()
         await live_match_manager.stop()
         await db_service.close()
         await cache_service.close()

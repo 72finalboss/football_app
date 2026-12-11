@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 
@@ -244,6 +244,9 @@ async def _warm_prior_indexes(slugs: list[str]) -> None:
         await get_club_ratings_index()
 
 
+PriorSource = Literal["intl_elo_glm", "club_elo_glm", "standings", "fallback"]
+
+
 def _resolve_team_lambdas(
     standings: dict[str, TeamSeasonStatsInput],
     home_id: str,
@@ -257,8 +260,29 @@ def _resolve_team_lambdas(
     away_alt_name: str | None = None,
     completed: bool = False,
 ) -> tuple[float, float]:
+    """Pre-match `(lambda_H^0, lambda_A^0)`; see `resolve_team_lambdas_with_source`."""
+    lam_h, lam_a, _ = resolve_team_lambdas_with_source(
+        standings, home_id, home_name, away_id, away_name, league_slug=league_slug, match_date=match_date,
+        neutral_site=neutral_site, home_alt_name=home_alt_name, away_alt_name=away_alt_name, completed=completed,
+    )
+    return lam_h, lam_a
+
+
+def resolve_team_lambdas_with_source(
+    standings: dict[str, TeamSeasonStatsInput],
+    home_id: str,
+    home_name: str,
+    away_id: str,
+    away_name: str,
+    league_slug: str | None = None,
+    match_date: str | None = None,
+    neutral_site: bool | None = None,
+    home_alt_name: str | None = None,
+    away_alt_name: str | None = None,
+    completed: bool = False,
+) -> tuple[float, float, PriorSource]:
     """
-    Resolve pre-match `(lambda_H^0, lambda_A^0)`; every source only sees results from before kickoff:
+    Resolve pre-match `(lambda_H^0, lambda_A^0, source)`; every source only sees results from before kickoff:
       1. National-team fixtures: Elo x time-decayed Poisson GLM over full-international results.
       2. Club fixtures in a covered league / European cup: Elo x division-aware Poisson GLM over football-data.co.uk
          league results (see `scripts/fit_and_backtest.py` for the walk-forward validation of both).
@@ -267,20 +291,24 @@ def _resolve_team_lambdas(
       4. Otherwise the calibrated average home / away goals.
     """
     name_pairs = ((home_name, away_name), (home_alt_name or home_name, away_alt_name or away_name))
+    if completed and not match_date:
+        # without a kick-off date the rating services would rate as of TODAY, i.e. after this finished match
+        fb_h, fb_a = fallback_prior_lambdas(league_slug)
+        return fb_h, fb_a, "fallback"
     if is_national_team_competition(league_slug):
         for h_nm, a_nm in name_pairs:
             intl_pair = get_cached_international_priors_sync(
                 h_nm, a_nm, match_date=match_date, neutral_site=neutral_site, league_slug=league_slug
             )
             if intl_pair is not None:
-                return intl_pair
+                return intl_pair[0], intl_pair[1], "intl_elo_glm"
     elif is_club_rating_competition(league_slug):
         for h_nm, a_nm in name_pairs:
             club_pair = get_cached_club_priors_sync(
                 h_nm, a_nm, match_date=match_date, league_slug=league_slug, neutral_site=neutral_site
             )
             if club_pair is not None:
-                return club_pair
+                return club_pair[0], club_pair[1], "club_elo_glm"
 
     if not completed:
         h_canon = canonicalize_team_name(home_name).lower()
@@ -289,8 +317,9 @@ def _resolve_team_lambdas(
         a_st = standings.get(away_id) or standings.get(away_name.lower()) or standings.get(a_canon)
         if h_st and a_st:
             res = compute_lambdas_from_season_stats(h_st, a_st)
-            return res.lambda_home_pre, res.lambda_away_pre
-    return fallback_prior_lambdas(league_slug)
+            return res.lambda_home_pre, res.lambda_away_pre, "standings"
+    fb_h, fb_a = fallback_prior_lambdas(league_slug)
+    return fb_h, fb_a, "fallback"
 
 
 def fallback_prior_lambdas(league_slug: str | None = None) -> tuple[float, float]:
