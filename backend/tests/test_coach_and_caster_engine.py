@@ -4,6 +4,7 @@ import pytest
 
 from app.engine.bayesian_live_stats import compute_bayesian_lambda_multipliers
 from app.engine.broadcast_caster import build_caster_desk, compute_next_goal_swing
+from app.engine.calibration_loader import get_calibrated_params
 from app.engine.knockout_engine import evaluate_knockout_qualification
 from app.engine.momentum import build_ribbon_and_markers
 from app.engine.tactical_coach import (
@@ -19,25 +20,24 @@ from app.schemas.match_schema import KnockoutConfig, LiveTacticalStats, MatchEve
 
 def test_coach_decision_lab_leading_vs_trailing_postures() -> None:
     tr = TrajectoryEngine(lambda_home_pre=1.55, lambda_away_pre=1.40)
+    fitted = get_calibrated_params()["formation_postures"]
 
-    # Leading 1-0 late at 78': Low Block must reduce conceding risk and beat All-Out Attack
+    # Leading 1-0 late at 78': only fitted postures are offered, and the most defensively solid one
+    # (lowest fitted defense_mult) carries the lowest next-10' conceding risk
     q_lead = tr.query(minute=78.0, home_goals=1, away_goals=0, added_time=4)
     lab_lead = evaluate_coach_decision_lab("m1", tr, q_lead, "Arsenal", "Liverpool", focus_side="home")
-    low_block = next(p for p in lab_lead.postures if p.posture == "low_block")
-    all_out = next(p for p in lab_lead.postures if p.posture == "all_out_attack")
-    assert low_block.win_prob > all_out.win_prob
-    assert low_block.concede_10m_prob < all_out.concede_10m_prob
-    assert lab_lead.recommended_posture == "low_block"
+    assert {p.posture for p in lab_lead.postures} == set(fitted)
+    safest = min(fitted, key=lambda k: fitted[k]["defense_mult"])
+    by_risk = min(lab_lead.postures, key=lambda p: p.concede_10m_prob)
+    assert by_risk.posture == safest
     assert len(lab_lead.substitutions) == 5
     assert len(lab_lead.pivot_curve) >= 2
 
-    # Trailing 0-1 late at 78': Aggressive attacking posture must outperform Low Block
+    # Trailing 0-1 late at 78': the most attacking fitted posture gives the best chance of a comeback win
     q_trail = tr.query(minute=78.0, home_goals=0, away_goals=1, added_time=4)
     lab_trail = evaluate_coach_decision_lab("m1", tr, q_trail, "Arsenal", "Liverpool", focus_side="home")
-    assert lab_trail.recommended_posture in ("high_press", "all_out_attack")
-    lb_t = next(p for p in lab_trail.postures if p.posture == "low_block")
-    ao_t = next(p for p in lab_trail.postures if p.posture == "all_out_attack")
-    assert ao_t.win_prob > lb_t.win_prob
+    boldest = max(fitted, key=lambda k: fitted[k]["attack_mult"])
+    assert max(lab_trail.postures, key=lambda p: p.win_prob).posture == boldest
 
 
 def test_bayesian_monotonicity_zones_finishing_and_goal_threat() -> None:

@@ -2,6 +2,7 @@
 
 from fastapi.testclient import TestClient
 
+from app.engine.calibration_loader import get_calibrated_params
 from app.main import app
 
 
@@ -23,7 +24,7 @@ def test_coach_lab_broadcast_desk_and_analytics_endpoints() -> None:
         coach_h = client.get("/api/v1/matches/sb-3943043/coach-lab?side=home")
         assert coach_h.status_code == 200
         ch_data = coach_h.json()
-        assert len(ch_data["postures"]) == 4
+        assert {p["posture"] for p in ch_data["postures"]} == set(get_calibrated_params()["formation_postures"])
         assert sum(1 for p in ch_data["postures"] if p["is_recommended"]) == 1
         assert len(ch_data["substitutions"]) == 5
         assert len(ch_data["player_swaps"]) == 5

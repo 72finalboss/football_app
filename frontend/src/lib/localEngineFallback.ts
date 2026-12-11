@@ -55,24 +55,35 @@ const EMPIRICAL_5M_SHARES: number[] = [
 ];
 const EMPIRICAL_5M_TOTAL = EMPIRICAL_5M_SHARES.reduce((a, b) => a + b, 0);
 const STOPPAGE_2H_WEIGHT_PER_MIN = 0.01373;
-const CALIBRATED_RHO = -0.071;
-const CALIBRATED_KAPPA = 0.3575;
+const CALIBRATED_RHO = -0.0776;
+const CALIBRATED_KAPPA = 0.2099;
 const GS_PARAMS = {
-  lead1Early: -0.073,
-  lead1CounterLate: 0.0034,
-  trail1Base: 0.1014,
-  trail1Late: 0.004,
-  lead2Plus: -0.0341,
-  trail2Plus: 0.1619,
+  lead1Early: -0.12,
+  lead1CounterLate: -0.0013,
+  trail1Base: 0.0786,
+  trail1Late: 0.009,
+  lead2Plus: -0.0503,
+  trail2Plus: 0.1624,
 };
 const MOM_WEIGHTS = {
-  wShots10m: 0.0422,
-  wXg5mDecay: 0.0095,
-  wXg15mDecay: 0.0147,
-  wBoxShots15m: 0.0444,
-  wFieldTilt15m: 0.119,
+  wShots10m: 0.011,
+  wXg5mDecay: 0.0035,
+  wXg15mDecay: 0.0022,
+  wBoxShots15m: 0.0108,
+  wFieldTilt15m: 0.0215,
 };
-const TIME_BUCKET_TEMPS: [number, number, number] = [0.9123, 0.9548, 0.9988];
+// Mirrored from backend/app/engine/calibrated_params.json (fitted by backend/scripts/fit_and_backtest.py)
+const RED_CARD_BETA_SELF = 0.4151;
+const RED_CARD_BETA_OPP = 0.5213;
+const FATIGUE_ONSET_MIN = 0;
+const FATIGUE_DECAY_PER_35M = 0.12;
+const FATIGUE_FLOOR = 0.6656;
+const POSTURE_MULTS: Partial<Record<PostureKey, [number, number]>> = {
+  low_block: [0.9739, 0.9883],
+  balanced: [1.0, 1.0],
+  high_press: [1.0206, 1.0104],
+};
+const TIME_BUCKET_TEMPS: [number, number, number] = [0.9805, 0.9676, 0.9834];
 const SHOT_XG_WEIGHTS = [-1.26544, -0.1346, 1.34875, 0.07689, -1.2789, 0.99238, -0.24515];
 
 const FACTORIALS: number[] = [1];
@@ -329,8 +340,8 @@ export function localTrQuery(params: {
     }
   }
 
-  const gammaH = Math.exp(-0.38 * rH + 0.28 * rA);
-  const gammaA = Math.exp(-0.38 * rA + 0.28 * rH);
+  const gammaH = Math.exp(-RED_CARD_BETA_SELF * rH + RED_CARD_BETA_OPP * rA);
+  const gammaA = Math.exp(-RED_CARD_BETA_SELF * rA + RED_CARD_BETA_OPP * rH);
 
   const lamH = params.lambdaHomePre * multH * phi * gammaH * psiH;
   const lamA = params.lambdaAwayPre * multA * phi * gammaA * psiA;
@@ -690,7 +701,10 @@ function buildDefaultLocalRoster(match: MatchSummary): PlayerProfile[] {
   (["home", "away"] as TeamSide[]).forEach((side) => {
     const tName = side === "home" ? match.home_short : match.away_short;
     const mins = match.current_minute;
-    const fat = mins > 55 ? Math.max(0.68, 1 - 0.22 * ((mins - 55) / 35)) : 1.0;
+    const fat =
+      mins > FATIGUE_ONSET_MIN
+        ? Math.max(FATIGUE_FLOOR, 1 - FATIGUE_DECAY_PER_35M * ((mins - FATIGUE_ONSET_MIN) / 35))
+        : 1.0;
     roles.forEach(([r, pos, st, xg, xa, df, pc], idx) => {
       out.push({
         player_id: `${side}-loc-${idx}`,
@@ -896,12 +910,15 @@ export function buildLocalCoachLab(
   };
 
   const base = evalMults(1, 1);
-  const specs: [PostureKey, string, string, string, number, number][] = [
-    ["low_block", "Khối Thấp Bảo Toàn", "Low Block (5-Back Lock)", "5-4-1 / 3-5-2", 0.7967, 0.84],
-    ["balanced", "Cân Bằng Khối Trung Bình", "Balanced Mid-Block", "4-3-3", 1.0, 1.0],
-    ["high_press", "Pressing Tầm Cao", "High Press & Counter-Press", "4-2-3-1", 1.1468, 1.09],
-    ["all_out_attack", "Tổng Lực Tấn Công", "All-Out Attack (Overload Box)", "3-2-5 / 4-2-4", 1.39, 1.32],
+  const labels: [PostureKey, string, string, string][] = [
+    ["low_block", "Khối Thấp Bảo Toàn", "Low Block (5-Back Lock)", "5-4-1 / 3-5-2"],
+    ["balanced", "Cân Bằng Khối Trung Bình", "Balanced Mid-Block", "4-3-3"],
+    ["high_press", "Pressing Tầm Cao", "High Press & Counter-Press", "4-2-3-1"],
   ];
+  const specs: [PostureKey, string, string, string, number, number][] = labels.flatMap(([k, vi, en, hint]) => {
+    const m = POSTURE_MULTS[k];
+    return m ? [[k, vi, en, hint, m[0], m[1]] as [PostureKey, string, string, string, number, number]] : [];
+  });
 
   let bestScore = -1;
   let bestPosture: PostureKey = "balanced";
@@ -1801,7 +1818,7 @@ export function getOfflineEmptyAlerts(): AlertRuleResponse[] {
 
 export function getOfflineCalibrationReport(): ModelCalibrationReport {
   return {
-    schema_version: "3.2.0",
+    schema_version: "3.4.0",
     dataset_summary: {
       source: "Hudl / StatsBomb Open Data (Official Event & Lineup Streams)",
       competitions: [
@@ -1828,8 +1845,8 @@ export function getOfflineCalibrationReport(): ModelCalibrationReport {
       total_shots_fitted: 47750,
       total_pitch_events: 6821452,
     },
-    dixon_coles_rho: -0.071,
-    bayesian_prior_kappa: 0.3575,
+    dixon_coles_rho: -0.0776,
+    bayesian_prior_kappa: 0.2099,
     extra_time_intensity_factor: 0.2288,
     time_intensity_15min_shares: [0.13344, 0.14848, 0.17924, 0.17738, 0.17623, 0.18525],
     shot_xg_brier: 0.0707,
@@ -1837,47 +1854,46 @@ export function getOfflineCalibrationReport(): ModelCalibrationReport {
     shot_xg_pr_auc: 0.2312,
     shot_xg_f1_max: 0.2837,
     penalty_conversion_rate: 0.7482,
-    multiclass_brier: 0.5309,
-    multiclass_log_loss: 0.8787,
-    rps_overall: 0.1564,
-    rps_inplay: 0.1466,
-    macro_f1_overall: 0.5667,
-    weighted_f1_overall: 0.5684,
-    macro_roc_auc_overall: 0.7665,
-    macro_f1_inplay: 0.6007,
-    macro_roc_auc_inplay: 0.7904,
-    calibration_ece: 0.024,
-    exact_score_top1_prematch_pct: 18.84,
-    exact_score_top3_prematch_pct: 41.3,
-    goal_mae_prematch: 0.8352,
-    exact_score_top1_inplay_pct: 30.0,
-    exact_score_top3_inplay_pct: 65.07,
-    goal_mae_inplay: 0.6296,
+    multiclass_brier: 0.5171,
+    multiclass_log_loss: 0.8538,
+    rps_overall: 0.1495,
+    rps_inplay: 0.1415,
+    macro_f1_overall: 0.5661,
+    weighted_f1_overall: 0.5641,
+    macro_roc_auc_overall: 0.7841,
+    macro_f1_inplay: 0.593,
+    macro_roc_auc_inplay: 0.8016,
+    calibration_ece: 0.0311,
+    exact_score_top1_prematch_pct: 21.74,
+    exact_score_top3_prematch_pct: 45.65,
+    goal_mae_prematch: 0.8005,
+    exact_score_top1_inplay_pct: 32.17,
+    exact_score_top3_inplay_pct: 66.96,
+    goal_mae_inplay: 0.6181,
     checkpoint_accuracy: [
-      { minute: 0, top1_exact_pct: 18.84, top3_exact_pct: 41.3, goal_mae: 0.8352, brier: 0.6477 },
-      { minute: 15, top1_exact_pct: 12.32, top3_exact_pct: 47.83, goal_mae: 0.7628, brier: 0.616 },
-      { minute: 30, top1_exact_pct: 18.84, top3_exact_pct: 52.17, goal_mae: 0.7207, brier: 0.5689 },
-      { minute: 45, top1_exact_pct: 28.26, top3_exact_pct: 59.42, goal_mae: 0.6736, brier: 0.5261 },
-      { minute: 60, top1_exact_pct: 38.41, top3_exact_pct: 74.64, goal_mae: 0.573, brier: 0.4295 },
-      { minute: 75, top1_exact_pct: 52.17, top3_exact_pct: 91.3, goal_mae: 0.4179, brier: 0.3973 },
+      { minute: 0, top1_exact_pct: 21.74, top3_exact_pct: 45.65, goal_mae: 0.8005, brier: 0.6158 },
+      { minute: 15, top1_exact_pct: 20.29, top3_exact_pct: 48.55, goal_mae: 0.7674, brier: 0.5993 },
+      { minute: 30, top1_exact_pct: 22.46, top3_exact_pct: 55.07, goal_mae: 0.7236, brier: 0.5568 },
+      { minute: 45, top1_exact_pct: 28.26, top3_exact_pct: 63.77, goal_mae: 0.6497, brier: 0.5167 },
+      { minute: 60, top1_exact_pct: 37.68, top3_exact_pct: 76.09, goal_mae: 0.5472, brier: 0.4258 },
+      { minute: 75, top1_exact_pct: 52.17, top3_exact_pct: 91.3, goal_mae: 0.4027, brier: 0.3879 },
     ],
     reliability_bins: [
-      { bin_label: "0–10%", predicted_mean: 0.0371, observed_freq: 0.0232, count: 302 },
-      { bin_label: "10–20%", predicted_mean: 0.1594, observed_freq: 0.1424, count: 302 },
-      { bin_label: "20–30%", predicted_mean: 0.2554, observed_freq: 0.2445, count: 544 },
-      { bin_label: "30–40%", predicted_mean: 0.3397, observed_freq: 0.3529, count: 748 },
-      { bin_label: "40–50%", predicted_mean: 0.438, observed_freq: 0.5344, count: 189 },
-      { bin_label: "50–60%", predicted_mean: 0.5384, observed_freq: 0.5714, count: 49 },
-      { bin_label: "60–70%", predicted_mean: 0.65, observed_freq: 0.5745, count: 141 },
-      { bin_label: "70–80%", predicted_mean: 0.7483, observed_freq: 0.734, count: 94 },
-      { bin_label: "80–90%", predicted_mean: 0.8343, observed_freq: 0.7843, count: 51 },
-      { bin_label: "90–100%", predicted_mean: 0.9677, observed_freq: 0.9688, count: 64 },
+      { bin_label: "0–10%", predicted_mean: 0.0386, observed_freq: 0.0394, count: 432 },
+      { bin_label: "10–20%", predicted_mean: 0.1502, observed_freq: 0.165, count: 406 },
+      { bin_label: "20–30%", predicted_mean: 0.2533, observed_freq: 0.2629, count: 483 },
+      { bin_label: "30–40%", predicted_mean: 0.3422, observed_freq: 0.3966, count: 411 },
+      { bin_label: "40–50%", predicted_mean: 0.4451, observed_freq: 0.4706, count: 204 },
+      { bin_label: "50–60%", predicted_mean: 0.5421, observed_freq: 0.4527, count: 148 },
+      { bin_label: "60–70%", predicted_mean: 0.65, observed_freq: 0.5821, count: 134 },
+      { bin_label: "70–80%", predicted_mean: 0.7486, observed_freq: 0.726, count: 73 },
+      { bin_label: "80–90%", predicted_mean: 0.852, observed_freq: 0.7184, count: 103 },
+      { bin_label: "90–100%", predicted_mean: 0.9653, observed_freq: 0.9556, count: 90 },
     ],
     formation_postures: {
-      low_block: { attack_mult: 0.84, defense_mult: 0.86, sample_minutes: 32115.3 },
-      balanced: { attack_mult: 1.0, defense_mult: 1.0, sample_minutes: 191543.6 },
-      high_press: { attack_mult: 1.12, defense_mult: 1.07, sample_minutes: 125535.1 },
-      all_out_attack: { attack_mult: 1.3637, defense_mult: 1.2894, sample_minutes: 6.0 },
+      low_block: { attack_mult: 0.9739, defense_mult: 0.9883, sample_minutes: 28638.9 },
+      balanced: { attack_mult: 1.0, defense_mult: 1.0, sample_minutes: 173744.9 },
+      high_press: { attack_mult: 1.0206, defense_mult: 1.0104, sample_minutes: 109010.3 },
     },
   };
 }

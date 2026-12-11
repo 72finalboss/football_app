@@ -7,11 +7,13 @@
 ## ✨ Tính Năng Trọng Tâm v3.1 / Core Capabilities (Zero Heuristics · Zero Fake Data)
 
 1. **Explicit Exact Scoreline Prediction & Multi-League StatsBomb Engine (`tr.query(minute)`)**
-   - **Exact Final Scoreline Forecast**: Tích chập tỉ số hiện tại $(g_H(t), g_A(t))$ với phân phối bàn thắng còn lại Bivariate Poisson + Dixon-Coles ($\hat{\rho} = -0.0710$, $\kappa = 0.45$), hiển thị trực tiếp **Tỉ số chung cuộc khả dĩ #1 (`#1 Most Likely Final Score`)**, **Top 5 tỉ số khả dĩ nhất (%)**, **Bàn thắng & xG chung cuộc dự kiến (`Projected FT Goals & xG`)**, và **Lưới xác suất tỉ số rút gọn `0–5+` (`6×6` tổng `100%`)**.
+   - **Exact Final Scoreline Forecast**: Tích chập tỉ số hiện tại $(g_H(t), g_A(t))$ với phân phối bàn thắng còn lại Bivariate Poisson + Dixon-Coles ($\hat{\rho} = -0.0776$, $\kappa = 0.210$), hiển thị trực tiếp **Tỉ số chung cuộc khả dĩ #1 (`#1 Most Likely Final Score`)**, **Top 5 tỉ số khả dĩ nhất (%)**, **Bàn thắng & xG chung cuộc dự kiến (`Projected FT Goals & xG`)**, và **Lưới xác suất tỉ số rút gọn `0–5+` (`6×6` tổng `100%`)**.
    - **Large-Scale Out-of-Sample Empirical Calibration (`fit_and_backtest.py`)**: Huấn luyện trên **1,802 trận** (Ngoại Hạng Anh, La Liga, Serie A, Bundesliga, Ligue 1 `2015/16`, World Cup `2018 & 2022`, Euro `2020`, Bundesliga `23/24` Leverkusen & PL `03/04` Arsenal) & kiểm định độc lập ngoài mẫu trên **138 trận chưa từng thấy** (UEFA Euro `2024` + Copa América `2024` + AFCON `2023` + 3 Chung kết UCL):
-     - **Phân loại 1X2 & Hiệu chuẩn (Out-of-Sample)**: `Macro ROC-AUC = 0.766` (trong trận **`0.790`**), `Macro F1 = 0.556` (trong trận **`0.589`**), `RPS = 0.157` (trong trận `0.147`), `1X2 Brier = 0.534`, `Log-Loss = 0.885`, sai số hiệu chuẩn **`ECE = 2.41%` (`0.0241`)**.
-     - **Dự báo tỉ số đầu trận (`0'`)**: `Top-1 = 18.8%`, `Top-3 = 41.3%`, `Goal MAE = 0.84`.
-     - **Dự báo tỉ số trực tiếp trong trận**: `Top-1 = 29.7%`, `Top-3 = 64.6%`, `Goal MAE = 0.64` (đạt **`52.2%` Top-1** & **`91.3%` Top-3** ở phút `75'`).
+     - **Phân loại 1X2 & Hiệu chuẩn (Out-of-Sample)**: `Macro ROC-AUC = 0.784` (trong trận **`0.802`**), `Macro F1 = 0.566` (trong trận **`0.593`**), `RPS = 0.150` (trong trận `0.142`), `1X2 Brier = 0.517`, `Log-Loss = 0.854`, sai số hiệu chuẩn **`ECE = 3.11%` (`0.0311`)**.
+     - **Dự báo tỉ số đầu trận (`0'`)**: `1X2 Brier = 0.616` (v3.2: `0.648`), `Top-1 = 21.7%`, `Top-3 = 45.7%`, `Goal MAE = 0.80`.
+     - **Dự báo tỉ số trực tiếp trong trận**: `Top-1 = 32.8%`, `Top-3 = 66.4%`, `Goal MAE = 0.62` (đạt **`52.2%` Top-1** & **`91.3%` Top-3** ở phút `75'`).
+   - **Leak-Free National-Team Priors (v3.3, `international_ratings.py`)**: Trận đội tuyển quốc gia (World Cup, Euro, Copa América, AFCON, Nations League, vòng loại, giao hữu) dùng λ₀ từ **Elo (chuẩn eloratings) × Poisson GLM suy giảm theo thời gian có xét sân trung lập**, chỉ dùng **50,093 trận quốc tế trước giờ bóng lăn** (`martj42/international_results`, CC0); siêu tham số chọn bằng walk-forward trên `4,147` trận `2016–2022`. Brier `0'` gộp `314` trận giải lớn: `0.645 → 0.601` (`+0.044 ± 0.016`). Kiểm định mới hoàn toàn chưa dùng khi tinh chỉnh (`2023-01 → 2026-11`, `3,266` trận): log-loss `0.838`.
+   - **Leak-Free Club Priors (v3.4, `club_ratings.py`)**: Trận CLB dùng λ₀ từ **Elo × Poisson GLM suy giảm theo thời gian** trên **`227,300` trận của `29` hạng đấu** (`football-data.co.uk`, 1997–2026), chỉ dùng kết quả **trước ngày bóng lăn** (mốc cắt = ngày sớm hơn giữa feed và dữ liệu, chống lệch múi giờ). Siêu tham số chọn trên `2010–2015` (`40,695` trận); kiểm định mới `2016-07 → 2026-06` (`94,774` trận): log-loss **`1.016`** vs tỉ lệ cơ sở hạng đấu `1.073` (Big-5: `0.981` vs `1.073`). Giải không có dữ liệu dùng walk-forward trong mùa (chỉ trận trước ngày thi đấu); trận đã kết thúc không bao giờ dùng bảng xếp hạng hiện tại. Giả định: trận cúp châu Âu coi các giải mạnh ngang nhau.
    - **Pure Event-Driven Momentum Wave**: Sóng áp lực tấn công tính hoàn toàn từ chuỗi sự kiện thực tế có trọng số mũ ($\Delta t$), không dùng hàm lượng giác giả lập.
 
 2. **Real-Time 20-Second ESPN Live Auto-Polling & Universal "Any Match" Importer**
@@ -22,7 +24,7 @@
 
 3. **Coach's Sideline Decision Lab — Real Player Swaps & Calibrated Postures**
    - **Real Starter Out → Bench Sub In Engine**: Mô phỏng thay từng cầu thủ thực tế đang trên sân bằng cầu thủ dự bị dựa trên đóng góp `xG/90`, `xA/90`, pressing/phòng ngự thực tế và hệ số suy giảm thể lực theo số phút thi đấu, kèm bộ chọn cặp thay người tùy ý & chỉnh sửa đội hình CSV.
-   - **StatsBomb-Calibrated Formation Postures**: Hiệu chỉnh từ **`349,200` phút** chiến thuật StatsBomb cho **Khối Thấp (`5-4-1 / 3-5-2`)**, **Cân Bằng (`4-3-3`)**, **Pressing Cao (`4-2-3-1`)** và **Tổng Lực Tấn Công (`3-2-5 / 4-2-4`)**.
+   - **StatsBomb-Calibrated Formation Postures**: Hệ số xG tấn công/phòng ngự **so với kỳ vọng theo sức mạnh hai đội** (chỉ tập train, `311,394` phút StatsBomb) cho **Khối Thấp (`5-4-1 / 3-5-2`)**, **Cân Bằng (`4-3-3`)** và **Pressing Cao (`4-2-3-1`)**; tư thế dưới `1,800` phút dữ liệu (Tổng Lực Tấn Công) không được cung cấp. Thẻ đỏ (`β_self = 0.42`, `β_opp = 0.52`) và độ mệt (pressing giảm `12%/35'`, sàn `0.67`) đều được hồi quy từ dữ liệu.
 
 4. **Broadcast Caster Desk, Tap-on-Pitch Geometric Shot xG, Counterfactual WPA & 5-Taker Shootout**
    - **Tap-on-Pitch Geometric Logistic Shot xG (`ROC-AUC = 0.741`, `PR-AUC = 0.231`, `F1-Max = 0.284`, `Brier = 0.0707`)**: Huấn luyện trên `44,446` cú sút StatsBomb & kiểm định trên `3,304` cú sút độc lập; chạm trực tiếp lên mặt sân SVG để tính tức thì khoảng cách (m), góc sút mở ($^\circ$) và xác suất bàn thắng hình học Logistic.
@@ -38,7 +40,7 @@
    - **Smooth Historical Timeline Scrubber**: Tua thanh thời gian (`0' → FT`) các trận đấu đã kết thúc mượt mà không làm giật hay tải lại toàn bộ trang.
    - **What-If Slide-Over Drawer (`⌘K`) — Voice, Red Cards & Chained Scenarios**: Hỗ trợ nhập liệu bằng giọng nói song ngữ (`Web Speech API`), ô nhập trực tiếp số thẻ đỏ mỗi đội (`0–4`), và ghép chuỗi 2–4 biến cố liên tiếp (Kèm thác xác suất & Ghost Curve).
    - **`Simple | Pro` Specialist Metrics Toggle**: Nút chuyển nhanh giữa chế độ **Cơ bản** (ẩn các chỉ số `xG`, `ρ`, `λ`, `Bayes ×`) và **Chuyên sâu** dành cho chuyên gia.
-   - **Tab Toán Học & Độ Chính Xác (`Model & Math`)**: Trình bày 4 công thức cốt lõi bằng ngôn ngữ dễ hiểu, phân phối cường độ ghi bàn theo 15 phút, đường cong tin cậy StatsBomb (`ECE = 2.41%`) và bảng độ chính xác ngoại mẫu (`91.3%` Top-3 ở phút `75'`).
+   - **Tab Toán Học & Độ Chính Xác (`Model & Math`)**: Trình bày 4 công thức cốt lõi bằng ngôn ngữ dễ hiểu, phân phối cường độ ghi bàn theo 15 phút, đường cong tin cậy StatsBomb (`ECE = 3.09%`) và bảng độ chính xác ngoại mẫu (`91.3%` Top-3 ở phút `75'`).
    - **Animated `/broadcast` OBS Lower-Third**: Thanh đồ họa TV trực tiếp có hiệu ứng lật tỉ số, chuyển động thanh xác suất 1X2 và hỗ trợ **Chroma `#0F0` / Alpha Trong suốt**.
 
 ---
@@ -54,7 +56,7 @@ docker compose up --build -d
 
 ### Local Development, Calibration & Tests
 ```bash
-# Backend (39/39 tests + ruff)
+# Backend (63/63 tests + ruff)
 cd backend && pip install -r requirements.txt && pytest -v && ruff check .
 python3 scripts/fit_and_backtest.py   # Re-run StatsBomb MLE calibration & out-of-sample backtest
 uvicorn app.main:app --reload --port 8000

@@ -56,8 +56,8 @@ class TrajectoryEngine:
         self.lambda_away_pre = max(0.05, float(lambda_away_pre))
         self.rho = float(cal.get("dixon_coles_rho", -0.1017)) if rho is None else float(rho)
         self.total_minutes = max(1, int(total_minutes))
-        self.beta_self = float(cal.get("red_card_beta_self", 0.38)) if beta_self is None else float(beta_self)
-        self.beta_opp = float(cal.get("red_card_beta_opp", 0.28)) if beta_opp is None else float(beta_opp)
+        self.beta_self = float(cal["red_card_beta_self"]) if beta_self is None else float(beta_self)
+        self.beta_opp = float(cal["red_card_beta_opp"]) if beta_opp is None else float(beta_opp)
         self.live_stats = live_stats
         self.events: list[MatchEvent] = sorted(
             list(events or []),

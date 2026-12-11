@@ -38,11 +38,7 @@ export type PitchZoneKey =
   | "right_channel"
   | "long_range";
 
-export type PostureKey =
-  | "low_block"
-  | "balanced"
-  | "high_press"
-  | "all_out_attack";
+export type PostureKey = "low_block" | "balanced" | "high_press";
 
 export type TalkingPointCategory =
   | "scoreline"

@@ -12,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.engine.bayesian_live_stats import build_attack_momentum_wave
+from app.engine.calibration_loader import get_calibrated_params
 from app.engine.penalty_shootout import compute_markov_penalty_shootout
 from app.engine.shot_xg_model import compute_shot_geometry_and_xg
 from app.engine.strength_model import compute_lambdas_from_season_stats
@@ -145,10 +146,12 @@ def test_five_taker_markov_penalty_shootout_monotonicity() -> None:
 
 
 def test_player_fatigue_decay_and_swap_multipliers() -> None:
-    assert compute_player_fatigue_factor(30.0) == 1.0
-    assert compute_player_fatigue_factor(55.0) == 1.0
+    cal = get_calibrated_params()
+    onset, floor = float(cal["fatigue_onset_minute"]), float(cal["fatigue_floor"])
+    assert compute_player_fatigue_factor(onset) == 1.0
     assert compute_player_fatigue_factor(75.0) < compute_player_fatigue_factor(60.0) < 1.0
     assert compute_player_fatigue_factor(90.0) < compute_player_fatigue_factor(75.0)
+    assert compute_player_fatigue_factor(200.0) == floor  # never extrapolated below the fitted floor
 
     tired_cf = PlayerProfile(
         player_id="p1", name="Tired Starter", team="home", position="FW",

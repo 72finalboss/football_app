@@ -120,8 +120,8 @@ def red_card_multiplier(
       gamma_A = exp(-beta_self * r_A + beta_opp * r_H)
     """
     cal = get_calibrated_params()
-    b_self = float(cal.get("red_card_beta_self", 0.38)) if beta_self is None else float(beta_self)
-    b_opp = float(cal.get("red_card_beta_opp", 0.28)) if beta_opp is None else float(beta_opp)
+    b_self = float(cal["red_card_beta_self"]) if beta_self is None else float(beta_self)
+    b_opp = float(cal["red_card_beta_opp"]) if beta_opp is None else float(beta_opp)
     r_h = max(0, int(home_reds))
     r_a = max(0, int(away_reds))
     gamma_home = math.exp(-b_self * r_h + b_opp * r_a)
@@ -131,16 +131,17 @@ def red_card_multiplier(
 
 def ctmc_red_card_transition_matrix(
     delta_minutes: float,
-    hazard_home_per_min: float = 0.0012,
-    hazard_away_per_min: float = 0.0014,
+    hazard_home_per_min: float | None = None,
+    hazard_away_per_min: float | None = None,
 ) -> np.ndarray:
     """
     Continuous-Time Markov Chain (CTMC) transition matrix P(dt) = expm(Q * dt)
     over 4 dismissal states: (0,0), (1+,0), (0,1+), (1+,1+).
     """
     dt = max(0.0, float(delta_minutes))
-    h_h = max(0.0, hazard_home_per_min)
-    h_a = max(0.0, hazard_away_per_min)
+    fit = get_calibrated_params().get("red_card_fit") or {}
+    h_h = max(0.0, float(fit.get("hazard_home_per_min", 0.0)) if hazard_home_per_min is None else hazard_home_per_min)
+    h_a = max(0.0, float(fit.get("hazard_away_per_min", 0.0)) if hazard_away_per_min is None else hazard_away_per_min)
     q_mat = np.array(
         [
             [-(h_h + h_a), h_h, h_a, 0.0],

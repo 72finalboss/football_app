@@ -38,42 +38,41 @@ POSTURE_LABELS: list[tuple[PostureKey, str, str, str]] = [
     ("low_block", "Khối Thấp Bảo Toàn", "Low Block (5-Back Lock)", "5-4-1 / 3-5-2"),
     ("balanced", "Cân Bằng Khối Trung Bình", "Balanced Mid-Block", "4-3-3"),
     ("high_press", "Pressing Tầm Cao", "High Press & Counter-Press", "4-2-3-1"),
-    ("all_out_attack", "Tổng Lực Tấn Công", "All-Out Attack (Overload Box)", "3-2-5 / 4-2-4"),
 ]
 
 
 def get_calibrated_posture_specs() -> list[tuple[PostureKey, str, str, str, float, float, float]]:
-    """Return (posture_key, label_vi, label_en, formation_hint, attack_mult, defense_mult, sample_minutes)."""
+    """Return (posture_key, label_vi, label_en, formation_hint, attack_mult, defense_mult, sample_minutes).
+
+    Only postures with fitted multipliers in `calibrated_params.json` are offered (the calibration drops any posture
+    with too few StatsBomb minutes to estimate).
+    """
     cal_p = get_calibrated_params().get("formation_postures", {})
-    defaults = {
-        "low_block": (0.76, 0.78, 2846.0),
-        "balanced": (1.00, 1.00, 8602.0),
-        "high_press": (1.16, 1.10, 9791.0),
-        "all_out_attack": (1.39, 1.32, 1408.0),
-    }
     specs: list[tuple[PostureKey, str, str, str, float, float, float]] = []
     for p_key, l_vi, l_en, hint in POSTURE_LABELS:
-        d_att, d_def, d_min = defaults[p_key]
-        row = cal_p.get(p_key, {})
-        att_m = float(row.get("attack_mult", d_att))
-        def_m = float(row.get("defense_mult", d_def))
-        s_min = float(row.get("sample_minutes", d_min))
-        specs.append((p_key, l_vi, l_en, hint, att_m, def_m, s_min))
+        row = cal_p.get(p_key)
+        if not row:
+            continue
+        specs.append(
+            (p_key, l_vi, l_en, hint, float(row["attack_mult"]), float(row["defense_mult"]), float(row["sample_minutes"]))
+        )
     return specs
 
 
 def compute_player_fatigue_factor(minutes_played: float) -> float:
     """
-    Compute physical output retention factor in [0.68, 1.0] based on minutes on pitch.
-    Starts decaying after `fatigue_onset_minute` (55') at `fatigue_decay_per_35m` (22% per 35').
+    Physical output retention factor in [floor, 1.0] by minutes on the pitch, fitted on StatsBomb pressing rates:
+    flat until `fatigue_onset_minute`, then linear at `fatigue_decay_per_35m`, held at `fatigue_floor` (the fitted
+    value at the longest spell observed) beyond the data.
     """
     cal = get_calibrated_params()
-    onset = float(cal.get("fatigue_onset_minute", 55.0))
-    slope = float(cal.get("fatigue_decay_per_35m", 0.22))
+    onset = float(cal["fatigue_onset_minute"])
+    slope = float(cal["fatigue_decay_per_35m"])
+    floor = float(cal["fatigue_floor"])
     if minutes_played <= onset:
         return 1.0
     decay = slope * ((minutes_played - onset) / 35.0)
-    return round(max(0.68, min(1.0, 1.0 - decay)), 4)
+    return round(max(floor, min(1.0, 1.0 - decay)), 4)
 
 
 def build_default_positional_roster(
@@ -545,9 +544,6 @@ def evaluate_coach_decision_lab(
         elif p_key == "high_press":
             r_vi = f"Đẩy tốc độ tạo xG {att_pct:+d}% (Thắng {w * 100:.1f}%), rủi ro chuyển trạng thái {c10 * 100:.1f}%/10'."
             r_en = f"Boosts xG creation {att_pct:+d}% ({w * 100:.1f}% win), with {c10 * 100:.1f}%/10' transition exposure."
-        elif p_key == "all_out_attack":
-            r_vi = f"Dồn quân vòng cấm ({att_pct:+d}% tấn công) — tối ưu khi buộc phải gỡ bàn muộn (Thắng {w * 100:.1f}%)."
-            r_en = f"Box overload ({att_pct:+d}% attack) — calibrated for late-game chasing ({w * 100:.1f}% win)."
         else:
             r_vi = "Duy trì cự ly đội hình tiêu chuẩn (tham chiếu 1.00× trên tập dữ liệu StatsBomb)."
             r_en = "Maintains baseline spacing (1.00× reference posture across StatsBomb match corpus)."
@@ -666,8 +662,10 @@ def evaluate_coach_decision_lab(
     ]
 
     # Optimal Pivot-Minute Curve across remaining checkpoints
-    lb_spec = next(s for s in posture_specs if s[0] == "low_block")
-    hp_spec = next(s for s in posture_specs if s[0] == "high_press")
+    # a posture the calibration did not ship is shown at the balanced reference (1.0x) rather than invented
+    spec_mults = {s[0]: (s[4], s[5]) for s in posture_specs}
+    lb_spec = spec_mults.get("low_block", (1.0, 1.0))
+    hp_spec = spec_mults.get("high_press", (1.0, 1.0))
     cur_m = int(math.floor(query_result.minute))
     full_end = engine.total_minutes + query_result.added_time
     checkpoints = sorted({m for m in range(max(5, cur_m), min(full_end, 90) + 1, 5)} | {min(full_end, max(1, cur_m))})
@@ -685,21 +683,21 @@ def evaluate_coach_decision_lab(
             added_time=query_result.added_time,
         )
         lb_w, lb_d, _, _, _, lb_q = _evaluate_modified_rates(
-            engine, q_pt, focus_side, lb_spec[4], lb_spec[5], ko_cfg, effective_roster
+            engine, q_pt, focus_side, lb_spec[0], lb_spec[1], ko_cfg, effective_roster
         )
         bal_w, bal_d, _, _, _, bal_q = _evaluate_modified_rates(
             engine, q_pt, focus_side, 1.00, 1.00, ko_cfg, effective_roster
         )
         hp_w, hp_d, _, _, _, hp_q = _evaluate_modified_rates(
-            engine, q_pt, focus_side, hp_spec[4], hp_spec[5], ko_cfg, effective_roster
+            engine, q_pt, focus_side, hp_spec[0], hp_spec[1], ko_cfg, effective_roster
         )
 
-        scores = {
+        scores: dict[PostureKey, float] = {
             "low_block": _objective(lb_w, lb_d, lb_q),
             "balanced": _objective(bal_w, bal_d, bal_q),
             "high_press": _objective(hp_w, hp_d, hp_q),
         }
-        opt_p: PostureKey = max(scores, key=lambda k: scores[k])  # type: ignore[assignment]
+        opt_p: PostureKey = max(scores, key=lambda k: scores[k])
         if opt_p == "low_block" and optimal_lockdown_minute is None:
             optimal_lockdown_minute = m_pt
         pivot_curve.append(

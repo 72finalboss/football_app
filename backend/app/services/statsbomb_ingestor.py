@@ -5,14 +5,22 @@ from __future__ import annotations
 import json
 import math
 from collections import defaultdict
+from datetime import date
 from pathlib import Path
 from typing import Any
 
 import httpx
 
 from app.engine.calibration_loader import get_calibrated_params
+from app.engine.club_ratings import SeasonFallbackConfig, season_walkforward_lambdas
 from app.schemas.match_schema import StatsBombCatalogEntry, StatsBombSeasonEntry
 from app.services.cache_service import cache_service
+from app.services.club_ratings_service import get_statsbomb_club_prior
+from app.services.international_ratings_service import (
+    STATSBOMB_NATIONAL_TEAM_SLUGS,
+    get_cached_international_priors_sync,
+    get_international_ratings_index,
+)
 
 BUNDLED_DIR = Path(__file__).resolve().parents[1] / "data" / "statsbomb_bundled"
 LOCAL_SB_CACHE = Path(__file__).resolve().parents[2] / ".statsbomb_cache"
@@ -215,47 +223,55 @@ async def list_statsbomb_catalog(
     return entries
 
 
-def _compute_season_priors_from_matches(
-    matches_list: list[dict[str, Any]],
+def _sb_date(raw: Any) -> date | None:
+    try:
+        return date.fromisoformat(str(raw or "")[:10])
+    except ValueError:
+        return None
+
+
+async def resolve_statsbomb_prematch_priors(
     statsbomb_match_id: int,
+    competition_id: int,
+    matches_list: list[dict[str, Any]],
     h_name: str,
     a_name: str,
-    is_domestic: bool,
+    m_date: str,
 ) -> tuple[float, float]:
-    """Empirical-Bayes leave-one-out season scoring priors (lambda_H^0, lambda_A^0) from matches list."""
-    h_hist: list[tuple[int, int]] = []
-    a_hist: list[tuple[int, int]] = []
+    """Leak-free pre-match (lambda_H^0, lambda_A^0) for a StatsBomb match — never uses the match or anything after it:
+      1. men's national teams: Elo x GLM over full-international results before kickoff;
+      2. men's club matches covered by football-data.co.uk: the precomputed club Elo x GLM table;
+      3. otherwise the in-competition walk-forward fallback over this competition-season's EARLIER fixtures.
+    """
+    intl_slug = STATSBOMB_NATIONAL_TEAM_SLUGS.get(int(competition_id))
+    if intl_slug and m_date:
+        await get_international_ratings_index()
+        intl_pair = get_cached_international_priors_sync(h_name, a_name, match_date=m_date, league_slug=intl_slug)
+        if intl_pair is not None:
+            return intl_pair
+    club_pair = get_statsbomb_club_prior(statsbomb_match_id)
+    if club_pair is not None:
+        return club_pair
+    cfg = SeasonFallbackConfig.from_calibrated_params(get_calibrated_params())
+    kickoff = _sb_date(m_date)
+    if kickoff is None:
+        return round(cfg.global_home_goals, 2), round(cfg.global_away_goals, 2)
+    history = []
     for row in matches_list:
-        if int(row.get("match_id", 0)) == int(statsbomb_match_id):
+        d_row = _sb_date(row.get("match_date"))
+        if d_row is None or row.get("home_score") is None or row.get("away_score") is None:
             continue
-        ht = (row.get("home_team") or {}).get("home_team_name")
-        at = (row.get("away_team") or {}).get("away_team_name")
-        if row.get("home_score") is None or row.get("away_score") is None:
-            continue
-        hs, as_ = int(row["home_score"]), int(row["away_score"])
-        if ht == h_name:
-            h_hist.append((hs, as_))
-        elif at == h_name:
-            h_hist.append((as_, hs))
-        if ht == a_name:
-            a_hist.append((hs, as_))
-        elif at == a_name:
-            a_hist.append((as_, hs))
-
-    if len(h_hist) < 2 and len(a_hist) < 2:
-        return (1.42, 1.24)
-    base_lg = 1.32
-    k0 = 4.0
-    h_att = (sum(x[0] for x in h_hist) + k0 * base_lg) / (len(h_hist) + k0)
-    h_def = (sum(x[1] for x in h_hist) + k0 * base_lg) / (len(h_hist) + k0)
-    a_att = (sum(x[0] for x in a_hist) + k0 * base_lg) / (len(a_hist) + k0)
-    a_def = (sum(x[1] for x in a_hist) + k0 * base_lg) / (len(a_hist) + k0)
-    hfa_h = 1.08 if is_domestic else 1.03
-    hfa_a = 0.93 if is_domestic else 0.97
-    return (
-        round(max(0.45, min(3.3, math.sqrt(h_att * a_def) * hfa_h)), 2),
-        round(max(0.45, min(3.3, math.sqrt(a_att * h_def) * hfa_a)), 2),
-    )
+        history.append(
+            (
+                d_row,
+                (row.get("home_team") or {}).get("home_team_name"),
+                (row.get("away_team") or {}).get("away_team_name"),
+                int(row["home_score"]),
+                int(row["away_score"]),
+            )
+        )
+    lh, la = season_walkforward_lambdas(history, h_name, a_name, kickoff, cfg)
+    return round(lh, 2), round(la, 2)
 
 
 async def fetch_or_build_statsbomb_bundle(
@@ -290,43 +306,17 @@ async def fetch_or_build_statsbomb_bundle(
         stage = ""
 
     comp_label = await _resolve_sb_comp_label(competition_id, season_id)
-    lam_h_pre, lam_a_pre = _compute_season_priors_from_matches(
-        matches_list=matches_list,
-        statsbomb_match_id=statsbomb_match_id,
-        h_name=h_name,
-        a_name=a_name,
-        is_domestic=(competition_id in (2, 7, 9, 11, 12, 37, 44, 49, 81, 87, 131, 135, 182)),
+    lam_h_pre, lam_a_pre = await resolve_statsbomb_prematch_priors(
+        statsbomb_match_id, competition_id, matches_list, h_name, a_name, m_date
     )
     pen_conv = float(get_calibrated_params().get("shot_xg_logistic", {}).get("penalty_conversion_rate", 0.76))
 
     starters_set: dict[str, set[str]] = {h_name: set(), a_name: set()}
-    pass_by_id: dict[str, str] = {}
-    in_match_xg: dict[str, float] = defaultdict(float)
-    in_match_xa: dict[str, float] = defaultdict(float)
-    in_match_def: dict[str, int] = defaultdict(int)
-
+    pos_baselines: dict[str, dict[str, float]] = get_calibrated_params().get("player_position_baselines", {})
     for e in evs:
-        et = e["type"]["name"]
-        if et == "Starting XI":
-            tn = e["team"]["name"]
+        if e["type"]["name"] == "Starting XI":
             for pl in e.get("tactics", {}).get("lineup", []):
-                starters_set.setdefault(tn, set()).add(pl["player"]["name"])
-        elif et == "Pass" and "player" in e:
-            pass_by_id[e["id"]] = e["player"]["name"]
-
-    for e in evs:
-        if int(e.get("period", 1)) == 5:
-            continue
-        et = e["type"]["name"]
-        pn = e.get("player", {}).get("name", "")
-        if et == "Shot" and pn:
-            sxg = float(e["shot"].get("statsbomb_xg", 0.08))
-            in_match_xg[pn] += sxg
-            kp = e["shot"].get("key_pass_id")
-            if kp and kp in pass_by_id:
-                in_match_xa[pass_by_id[kp]] += sxg
-        elif et in ("Interception", "Block", "Clearance", "Ball Recovery") and pn:
-            in_match_def[pn] += 1
+                starters_set.setdefault(e["team"]["name"], set()).add(pl["player"]["name"])
 
     roster_list: list[dict[str, Any]] = []
     for lu_team in lus:
@@ -339,13 +329,12 @@ async def fetch_or_build_statsbomb_bundle(
             pos = _normalize_pos(raw_pos) if len(raw_pos) > 2 else (raw_pos or "MF")
             is_st = pname in starters_set.get(tname, set())
 
-            pos_base_xg = {"FW": 0.34, "MF": 0.13, "DF": 0.04, "GK": 0.0}.get(pos, 0.12)
-            pos_base_xa = {"FW": 0.18, "MF": 0.16, "DF": 0.06, "GK": 0.01}.get(pos, 0.10)
-            pos_base_def = {"GK": 0.08, "DF": 0.16, "MF": 0.09, "FW": -0.04}.get(pos, 0.05)
-
-            xg90 = round(0.65 * pos_base_xg + 0.35 * in_match_xg[pname], 3)
-            xa90 = round(0.65 * pos_base_xa + 0.35 * in_match_xa[pname], 3)
-            def90 = round(max(-0.18, min(0.28, pos_base_def + (in_match_def[pname] - 4) * 0.01)), 3)
+            # Position baselines fitted on training matches (calibrated_params -> player_position_baselines):
+            # this match's own events never inform its pre-match player profiles.
+            base = pos_baselines.get(pos) or pos_baselines.get("MF") or {}
+            xg90 = round(float(base.get("xg_per90", 0.0)), 3)
+            xa90 = round(float(base.get("xa_per90", 0.0)), 3)
+            def90 = round(float(base.get("defensive_impact_per90", 0.0)), 3)
 
             roster_list.append(
                 {

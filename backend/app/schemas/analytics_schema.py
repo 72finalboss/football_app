@@ -202,7 +202,7 @@ class MatchAnalyticsResponse(BaseModel):
     roster: list[PlayerProfile] = Field(default_factory=list)
 
 
-PostureKey = Literal["low_block", "balanced", "high_press", "all_out_attack"]
+PostureKey = Literal["low_block", "balanced", "high_press"]
 
 
 class TacticalPostureOption(BaseModel):

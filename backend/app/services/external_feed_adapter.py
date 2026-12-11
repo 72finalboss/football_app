@@ -10,6 +10,7 @@ from typing import Any
 import httpx
 
 from app.config import get_settings
+from app.engine.calibration_loader import _FALLBACK_PARAMS, get_calibrated_params
 from app.engine.poisson_glm_priors import canonicalize_team_name
 from app.engine.strength_model import compute_lambdas_from_season_stats
 from app.schemas.match_schema import (
@@ -22,9 +23,15 @@ from app.schemas.match_schema import (
     TeamSide,
 )
 from app.services.cache_service import cache_service
-from app.services.openfootball_service import (
-    get_cached_glm_priors_sync,
-    get_openfootball_glm_models,
+from app.services.club_ratings_service import (
+    get_cached_club_priors_sync,
+    get_club_ratings_index,
+    is_club_rating_competition,
+)
+from app.services.international_ratings_service import (
+    get_cached_international_priors_sync,
+    get_international_ratings_index,
+    is_national_team_competition,
 )
 
 ESPN_SITE_BASE = "https://site.api.espn.com/apis/site/v2/sports/soccer"
@@ -98,8 +105,8 @@ class ExternalFixtureData:
     espn_event_id: str | None = None
     league_slug: str = ""
     total_minutes: int = 90
-    lambda_home_pre: float = 1.48
-    lambda_away_pre: float = 1.22
+    lambda_home_pre: float = field(default_factory=lambda: fallback_prior_lambdas()[0])
+    lambda_away_pre: float = field(default_factory=lambda: fallback_prior_lambdas()[1])
     events: list[MatchEvent] = field(default_factory=list)
     live_stats: LiveTacticalStats = field(default_factory=LiveTacticalStats)
     roster: list[PlayerProfile] = field(default_factory=list)
@@ -110,6 +117,12 @@ class ExternalFixtureData:
 def _abbr(team_name: str) -> str:
     letters = "".join(ch for ch in team_name if ch.isalpha())
     return (letters[:3] or team_name[:3] or "FC").upper()
+
+
+def _espn_date(raw: Any) -> str | None:
+    """ESPN ISO kick-off timestamp (e.g. '2024-06-14T19:00Z') -> 'YYYY-MM-DD', or None."""
+    txt = str(raw or "").strip()
+    return txt[:10] if re.match(r"^\d{4}-\d{2}-\d{2}", txt) else None
 
 
 def extract_espn_event_id(event_id_or_url: str) -> str | None:
@@ -223,6 +236,14 @@ async def fetch_league_standings_priors(
     return out
 
 
+async def _warm_prior_indexes(slugs: list[str]) -> None:
+    """Load the national-team / club ratings indexes needed by these competitions (cached for 12 h)."""
+    if any(is_national_team_competition(s) for s in slugs):
+        await get_international_ratings_index()
+    if any(is_club_rating_competition(s) for s in slugs):
+        await get_club_ratings_index()
+
+
 def _resolve_team_lambdas(
     standings: dict[str, TeamSeasonStatsInput],
     home_id: str,
@@ -230,33 +251,56 @@ def _resolve_team_lambdas(
     away_id: str,
     away_name: str,
     league_slug: str | None = None,
+    match_date: str | None = None,
+    neutral_site: bool | None = None,
+    home_alt_name: str | None = None,
+    away_alt_name: str | None = None,
+    completed: bool = False,
 ) -> tuple[float, float]:
     """
-    Resolve pre-match `(lambda_H^0, lambda_A^0)` combining:
-      1. Strength-of-Schedule Time-Decayed L2 Poisson GLM over Big-5 OpenFootball (`2025-26` + `2026-27`)
-      2. Empirical-Bayes league standings (`MP, GF, GA`) matched via canonical team names.
+    Resolve pre-match `(lambda_H^0, lambda_A^0)`; every source only sees results from before kickoff:
+      1. National-team fixtures: Elo x time-decayed Poisson GLM over full-international results.
+      2. Club fixtures in a covered league / European cup: Elo x division-aware Poisson GLM over football-data.co.uk
+         league results (see `scripts/fit_and_backtest.py` for the walk-forward validation of both).
+      3. Fixtures not yet finished in other competitions: current league standings (`MP, GF, GA`), which cannot
+         contain this match yet. A FINISHED match never uses standings: they already include its own result.
+      4. Otherwise the calibrated average home / away goals.
     """
-    glm_pair = get_cached_glm_priors_sync(home_name, away_name, league_slug=league_slug)
+    name_pairs = ((home_name, away_name), (home_alt_name or home_name, away_alt_name or away_name))
+    if is_national_team_competition(league_slug):
+        for h_nm, a_nm in name_pairs:
+            intl_pair = get_cached_international_priors_sync(
+                h_nm, a_nm, match_date=match_date, neutral_site=neutral_site, league_slug=league_slug
+            )
+            if intl_pair is not None:
+                return intl_pair
+    elif is_club_rating_competition(league_slug):
+        for h_nm, a_nm in name_pairs:
+            club_pair = get_cached_club_priors_sync(
+                h_nm, a_nm, match_date=match_date, league_slug=league_slug, neutral_site=neutral_site
+            )
+            if club_pair is not None:
+                return club_pair
 
-    h_canon = canonicalize_team_name(home_name).lower()
-    a_canon = canonicalize_team_name(away_name).lower()
-    h_st = standings.get(home_id) or standings.get(home_name.lower()) or standings.get(h_canon)
-    a_st = standings.get(away_id) or standings.get(away_name.lower()) or standings.get(a_canon)
-    standings_pair: tuple[float, float] | None = None
-    if h_st and a_st:
-        res = compute_lambdas_from_season_stats(h_st, a_st)
-        standings_pair = (res.lambda_home_pre, res.lambda_away_pre)
+    if not completed:
+        h_canon = canonicalize_team_name(home_name).lower()
+        a_canon = canonicalize_team_name(away_name).lower()
+        h_st = standings.get(home_id) or standings.get(home_name.lower()) or standings.get(h_canon)
+        a_st = standings.get(away_id) or standings.get(away_name.lower()) or standings.get(a_canon)
+        if h_st and a_st:
+            res = compute_lambdas_from_season_stats(h_st, a_st)
+            return res.lambda_home_pre, res.lambda_away_pre
+    return fallback_prior_lambdas(league_slug)
 
-    if glm_pair is not None and standings_pair is not None:
-        return (
-            round(0.65 * glm_pair[0] + 0.35 * standings_pair[0], 2),
-            round(0.65 * glm_pair[1] + 0.35 * standings_pair[1], 2),
-        )
-    if glm_pair is not None:
-        return glm_pair
-    if standings_pair is not None:
-        return standings_pair
-    return 1.48, 1.22
+
+def fallback_prior_lambdas(league_slug: str | None = None) -> tuple[float, float]:
+    """Calibrated average (home, away) goals when no team-specific leak-free prior is available."""
+    cal = get_calibrated_params()
+    block = "international_prior" if is_national_team_competition(league_slug) else "club_prior"
+    fb = (cal.get(block) or {}).get("fallback_lambdas") or (cal.get("club_prior") or {}).get("fallback_lambdas")
+    if not fb:
+        fb = _FALLBACK_PARAMS[block]["fallback_lambdas"]
+    return round(float(fb[0]), 2), round(float(fb[1]), 2)
 
 
 def parse_espn_summary_payload(
@@ -402,7 +446,17 @@ def parse_espn_summary_payload(
     a_xg_est = round(0.30 * a_sot + 0.055 * max(0, a_shots - a_sot), 2)
 
     lam_h0, lam_a0 = _resolve_team_lambdas(
-        standings or {}, h_id, h_name, a_id, a_name, league_slug=slug
+        standings or {},
+        h_id,
+        h_name,
+        a_id,
+        a_name,
+        league_slug=slug,
+        match_date=_espn_date(comp.get("date")),
+        neutral_site=comp.get("neutralSite") if isinstance(comp.get("neutralSite"), bool) else None,
+        home_alt_name=h_tm.get("shortDisplayName"),
+        away_alt_name=a_tm.get("shortDisplayName"),
+        completed=status_state == "post",
     )
 
     # Parse real squad rosters (Starting XI + Bench)
@@ -535,6 +589,7 @@ async def fetch_espn_match_by_id_or_url(
                 async with httpx.AsyncClient(timeout=4.0) as client:
                     slug_c = str(((raw_summary.get("header") or {}).get("league") or {}).get("slug") or "")
                     standings_c = await fetch_league_standings_priors(client, slug_c)
+                await _warm_prior_indexes([slug_c])
                 parsed_c = parse_espn_summary_payload(eid, raw_summary, standings_c)
                 if parsed_c and parsed_c.status != "live":
                     return parsed_c
@@ -548,7 +603,7 @@ async def fetch_espn_match_by_id_or_url(
                 return None
             summary = resp.json()
             slug = str(((summary.get("header") or {}).get("league") or {}).get("slug") or "")
-            await get_openfootball_glm_models()
+            await _warm_prior_indexes([slug])
             standings = await fetch_league_standings_priors(client, slug)
             parsed = parse_espn_summary_payload(eid, summary, standings)
             if parsed is None:
@@ -629,7 +684,7 @@ async def fetch_external_live_fixtures(
         params_sb = {"dates": clean_date} if len(clean_date) == 8 else {}
 
         try:
-            await get_openfootball_glm_models()
+            await _warm_prior_indexes(selected_slugs)
             async with httpx.AsyncClient(timeout=4.5) as client:
                 for slug in selected_slugs:
                     lg_vi, lg_en = _COMP_LABELS_BY_SLUG[slug]
@@ -679,7 +734,17 @@ async def fetch_external_live_fixtures(
                                 continue
 
                         lam_h0, lam_a0 = _resolve_team_lambdas(
-                            standings, h_id, h_team, a_id, a_team, league_slug=slug
+                            standings,
+                            h_id,
+                            h_team,
+                            a_id,
+                            a_team,
+                            league_slug=slug,
+                            match_date=_espn_date(comp.get("date") or event.get("date")),
+                            neutral_site=comp.get("neutralSite") if isinstance(comp.get("neutralSite"), bool) else None,
+                            home_alt_name=h_tm.get("displayName"),
+                            away_alt_name=a_tm.get("displayName"),
+                            completed=status_type == "post",
                         )
 
                         def _stat(comp_obj: dict[str, Any], name: str, default: float = 0.0) -> float:

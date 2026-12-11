@@ -47,12 +47,7 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     openai_model: str = "gpt-4o-mini"
 
-    # Quantitative model hyperparameters (calibrated to Premier League / Opta data)
-    default_lambda_home: float = 1.55
-    default_lambda_away: float = 1.20
-    default_dixon_coles_rho: float = -0.10
-    red_card_beta_self: float = 0.38
-    red_card_beta_opp: float = 0.28
+    # Model parameters live in app/engine/calibrated_params.json (fitted by scripts/fit_and_backtest.py)
     score_matrix_size: int = 11  # 0..10 x 0..10 (121 exact score cells)
 
 
