@@ -48,3 +48,6 @@ Thumbs.db
 backend/.statsbomb_cache/
 .statsbomb_cache/
 
+
+# Claude Code worktrees
+.claude/worktrees/
