@@ -54,11 +54,9 @@ def test_score_matrix_11x11_dimensions_and_normalization(
     for j in range(min(11, away_goals)):
         assert np.all(mat[:, j] == 0.0)
 
-    # Outcome sum consistency
     prob_sum = res.probabilities.home_win + res.probabilities.draw + res.probabilities.away_win
     assert prob_sum == pytest.approx(1.0, abs=1e-5)
 
-    # Verify triangle sums match probabilities
     assert np.tril(mat, k=-1).sum() == pytest.approx(res.probabilities.home_win, abs=1e-4)
     assert np.trace(mat) == pytest.approx(res.probabilities.draw, abs=1e-4)
     assert np.triu(mat, k=1).sum() == pytest.approx(res.probabilities.away_win, abs=1e-4)

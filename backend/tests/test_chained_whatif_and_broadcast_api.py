@@ -83,7 +83,6 @@ def test_chained_what_if_and_coach_alerts_lifecycle() -> None:
         al_id = al_create.json()["id"]
         assert al_create.json()["triggered"] is True
 
-        # Clean up alert
         del_resp = client.delete(f"/api/v1/alerts/{al_id}")
         assert del_resp.status_code == 200
 

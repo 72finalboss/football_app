@@ -65,7 +65,7 @@ def compute_next_goal_swing(
         hq_if_h = round(ko_h.home_qualify_prob, 4)
         hq_if_a = round(ko_a.home_qualify_prob, 4)
 
-    if ko_cfg.enabled and hq_if_h is not None and hq_if_a is not None:
+    if hq_if_h is not None and hq_if_a is not None:
         sum_vi = (
             f"Bàn thắng kế tiếp là bước ngoặt sống còn: Nếu {home_team} ghi bàn, cơ hội đi tiếp vọt lên "
             f"{hq_if_h * 100:.0f}%; nếu {away_team} lập công, cửa đi tiếp của {home_team} tụt còn {hq_if_a * 100:.0f}%!"

@@ -68,7 +68,7 @@ export function MatchDashboardClient({
 
   const copy = t(lang);
 
-  // Cmd+K / Ctrl+K toggles the What-If Slide-Over Drawer
+  // Cmd+K / Ctrl+K toggles the What-If drawer
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -210,7 +210,6 @@ export function MatchDashboardClient({
             transition={SPRING_SMOOTH}
             className={whatIfPinned ? "xl:col-span-8 space-y-7 min-w-0" : "space-y-7 min-w-0"}
           >
-            {/* Minimalist Hairline Workspace Tab Bar with Shared-Element Sliding Underline */}
             <nav
               aria-label="Tactical Workspace Tabs"
               className="flex items-center gap-6 sm:gap-8 overflow-x-auto hairline-b"
@@ -240,7 +239,6 @@ export function MatchDashboardClient({
               })}
             </nav>
 
-            {/* Animated Tab Content Canvas */}
             <AnimatePresence mode="wait">
               {workspaceTab === "overview" && (
                 <motion.div
@@ -353,7 +351,6 @@ export function MatchDashboardClient({
         </div>
       </motion.main>
 
-      {/* Sleek Floating Bottom-Right What-If Trigger Pill (⌘K) */}
       <AnimatePresence>
         {!whatIfPinned && !whatIfOpen && (
           <motion.div
@@ -386,7 +383,6 @@ export function MatchDashboardClient({
         )}
       </AnimatePresence>
 
-      {/* Frosted Glass Slide-Over What-If Drawer (Desktop Right / Mobile Bottom Sheet) */}
       <MotionSlideDrawer open={whatIfOpen} onClose={() => setWhatIfOpen(false)}>
         <WhatIfChatWidget
           match={fullState.match}

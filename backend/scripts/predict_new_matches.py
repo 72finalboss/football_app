@@ -149,8 +149,8 @@ def main() -> None:
         ]
 
     # 2) the strongest learners of the algorithm comparison, refit on every season up to 2025/26
-    if ML_REPORT.exists() and json.loads(ML_REPORT.read_text(encoding="utf-8")).get("complete"):
-        ml = json.loads(ML_REPORT.read_text(encoding="utf-8"))
+    ml = json.loads(ML_REPORT.read_text(encoding="utf-8")) if ML_REPORT.exists() else {}
+    if ml.get("complete"):
         learners = sorted(
             (k for k in ml["models"] if k not in ("base_rates", "app_prior")),
             key=lambda k: ml["models"][k]["test"]["log_loss"],

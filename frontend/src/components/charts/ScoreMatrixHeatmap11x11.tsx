@@ -163,7 +163,7 @@ export function ScoreMatrixHeatmap11x11({ data }: ScoreMatrixHeatmap11x11Props) 
         </div>
       </div>
 
-      {/* Minimalist Top Scoreline Quick Selectors */}
+      {/* Top scoreline quick selectors */}
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <span className="text-[11px] text-[#646B78] font-mono uppercase tracking-wider mr-1">
           {copy.topExactScores}
@@ -190,7 +190,6 @@ export function ScoreMatrixHeatmap11x11({ data }: ScoreMatrixHeatmap11x11Props) 
         })}
       </div>
 
-      {/* Matrix Grid */}
       <div className="w-full overflow-x-auto pb-1">
         <div
           id="score-matrix-heatmap-grid"
@@ -288,7 +287,7 @@ export function ScoreMatrixHeatmap11x11({ data }: ScoreMatrixHeatmap11x11Props) 
         </div>
       </div>
 
-      {/* Animated Selected Cell Inspector */}
+      {/* Selected cell inspector */}
       <AnimatePresence initial={false}>
         {inspected && (
           <motion.div

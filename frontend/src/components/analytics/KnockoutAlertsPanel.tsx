@@ -100,7 +100,6 @@ export function KnockoutAlertsPanel({
 
   return (
     <div className="space-y-7">
-      {/* 1. Knockout Qualification & 5-Taker Markov Shootout */}
       <section className="surface-card rounded-2xl p-5 sm:p-6 space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -126,7 +125,7 @@ export function KnockoutAlertsPanel({
           </label>
         </div>
 
-        {/* Compact Hairline Config Bar */}
+        {/* Knockout config bar */}
         <div className="py-3 hairline-t hairline-b flex flex-wrap items-center gap-4 text-xs">
           <label className="inline-flex items-center gap-2 text-[#9CA3AF] cursor-pointer">
             <input
@@ -179,7 +178,6 @@ export function KnockoutAlertsPanel({
 
         {knockout.enabled && (
           <div className="space-y-6">
-            {/* Flat 4-KPI Row */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 font-mono tabular-nums">
               <div>
                 <div className="text-[10px] font-sans uppercase tracking-wider text-[#646B78]">
@@ -215,7 +213,7 @@ export function KnockoutAlertsPanel({
               </div>
             </div>
 
-            {/* Advancement Stage Breakdown */}
+            {/* Qualification by stage: 90', extra time, penalties */}
             <div className="py-3.5 hairline-t hairline-b grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs font-mono tabular-nums">
               <div>
                 <span className="text-[#646B78] font-sans text-[11px] block">
@@ -246,7 +244,7 @@ export function KnockoutAlertsPanel({
               </div>
             </div>
 
-            {/* 5-Taker Markov Penalty Shootout Lineups */}
+            {/* Penalty shootout lineups */}
             {sd && sd.home_takers.length > 0 && (
               <div id="five-taker-shootout-card" className="space-y-4 text-xs">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -326,7 +324,6 @@ export function KnockoutAlertsPanel({
         )}
       </section>
 
-      {/* 2. Coach & Caster Live Threshold Alerts */}
       <section className="surface-card rounded-2xl p-5 sm:p-6 space-y-5">
         <div>
           <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#646B78]">

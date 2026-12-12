@@ -1,4 +1,4 @@
-"""Coach's Tactical Lab v3: Calibrated Formation Postures, Real Starter->Sub Roster Swaps & Pitch Zone Diagnostics."""
+"""Coach's Tactical Lab: Calibrated Formation Postures, Real Starter->Sub Roster Swaps & Pitch Zone Diagnostics."""
 
 from __future__ import annotations
 
@@ -551,16 +551,17 @@ def evaluate_coach_decision_lab(
     candidate_swaps: list[PlayerSwapRecommendation] = []
     for st_out in outfield_starters:
         for sb_in in outfield_bench:
-            rec_swap = simulate_single_player_swap(
-                engine=engine,
-                base_q=query_result,
-                focus_side=focus_side,
-                starter_out=st_out,
-                sub_in=sb_in,
-                knockout_config=ko_cfg,
-                full_roster=effective_roster,
+            candidate_swaps.append(
+                simulate_single_player_swap(
+                    engine=engine,
+                    base_q=query_result,
+                    focus_side=focus_side,
+                    starter_out=st_out,
+                    sub_in=sb_in,
+                    knockout_config=ko_cfg,
+                    full_roster=effective_roster,
+                )
             )
-            candidate_swaps.append(rec_swap)
 
     candidate_swaps.sort(
         key=lambda s: (
@@ -611,7 +612,7 @@ def evaluate_coach_decision_lab(
     hp_spec = spec_mults.get("high_press", (1.0, 1.0))
     cur_m = int(math.floor(query_result.minute))
     full_end = engine.total_minutes + query_result.added_time
-    checkpoints = sorted({m for m in range(max(5, cur_m), min(full_end, 90) + 1, 5)} | {min(full_end, max(1, cur_m))})
+    checkpoints = sorted(set(range(max(5, cur_m), min(full_end, 90) + 1, 5)) | {min(full_end, max(1, cur_m))})
     pivot_curve: list[PivotMinutePoint] = []
     optimal_lockdown_minute: int | None = None
     st = query_result.state

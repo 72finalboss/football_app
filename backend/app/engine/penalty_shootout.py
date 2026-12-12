@@ -26,10 +26,9 @@ def _poisson_binomial_pmf(probs: list[float]) -> np.ndarray:
     dp = np.zeros(len(probs) + 1, dtype=np.float64)
     dp[0] = 1.0
     for p in probs:
-        pc = float(p)
         next_dp = np.zeros_like(dp)
-        next_dp[:-1] += dp[:-1] * (1.0 - pc)
-        next_dp[1:] += dp[:-1] * pc
+        next_dp[:-1] += dp[:-1] * (1.0 - p)
+        next_dp[1:] += dp[:-1] * p
         dp = next_dp
     return dp
 
@@ -86,7 +85,7 @@ def compute_markov_penalty_shootout(
 
     if not roster or not any(p.team == "home" for p in roster) or not any(p.team == "away" for p in roster):
         pmf = _poisson_binomial_pmf([so_conv] * 5)
-        p_h = round(float(fallback_home_skill), 5)
+        p_h = round(fallback_home_skill, 5)
         return PenaltyShootoutDetail(
             home_shootout_win_prob=p_h,
             away_shootout_win_prob=round(1.0 - p_h, 5),

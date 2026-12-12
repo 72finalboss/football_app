@@ -86,7 +86,7 @@ export function LiveProbabilityRibbon({
 
     const series: echarts.SeriesOption[] = [
       {
-        name: `${match.home_team}`,
+        name: match.home_team,
         type: "line",
         smooth: false,
         showSymbol: false,
@@ -115,7 +115,7 @@ export function LiveProbabilityRibbon({
         data: drawSeries,
       },
       {
-        name: `${match.away_team}`,
+        name: match.away_team,
         type: "line",
         smooth: false,
         showSymbol: false,

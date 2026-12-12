@@ -37,7 +37,7 @@ export function ChainedWhatIfBuilder({
 
   const addStep = () => {
     if (steps.length >= 4) return;
-    const lastMin = steps[steps.length - 1]?.minute ?? baseMin;
+    const lastMin = steps[steps.length - 1].minute;
     setSteps([
       ...steps,
       { minute: Math.min(maxMin, lastMin + 6), event_type: "hold" },
