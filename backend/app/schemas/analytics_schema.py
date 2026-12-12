@@ -1,0 +1,467 @@
+"""Pydantic v2 schemas for Coach's Tactical Lab, Real Roster Swaps, Geometric Shot Logger, 5-Taker Shootout & Calibration."""
+
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+from app.schemas.match_schema import (
+    KnockoutConfig,
+    LiveTacticalStats,
+    MatchProbabilities,
+    PlayerProfile,
+    ShotOutcome,
+    TeamSide,
+)
+
+
+class ShotEvent(BaseModel):
+    """Single pitch shot event with normalized (x, y) pitch coordinates, xG, geometry, and counterfactual WPA."""
+
+    id: str
+    minute: float = Field(..., ge=0.0, le=135.0)
+    team: TeamSide
+    player: str
+    x: float = Field(..., ge=0.0, le=100.0)  # 0..100 pitch length (Home attacks -> 100, Away -> 0)
+    y: float = Field(..., ge=0.0, le=100.0)  # 0..100 pitch width
+    xg: float = Field(..., ge=0.0, le=1.0)  # a scoring probability
+    outcome: ShotOutcome
+    body_part: str = "right_foot"
+    distance_m: float | None = None
+    goal_angle_deg: float | None = None
+    is_header: bool = False
+    is_set_piece: bool = False
+    is_penalty: bool = False
+    under_pressure: bool = False
+    wpa_swing: float = 0.0
+    xg_source: str = "statsbomb"
+
+
+class ShotLogCreateRequest(BaseModel):
+    """Tap-on-Pitch Geometric Logistic Shot Logger request."""
+
+    minute: float | None = Field(default=None, ge=0.0, le=128.0)
+    team: TeamSide
+    player: str = ""
+    x: float = Field(..., ge=0.0, le=100.0)
+    y: float = Field(..., ge=0.0, le=100.0)
+    outcome: ShotOutcome = "saved"
+    is_header: bool = False
+    is_set_piece: bool = False
+    is_penalty: bool = False
+    under_pressure: bool = False
+
+
+class MomentumBarPoint(BaseModel):
+    """Minute-by-minute Event-Driven Attack Momentum bar (>0 Home dominance, <0 Away dominance)."""
+
+    minute: int
+    pressure: float = Field(..., ge=-100.0, le=100.0)
+
+
+class PlayerWPAEntry(BaseModel):
+    """Player Win-Probability Added (WPA) leaderboard entry."""
+
+    player: str
+    team: TeamSide
+    goals: int = 0
+    red_cards: int = 0
+    shots: int = 0
+    xg: float = 0.0
+    total_wpa: float  # Positive favors player's own team
+    peak_moment_minute: float | None = None
+    peak_moment_vi: str = ""
+    peak_moment_en: str = ""
+
+
+class PenaltyTakerEntry(BaseModel):
+    """Individual penalty shootout taker in the 5-kick Markov lineup."""
+
+    order: int
+    player: str
+    position: str = "FW"
+    base_conversion: float
+    effective_conversion: float
+
+
+class PenaltyShootoutDetail(BaseModel):
+    """Exact 5-Taker + GK Save% + Sudden-Death Markov Penalty Shootout breakdown."""
+
+    home_shootout_win_prob: float
+    away_shootout_win_prob: float
+    sudden_death_prob: float
+    home_gk_name: str = ""
+    away_gk_name: str = ""
+    home_gk_save_pct: float = 0.18
+    away_gk_save_pct: float = 0.18
+    home_takers: list[PenaltyTakerEntry] = Field(default_factory=list)
+    away_takers: list[PenaltyTakerEntry] = Field(default_factory=list)
+    source: str = "markov_5taker"
+
+
+class KnockoutQualificationResult(BaseModel):
+    """Qualification probabilities across 90', Extra Time (30'), and 5-Taker Penalty Shootout."""
+
+    enabled: bool = False
+    is_two_leg: bool = False
+    aggregate_home: int = 0
+    aggregate_away: int = 0
+    first_leg_home_goals: int = 0
+    first_leg_away_goals: int = 0
+    home_qualify_prob: float = 0.5
+    away_qualify_prob: float = 0.5
+    extra_time_prob: float = 0.0
+    penalties_prob: float = 0.0
+    home_qualify_90: float = 0.0
+    away_qualify_90: float = 0.0
+    home_qualify_et: float = 0.0
+    away_qualify_et: float = 0.0
+    home_qualify_pens: float = 0.0
+    away_qualify_pens: float = 0.0
+    shootout_detail: PenaltyShootoutDetail | None = None
+
+
+class BayesianAdjustmentSummary(BaseModel):
+    """Prior vs posterior team scoring rates from live in-play Bayesian updating."""
+
+    lambda_home_prior: float
+    lambda_away_prior: float
+    lambda_home_posterior: float
+    lambda_away_posterior: float
+    multiplier_home: float
+    multiplier_away: float
+    live_weight: float
+    signal_summary_vi: str
+    signal_summary_en: str
+
+
+class GoalThreatOutlook(BaseModel):
+    """Pure football immediate goal imminence & conceding risk for coaches and casters."""
+
+    next_5m: float
+    next_10m: float
+    next_15m: float
+    home_concede_10m: float
+    away_concede_10m: float
+    next_goal_home: float
+    next_goal_away: float
+    no_more_goals: float
+    home_clean_sheet: float
+    away_clean_sheet: float
+
+
+PitchZoneKey = Literal["central_box", "left_channel", "right_channel", "long_range"]
+
+
+class PitchZoneMetric(BaseModel):
+    """Shot volume and xG concentration within one tactical pitch zone."""
+
+    zone: PitchZoneKey
+    label_vi: str
+    label_en: str
+    home_shots: int = 0
+    away_shots: int = 0
+    home_xg: float = 0.0
+    away_xg: float = 0.0
+    home_share_pct: float = 0.0
+    away_share_pct: float = 0.0
+
+
+class TeamFinishingDiagnostic(BaseModel):
+    """Finishing clinicality (Goals - xG) and shot-quality metrics for a team."""
+
+    team: TeamSide
+    goals: int
+    xg: float
+    finishing_delta: float  # goals - xg (>0 clinical, <0 wasteful)
+    shots: int
+    sot: int
+    xg_per_shot: float
+    primary_zone_vi: str
+    primary_zone_en: str
+    verdict_vi: str
+    verdict_en: str
+
+
+class MatchAnalyticsResponse(BaseModel):
+    """Complete tactical analytics payload: Momentum, Shot-Map, Pitch Zones, Finishing, Bayesian, WPA & Knockout."""
+
+    match_id: str
+    minute: float
+    live_stats: LiveTacticalStats
+    bayesian: BayesianAdjustmentSummary
+    goal_threat: GoalThreatOutlook
+    momentum_wave: list[MomentumBarPoint]
+    shots: list[ShotEvent]
+    pitch_zones: list[PitchZoneMetric]
+    home_finishing: TeamFinishingDiagnostic
+    away_finishing: TeamFinishingDiagnostic
+    wpa_leaderboard: list[PlayerWPAEntry]
+    mvp: PlayerWPAEntry | None = None
+    knockout: KnockoutQualificationResult
+    roster: list[PlayerProfile] = Field(default_factory=list)
+
+
+PostureKey = Literal["low_block", "balanced", "high_press"]
+
+
+class TacticalPostureOption(BaseModel):
+    """Evaluated tactical posture showing exact Win%, Clean Sheet%, Conceding Risk & Qualify% tradeoffs."""
+
+    posture: PostureKey
+    label_vi: str
+    label_en: str
+    formation_hint: str
+    attack_mult: float
+    defense_mult: float
+    sample_minutes: float = 0.0
+    win_prob: float
+    draw_prob: float
+    loss_prob: float
+    win_delta: float
+    not_lose_delta: float
+    clean_sheet_prob: float
+    concede_10m_prob: float
+    qualify_prob: float | None = None
+    qualify_delta: float | None = None
+    is_recommended: bool = False
+    rationale_vi: str
+    rationale_en: str
+
+
+class SubstitutionImpactOption(BaseModel):
+    """Evaluated substitution impact card (backed by real Starter Out -> Sub In roster swaps)."""
+
+    sub_key: str
+    label_vi: str
+    label_en: str
+    role_tag: str
+    attack_delta_pct: int
+    defense_delta_pct: int
+    win_prob: float
+    win_delta: float
+    concede_10m_delta: float
+    qualify_delta: float | None = None
+    summary_vi: str
+    summary_en: str
+
+
+class PlayerSwapRecommendation(BaseModel):
+    """Real player-for-player substitution recommendation using per-90 rates + fatigue decay."""
+
+    swap_id: str
+    starter_out: PlayerProfile
+    sub_in: PlayerProfile
+    starter_fatigue_pct: float
+    attack_mult: float
+    defense_mult: float
+    attack_delta_pct: float
+    defense_delta_pct: float
+    win_prob: float
+    win_delta: float
+    concede_10m_delta: float
+    qualify_delta: float | None = None
+    projected_goals_delta: float = 0.0
+    rationale_vi: str
+    rationale_en: str
+
+
+class SwapSimulateRequest(BaseModel):
+    """Simulate (and optionally commit) a specific Starter Out -> Bench Player In swap."""
+
+    side: TeamSide = "home"
+    player_out_id: str
+    player_in_id: str
+    apply_to_match: bool = False
+
+
+class RosterUpdateRequest(BaseModel):
+    """Update squad player profiles via structured JSON or CSV roster lines."""
+
+    roster: list[PlayerProfile] | None = None
+    csv_text: str | None = None
+
+
+class PivotMinutePoint(BaseModel):
+    """Projected win/qualify advantage of Low Block vs Balanced vs High Press at future match minutes."""
+
+    minute: int
+    low_block_win: float
+    balanced_win: float
+    high_press_win: float
+    optimal_posture: PostureKey
+
+
+class CoachDecisionLabResponse(BaseModel):
+    """Coach's Sideline War Room: Calibrated Postures, Real Starter->Sub Swaps & Optimal Pivot-Minute Curve."""
+
+    match_id: str
+    minute: float
+    focus_side: TeamSide
+    focus_team: str
+    opponent_team: str
+    baseline_win_prob: float
+    baseline_draw_prob: float
+    baseline_loss_prob: float
+    baseline_qualify_prob: float | None = None
+    recommended_posture: PostureKey
+    headline_call_vi: str
+    headline_call_en: str
+    optimal_lockdown_minute: int | None = None
+    posture_source: str = "statsbomb_calibrated"
+    postures: list[TacticalPostureOption]
+    substitutions: list[SubstitutionImpactOption]
+    player_swaps: list[PlayerSwapRecommendation] = Field(default_factory=list)
+    on_pitch_roster: list[PlayerProfile] = Field(default_factory=list)
+    bench_roster: list[PlayerProfile] = Field(default_factory=list)
+    pivot_curve: list[PivotMinutePoint]
+
+
+class NextGoalSwingPreview(BaseModel):
+    """Instant broadcast preview of Win% and Qualify% swings if either team scores next right now."""
+
+    baseline: MatchProbabilities
+    if_home_scores: MatchProbabilities
+    if_away_scores: MatchProbabilities
+    home_goal_swing_pct: float
+    away_goal_swing_pct: float
+    home_qualify_if_home_scores: float | None = None
+    home_qualify_if_away_scores: float | None = None
+    summary_vi: str
+    summary_en: str
+
+
+TalkingPointCategory = Literal[
+    "scoreline",
+    "breaking",
+    "next_goal",
+    "finishing",
+    "momentum",
+    "knockout",
+    "coach_call",
+    "mvp",
+]
+
+
+class CasterTalkingPoint(BaseModel):
+    """Ready-to-read live broadcast talking point / on-air stat nugget (VI & EN)."""
+
+    id: str
+    category: TalkingPointCategory
+    priority: int = Field(default=1, ge=1, le=5)
+    badge_vi: str
+    badge_en: str
+    headline_vi: str
+    headline_en: str
+    script_vi: str
+    script_en: str
+    metric_highlight: str = ""
+
+
+class BroadcastCasterDeskResponse(BaseModel):
+    """Live Broadcast & Commentary Desk payload + Halftime/Live Tactical Briefing."""
+
+    match_id: str
+    minute: float
+    home_team: str
+    away_team: str
+    home_short: str
+    away_short: str
+    score_text: str
+    next_goal_swing: NextGoalSwingPreview
+    talking_points: list[CasterTalkingPoint]
+    briefing_markdown_vi: str
+    briefing_markdown_en: str
+
+
+AlertMetric = Literal[
+    "home_win_prob",
+    "draw_prob",
+    "away_win_prob",
+    "goal_next_10m",
+    "home_concede_10m",
+    "away_concede_10m",
+    "extra_time_prob",
+]
+
+
+class AlertRuleCreateRequest(BaseModel):
+    """Create a custom Coach/Caster live tactical threshold alert rule."""
+
+    match_id: str
+    metric: AlertMetric
+    operator: Literal["lt", "gt"]
+    threshold: float = Field(..., gt=0.0, lt=1.0)  # a probability strictly inside (0, 1) can fire
+    note: str = ""
+
+
+class AlertRuleResponse(BaseModel):
+    """Persisted Coach/Caster alert rule with live trigger status."""
+
+    id: int
+    match_id: str
+    metric: AlertMetric
+    operator: Literal["lt", "gt"]
+    threshold: float
+    note: str
+    triggered: bool = False
+    triggered_minute: float | None = None
+    current_value: float | None = None
+    created_at: str
+
+
+class KnockoutUpdateRequest(KnockoutConfig):
+    """Request to configure knockout / 2-leg settings on an active match."""
+
+
+class CalibrationReliabilityBin(BaseModel):
+    """Single probability decile bin in the out-of-sample reliability diagram."""
+
+    bin_label: str
+    predicted_mean: float
+    observed_freq: float
+    count: int
+
+
+class CheckpointAccuracyItem(BaseModel):
+    """Exact scoreline & Brier accuracy at a specific match-minute checkpoint (0', 15', ..., 75')."""
+
+    minute: int
+    top1_exact_pct: float
+    top3_exact_pct: float
+    goal_mae: float
+    brier: float
+
+
+class ModelCalibrationReport(BaseModel):
+    """Complete empirical StatsBomb calibration & out-of-sample Exact Scoreline validation report."""
+
+    schema_version: str
+    dataset_summary: dict[str, Any]
+    dixon_coles_rho: float
+    bayesian_prior_kappa: float
+    extra_time_intensity_factor: float
+    time_intensity_15min_shares: list[float]
+    shot_xg_brier: float
+    shot_xg_roc_auc: float
+    shot_xg_pr_auc: float = 0.2375
+    shot_xg_f1_max: float = 0.2829
+    penalty_conversion_rate: float
+    multiclass_brier: float
+    multiclass_log_loss: float
+    rps_overall: float = 0.1557
+    rps_inplay: float = 0.1452
+    macro_f1_overall: float = 0.6041
+    weighted_f1_overall: float = 0.5988
+    macro_roc_auc_overall: float = 0.7847
+    macro_f1_inplay: float = 0.6445
+    macro_roc_auc_inplay: float = 0.8026
+    calibration_ece: float = 0.0459
+    exact_score_top1_prematch_pct: float
+    exact_score_top3_prematch_pct: float
+    goal_mae_prematch: float
+    exact_score_top1_inplay_pct: float
+    exact_score_top3_inplay_pct: float
+    goal_mae_inplay: float
+    checkpoint_accuracy: list[CheckpointAccuracyItem] = Field(default_factory=list)
+    reliability_bins: list[CalibrationReliabilityBin] = Field(default_factory=list)
+    formation_postures: dict[str, dict[str, float]] = Field(default_factory=dict)

@@ -1,0 +1,207 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+  --bg-canvas: #090a0c;
+  --bg-surface: #0e1015;
+  --bg-elevated: #13161c;
+  --hairline: rgba(255, 255, 255, 0.075);
+  --hairline-strong: rgba(255, 255, 255, 0.14);
+  --text-primary: #f5f6f8;
+  --text-secondary: #9ca3af;
+  --text-muted: #646b78;
+}
+
+html,
+body {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-overflow-scrolling: touch;
+  overflow-x: hidden;
+}
+
+/* Subtle top specular depth without garish color washes or grid clichés */
+body {
+  position: relative;
+  background-image: radial-gradient(
+    ellipse 75% 38% at 50% -8%,
+    rgba(255, 255, 255, 0.042) 0%,
+    rgba(255, 255, 255, 0) 70%
+  );
+  background-attachment: fixed;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+/* Ultra-fine tactile film grain for depth on dark obsidian surfaces */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.022;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+body > * {
+  position: relative;
+  z-index: 1;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Editorial Obsidian surfaces — hairline architecture, zero colored outlines */
+.surface-card {
+  background: linear-gradient(180deg, rgba(19, 22, 28, 0.86) 0%, rgba(13, 15, 19, 0.94) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.075);
+  box-shadow:
+    0 20px 44px -26px rgba(0, 0, 0, 0.85),
+    inset 0 1px 0 rgba(255, 255, 255, 0.045);
+}
+
+.surface-elevated {
+  background: linear-gradient(180deg, rgba(22, 26, 34, 0.96) 0%, rgba(13, 15, 20, 0.98) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow:
+    0 28px 64px -20px rgba(0, 0, 0, 0.9),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+.surface-subtle {
+  background-color: rgba(255, 255, 255, 0.028);
+  border: 1px solid rgba(255, 255, 255, 0.068);
+}
+
+.surface-interactive {
+  background-color: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.075);
+  transition:
+    background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.surface-interactive:hover {
+  background-color: rgba(255, 255, 255, 0.055);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.hairline-b {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.075);
+}
+
+.hairline-t {
+  border-top: 1px solid rgba(255, 255, 255, 0.075);
+}
+
+/* Monochrome editorial primary button (crisp off-white ink pill) */
+.btn-editorial-primary {
+  background-color: #f5f6f8;
+  color: #090a0c;
+  font-weight: 600;
+  transition:
+    background-color 160ms ease,
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 160ms ease;
+}
+
+.btn-editorial-primary:hover {
+  background-color: #ffffff;
+  box-shadow: 0 6px 20px -8px rgba(255, 255, 255, 0.35);
+}
+
+.btn-editorial-primary:active {
+  transform: scale(0.98);
+}
+
+/* Quiet ghost control */
+.btn-editorial-ghost {
+  background-color: transparent;
+  color: #a1a8b6;
+  border: 1px solid rgba(255, 255, 255, 0.085);
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease,
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.btn-editorial-ghost:hover {
+  background-color: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #f5f6f8;
+}
+
+.btn-editorial-ghost:active {
+  transform: scale(0.98);
+}
+
+/* Diagonal hatch for unreachable scorelines (i < g_H or j < g_A) */
+.cell-impossible {
+  background-color: rgba(9, 10, 12, 0.65);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, 0.025),
+    rgba(255, 255, 255, 0.025) 4px,
+    transparent 4px,
+    transparent 8px
+  );
+}
+
+/* Precision minimalist slider */
+input[type="range"].pitch-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 3px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.14);
+  outline: none;
+}
+
+input[type="range"].pitch-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: #f5f6f8;
+  border: 2px solid #090a0c;
+  cursor: pointer;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms ease;
+}
+
+input[type="range"].pitch-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.2);
+  background: #10b981;
+}
+
+/* Refined ultra-thin scrollbars */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
+}

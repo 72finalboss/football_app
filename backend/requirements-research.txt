@@ -1,0 +1,4 @@
+# Research-only extras for scripts/compare_ml_algorithms.py and scripts/predict_new_matches.py.
+# The app and its tests do not need these:  pip install -r requirements.txt -r requirements-research.txt
+scikit-learn>=1.6.0
+xgboost>=2.1.0
