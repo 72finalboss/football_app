@@ -40,9 +40,11 @@ jobs:
       - name: Leakage canaries (fail fast)
         env:
           ENABLE_PROSPECTIVE_LEDGER: "false"
+          ENABLE_LIVE_AUTO_SYNC: "false"
         run: python -m pytest -q tests/test_leakage_canaries.py tests/test_prospective_ledger.py
 
       - name: Full test suite
         env:
           ENABLE_PROSPECTIVE_LEDGER: "false"
+          ENABLE_LIVE_AUTO_SYNC: "false"
         run: python -m pytest -q

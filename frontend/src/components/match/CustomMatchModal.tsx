@@ -11,7 +11,6 @@ import {
 } from "@/components/motion/MotionPrimitives";
 import {
   convertTeamSeasonStats,
-  convertTeamStrength,
   createCustomMatch,
   fetchTeamPresets,
 } from "@/lib/apiClient";
@@ -25,20 +24,22 @@ interface CustomMatchModalProps {
   onClose: () => void;
 }
 
-const SAMPLE_ROSTER_CSV = `team,name,position,is_starter,xg_per90,xa_per90,defensive_impact_per90,penalty_conversion
-home,Alisson Becker,GK,true,0.00,0.01,0.11,0.45
-home,Virgil van Dijk,DF,true,0.08,0.03,0.22,0.74
-home,Alexis Mac Allister,MF,true,0.16,0.21,0.12,0.85
-home,Mohamed Salah,FW,true,0.58,0.34,-0.02,0.88
-home,Luis Diaz,FW,true,0.36,0.22,-0.01,0.79
-home,Darwin Nunez,FW,false,0.52,0.18,-0.03,0.81
-home,Wataru Endo,MF,false,0.05,0.06,0.23,0.74
-away,Thibaut Courtois,GK,true,0.00,0.01,0.13,0.44
-away,Antonio Rudiger,DF,true,0.06,0.02,0.20,0.72
-away,Jude Bellingham,MF,true,0.38,0.25,0.08,0.84
-away,Kylian Mbappe,FW,true,0.66,0.26,-0.05,0.86
-away,Luka Modric,MF,false,0.14,0.31,0.07,0.83
-away,Brahim Diaz,FW,false,0.41,0.27,0.01,0.80`;
+// Names and positions only: per-90 numbers left out are filled with the calibrated position averages
+// (add xg_per90,xa_per90,penalty_conversion columns only when you have real figures for a player).
+const SAMPLE_ROSTER_CSV = `team,name,position,is_starter
+home,Alisson Becker,GK,true
+home,Virgil van Dijk,DF,true
+home,Alexis Mac Allister,MF,true
+home,Mohamed Salah,FW,true
+home,Luis Diaz,FW,true
+home,Darwin Nunez,FW,false
+home,Wataru Endo,MF,false
+away,Thibaut Courtois,GK,true
+away,Antonio Rudiger,DF,true
+away,Jude Bellingham,MF,true
+away,Kylian Mbappe,FW,true
+away,Luka Modric,MF,false
+away,Brahim Diaz,FW,false`;
 
 export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
   const router = useRouter();
@@ -49,26 +50,17 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
   const [homeTeam, setHomeTeam] = useState("Liverpool");
   const [awayTeam, setAwayTeam] = useState("Real Madrid");
   const [league, setLeague] = useState("UEFA Champions League");
-  const [mode, setMode] = useState<"season" | "ratings" | "xg">("season");
+  const [mode, setMode] = useState<"season" | "xg">("season");
   const [presetSeason, setPresetSeason] = useState<"2026-27" | "2025-26">("2026-27");
   const [clubPresets, setClubPresets] = useState<TeamPresetEntry[]>([]);
 
   const [homeMP, setHomeMP] = useState("28");
   const [homeGF, setHomeGF] = useState("64");
   const [homeGA, setHomeGA] = useState("24");
-  const [homeXG90, setHomeXG90] = useState("");
-  const [homeXGA90, setHomeXGA90] = useState("");
 
   const [awayMP, setAwayMP] = useState("28");
   const [awayGF, setAwayGF] = useState("61");
   const [awayGA, setAwayGA] = useState("27");
-  const [awayXG90, setAwayXG90] = useState("");
-  const [awayXGA90, setAwayXGA90] = useState("");
-
-  const [homeAtt, setHomeAtt] = useState(87);
-  const [homeDef, setHomeDef] = useState(83);
-  const [awayAtt, setAwayAtt] = useState(85);
-  const [awayDef, setAwayDef] = useState(81);
 
   const [lambdaH, setLambdaH] = useState("1.64");
   const [lambdaA, setLambdaA] = useState("1.32");
@@ -79,7 +71,8 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
   const [initialMinute, setInitialMinute] = useState("0");
   const [homeGoals, setHomeGoals] = useState("0");
   const [awayGoals, setAwayGoals] = useState("0");
-  const [addedTime, setAddedTime] = useState("4");
+  // empty = the calibrated mean second-half stoppage (the backend default)
+  const [addedTime, setAddedTime] = useState("");
   const [koEnabled, setKoEnabled] = useState(false);
   const [koLeg1H, setKoLeg1H] = useState("1");
   const [koLeg1A, setKoLeg1A] = useState("1");
@@ -122,24 +115,16 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
     if (mode === "season") {
       void convertTeamSeasonStats(
         {
-          matches_played: Math.max(1, Number(homeMP) || 10),
+          matches_played: Math.max(0, Number(homeMP) || 0),
           goals_for: homeGF !== "" ? Math.max(0, Number(homeGF)) : undefined,
           goals_against: homeGA !== "" ? Math.max(0, Number(homeGA)) : undefined,
-          xg_for_per90: homeXG90 !== "" ? Math.max(0.1, Number(homeXG90)) : undefined,
-          xga_per90: homeXGA90 !== "" ? Math.max(0.1, Number(homeXGA90)) : undefined,
         },
         {
-          matches_played: Math.max(1, Number(awayMP) || 10),
+          matches_played: Math.max(0, Number(awayMP) || 0),
           goals_for: awayGF !== "" ? Math.max(0, Number(awayGF)) : undefined,
           goals_against: awayGA !== "" ? Math.max(0, Number(awayGA)) : undefined,
-          xg_for_per90: awayXG90 !== "" ? Math.max(0.1, Number(awayXG90)) : undefined,
-          xga_per90: awayXGA90 !== "" ? Math.max(0.1, Number(awayXGA90)) : undefined,
         }
       ).then((res) => {
-        if (active) setSolvedStrength(res);
-      });
-    } else if (mode === "ratings") {
-      void convertTeamStrength(homeAtt, homeDef, awayAtt, awayDef).then((res) => {
         if (active) setSolvedStrength(res);
       });
     }
@@ -152,17 +137,9 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
     homeMP,
     homeGF,
     homeGA,
-    homeXG90,
-    homeXGA90,
     awayMP,
     awayGF,
     awayGA,
-    awayXG90,
-    awayXGA90,
-    homeAtt,
-    homeDef,
-    awayAtt,
-    awayDef,
   ]);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -178,37 +155,27 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
         ...(mode === "season"
           ? {
               home_season_stats: {
-                matches_played: Math.max(1, Number(homeMP) || 10),
+                matches_played: Math.max(0, Number(homeMP) || 0),
                 goals_for: homeGF !== "" ? Math.max(0, Number(homeGF)) : undefined,
                 goals_against: homeGA !== "" ? Math.max(0, Number(homeGA)) : undefined,
-                xg_for_per90: homeXG90 !== "" ? Math.max(0.1, Number(homeXG90)) : undefined,
-                xga_per90: homeXGA90 !== "" ? Math.max(0.1, Number(homeXGA90)) : undefined,
               },
               away_season_stats: {
-                matches_played: Math.max(1, Number(awayMP) || 10),
+                matches_played: Math.max(0, Number(awayMP) || 0),
                 goals_for: awayGF !== "" ? Math.max(0, Number(awayGF)) : undefined,
                 goals_against: awayGA !== "" ? Math.max(0, Number(awayGA)) : undefined,
-                xg_for_per90: awayXG90 !== "" ? Math.max(0.1, Number(awayXG90)) : undefined,
-                xga_per90: awayXGA90 !== "" ? Math.max(0.1, Number(awayXGA90)) : undefined,
               },
             }
-          : mode === "ratings"
-          ? {
-              home_attack: homeAtt,
-              home_defense: homeDef,
-              away_attack: awayAtt,
-              away_defense: awayDef,
-            }
           : {
-              lambda_home_pre: Math.max(0.1, Number(lambdaH) || 1.48),
-              lambda_away_pre: Math.max(0.1, Number(lambdaA) || 1.22),
+              // a blank / invalid entry is left out: the backend then uses the calibrated average goals
+              lambda_home_pre: Number(lambdaH) > 0 ? Number(lambdaH) : undefined,
+              lambda_away_pre: Number(lambdaA) > 0 ? Number(lambdaA) : undefined,
             }),
         initial_minute: Math.min(115, Math.max(0, Number(initialMinute) || 0)),
         home_goals: Math.max(0, Number(homeGoals) || 0),
         away_goals: Math.max(0, Number(awayGoals) || 0),
         home_reds: 0,
         away_reds: 0,
-        added_time: Math.max(0, Number(addedTime) || 4),
+        ...(addedTime.trim() !== "" && Number(addedTime) >= 0 ? { added_time: Number(addedTime) } : {}),
         auto_tick: false,
         roster_csv: rosterCsv.trim() ? rosterCsv.trim() : undefined,
         knockout: koEnabled
@@ -217,7 +184,7 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
               is_two_leg: true,
               first_leg_home_goals: Math.max(0, Number(koLeg1H) || 0),
               first_leg_away_goals: Math.max(0, Number(koLeg1A) || 0),
-              home_penalty_skill: 0.515,
+              home_penalty_skill: 0.5,
             }
           : undefined,
       });
@@ -229,9 +196,8 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
     }
   };
 
-  const modeTabs: { id: "season" | "ratings" | "xg"; domId: string; label: string }[] = [
+  const modeTabs: { id: "season" | "xg"; domId: string; label: string }[] = [
     { id: "season", domId: "custom-mode-season-btn", label: copy.inputModeSeason },
-    { id: "ratings", domId: "custom-mode-ratings-btn", label: copy.inputModeRatings },
     { id: "xg", domId: "custom-mode-xg-btn", label: copy.inputModeXG },
   ];
 
@@ -416,24 +382,6 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
                         </label>
                       ))}
                     </div>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <input
-                        type="number"
-                        step="0.05"
-                        placeholder="xG/90 (opt)"
-                        value={homeXG90}
-                        onChange={(e) => setHomeXG90(e.target.value)}
-                        className="rounded-lg px-2 py-1.5 bg-[#090A0C] border border-white/[0.09] text-[#F5F6F8] placeholder:text-[#646B78] font-mono text-[11px]"
-                      />
-                      <input
-                        type="number"
-                        step="0.05"
-                        placeholder="xGA/90 (opt)"
-                        value={homeXGA90}
-                        onChange={(e) => setHomeXGA90(e.target.value)}
-                        className="rounded-lg px-2 py-1.5 bg-[#090A0C] border border-white/[0.09] text-[#F5F6F8] placeholder:text-[#646B78] font-mono text-[11px]"
-                      />
-                    </div>
                   </div>
 
                   <div className="space-y-2">
@@ -458,24 +406,6 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
                         </label>
                       ))}
                     </div>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <input
-                        type="number"
-                        step="0.05"
-                        placeholder="xG/90 (opt)"
-                        value={awayXG90}
-                        onChange={(e) => setAwayXG90(e.target.value)}
-                        className="rounded-lg px-2 py-1.5 bg-[#090A0C] border border-white/[0.09] text-[#F5F6F8] placeholder:text-[#646B78] font-mono text-[11px]"
-                      />
-                      <input
-                        type="number"
-                        step="0.05"
-                        placeholder="xGA/90 (opt)"
-                        value={awayXGA90}
-                        onChange={(e) => setAwayXGA90(e.target.value)}
-                        className="rounded-lg px-2 py-1.5 bg-[#090A0C] border border-white/[0.09] text-[#F5F6F8] placeholder:text-[#646B78] font-mono text-[11px]"
-                      />
-                    </div>
                   </div>
                 </div>
 
@@ -496,68 +426,6 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
                       <span className="text-emerald-400 font-semibold">
                         #1 FT {solvedStrength.most_likely_score.score.replace("-", "–")} (
                         {formatPct(solvedStrength.most_likely_score.probability)})
-                      </span>
-                    )}
-                  </div>
-                )}
-              </motion.div>
-            )}
-
-            {mode === "ratings" && (
-              <motion.div
-                key="ratings"
-                initial={{ opacity: 0, y: 5 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.18, ease: EASE_EDITORIAL }}
-                className="py-3.5 hairline-t hairline-b space-y-3"
-              >
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-2.5">
-                    <div className="font-medium text-emerald-400 truncate">{homeTeam || "Home"}</div>
-                    <label className="block space-y-1">
-                      <div className="flex justify-between text-[11px] text-[#9CA3AF]">
-                        <span>{lang === "vi" ? "Tấn công" : "Attack"}</span>
-                        <span className="font-mono text-[#F5F6F8]">{homeAtt}</span>
-                      </div>
-                      <input type="range" min={40} max={99} value={homeAtt} onChange={(e) => setHomeAtt(Number(e.target.value))} className="w-full pitch-slider" />
-                    </label>
-                    <label className="block space-y-1">
-                      <div className="flex justify-between text-[11px] text-[#9CA3AF]">
-                        <span>{lang === "vi" ? "Phòng ngự" : "Defense"}</span>
-                        <span className="font-mono text-[#F5F6F8]">{homeDef}</span>
-                      </div>
-                      <input type="range" min={40} max={99} value={homeDef} onChange={(e) => setHomeDef(Number(e.target.value))} className="w-full pitch-slider" />
-                    </label>
-                  </div>
-
-                  <div className="space-y-2.5">
-                    <div className="font-medium text-amber-400 truncate">{awayTeam || "Away"}</div>
-                    <label className="block space-y-1">
-                      <div className="flex justify-between text-[11px] text-[#9CA3AF]">
-                        <span>{lang === "vi" ? "Tấn công" : "Attack"}</span>
-                        <span className="font-mono text-[#F5F6F8]">{awayAtt}</span>
-                      </div>
-                      <input type="range" min={40} max={99} value={awayAtt} onChange={(e) => setAwayAtt(Number(e.target.value))} className="w-full pitch-slider" />
-                    </label>
-                    <label className="block space-y-1">
-                      <div className="flex justify-between text-[11px] text-[#9CA3AF]">
-                        <span>{lang === "vi" ? "Phòng ngự" : "Defense"}</span>
-                        <span className="font-mono text-[#F5F6F8]">{awayDef}</span>
-                      </div>
-                      <input type="range" min={40} max={99} value={awayDef} onChange={(e) => setAwayDef(Number(e.target.value))} className="w-full pitch-slider" />
-                    </label>
-                  </div>
-                </div>
-                {solvedStrength && (
-                  <div className="pt-2.5 hairline-t flex justify-between font-mono text-[11px] text-[#9CA3AF]">
-                    <span>
-                      λ₀ = ({solvedStrength.lambda_home_pre.toFixed(2)},{" "}
-                      {solvedStrength.lambda_away_pre.toFixed(2)})
-                    </span>
-                    {solvedStrength.most_likely_score && (
-                      <span className="text-emerald-400">
-                        #1 Score {solvedStrength.most_likely_score.score.replace("-", "–")}
                       </span>
                     )}
                   </div>

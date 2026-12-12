@@ -201,7 +201,6 @@ async def _try_llm_fallback(
             target_team=parsed.get("target_team"),
             target_win_prob_threshold=parsed.get("target_win_prob_threshold"),
             parser_source="llm_fallback",
-            confidence=0.92,
         )
     except Exception:
         return None
@@ -267,7 +266,6 @@ async def parse_what_if_intent(
             target_home_reds=t_hr,
             target_away_reds=t_ar,
             parser_source="slider",
-            confidence=1.0,
             description_vi=f"Giả lập phút {int(round(t_min))}': tỉ số {t_hg}-{t_ag}, thẻ đỏ {t_hr}-{t_ar}",
             description_en=f"Simulated at {int(round(t_min))}': score {t_hg}-{t_ag}, red cards {t_hr}-{t_ar}",
         )
@@ -318,7 +316,6 @@ async def parse_what_if_intent(
             target_team=default_favored_team,
             target_win_prob_threshold=eff_thresh,
             parser_source="rule_engine",
-            confidence=0.96,
         )
 
     inverse_min_keywords = (
@@ -340,7 +337,6 @@ async def parse_what_if_intent(
             target_team=default_favored_team,
             target_win_prob_threshold=threshold,
             parser_source="rule_engine",
-            confidence=0.95,
         )
 
     # 3. Hold / Park-the-Bus Queries ("giữ nguyên tỉ số ...", "hold the score ...")
@@ -376,7 +372,6 @@ async def parse_what_if_intent(
             target_away_reds=current_state.away_reds,
             target_team=default_favored_team,
             parser_source="rule_engine",
-            confidence=0.98,
         )
 
     # 4. Clause-by-clause accumulator for single & compound events (Equalizer / Score / Goals / Red Cards)
@@ -518,7 +513,6 @@ async def parse_what_if_intent(
             target_away_reds=t_ar,
             target_team=active_team,
             parser_source="rule_engine",
-            confidence=0.95,
         )
 
     # 5. Standalone bare scoreline anywhere in prompt (e.g. "2-1 ở phút 70")
@@ -537,7 +531,6 @@ async def parse_what_if_intent(
             target_away_reds=current_state.away_reds,
             target_team=mentioned_team,
             parser_source="rule_engine",
-            confidence=0.88,
         )
 
     # 6. Optional Tier-2 LLM Fallback for unconstrained natural language
@@ -564,5 +557,4 @@ async def parse_what_if_intent(
         target_away_reds=current_state.away_reds,
         target_team=default_favored_team,
         parser_source="rule_engine",
-        confidence=0.75,
     )

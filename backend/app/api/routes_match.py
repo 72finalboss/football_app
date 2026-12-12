@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Body, HTTPException, Query
 
-from app.engine.strength_model import compute_lambdas_from_team_ratings
+from app.engine.strength_model import compute_lambdas_from_season_stats
 from app.schemas.match_schema import (
     CustomMatchCreateRequest,
     ESPNImportRequest,
     ExternalSyncRequest,
+    LiveFeedStatus,
     MatchControlRequest,
     MatchEventCreateRequest,
     MatchFullStateResponse,
@@ -22,7 +23,9 @@ from app.schemas.match_schema import (
     TrajectoryQueryResult,
     VarRollbackRequest,
 )
+from app.services.external_feed_adapter import FeedUnavailableError
 from app.services.live_feed_ingestor import live_match_manager
+from app.services.live_feed_status import live_feed_status
 from app.services.openfootball_service import list_team_presets
 from app.services.statsbomb_ingestor import list_statsbomb_catalog, list_statsbomb_competitions
 
@@ -46,13 +49,22 @@ async def sync_external_live_matches(
 @router.post("/matches/import-espn", response_model=MatchFullStateResponse)
 async def import_espn_match_by_id_or_url(payload: ESPNImportRequest) -> MatchFullStateResponse:
     """Import any football match globally via ESPN Event ID or ESPN Match URL (with 20s auto-polling if live)."""
-    imported = await live_match_manager.import_espn_match(payload.event_id_or_url)
+    try:
+        imported = await live_match_manager.import_espn_match(payload.event_id_or_url)
+    except FeedUnavailableError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
     if imported is None:
         raise HTTPException(
             status_code=404,
             detail="Could not resolve ESPN soccer match from the supplied Event ID / URL.",
         )
     return imported
+
+
+@router.get("/live-feed/status", response_model=LiveFeedStatus)
+async def get_live_feed_status() -> LiveFeedStatus:
+    """Which live-score providers work right now, and what to do when none does."""
+    return live_feed_status.snapshot(live_match_manager.live_match_count())
 
 
 @router.get("/statsbomb/competitions", response_model=list[StatsBombSeasonEntry])
@@ -93,23 +105,14 @@ async def import_statsbomb_open_data_match(payload: StatsBombImportRequest) -> M
 
 @router.post("/matches/custom", response_model=MatchFullStateResponse)
 async def create_custom_match(payload: CustomMatchCreateRequest) -> MatchFullStateResponse:
-    """Create a custom match from Empirical Season Stats (MP, GF, GA / xG90), Team Ratings, or Direct xG."""
+    """Create a custom match from season records (MP, GF, GA) or directly entered pre-match expected goals."""
     return await live_match_manager.create_custom_match(payload)
 
 
 @router.post("/strength/convert", response_model=TeamStrengthConvertResponse)
 async def convert_team_strength_ratings(payload: TeamStrengthConvertRequest) -> TeamStrengthConvertResponse:
-    """Convert Empirical Season Stats (MP, GF, GA / xG90) OR Attack/Defense ratings into pre-match xG & #1 Score."""
-    return compute_lambdas_from_team_ratings(
-        home_attack=payload.home_attack,
-        home_defense=payload.home_defense,
-        away_attack=payload.away_attack,
-        away_defense=payload.away_defense,
-        home_advantage=payload.home_advantage,
-        home_season_stats=payload.home_season_stats,
-        away_season_stats=payload.away_season_stats,
-        league_avg_goals=payload.league_avg_goals,
-    )
+    """Convert two season records (MP, GF, GA) into pre-match expected goals, kick-off 1X2 & likeliest scores."""
+    return compute_lambdas_from_season_stats(payload.home_season_stats, payload.away_season_stats)
 
 
 @router.get("/matches/{match_id}/state", response_model=MatchFullStateResponse)

@@ -129,14 +129,17 @@ def test_exact_counterfactual_shot_wpa_martingale_identity() -> None:
 
 
 def test_five_taker_markov_penalty_shootout_monotonicity() -> None:
-    elite_home = [
-        PlayerProfile(player_id=f"h{i}", name=f"Home Taker {i}", team="home", position="FW", penalty_conversion=0.88)
-        for i in range(1, 7)
-    ] + [PlayerProfile(player_id="hgk", name="Emiliano Martínez", team="home", position="GK", gk_penalty_save_pct=0.29)]
-    avg_away = [
-        PlayerProfile(player_id=f"a{i}", name=f"Away Taker {i}", team="away", position="MF", penalty_conversion=0.74)
-        for i in range(1, 7)
-    ] + [PlayerProfile(player_id="agk", name="Away GK", team="away", position="GK", gk_penalty_save_pct=0.14)]
+    from app.engine.player_profiles import default_profile_fields
+
+    def prof(pid: str, name: str, team: str, pos: str, **over: float) -> PlayerProfile:
+        return PlayerProfile(player_id=pid, name=name, team=team, position=pos, **{**default_profile_fields(pos), **over})
+
+    elite_home = [prof(f"h{i}", f"Home Taker {i}", "home", "FW", penalty_conversion=0.88) for i in range(1, 7)] + [
+        prof("hgk", "Emiliano Martínez", "home", "GK", gk_penalty_save_pct=0.29)
+    ]
+    avg_away = [prof(f"a{i}", f"Away Taker {i}", "away", "MF", penalty_conversion=0.74) for i in range(1, 7)] + [
+        prof("agk", "Away GK", "away", "GK", gk_penalty_save_pct=0.14)
+    ]
 
     detail = compute_markov_penalty_shootout(elite_home + avg_away)
     assert detail.home_shootout_win_prob + detail.away_shootout_win_prob == pytest.approx(1.0, abs=1e-4)
@@ -155,16 +158,28 @@ def test_player_fatigue_decay_and_swap_multipliers() -> None:
 
     tired_cf = PlayerProfile(
         player_id="p1", name="Tired Starter", team="home", position="FW",
-        minutes_played=78.0, xg_per90=0.26, xa_per90=0.10, defensive_impact_per90=-0.04,
+        minutes_played=78.0, xg_per90=0.26, xa_per90=0.10, penalty_conversion=0.76, gk_penalty_save_pct=0.2,
     )
     fresh_bale = PlayerProfile(
         player_id="p2", name="Gareth Bale", team="home", position="FW", is_starter=False, is_on_pitch=False,
-        minutes_played=0.0, xg_per90=0.58, xa_per90=0.25, defensive_impact_per90=0.01,
+        minutes_played=0.0, xg_per90=0.58, xa_per90=0.25, penalty_conversion=0.76, gk_penalty_save_pct=0.2,
     )
-    att_m, def_m, fat_pct = compute_player_swap_multipliers(tired_cf, fresh_bale, team_lambda_pre=1.50)
-    assert fat_pct > 10.0
-    assert att_m > 1.20
-    assert def_m < 1.0  # slightly better defensive workrate too
+    mate = PlayerProfile(
+        player_id="p3", name="Midfielder", team="home", position="MF",
+        minutes_played=78.0, xg_per90=0.10, xa_per90=0.12, penalty_conversion=0.76, gk_penalty_save_pct=0.2,
+    )
+    team_on_pitch = [tired_cf, mate]
+    att_m, def_m, fat_pct = compute_player_swap_multipliers(tired_cf, fresh_bale, team_on_pitch)
+    fat = compute_player_fatigue_factor(78.0)
+    total = (0.26 + 0.10) * fat + (0.10 + 0.12) * fat
+    assert fat_pct == pytest.approx((1.0 - fat) * 100.0, abs=0.06)
+    # share-of-involvement identity: 1 + (in - out * fatigue) / on-pitch total
+    assert att_m == pytest.approx(1.0 + ((0.58 + 0.25) - (0.26 + 0.10) * fat) / total, abs=1e-4)
+    assert def_m == 1.0  # no fitted player-level defensive effect
+    # swapping a player for an identical fresh copy only removes his fatigue
+    same = tired_cf.model_copy(update={"player_id": "p4", "minutes_played": 0.0})
+    att_same, _, _ = compute_player_swap_multipliers(tired_cf, same, team_on_pitch)
+    assert att_same == pytest.approx(1.0 + (0.36 * (1.0 - fat)) / total, abs=1e-4)
 
 
 def test_espn_id_extractor_summary_parser_and_20s_live_poller() -> None:
@@ -369,16 +384,10 @@ def test_calibration_shot_logger_swap_simulation_and_catalog_endpoints() -> None
         assert sh_resp.json()["match"]["live_stats"]["home_xg"] > 0.20
 
 
-def test_time_decayed_poisson_glm_and_cluster_se() -> None:
+def test_team_name_canonicalization_and_cluster_se() -> None:
     import numpy as np
 
-    from app.engine.poisson_glm_priors import (
-        canonicalize_team_name,
-        clustered_logloss_diff,
-        fit_poisson_glm_league_model,
-        predict_cross_league_glm_lambdas,
-        predict_poisson_glm_lambdas,
-    )
+    from app.engine.poisson_glm_priors import canonicalize_team_name, clustered_logloss_diff
 
     # 1. Canonical Big-5 club name normalization across ESPN, OpenFootball, and StatsBomb
     assert canonicalize_team_name("FC Bayern München") == "Bayern Munich"
@@ -387,47 +396,7 @@ def test_time_decayed_poisson_glm_and_cluster_se() -> None:
     assert canonicalize_team_name("Club Atlético de Madrid") == "Ath Madrid"
     assert canonicalize_team_name("Paris Saint-Germain FC") == "Paris SG"
 
-    # 2. Fit Time-Decayed L2 Poisson GLM (strength-of-schedule aware)
-    rows: list[tuple[str, str, str, int, int]] = []
-    # 4-team mini-league with clear hierarchy: Alpha > Beta > Gamma > Delta, repeated over recent dates
-    fixtures = [
-        ("2026-01-10", "Alpha FC", "Delta FC", 3, 0),
-        ("2026-01-17", "Alpha FC", "Gamma FC", 2, 0),
-        ("2026-01-24", "Alpha FC", "Beta FC", 2, 1),
-        ("2026-02-01", "Delta FC", "Alpha FC", 0, 2),
-        ("2026-02-08", "Gamma FC", "Alpha FC", 1, 2),
-        ("2026-02-15", "Beta FC", "Alpha FC", 1, 2),
-        ("2026-02-22", "Beta FC", "Delta FC", 2, 0),
-        ("2026-03-01", "Beta FC", "Gamma FC", 2, 1),
-        ("2026-03-08", "Delta FC", "Beta FC", 0, 1),
-        ("2026-03-15", "Gamma FC", "Beta FC", 1, 1),
-        ("2026-03-22", "Gamma FC", "Delta FC", 2, 0),
-        ("2026-03-29", "Delta FC", "Gamma FC", 1, 1),
-    ]
-    rows.extend(fixtures)
-    rows.extend([(d.replace("2026-", "2025-"), h, a, gh, ga) for d, h, a, gh, ga in fixtures])
-
-    mod = fit_poisson_glm_league_model(rows, league_code="en.1", half_life_days=365.0, alpha=0.03)
-    assert mod is not None
-    assert mod.attack["Alpha FC"] > mod.attack["Delta FC"]
-    assert mod.defense["Alpha FC"] < mod.defense["Delta FC"]
-    assert mod.home_advantage > 0.0
-
-    pred = predict_poisson_glm_lambdas(mod, "Alpha FC", "Delta FC")
-    assert pred is not None
-    lam_h, lam_a = pred
-    assert lam_h > lam_a + 0.8
-
-    # Cross-league prediction (e.g. UCL tie between two distinct league models)
-    mod_es = fit_poisson_glm_league_model(
-        [(d, h.replace("FC", "CF"), a.replace("FC", "CF"), gh, ga) for d, h, a, gh, ga in rows],
-        league_code="es.1",
-    )
-    assert mod_es is not None
-    cross_pred = predict_cross_league_glm_lambdas(mod, mod_es, "Alpha FC", "Delta CF")
-    assert cross_pred is not None and cross_pred[0] > cross_pred[1]
-
-    # 3. Cluster-Robust SE paired Log-Loss difference
+    # 2. Cluster-Robust SE paired Log-Loss difference
     mids = [m for m in range(30) for _ in range(4)]
     y_true = [0] * len(mids)
     probs_good = np.tile(np.array([[0.72, 0.18, 0.10]]), (len(mids), 1))
@@ -476,12 +445,19 @@ def test_v32_stoppage_curve_and_late_counter_attack_game_state() -> None:
     # Stoppage time strictly increases remaining mass at 85'
     assert phi_time(85.0, 90, 5) > phi_time(85.0, 90, 0)
 
-    # 2. Leading by 1 goal: early caution (<65') rebounds upward in late match (85') due to counter-attack space
+    # 2. Game-state factors are exactly the fitted effects: exp(early) before 65', a linear blend to exp(late) at 90'
+    import math
+
+    gs = get_calibrated_params()["game_state_params"]
     lead_early, trail_early = game_state_multiplier(1, 0, minute=40.0)
-    lead_late, trail_late = game_state_multiplier(1, 0, minute=85.0)
-    assert lead_early < 1.0
-    assert lead_late > lead_early
-    assert trail_late >= trail_early > 1.0
+    assert lead_early == pytest.approx(math.exp(gs["lead1_early"]), rel=1e-9)
+    assert trail_early == pytest.approx(math.exp(gs["trail1_base"]), rel=1e-9)
+    lead_85, trail_85 = game_state_multiplier(1, 0, minute=85.0)
+    share = (85.0 - 65.0) / 25.0
+    assert lead_85 == pytest.approx(math.exp(gs["lead1_early"] * (1 - share) + gs["lead1_counter_late"] * share), rel=1e-9)
+    assert trail_85 == pytest.approx(math.exp(gs["trail1_base"] + gs["trail1_late"] * share), rel=1e-9)
+    assert game_state_multiplier(0, 1, minute=85.0) == pytest.approx((trail_85, lead_85), rel=1e-12)  # side-symmetric
+    assert game_state_multiplier(2, 2, minute=85.0) == (1.0, 1.0)
 
 
 def test_v32_decayed_xg_box_shots_field_tilt_and_espn_fallback() -> None:
@@ -588,7 +564,8 @@ def test_v32_var_state_rollback_api_and_espn_auto_detection() -> None:
         assert after_goal.status_code == 200
         g_data = after_goal.json()
         assert g_data["match"]["state"]["home_goals"] == 2
-        assert g_data["match"]["live_stats"]["home_xg"] > before["match"]["live_stats"]["home_xg"]
+        # a manually logged goal adds no invented shot / xG (only real shot data moves xG)
+        assert g_data["match"]["live_stats"]["home_xg"] == pytest.approx(before["match"]["live_stats"]["home_xg"])
         assert g_data["match"]["var_rollback_depth"] == 1
 
         # Trigger VAR rollback -> restores exact pre-goal score, xG, shots & sets audit notice

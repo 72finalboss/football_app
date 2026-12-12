@@ -230,3 +230,57 @@ def test_statsbomb_entry_point_is_blind_to_the_future() -> None:
     finally:
         irs.set_international_ratings_index(None)
     assert len(seen) == 1
+
+
+def _linked_world(seed: int = 21) -> list[ClubResult]:
+    """England (E0) + Austria (AUT) leagues plus UCL matches between them."""
+    rng = np.random.default_rng(seed)
+    aut = {"Salzburg": 0.3, "Rapid": 0.0, "Sturm": -0.2, "Ried": -0.5}
+    rows = _club_results()
+    d = START
+    for _ in range(4):
+        for h in aut:
+            for a in aut:
+                if h != a:
+                    lh, la = math.exp(0.25 + aut[h] - aut[a]), math.exp(0.05 + aut[a] - aut[h])
+                    for _rep in range(2):
+                        rows.append(ClubResult(d, team_id("AUT", h), team_id("AUT", a), int(rng.poisson(lh)), int(rng.poisson(la)), "AUT"))
+                        d += timedelta(days=5)
+    c = START + timedelta(days=40)
+    for k in range(90):
+        e, a = team_id("E0", list(_CLUBS)[k % 5]), team_id("AUT", list(aut)[k % 4])
+        h_side, a_side = (e, a) if k % 2 == 0 else (a, e)
+        g = 0.6 if h_side == e else -0.6
+        rows.append(ClubResult(c, h_side, a_side, int(rng.poisson(math.exp(0.3 + g))), int(rng.poisson(math.exp(0.05 - g))), "UCL", k % 15 == 14))
+        c += timedelta(days=9)
+    return rows
+
+
+_LINKED = ClubPriorConfig(glm_l2_tau=1.0, elo_cup_k=30.0, glm_country_tau=0.5)
+
+
+def test_cup_linked_index_truncation_and_query_order() -> None:
+    rows = _linked_world()
+    full = ClubRatingsIndex(rows, config=_LINKED)
+    cup_days = sorted({r.match_date for r in rows if r.division == "UCL"})
+    days = sorted(random.Random(4).sample(cup_days[len(cup_days) // 3 :], 6), reverse=True)  # latest first
+    for d in days:
+        past_only = ClubRatingsIndex([r for r in rows if r.match_date < d], config=_LINKED)
+        for hid, aid in ((team_id("E0", "Alpha"), team_id("AUT", "Salzburg")), (team_id("AUT", "Ried"), team_id("E0", "Epsilon"))):
+            assert full.predict_ids(hid, aid, d, division="UCL") == past_only.predict_ids(hid, aid, d, division="UCL"), d
+
+
+def test_cup_linked_index_ignores_poisoned_future_cup_results() -> None:
+    rows = _linked_world()
+    d = sorted({r.match_date for r in rows if r.division == "UCL"})[50]
+    poison = [
+        ClubResult(d + timedelta(days=k), team_id("AUT", "Ried"), team_id("E0", "Alpha"), 9, 0, "UCL") for k in range(2, 120, 7)
+    ]
+    clean = ClubRatingsIndex(rows, config=_LINKED)
+    poisoned = ClubRatingsIndex(rows + poison, config=_LINKED)
+    hid, aid = team_id("E0", "Alpha"), team_id("AUT", "Ried")
+    poisoned.predict_ids(hid, aid, d + timedelta(days=100), division="UCL")  # warm caches with the poison first
+    assert clean.predict_ids(hid, aid, d, division="UCL") == poisoned.predict_ids(hid, aid, d, division="UCL")
+    assert clean.predict_ids(hid, aid, d + timedelta(days=100), division="UCL") != poisoned.predict_ids(
+        hid, aid, d + timedelta(days=100), division="UCL"
+    )  # ...and the poison really is visible once it is in the past

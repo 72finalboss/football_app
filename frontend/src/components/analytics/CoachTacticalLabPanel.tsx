@@ -390,14 +390,14 @@ export function CoachTacticalLabPanel({
               <div className="py-3.5 hairline-t hairline-b space-y-2.5 text-xs">
                 <div className="text-[#9CA3AF]">
                   {lang === "vi"
-                    ? "Dán CSV đội hình (team,name,position,is_starter,xg_per90,xa_per90,defensive_impact_per90,penalty_conversion):"
-                    : "Paste squad CSV (team,name,position,is_starter,xg_per90,xa_per90,defensive_impact_per90,penalty_conversion):"}
+                    ? "Dán CSV đội hình (team,name,position,is_starter[,xg_per90,xa_per90,penalty_conversion]) — bỏ trống số liệu để dùng mức trung bình theo vị trí đã hiệu chỉnh:"
+                    : "Paste squad CSV (team,name,position,is_starter[,xg_per90,xa_per90,penalty_conversion]) — leave numbers out to use the calibrated position averages:"}
                 </div>
                 <textarea
                   rows={4}
                   value={rosterCsvText}
                   onChange={(e) => setRosterCsvText(e.target.value)}
-                  placeholder="home,Lamine Yamal,FW,true,0.34,0.39,-0.01,0.82"
+                  placeholder="home,Lamine Yamal,FW,true"
                   className="w-full rounded-xl p-2.5 bg-[#090A0C] border border-white/[0.09] text-[#E5E7EB] font-mono text-[11px] focus:outline-none focus:border-white/30"
                 />
                 <button
@@ -563,6 +563,14 @@ export function CoachTacticalLabPanel({
                   </div>
                 );
               })
+            : coachLab.substitutions.length === 0
+            ? (
+                <p className="py-3 text-xs text-[#9CA3AF]">
+                  {lang === "vi"
+                    ? "Nguồn dữ liệu không có đội hình cho trận này — dán CSV đội hình ở trên để mô phỏng thay người."
+                    : "The data source has no line-up for this match — paste a squad CSV above to simulate substitutions."}
+                </p>
+              )
             : coachLab.substitutions.map((sub, idx) => (
                 <div
                   key={sub.sub_key}
@@ -654,8 +662,8 @@ export function CoachTacticalLabPanel({
                     </span>
                   </div>
                   <div className="font-mono text-[11px] text-[#9CA3AF] tabular-nums">
-                    {diag.goals}G / {diag.xg.toFixed(2)} xG · {diag.xg_per_shot.toFixed(2)} xG/sh ·{" "}
-                    {diag.big_chances} {lang === "vi" ? "cơ hội lớn" : "big chances"}
+                    {diag.goals}G / {diag.xg.toFixed(2)} xG · {diag.xg_per_shot.toFixed(2)} xG/sh · {diag.sot}{" "}
+                    {lang === "vi" ? "trúng đích" : "on target"}
                   </div>
                   <div className="text-[11px] text-[#646B78] leading-relaxed">
                     {lang === "vi" ? diag.verdict_vi : diag.verdict_en}

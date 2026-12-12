@@ -8,14 +8,12 @@ import numpy as np
 from scipy.linalg import expm
 
 from app.engine.calibration_loader import get_calibrated_params
+from app.engine.inplay_model import game_state_factors, params_from_calibration
 
 
 def get_empirical_15min_bands() -> tuple[tuple[float, float, float], ...]:
     """Return 15-minute goal arrival bands fitted on StatsBomb Open Data (`calibrated_params.json`)."""
-    shares = get_calibrated_params().get(
-        "time_intensity_15min_shares",
-        [0.13344, 0.14848, 0.17924, 0.17738, 0.17623, 0.18525],
-    )
+    shares = get_calibrated_params()["time_intensity_15min_shares"]
     tot = sum(float(x) for x in shares) or 1.0
     norm = [float(x) / tot for x in shares]
     return tuple((idx * 15.0, (idx + 1) * 15.0, norm[idx]) for idx in range(6))
@@ -72,7 +70,7 @@ def phi_time(
 
     bands = get_empirical_5min_bands()
     cal = get_calibrated_params()
-    stop_2h_per_min = float(cal.get("stoppage_2h_weight_per_min", 0.01373))
+    stop_2h_per_min = float(cal["stoppage_2h_weight_per_min"])
 
     scale = reg_end / 90.0
     total_weight = 1.0 + stop_2h_per_min * (extra / scale)
@@ -162,38 +160,14 @@ def game_state_multiplier(
     added_time: int = 0,
 ) -> tuple[float, float]:
     """
-    GroupKFold-calibrated Dixon-Robinson tactical score-state modulator (psi_H, psi_A).
-
-    Captures both:
-    - Early-match caution when leading by 1 goal (`lead1_early`),
-    - Late-match counter-attack rebound after ~65'–70' when the trailing team commits numbers forward
-      (`lead1_counter_late` + `trail1_base` / `trail1_late`),
-    - Distinct 2+-goal game-management / chasing dynamics (`lead2plus`, `trail2plus`).
+    GroupKFold-calibrated score-state factors (psi_H, psi_A) = exp(fitted effect) for the side leading / trailing:
+    one-goal lead / deficit effects blend linearly from their early values (`lead1_early`, `trail1_base`) before 65'
+    to their late values (`lead1_counter_late`, `trail1_base + trail1_late`) at 90'; 2+-goal margins have constant
+    effects (`lead2plus`, `trail2plus`). Signs and sizes are whatever the training matches show.
     """
     diff = int(home_goals) - int(away_goals)
     if diff == 0:
         return 1.0, 1.0
-
-    cal = get_calibrated_params()
-    gs = cal.get("game_state_params") or {}
-    lead1_early = float(gs.get("lead1_early", -0.073))
-    lead1_counter_late = float(gs.get("lead1_counter_late", 0.0034))
-    trail1_base = float(gs.get("trail1_base", 0.1014))
-    trail1_late = float(gs.get("trail1_late", 0.004))
-    lead2plus = float(gs.get("lead2plus", -0.0341))
-    trail2plus = float(gs.get("trail2plus", 0.1619))
-
-    scale = max(1.0, float(total_minutes)) / 90.0
-    t_equiv = float(minute) / scale
-    late_ramp = max(0.0, min(1.0, (t_equiv - 65.0) / 25.0))
-
-    if abs(diff) == 1:
-        lead_factor = max(0.80, min(1.25, 1.0 + lead1_early * (1.0 - late_ramp) + lead1_counter_late * late_ramp))
-        trail_factor = max(0.85, min(1.32, 1.0 + trail1_base + trail1_late * late_ramp))
-    else:
-        lead_factor = max(0.78, min(1.25, 1.0 + lead2plus))
-        trail_factor = max(0.85, min(1.30, 1.0 + trail2plus))
-
-    if diff > 0:
-        return lead_factor, trail_factor
-    return trail_factor, lead_factor
+    gs = params_from_calibration(get_calibrated_params())["game_state"]
+    f_h, f_a = game_state_factors(diff, float(minute), gs)
+    return float(f_h), float(f_a)

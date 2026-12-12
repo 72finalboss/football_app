@@ -38,7 +38,13 @@ class Settings(BaseSettings):
     # Optional external integrations
     football_api_key: str = ""
     football_api_base_url: str = "https://v3.football.api-sports.io"
+    # football-data.org v4 (free token: https://www.football-data.org/client/register; free tier = 10 requests/min)
+    football_data_api_token: str = ""
+    football_data_base_url: str = "https://api.football-data.org/v4"
     enable_public_scoreboard: bool = True
+    # Background sync of today's fixtures: 1 request/min to football-data.org stays far below its free 10/min limit
+    enable_live_auto_sync: bool = True
+    live_auto_sync_interval_seconds: float = 60.0
     enable_demo_replay: bool = True
 
     # Optional LLM fallback for open-ended What-If questions

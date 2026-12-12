@@ -6,26 +6,36 @@ import asyncio
 import csv
 import io
 import json
+import logging
 import math
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from app.config import get_settings
 from app.engine.bayesian_live_stats import (
     build_attack_momentum_wave,
     summarize_bayesian_adjustment,
 )
 from app.engine.broadcast_caster import build_caster_desk
+from app.engine.calibration_loader import default_added_time, default_prematch_lambdas
+from app.engine.inplay_model import (
+    BOX_WINDOW_MIN,
+    SHOT_WINDOW_MIN,
+    TILT_WINDOW_MIN,
+    XG_FAST_DECAY_MIN,
+    XG_SLOW_DECAY_MIN,
+    field_tilt_share,
+)
 from app.engine.knockout_engine import evaluate_knockout_qualification
 from app.engine.momentum import build_ribbon_and_markers
+from app.engine.player_profiles import default_profile_fields
 from app.engine.shot_xg_model import compute_shot_geometry_and_xg
 from app.engine.strength_model import (
     compute_lambdas_from_season_stats,
-    compute_lambdas_from_team_ratings,
 )
 from app.engine.tactical_coach import (
-    build_default_positional_roster,
     compute_goal_timing_threat,
     compute_player_fatigue_factor,
     compute_zone_and_finishing_diagnostics,
@@ -67,17 +77,26 @@ from app.schemas.match_schema import (
 from app.services.cache_service import cache_service
 from app.services.db_service import _alert_to_schema, db_service
 from app.services.external_feed_adapter import (
+    DEFAULT_SYNC_SLUGS,
     ExternalFixtureData,
+    FeedUnavailableError,
+    _warm_prior_indexes,
     fetch_espn_match_by_id_or_url,
     fetch_external_live_fixtures,
+    fetch_football_data_fixtures,
 )
 from app.services.statsbomb_ingestor import (
     fetch_or_build_statsbomb_bundle,
     load_bundled_statsbomb_dicts,
 )
 
+logger = logging.getLogger(__name__)
+
 SubscriberCallback = Callable[[MatchFullStateResponse], Awaitable[None]]
 ESPN_LIVE_POLL_INTERVAL_SECONDS: float = 20.0
+# StatsBomb penalty box (x >= 102 of 120, 18 <= y <= 62 of 80) on the app's 0..100 pitch
+BOX_X_PCT = 102.0 / 120.0 * 100.0
+BOX_Y_PCT = (18.0 / 80.0 * 100.0, 62.0 / 80.0 * 100.0)
 
 
 def _make_short(name: str) -> str:
@@ -106,7 +125,8 @@ def _make_short(name: str) -> str:
 def parse_roster_csv(csv_text: str, home_team: str = "Home", away_team: str = "Away") -> list[PlayerProfile]:
     """
     Parse squad CSV lines with columns:
-    team,name,position,is_starter,xg_per90,xa_per90,defensive_impact_per90,penalty_conversion
+    team,name,position,is_starter[,xg_per90,xa_per90,penalty_conversion]
+    Missing numbers are the calibrated position baselines / penalty rates (`app.engine.player_profiles`).
     """
     out: list[PlayerProfile] = []
     clean_lines = [ln.strip() for ln in (csv_text or "").splitlines() if ln.strip() and not ln.strip().startswith("#")]
@@ -117,6 +137,15 @@ def parse_roster_csv(csv_text: str, home_team: str = "Home", away_team: str = "A
     start_idx = 0
     if rows and any(h in rows[0][0].lower() for h in ("team", "side")):
         start_idx = 1
+
+    def _f(r_vals: list[str], col_i: int, default: float, lo: float, hi: float) -> float:
+        if len(r_vals) <= col_i or not r_vals[col_i].strip():
+            return default
+        try:
+            val = float(r_vals[col_i].strip())
+        except ValueError:
+            return default
+        return val if lo <= val <= hi else default  # out-of-range input is ignored, not clipped
 
     for idx, row in enumerate(rows[start_idx:], 1):
         if len(row) < 2:
@@ -134,18 +163,7 @@ def parse_roster_csv(csv_text: str, home_team: str = "Home", away_team: str = "A
         pos = pos_raw if pos_raw in ("GK", "DF", "MF", "FW") else "MF"
         st_raw = (row[3].strip().lower() if len(row) > 3 else "true")
         is_st = st_raw in ("1", "true", "yes", "starter", "xi", "y")
-
-        def _f(r_vals: list[str], col_i: int, default: float) -> float:
-            if len(r_vals) <= col_i:
-                return default
-            try:
-                return float(r_vals[col_i].strip())
-            except ValueError:
-                return default
-
-        default_xg = {"FW": 0.34, "MF": 0.14, "DF": 0.04, "GK": 0.0}.get(pos, 0.12)
-        default_xa = {"FW": 0.17, "MF": 0.16, "DF": 0.06, "GK": 0.01}.get(pos, 0.10)
-        default_def = {"GK": 0.09, "DF": 0.17, "MF": 0.09, "FW": -0.04}.get(pos, 0.05)
+        base = default_profile_fields(pos)
 
         out.append(
             PlayerProfile(
@@ -157,11 +175,10 @@ def parse_roster_csv(csv_text: str, home_team: str = "Home", away_team: str = "A
                 is_starter=is_st,
                 is_on_pitch=is_st,
                 minutes_played=0.0,
-                xg_per90=max(0.0, min(3.0, _f(row, 4, default_xg))),
-                xa_per90=max(0.0, min(3.0, _f(row, 5, default_xa))),
-                defensive_impact_per90=max(-0.4, min(0.5, _f(row, 6, default_def))),
-                penalty_conversion=max(0.30, min(0.96, _f(row, 7, 0.80 if pos == "FW" else 0.76))),
-                gk_penalty_save_pct=0.20 if pos == "GK" else 0.05,
+                xg_per90=_f(row, 4, base["xg_per90"], 0.0, 3.5),
+                xa_per90=_f(row, 5, base["xa_per90"], 0.0, 3.5),
+                penalty_conversion=_f(row, 6, base["penalty_conversion"], 0.0, 1.0),
+                gk_penalty_save_pct=base["gk_penalty_save_pct"],
                 source="csv_custom",
             )
         )
@@ -212,7 +229,8 @@ class ManagedMatch:
     headline_en: str = ""
     telemetry_source: str = "statsbomb"
     espn_event_id: str | None = None
-    base_home_possession: float = 52.0
+    provider: str = ""
+    provider_match_id: str = ""
     all_scripted_events: list[MatchEvent] = field(default_factory=list)
     all_scripted_shots: list[ShotEvent] = field(default_factory=list)
     base_roster: list[PlayerProfile] = field(default_factory=list)
@@ -294,13 +312,7 @@ class ManagedMatch:
     def active_roster_at_minute(self) -> list[PlayerProfile]:
         """Compute live on-pitch status, minutes played, and fatigue factor for every squad player at `current_minute`."""
         if not self.base_roster:
-            return build_default_positional_roster(
-                home_team=self.home_team,
-                away_team=self.away_team,
-                lambda_home_pre=self.lambda_home_pre,
-                lambda_away_pre=self.lambda_away_pre,
-                current_minute=self.current_minute,
-            )
+            return []  # no line-up from the source: no player-level features
 
         t_now = max(0.0, float(self.current_minute))
         sub_in_time: dict[tuple[str, str], float] = {}
@@ -374,92 +386,61 @@ class ManagedMatch:
         a_xg = round(sum(s.xg for s in a_shots_list), 2)
         h_sot = sum(1 for s in h_shots_list if s.outcome in ("goal", "saved"))
         a_sot = sum(1 for s in a_shots_list if s.outcome in ("goal", "saved"))
-        h_bc = sum(1 for s in h_shots_list if s.xg >= 0.30)
-        a_bc = sum(1 for s in a_shots_list if s.xg >= 0.30)
 
+        # Possession = pass share, exactly as in the fit (50 / 50 when there is no pass telemetry); corners only
+        # when the feed records them (no telemetry -> 0, nothing is inferred)
+        h_p = a_p = h_cor = a_cor = 0
         if self.minute_telemetry:
             max_m = max(1, int(round(self.current_minute)))
-            h_p = 0
-            a_p = 0
-            h_da = 0
-            a_da = 0
-            h_cor = 0
-            a_cor = 0
             for m_i in range(1, max_m + 1):
                 mt = self.minute_telemetry.get(str(m_i))
                 if mt:
                     h_p += int(mt.get("h_passes", 0))
                     a_p += int(mt.get("a_passes", 0))
-                    h_da += int(mt.get("h_f3", 0))
-                    a_da += int(mt.get("a_f3", 0))
                     h_cor += int(mt.get("h_cor", 0))
                     a_cor += int(mt.get("a_cor", 0))
-            tot_p = h_p + a_p
-            h_poss = round(max(10.0, min(90.0, (h_p / tot_p) * 100.0)), 1) if tot_p > 0 else 50.0
-            a_poss = round(100.0 - h_poss, 1)
-        else:
-            h_poss = round(self.base_home_possession, 1)
-            a_poss = round(100.0 - h_poss, 1)
-            h_da = len(h_shots_list) * 3
-            a_da = len(a_shots_list) * 3
-            h_cor = sum(1 for s in h_shots_list if s.is_set_piece)
-            a_cor = sum(1 for s in a_shots_list if s.is_set_piece)
+        tot_p = h_p + a_p
+        h_poss = round(h_p / tot_p * 100.0, 1) if tot_p > 0 else 50.0
+        a_poss = round(100.0 - h_poss, 1)
 
         t_now = float(self.current_minute)
-        win_lo_10 = max(0.0, t_now - 10.0)
-        win_lo_15 = max(0.0, t_now - 15.0)
-        h_shots_10m = sum(1 for s in h_shots_list if s.minute > win_lo_10 - 1e-9)
-        a_shots_10m = sum(1 for s in a_shots_list if s.minute > win_lo_10 - 1e-9)
+        win_lo_10 = t_now - SHOT_WINDOW_MIN
+        win_lo_15 = t_now - BOX_WINDOW_MIN
+        h_shots_10m = sum(1 for s in h_shots_list if s.minute > win_lo_10)
+        a_shots_10m = sum(1 for s in a_shots_list if s.minute > win_lo_10)
 
         # Exponentially decayed 5m and 15m Shot xG momentum windows
-        h_xg_5m = sum(
-            s.xg * math.exp(-max(0.0, t_now - s.minute) / 5.0)
-            for s in h_shots_list
-            if t_now - s.minute <= 18.0
-        )
-        a_xg_5m = sum(
-            s.xg * math.exp(-max(0.0, t_now - s.minute) / 5.0)
-            for s in a_shots_list
-            if t_now - s.minute <= 18.0
-        )
-        h_xg_15m = sum(
-            s.xg * math.exp(-max(0.0, t_now - s.minute) / 15.0)
-            for s in h_shots_list
-            if t_now - s.minute <= 45.0
-        )
-        a_xg_15m = sum(
-            s.xg * math.exp(-max(0.0, t_now - s.minute) / 15.0)
-            for s in a_shots_list
-            if t_now - s.minute <= 45.0
-        )
+        h_xg_5m = sum(s.xg * math.exp(-max(0.0, t_now - s.minute) / XG_FAST_DECAY_MIN) for s in h_shots_list)
+        a_xg_5m = sum(s.xg * math.exp(-max(0.0, t_now - s.minute) / XG_FAST_DECAY_MIN) for s in a_shots_list)
+        h_xg_15m = sum(s.xg * math.exp(-max(0.0, t_now - s.minute) / XG_SLOW_DECAY_MIN) for s in h_shots_list)
+        a_xg_15m = sum(s.xg * math.exp(-max(0.0, t_now - s.minute) / XG_SLOW_DECAY_MIN) for s in a_shots_list)
 
-        # Shots inside the 16.5m penalty box over the last 15 minutes (normalized 0..100 pitch)
+        # Shots inside the penalty box over the last 15 minutes: StatsBomb's box (x >= 102 of 120, 18 <= y <= 62 of
+        # 80), the definition the model was fitted with, on the app's 0..100 pitch
         h_box_15m = sum(
             1
             for s in h_shots_list
-            if s.minute > win_lo_15 - 1e-9 and s.x >= 84.3 and 20.6 <= s.y <= 79.4
+            if s.minute > win_lo_15 - 1e-9 and s.x >= BOX_X_PCT and BOX_Y_PCT[0] <= s.y <= BOX_Y_PCT[1]
         )
         a_box_15m = sum(
             1
             for s in a_shots_list
-            if s.minute > win_lo_15 - 1e-9 and s.x <= 15.7 and 20.6 <= s.y <= 79.4
+            if s.minute > win_lo_15 - 1e-9 and s.x <= 100.0 - BOX_X_PCT and BOX_Y_PCT[0] <= s.y <= BOX_Y_PCT[1]
         )
 
         # Rolling 15-minute Field Tilt (final-third share), None if telemetry absent/sparse
         h_field_tilt_15m: float | None = None
         if self.minute_telemetry:
             max_m_ft = max(1, int(round(t_now)))
-            min_m_ft = max(1, max_m_ft - 14)
-            h_f3_w = 0.0
-            a_f3_w = 0.0
+            min_m_ft = max(1, max_m_ft - (TILT_WINDOW_MIN - 1))
+            h_f3_n = 0
+            a_f3_n = 0
             for m_i in range(min_m_ft, max_m_ft + 1):
                 mt = self.minute_telemetry.get(str(m_i))
                 if mt:
-                    dec_w = math.exp(-max(0.0, max_m_ft - m_i) / 12.0)
-                    h_f3_w += float(mt.get("h_f3", 0)) * dec_w
-                    a_f3_w += float(mt.get("a_f3", 0)) * dec_w
-            if h_f3_w + a_f3_w >= 2.5:
-                h_field_tilt_15m = round(max(0.05, min(0.95, h_f3_w / (h_f3_w + a_f3_w))), 4)
+                    h_f3_n += int(mt.get("h_f3", 0))
+                    a_f3_n += int(mt.get("a_f3", 0))
+            h_field_tilt_15m = round(field_tilt_share(h_f3_n, a_f3_n), 4)
 
         return LiveTacticalStats(
             home_xg=h_xg,
@@ -468,22 +449,18 @@ class ManagedMatch:
             away_shots=len(a_shots_list),
             home_sot=h_sot,
             away_sot=a_sot,
-            home_big_chances=h_bc,
-            away_big_chances=a_bc,
             home_possession=h_poss,
             away_possession=a_poss,
-            home_dangerous_attacks=h_da,
-            away_dangerous_attacks=a_da,
             home_corners=h_cor,
             away_corners=a_cor,
-            home_shots_10m=min(30, h_shots_10m),
-            away_shots_10m=min(30, a_shots_10m),
-            home_xg_5m_decay=round(min(10.0, h_xg_5m), 4),
-            away_xg_5m_decay=round(min(10.0, a_xg_5m), 4),
-            home_xg_15m_decay=round(min(12.0, h_xg_15m), 4),
-            away_xg_15m_decay=round(min(12.0, a_xg_15m), 4),
-            home_box_shots_15m=min(30, h_box_15m),
-            away_box_shots_15m=min(30, a_box_15m),
+            home_shots_10m=h_shots_10m,
+            away_shots_10m=a_shots_10m,
+            home_xg_5m_decay=round(h_xg_5m, 4),
+            away_xg_5m_decay=round(a_xg_5m, 4),
+            home_xg_15m_decay=round(h_xg_15m, 4),
+            away_xg_15m_decay=round(a_xg_15m, 4),
+            home_box_shots_15m=h_box_15m,
+            away_box_shots_15m=a_box_15m,
             home_field_tilt_15m=h_field_tilt_15m,
         )
 
@@ -535,15 +512,19 @@ class ManagedMatch:
     ) -> MatchRadarSummary:
         pre_q = eng.query(0.0, 0, 0, 0, 0, added_time=self.added_time, use_live_stats=False)
         fav_is_home = pre_q.probabilities.home_win >= pre_q.probabilities.away_win
-        fav_drop = (
-            pre_q.probabilities.home_win - cur_q.probabilities.home_win
-            if fav_is_home
-            else pre_q.probabilities.away_win - cur_q.probabilities.away_win
-        )
-        upset_score = round(max(0.0, min(100.0, fav_drop * 165.0)), 1)
+        pre_p = pre_q.probabilities
+        cur_p = cur_q.probabilities
+        fav_pre = pre_p.home_win if fav_is_home else pre_p.away_win
+        fav_now = cur_p.home_win if fav_is_home else cur_p.away_win
+        dog_now = cur_p.away_win if fav_is_home else cur_p.home_win
+        # % of the pre-match favourite's win probability lost so far
+        upset_score = round(100.0 * max(0.0, fav_pre - fav_now) / fav_pre, 1) if fav_pre > 0 else 0.0
 
         goal_threat = compute_goal_timing_threat(eng, cur_q)
         tension_10m = goal_threat.next_10m
+        # an average 10 minutes of this match at kick-off (pre-match goals spread over the whole match length)
+        match_len = float(self.total_minutes + self.added_time)
+        avg_10m = 1.0 - math.exp(-(eng.lambda_home_pre + eng.lambda_away_pre) * 10.0 / match_len)
 
         mh = cur_q.bayesian_multiplier_home
         ma = cur_q.bayesian_multiplier_away
@@ -557,12 +538,12 @@ class ManagedMatch:
         tags: list[str] = []
         if ko_enabled:
             tags.append("knockout_2leg" if self.knockout_config.is_two_leg else "knockout")
-        if upset_score >= 22.0:
-            tags.append("upset_alert")
-        if tension_10m >= 0.28 and self.current_minute < self.total_minutes + self.added_time:
-            tags.append("goal_tension")
-        if surge_mult >= 1.15:
-            tags.append("tactical_surge")
+        if dog_now > fav_now:
+            tags.append("upset_alert")  # the pre-match underdog is now more likely to win
+        if tension_10m > avg_10m and self.current_minute < self.total_minutes + self.added_time:
+            tags.append("goal_tension")  # a goal in the next 10' is likelier than in an average 10'
+        if surge_mult > 1.0 and (surge_team == self.home_short) != fav_is_home:
+            tags.append("tactical_surge")  # live play has raised the pre-match underdog's scoring rate
         if cur_q.state.home_reds > 0 or cur_q.state.away_reds > 0:
             tags.append("red_card_chaos")
 
@@ -817,12 +798,12 @@ def _managed_from_statsbomb_bundle(bundle: dict[str, Any], as_live: bool = False
         away_team=a_name,
         home_short=_make_short(h_name),
         away_short=_make_short(a_name),
-        lambda_home_pre=float(bundle.get("lambda_home_pre", 1.45)),
-        lambda_away_pre=float(bundle.get("lambda_away_pre", 1.25)),
+        lambda_home_pre=float(bundle.get("lambda_home_pre") or default_prematch_lambdas()[0]),
+        lambda_away_pre=float(bundle.get("lambda_away_pre") or default_prematch_lambdas()[1]),
         current_minute=init_m,
         initial_minute=init_m,
         total_minutes=int(bundle.get("total_minutes", 90)),
-        added_time=int(bundle.get("added_time", 4)),
+        added_time=int(bundle["added_time"]) if bundle.get("added_time") is not None else default_added_time(),
         status="live" if as_live else "paused",
         playback_speed=1.0 if as_live else 5.0,
         headline_vi=str(bundle.get("headline_vi") or ""),
@@ -847,9 +828,9 @@ def _seed_real_statsbomb_matches() -> list[ManagedMatch]:
     """Seed the 5 real StatsBomb Open Data matches (Euro 2024 Final/QF, WC 2022 Final, UCL 2005 & 2018 Finals)."""
     bundles = load_bundled_statsbomb_dicts()
     seeded: list[ManagedMatch] = []
-    for idx, b in enumerate(bundles):
-        # First flagship match (Euro 2024 Final Spain vs England at 70') runs in live-replay simulation mode
-        seeded.append(_managed_from_statsbomb_bundle(b, as_live=(idx == 0)))
+    for b in bundles:
+        # Historical matches are replays: only real feed fixtures are ever shown as live
+        seeded.append(_managed_from_statsbomb_bundle(b, as_live=False))
     return seeded
 
 
@@ -861,6 +842,7 @@ class LiveMatchManager:
         self._subscribers: dict[str, set[SubscriberCallback]] = {}
         self._ticker_task: asyncio.Task[None] | None = None
         self._espn_poll_task: asyncio.Task[None] | None = None
+        self._auto_sync_task: asyncio.Task[None] | None = None
         self._running: bool = False
 
     async def start(self) -> None:
@@ -870,10 +852,12 @@ class LiveMatchManager:
             self._ticker_task = asyncio.create_task(self._tick_loop())
         if self._espn_poll_task is None or self._espn_poll_task.done():
             self._espn_poll_task = asyncio.create_task(self._espn_live_poll_loop())
+        if get_settings().enable_live_auto_sync and (self._auto_sync_task is None or self._auto_sync_task.done()):
+            self._auto_sync_task = asyncio.create_task(self._auto_sync_loop())
 
     async def stop(self) -> None:
         self._running = False
-        for task_attr in ("_ticker_task", "_espn_poll_task"):
+        for task_attr in ("_ticker_task", "_espn_poll_task", "_auto_sync_task"):
             t_obj: asyncio.Task[None] | None = getattr(self, task_attr)
             if t_obj is not None:
                 t_obj.cancel()
@@ -1049,32 +1033,14 @@ class LiveMatchManager:
 
     async def create_custom_match(self, req: CustomMatchCreateRequest) -> MatchFullStateResponse:
         if req.home_season_stats is not None and req.away_season_stats is not None:
-            solved_s = compute_lambdas_from_season_stats(
-                home_stats=req.home_season_stats,
-                away_stats=req.away_season_stats,
-                league_avg_goals=req.league_avg_goals,
-            )
+            solved_s = compute_lambdas_from_season_stats(req.home_season_stats, req.away_season_stats)
             lam_h = solved_s.lambda_home_pre
             lam_a = solved_s.lambda_away_pre
             src_tag = "season_stats"
-        elif (
-            req.home_attack is not None
-            and req.home_defense is not None
-            and req.away_attack is not None
-            and req.away_defense is not None
-        ):
-            solved = compute_lambdas_from_team_ratings(
-                home_attack=req.home_attack,
-                home_defense=req.home_defense,
-                away_attack=req.away_attack,
-                away_defense=req.away_defense,
-            )
-            lam_h = solved.lambda_home_pre
-            lam_a = solved.lambda_away_pre
-            src_tag = "team_ratings"
         else:
-            lam_h = req.lambda_home_pre or 1.48
-            lam_a = req.lambda_away_pre or 1.22
+            d_h, d_a = default_prematch_lambdas()
+            lam_h = req.lambda_home_pre or d_h
+            lam_a = req.lambda_away_pre or d_a
             src_tag = "custom_xg"
 
         match_id = f"custom-{uuid.uuid4().hex[:8]}"
@@ -1097,46 +1063,14 @@ class LiveMatchManager:
             cursor = spacing
             for k in range(req.home_goals):
                 ev_m = round(min(req.initial_minute, cursor), 1)
-                geo = compute_shot_geometry_and_xg(89.5, 48.0 + (k * 4) % 8, "home")
                 seed_events.append(
                     MatchEvent(id=f"{match_id}-hg-{k}", minute=ev_m, type="goal", team="home", player=req.home_team)
-                )
-                seed_shots.append(
-                    ShotEvent(
-                        id=f"{match_id}-hs-{k}",
-                        minute=ev_m,
-                        team="home",
-                        player=req.home_team,
-                        x=89.5,
-                        y=48.0 + (k * 4) % 8,
-                        xg=geo.xg,
-                        outcome="goal",
-                        distance_m=geo.distance_m,
-                        goal_angle_deg=geo.goal_angle_deg,
-                        xg_source="geometric_logistic",
-                    )
                 )
                 cursor += spacing
             for k in range(req.away_goals):
                 ev_m = round(min(req.initial_minute, cursor), 1)
-                geo = compute_shot_geometry_and_xg(10.5, 48.0 + (k * 4) % 8, "away")
                 seed_events.append(
                     MatchEvent(id=f"{match_id}-ag-{k}", minute=ev_m, type="goal", team="away", player=req.away_team)
-                )
-                seed_shots.append(
-                    ShotEvent(
-                        id=f"{match_id}-as-{k}",
-                        minute=ev_m,
-                        team="away",
-                        player=req.away_team,
-                        x=10.5,
-                        y=48.0 + (k * 4) % 8,
-                        xg=geo.xg,
-                        outcome="goal",
-                        distance_m=geo.distance_m,
-                        goal_angle_deg=geo.goal_angle_deg,
-                        xg_source="geometric_logistic",
-                    )
                 )
                 cursor += spacing
             for k in range(req.home_reds):
@@ -1247,24 +1181,7 @@ class LiveMatchManager:
             player=player_name,
         )
         match.all_scripted_events = match.active_events_monotonic() + [ev]
-        if req.type == "goal":
-            sx = 89.5 if req.team == "home" else 10.5
-            geo = compute_shot_geometry_and_xg(sx, 50.0, req.team)
-            match.all_scripted_shots = match.active_shots() + [
-                ShotEvent(
-                    id=f"sh-{ev_id}",
-                    minute=round(ev_min, 1),
-                    team=req.team,
-                    player=player_name,
-                    x=sx,
-                    y=50.0,
-                    xg=geo.xg,
-                    outcome="goal",
-                    distance_m=geo.distance_m,
-                    goal_angle_deg=geo.goal_angle_deg,
-                    xg_source="geometric_logistic",
-                )
-            ]
+        # a logged goal has no shot location: no shot / xG is invented for it (use the shot logger for that)
         match.manual_state_override = None
 
         await cache_service.delete_prefix(f"match_state_v3:{match_id}")
@@ -1580,22 +1497,29 @@ class LiveMatchManager:
             or ext.live_stats.home_corners
             or ext.live_stats.away_corners
         )
+        src = {"football-data.org": "football-data.org", "api-football": "API-Football"}.get(ext.provider, "ESPN")
+        lam_txt = f"λ₀=({ext.lambda_home_pre:.2f}, {ext.lambda_away_pre:.2f})"
+        scope_vi = " · chỉ tỉ số & thời gian" if ext.provider != "espn" else ""
+        scope_en = " · score & clock only" if ext.provider != "espn" else ""
+        est_vi = " · phút ước tính từ giờ bóng lăn" if ext.minute_estimated else ""
+        est_en = " · minute estimated from kick-off time" if ext.minute_estimated else ""
         hl_vi = (
-            f"Đồng bộ trực tiếp ESPN (Tự động cập nhật 20s) · λ₀=({ext.lambda_home_pre:.2f}, {ext.lambda_away_pre:.2f})"
+            f"Trực tiếp {src} (tự động cập nhật {int(ESPN_LIVE_POLL_INTERVAL_SECONDS)}s){scope_vi}{est_vi} · {lam_txt}"
             if ext.status == "live"
-            else f"Dữ liệu ESPN thực tế · λ₀=({ext.lambda_home_pre:.2f}, {ext.lambda_away_pre:.2f})"
+            else f"Dữ liệu thực tế {src}{scope_vi} · {lam_txt}"
         )
         hl_en = (
-            f"Live ESPN Auto-Sync (20s real-time poller) · λ₀=({ext.lambda_home_pre:.2f}, {ext.lambda_away_pre:.2f})"
+            f"Live {src} (auto-refresh {int(ESPN_LIVE_POLL_INTERVAL_SECONDS)}s){scope_en}{est_en} · {lam_txt}"
             if ext.status == "live"
-            else f"Real ESPN match data · λ₀=({ext.lambda_home_pre:.2f}, {ext.lambda_away_pre:.2f})"
+            else f"Real {src} match data{scope_en} · {lam_txt}"
         )
-        effective_added = ext.added_time if ext.added_time > 0 else (4 if ext.status == "live" else 0)
         managed = ManagedMatch(
             match_id=ext.match_id,
             mode="external",
             espn_event_id=ext.espn_event_id,
-            telemetry_source="espn_live" if ext.status == "live" else "espn",
+            provider=ext.provider,
+            provider_match_id=ext.provider_match_id,
+            telemetry_source=f"{ext.provider}_live" if ext.status == "live" else ext.provider,
             league_vi=ext.league_vi,
             league_en=ext.league_en,
             home_team=ext.home_team,
@@ -1607,7 +1531,7 @@ class LiveMatchManager:
             current_minute=ext.current_minute,
             initial_minute=ext.current_minute,
             total_minutes=ext.total_minutes,
-            added_time=effective_added,
+            added_time=ext.added_time,
             status=ext.status,
             playback_speed=1.0,
             headline_vi=hl_vi,
@@ -1663,22 +1587,25 @@ class LiveMatchManager:
         Execute a single real-time refresh pass across all active LIVE ESPN matches (`force_fresh=True`),
         recalculating Exact Scoreline Predictions and broadcasting updates over WebSocket.
         """
-        updated_count = 0
-        live_externals = [
-            m for m in list(self._matches.values())
-            if m.mode == "external" and m.status == "live" and m.espn_event_id
-        ]
-        for match in live_externals:
-            assert match.espn_event_id is not None
-            fresh = await fetch_espn_match_by_id_or_url(match.espn_event_id, force_fresh=True)
-            if fresh is None:
-                continue
+        updated: list[ExternalFixtureData] = []
+        live = [m for m in list(self._matches.values()) if m.mode == "external" and m.status == "live"]
+        for match in live:
+            if match.provider == "espn" and match.espn_event_id:
+                try:
+                    fresh = await fetch_espn_match_by_id_or_url(match.espn_event_id, force_fresh=True)
+                except FeedUnavailableError:
+                    fresh = None
+                if fresh is not None:
+                    updated.append(fresh)
+        fd_ids = [m.provider_match_id for m in live if m.provider == "football-data.org" and m.provider_match_id]
+        if fd_ids:
+            updated.extend(await fetch_football_data_fixtures(ids=fd_ids) or [])
+        for fresh in updated:
             refreshed = self._upsert_external_fixture(fresh)
             await cache_service.delete_prefix(f"match_state_v3:{refreshed.match_id}")
-            updated_count += 1
             if self._subscribers.get(refreshed.match_id):
                 await self._broadcast(refreshed.match_id, refreshed.to_full_state())
-        return updated_count
+        return len(updated)
 
     def subscribe(self, match_id: str, callback: SubscriberCallback) -> None:
         self._subscribers.setdefault(match_id, set()).add(callback)
@@ -1697,13 +1624,31 @@ class LiveMatchManager:
                 self.unsubscribe(match_id, cb)
 
     async def _espn_live_poll_loop(self) -> None:
-        """Automatically poll live ESPN matches every 20.0 seconds for real-time score, card & scoreline updates."""
+        """Refresh live feed matches every 20 s (ESPN summaries / one football-data.org request for all)."""
         while self._running:
             await asyncio.sleep(ESPN_LIVE_POLL_INTERVAL_SECONDS)
             try:
                 await self.poll_live_external_matches_once()
             except Exception:
-                pass
+                logger.exception("live poll failed")
+
+    async def _auto_sync_loop(self) -> None:
+        """Load the rating indexes once (so the first sync is not slow), then pull today's fixtures periodically so
+        live matches appear without a manual sync."""
+        settings = get_settings()
+        try:
+            await _warm_prior_indexes(list(DEFAULT_SYNC_SLUGS))
+        except Exception:
+            logger.exception("prior index warm-up failed")
+        while self._running:
+            try:
+                await self.sync_external_matches(None)
+            except Exception:
+                logger.exception("live auto-sync failed")
+            await asyncio.sleep(settings.live_auto_sync_interval_seconds)
+
+    def live_match_count(self) -> int:
+        return sum(1 for m in self._matches.values() if m.mode == "external" and m.status == "live")
 
     async def _tick_loop(self) -> None:
         """Advance simulated/replay matches every 1.0s (external live matches use the 20s real ESPN poller)."""

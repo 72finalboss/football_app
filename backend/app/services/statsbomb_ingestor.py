@@ -13,6 +13,7 @@ import httpx
 
 from app.engine.calibration_loader import get_calibrated_params
 from app.engine.club_ratings import SeasonFallbackConfig, season_walkforward_lambdas
+from app.engine.player_profiles import default_profile_fields
 from app.schemas.match_schema import StatsBombCatalogEntry, StatsBombSeasonEntry
 from app.services.cache_service import cache_service
 from app.services.club_ratings_service import get_statsbomb_club_prior
@@ -309,10 +310,8 @@ async def fetch_or_build_statsbomb_bundle(
     lam_h_pre, lam_a_pre = await resolve_statsbomb_prematch_priors(
         statsbomb_match_id, competition_id, matches_list, h_name, a_name, m_date
     )
-    pen_conv = float(get_calibrated_params().get("shot_xg_logistic", {}).get("penalty_conversion_rate", 0.76))
 
     starters_set: dict[str, set[str]] = {h_name: set(), a_name: set()}
-    pos_baselines: dict[str, dict[str, float]] = get_calibrated_params().get("player_position_baselines", {})
     for e in evs:
         if e["type"]["name"] == "Starting XI":
             for pl in e.get("tactics", {}).get("lineup", []):
@@ -329,12 +328,9 @@ async def fetch_or_build_statsbomb_bundle(
             pos = _normalize_pos(raw_pos) if len(raw_pos) > 2 else (raw_pos or "MF")
             is_st = pname in starters_set.get(tname, set())
 
-            # Position baselines fitted on training matches (calibrated_params -> player_position_baselines):
-            # this match's own events never inform its pre-match player profiles.
-            base = pos_baselines.get(pos) or pos_baselines.get("MF") or {}
-            xg90 = round(float(base.get("xg_per90", 0.0)), 3)
-            xa90 = round(float(base.get("xa_per90", 0.0)), 3)
-            def90 = round(float(base.get("defensive_impact_per90", 0.0)), 3)
+            # Calibrated position baselines and penalty / keeper rates (fitted on training matches): this match's own
+            # events never inform its pre-match player profiles.
+            base = default_profile_fields(pos)
 
             roster_list.append(
                 {
@@ -346,11 +342,10 @@ async def fetch_or_build_statsbomb_bundle(
                     "is_starter": is_st,
                     "is_on_pitch": is_st,
                     "minutes_played": 0.0,
-                    "xg_per90": xg90,
-                    "xa_per90": xa90,
-                    "defensive_impact_per90": def90,
-                    "penalty_conversion": 0.83 if pos == "FW" else round(pen_conv, 3),
-                    "gk_penalty_save_pct": 0.21 if pos == "GK" else 0.05,
+                    "xg_per90": base["xg_per90"],
+                    "xa_per90": base["xa_per90"],
+                    "penalty_conversion": base["penalty_conversion"],
+                    "gk_penalty_save_pct": base["gk_penalty_save_pct"],
                     "source": "statsbomb",
                 }
             )
@@ -469,7 +464,7 @@ async def fetch_or_build_statsbomb_bundle(
             )
             bpart = sh.get("body_part", {}).get("name", "Right Foot")
             stype = sh.get("type", {}).get("name", "Open Play")
-            xg_val = round(max(0.01, min(0.99, float(sh.get("statsbomb_xg", 0.08)))), 4)
+            xg_val = round(float(sh["statsbomb_xg"]), 4)
             pname = e.get("player", {}).get("name", "")
             bundle_shots.append(
                 {
@@ -518,7 +513,7 @@ async def fetch_or_build_statsbomb_bundle(
         "lambda_away_pre": lam_a_pre,
         "initial_minute": float(initial_minute) if initial_minute is not None else 65.0,
         "total_minutes": total_reg,
-        "added_time": max(2, max_match_min - total_reg),
+        "added_time": max(0, max_match_min - total_reg),
         "headline_vi": f"Dữ liệu sự kiện StatsBomb thực tế ({len(bundle_shots)} cú sút, {len(roster_list)} cầu thủ)",
         "headline_en": f"Official StatsBomb event stream ({len(bundle_shots)} real shots, {len(roster_list)} players)",
         "knockout": {"enabled": is_ko, "is_two_leg": False},

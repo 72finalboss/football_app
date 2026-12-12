@@ -24,10 +24,11 @@ import {
   staggerItemVariants,
 } from "@/components/motion/MotionPrimitives";
 import { PwaInstallBanner } from "@/components/pwa/PwaInstallBanner";
-import { fetchMatches } from "@/lib/apiClient";
+import { fetchLiveFeedStatus, fetchMatchList } from "@/lib/apiClient";
 import { t } from "@/lib/i18n";
 import { formatMinuteDisplay } from "@/lib/probabilityFormatters";
 import { useMatchStore } from "@/store/useMatchStore";
+import type { LiveFeedStatus } from "@/types/match";
 
 type LobbyFilter = "all" | "live" | "knockout" | "replay" | "custom";
 
@@ -53,6 +54,8 @@ export default function LobbyPage() {
   const [toolsOpen, setToolsOpen] = useState(false);
   const [filter, setFilter] = useState<LobbyFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const [offline, setOffline] = useState(false);
+  const [feedStatus, setFeedStatus] = useState<LiveFeedStatus | null>(null);
   const toolsRef = useRef<HTMLDivElement | null>(null);
 
   const copy = t(lang);
@@ -60,14 +63,23 @@ export default function LobbyPage() {
   useEffect(() => {
     let active = true;
     const load = async () => {
-      const list = await fetchMatches();
-      if (active) setMatches(list);
+      const res = await fetchMatchList();
+      if (!active) return;
+      setMatches(res.matches);
+      setOffline(res.offline);
+    };
+    const loadStatus = async () => {
+      const st = await fetchLiveFeedStatus();
+      if (active) setFeedStatus(st);
     };
     void load();
+    void loadStatus();
     const timer = setInterval(() => void load(), 4500);
+    const statusTimer = setInterval(() => void loadStatus(), 30000);
     return () => {
       active = false;
       clearInterval(timer);
+      clearInterval(statusTimer);
     };
   }, [setMatches]);
 
@@ -106,7 +118,8 @@ export default function LobbyPage() {
   const filteredMatches = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return matches.filter((m) => {
-      if (filter === "live" && m.mode !== "live" && m.mode !== "external") return false;
+      // "Live" means a real fixture in play right now, never a replay
+      if (filter === "live" && !(m.mode === "external" && m.status === "live")) return false;
       if (filter === "knockout" && !m.knockout?.enabled) return false;
       if (filter === "replay" && m.mode !== "replay") return false;
       if (filter === "custom" && m.mode !== "custom") return false;
@@ -344,6 +357,30 @@ export default function LobbyPage() {
               : "Calibrated Dixon-Coles exact scorelines, 20-second live ESPN polling, real squad substitutions, geometric shot xG, and interactive counterfactual simulation."}
           </p>
         </motion.header>
+
+        {(offline || (feedStatus && !feedStatus.live_available)) && (
+          <div
+            role="status"
+            className="rounded-xl p-3 bg-amber-500/10 border border-amber-500/25 text-xs text-amber-200 space-y-1"
+          >
+            {offline ? (
+              <p>
+                {lang === "vi"
+                  ? "Không kết nối được backend: đang hiển thị các trận phát lại có sẵn trong ứng dụng, không có dữ liệu trực tiếp."
+                  : "The backend is not reachable: showing the replays bundled with the app, no live data."}
+              </p>
+            ) : (
+              <>
+                <p className="font-medium">
+                  {lang === "vi" ? "Chưa có tỉ số trực tiếp." : "Live scores are unavailable."}
+                </p>
+                <p className="text-amber-200/80 break-words">
+                  {lang === "vi" ? feedStatus?.hint_vi : feedStatus?.hint_en}
+                </p>
+              </>
+            )}
+          </div>
+        )}
 
         {/* Single-Line Editorial Live Insight Strip */}
         {radarHighlights && (
@@ -612,7 +649,8 @@ export default function LobbyPage() {
                           </span>
                         </span>
                       )}
-                      {(m.radar?.late_goal_tension_10m ?? 0) >= 0.25 && (
+                      {/* a goal in the next 10 minutes is likelier than in an average 10 minutes of this match */}
+                      {(m.radar?.tags ?? []).includes("goal_tension") && (
                         <span className="text-amber-400/90">
                           10&apos; {Math.round(m.radar.late_goal_tension_10m * 100)}%
                         </span>

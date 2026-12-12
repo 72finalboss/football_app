@@ -4,10 +4,21 @@ from __future__ import annotations
 
 import numpy as np
 
+from app.engine.calibration_loader import get_calibrated_params
 from app.schemas.analytics_schema import PenaltyShootoutDetail, PenaltyTakerEntry
 from app.schemas.match_schema import PlayerProfile, TeamSide
 
-BASELINE_GK_PENALTY_SAVE_PCT: float = 0.18
+
+def shootout_rates() -> tuple[float, float, float]:
+    """(shoot-out kick conversion, keeper save share in shoot-outs, in-game penalty conversion), all fitted on the
+    StatsBomb training matches."""
+    cal = get_calibrated_params()
+    so = cal["shootout"]
+    return (
+        float(so["conversion_rate"]),
+        float(so["keeper_save_share"]),
+        float(cal["shot_xg_logistic"]["penalty_conversion_rate"]),
+    )
 
 
 def _poisson_binomial_pmf(probs: list[float]) -> np.ndarray:
@@ -15,7 +26,7 @@ def _poisson_binomial_pmf(probs: list[float]) -> np.ndarray:
     dp = np.zeros(len(probs) + 1, dtype=np.float64)
     dp[0] = 1.0
     for p in probs:
-        pc = max(0.01, min(0.99, float(p)))
+        pc = float(p)
         next_dp = np.zeros_like(dp)
         next_dp[:-1] += dp[:-1] * (1.0 - pc)
         next_dp[1:] += dp[:-1] * pc
@@ -62,19 +73,24 @@ def _select_side_takers_and_gk(
 
 def compute_markov_penalty_shootout(
     roster: list[PlayerProfile] | None,
-    fallback_home_skill: float = 0.515,
+    fallback_home_skill: float = 0.5,
     shootout_takers_override: dict[str, list[str]] | None = None,
 ) -> PenaltyShootoutDetail:
     """
-    Compute exact shootout win probabilities from the 5 best on-pitch takers per team,
-    adjusted for opposing Goalkeeper penalty-save percentage, plus exact sudden-death Markov chain.
+    Shoot-out win probabilities from the 5 best on-pitch takers per team (exact Poisson-binomial over the 5 rounds)
+    plus sudden death. A taker's kick = fitted shoot-out conversion x (his penalty conversion / mean in-game
+    conversion) x (opposing keeper's non-save rate / mean non-save rate); with no roster every kick is the fitted
+    shoot-out rate, so the teams are level and `fallback_home_skill` (a user input, 0.5 by default) is used.
     """
+    so_conv, so_save, pen_mean = shootout_rates()
+
     if not roster or not any(p.team == "home" for p in roster) or not any(p.team == "away" for p in roster):
-        p_h = round(max(0.20, min(0.80, float(fallback_home_skill))), 5)
+        pmf = _poisson_binomial_pmf([so_conv] * 5)
+        p_h = round(float(fallback_home_skill), 5)
         return PenaltyShootoutDetail(
             home_shootout_win_prob=p_h,
             away_shootout_win_prob=round(1.0 - p_h, 5),
-            sudden_death_prob=0.22,
+            sudden_death_prob=round(float(np.sum(pmf * pmf)), 5),
             source="prior_skill_fallback",
         )
 
@@ -83,48 +99,36 @@ def compute_markov_penalty_shootout(
     h_takers, h_gk, h_sd = _select_side_takers_and_gk(roster, "home", pref_h)
     a_takers, a_gk, a_sd = _select_side_takers_and_gk(roster, "away", pref_a)
 
-    h_gk_save = h_gk.gk_penalty_save_pct if h_gk else BASELINE_GK_PENALTY_SAVE_PCT
-    a_gk_save = a_gk.gk_penalty_save_pct if a_gk else BASELINE_GK_PENALTY_SAVE_PCT
+    h_gk_save = h_gk.gk_penalty_save_pct if h_gk else so_save
+    a_gk_save = a_gk.gk_penalty_save_pct if a_gk else so_save
 
     def _eff_conv(base_p: float, opp_gk_save: float) -> float:
-        adj = base_p * ((1.0 - opp_gk_save) / (1.0 - BASELINE_GK_PENALTY_SAVE_PCT))
-        return max(0.38, min(0.95, adj))
+        # relative taker skill and relative keeper skill on the shoot-out base rate (a probability: at most 1)
+        return min(1.0, so_conv * (base_p / pen_mean) * ((1.0 - opp_gk_save) / (1.0 - so_save)))
 
-    h_entries: list[PenaltyTakerEntry] = []
-    h_probs: list[float] = []
-    for idx, pl in enumerate(h_takers, 1):
-        eff = _eff_conv(pl.penalty_conversion, a_gk_save)
-        h_probs.append(eff)
-        h_entries.append(
-            PenaltyTakerEntry(
-                order=idx,
-                player=pl.name,
-                position=pl.position,
-                base_conversion=round(pl.penalty_conversion, 3),
-                effective_conversion=round(eff, 3),
+    def _entries(takers: list[PlayerProfile], opp_save: float) -> tuple[list[PenaltyTakerEntry], list[float]]:
+        entries: list[PenaltyTakerEntry] = []
+        probs: list[float] = []
+        for idx, pl in enumerate(takers, 1):
+            eff = _eff_conv(pl.penalty_conversion, opp_save)
+            probs.append(eff)
+            entries.append(
+                PenaltyTakerEntry(
+                    order=idx,
+                    player=pl.name,
+                    position=pl.position,
+                    base_conversion=round(pl.penalty_conversion, 3),
+                    effective_conversion=round(eff, 3),
+                )
             )
-        )
+        return entries, probs
 
-    a_entries: list[PenaltyTakerEntry] = []
-    a_probs: list[float] = []
-    for idx, pl in enumerate(a_takers, 1):
-        eff = _eff_conv(pl.penalty_conversion, h_gk_save)
-        a_probs.append(eff)
-        a_entries.append(
-            PenaltyTakerEntry(
-                order=idx,
-                player=pl.name,
-                position=pl.position,
-                base_conversion=round(pl.penalty_conversion, 3),
-                effective_conversion=round(eff, 3),
-            )
-        )
+    h_entries, h_probs = _entries(h_takers, a_gk_save)
+    a_entries, a_probs = _entries(a_takers, h_gk_save)
 
-    # Pad to 5 kicks if short squad
-    while len(h_probs) < 5:
-        h_probs.append(0.74)
-    while len(a_probs) < 5:
-        a_probs.append(0.74)
+    # Fewer than 5 outfield players listed: the missing kicks are average shoot-out kicks
+    h_probs += [so_conv] * (5 - len(h_probs))
+    a_probs += [so_conv] * (5 - len(a_probs))
 
     pmf_h = _poisson_binomial_pmf(h_probs[:5])
     pmf_a = _poisson_binomial_pmf(a_probs[:5])
@@ -134,19 +138,16 @@ def compute_markov_penalty_shootout(
     p_tie_5 = float(np.trace(joint_5))
     p_away_5 = float(np.triu(joint_5, k=1).sum())
 
-    # Sudden-death Markov stationary win probability from kick 6 onward
-    sd_h = float(np.mean([_eff_conv(p.penalty_conversion, a_gk_save) for p in h_sd])) if h_sd else 0.72
-    sd_a = float(np.mean([_eff_conv(p.penalty_conversion, h_gk_save) for p in a_sd])) if a_sd else 0.72
+    # Sudden death: each round is decided when exactly one side scores
+    sd_h = float(np.mean([_eff_conv(p.penalty_conversion, a_gk_save) for p in h_sd])) if h_sd else so_conv
+    sd_a = float(np.mean([_eff_conv(p.penalty_conversion, h_gk_save) for p in a_sd])) if a_sd else so_conv
     h_adv_step = sd_h * (1.0 - sd_a)
     a_adv_step = (1.0 - sd_h) * sd_a
     denom = h_adv_step + a_adv_step
-    p_home_given_sd = (h_adv_step / denom) if denom > 1e-9 else 0.5
+    p_home_given_sd = (h_adv_step / denom) if denom > 1e-12 else 0.5
 
-    p_home_total = max(0.05, min(0.95, p_home_5 + p_tie_5 * p_home_given_sd))
-    p_away_total = max(0.05, min(0.95, p_away_5 + p_tie_5 * (1.0 - p_home_given_sd)))
-    norm = p_home_total + p_away_total
-    p_home_total /= norm
-    p_away_total /= norm
+    p_home_total = p_home_5 + p_tie_5 * p_home_given_sd
+    p_away_total = p_away_5 + p_tie_5 * (1.0 - p_home_given_sd)
 
     return PenaltyShootoutDetail(
         home_shootout_win_prob=round(p_home_total, 5),

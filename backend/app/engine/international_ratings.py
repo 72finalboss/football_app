@@ -49,8 +49,6 @@ MAJOR_TOURNAMENTS = frozenset(
 
 HostSide = Literal["home", "away"] | None
 
-LAMBDA_FLOOR = 0.15
-LAMBDA_CEIL = 4.50
 MIN_MATCHES_IN_WINDOW = 3
 
 # Explicit spellings used by StatsBomb / ESPN / FIFA that differ from the dataset's canonical names.
@@ -473,8 +471,8 @@ class InternationalRatingsIndex:
         lam_h = math.exp(w * math.log(lg_h) + (1.0 - w) * math.log(float(le_h)))
         lam_a = math.exp(w * math.log(lg_a) + (1.0 - w) * math.log(float(le_a)))
         return (
-            max(LAMBDA_FLOOR, min(LAMBDA_CEIL, lam_h)),
-            max(LAMBDA_FLOOR, min(LAMBDA_CEIL, lam_a)),
+            lam_h,
+            lam_a,
         )
 
     def with_config(self, config: InternationalPriorConfig) -> InternationalRatingsIndex:

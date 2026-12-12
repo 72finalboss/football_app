@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from app.engine.calibration_loader import default_added_time
 from app.engine.momentum import format_minute_label
 from app.engine.trajectory import TrajectoryEngine
 from app.schemas.analytics_schema import PlayerWPAEntry, ShotEvent
@@ -11,7 +12,7 @@ from app.schemas.match_schema import EventTimelineMarker, TeamSide
 def compute_shot_execution_wpa(
     engine: TrajectoryEngine,
     shot: ShotEvent,
-    added_time: int = 3,
+    added_time: int,
 ) -> tuple[float, float]:
     """
     Compute exact counterfactual shot WPA using `TrajectoryEngine`:
@@ -47,7 +48,7 @@ def compute_shot_execution_wpa(
     else:
         delta_p_goal = max(0.0, q_if_goal.probabilities.away_win - q_no_goal.probabilities.away_win)
 
-    q = max(0.01, min(0.99, float(shot.xg)))
+    q = float(shot.xg)
     if shot.outcome == "goal":
         exec_wpa = (1.0 - q) * delta_p_goal
     else:
@@ -61,7 +62,7 @@ def compute_player_wpa_leaderboard(
     shots: list[ShotEvent],
     regular_minutes: int = 90,
     engine: TrajectoryEngine | None = None,
-    added_time: int = 3,
+    added_time: int | None = None,
 ) -> tuple[list[PlayerWPAEntry], PlayerWPAEntry | None]:
     """
     Attribute exact Win-Probability Added (WPA) to each player from Goals, Red Cards,
@@ -115,7 +116,9 @@ def compute_player_wpa_leaderboard(
         rec["xg"] = float(rec["xg"]) + sh.xg
 
         if engine is not None:
-            exec_wpa, _goal_swing = compute_shot_execution_wpa(engine, sh, added_time=added_time)
+            exec_wpa, _goal_swing = compute_shot_execution_wpa(
+                engine, sh, added_time=default_added_time() if added_time is None else added_time
+            )
             sh.wpa_swing = round(exec_wpa, 5)
             if sh.outcome != "goal":
                 # Goal total swing (creation + execution = delta_p_goal) is already counted via timeline marker;
@@ -127,17 +130,7 @@ def compute_player_wpa_leaderboard(
                     rec["peak_min"] = sh.minute
                     rec["peak_vi"] = f"{lbl} bỏ lỡ xG {sh.xg:.2f} ({exec_wpa * 100:+.1f}% WPA)"
                     rec["peak_en"] = f"{lbl} miss xG {sh.xg:.2f} ({exec_wpa * 100:+.1f}% WPA)"
-        else:
-            # Fallback if called without an engine instance
-            if sh.outcome != "goal":
-                approx_swing = -0.32 * sh.xg
-                sh.wpa_swing = round(approx_swing, 5)
-                rec["total_wpa"] = float(rec["total_wpa"]) + approx_swing
-                if rec["peak_min"] is None:
-                    lbl = format_minute_label(sh.minute, regular_minutes)
-                    rec["peak_min"] = sh.minute
-                    rec["peak_vi"] = f"{lbl} dứt điểm (xG {sh.xg:.2f})"
-                    rec["peak_en"] = f"{lbl} shot (xG {sh.xg:.2f})"
+        # without an engine the counterfactual swing of a missed shot cannot be computed: none is attributed
 
     entries = [
         PlayerWPAEntry(

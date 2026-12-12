@@ -23,7 +23,7 @@ class ShotEvent(BaseModel):
     player: str
     x: float = Field(..., ge=0.0, le=100.0)  # 0..100 pitch length (Home attacks -> 100, Away -> 0)
     y: float = Field(..., ge=0.0, le=100.0)  # 0..100 pitch width
-    xg: float = Field(..., ge=0.01, le=0.99)
+    xg: float = Field(..., ge=0.0, le=1.0)  # a scoring probability
     outcome: ShotOutcome
     body_part: str = "right_foot"
     distance_m: float | None = None
@@ -175,7 +175,6 @@ class TeamFinishingDiagnostic(BaseModel):
     finishing_delta: float  # goals - xg (>0 clinical, <0 wasteful)
     shots: int
     sot: int
-    big_chances: int
     xg_per_shot: float
     primary_zone_vi: str
     primary_zone_en: str
@@ -391,7 +390,7 @@ class AlertRuleCreateRequest(BaseModel):
     match_id: str
     metric: AlertMetric
     operator: Literal["lt", "gt"]
-    threshold: float = Field(..., ge=0.01, le=0.99)
+    threshold: float = Field(..., gt=0.0, lt=1.0)  # a probability strictly inside (0, 1) can fire
     note: str = ""
 
 

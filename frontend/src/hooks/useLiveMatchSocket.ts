@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   fetchMatchFullState,
+  fetchMatchFullStateResult,
   postMatchControl,
   resolveWebSocketUrl,
 } from "@/lib/apiClient";
@@ -13,16 +14,21 @@ export function useLiveMatchSocket(matchId: string) {
   const setFullState = useMatchStore((s) => s.setFullState);
   const fullState = useMatchStore((s) => s.fullState);
   const [connected, setConnected] = useState(false);
+  const [loadError, setLoadError] = useState<{ notFound: boolean; message: string } | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
 
   useEffect(() => {
     let active = true;
     let pollInterval: ReturnType<typeof setInterval> | null = null;
+    setLoadError(null);
 
     const loadInitial = async () => {
-      const initial = await fetchMatchFullState(matchId);
-      if (active && initial) {
-        setFullState(initial);
+      const initial = await fetchMatchFullStateResult(matchId);
+      if (!active) return;
+      if (initial.data) {
+        setFullState(initial.data);
+      } else {
+        setLoadError({ notFound: Boolean(initial.notFound), message: initial.error ?? "" });
       }
     };
     void loadInitial();
@@ -106,5 +112,7 @@ export function useLiveMatchSocket(matchId: string) {
     [matchId, setFullState]
   );
 
-  return { fullState, connected, sendPlaybackCommand };
+  // The store may still hold the previously opened match: never show it under this match's URL
+  const current = fullState && fullState.match.match_id === matchId ? fullState : null;
+  return { fullState: current, connected, sendPlaybackCommand, loadError: current ? null : loadError };
 }

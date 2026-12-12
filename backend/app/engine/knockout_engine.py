@@ -28,8 +28,8 @@ def evaluate_knockout_qualification(
       3. Exact 5-Taker + GK Save% + Sudden-Death Markov Penalty Shootout when tied after Extra Time
     """
     cal = get_calibrated_params()
-    et_factor = max(0.26, float(cal.get("extra_time_intensity_factor", 0.30)))
-    dc_rho = float(cal.get("dixon_coles_rho", -0.1017)) if rho is None else float(rho)
+    et_factor = float(cal["extra_time_intensity_factor"])
+    dc_rho = float(cal["dixon_coles_rho"]) if rho is None else float(rho)
 
     fl_h = knockout_config.first_leg_home_goals if knockout_config.is_two_leg else 0
     fl_a = knockout_config.first_leg_away_goals if knockout_config.is_two_leg else 0
@@ -37,6 +37,7 @@ def evaluate_knockout_qualification(
     agg_a = query_result.state.away_goals + fl_a
 
     if not knockout_config.enabled:
+        # Not a knockout tie: "qualify" just splits the draw evenly (no tie-break is played)
         return KnockoutQualificationResult(
             enabled=False,
             is_two_leg=knockout_config.is_two_leg,

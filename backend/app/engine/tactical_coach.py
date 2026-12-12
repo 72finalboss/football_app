@@ -75,62 +75,6 @@ def compute_player_fatigue_factor(minutes_played: float) -> float:
     return round(max(floor, min(1.0, 1.0 - decay)), 4)
 
 
-def build_default_positional_roster(
-    home_team: str,
-    away_team: str,
-    lambda_home_pre: float,
-    lambda_away_pre: float,
-    current_minute: float = 0.0,
-) -> list[PlayerProfile]:
-    """Generate a calibrated positional squad scaled to team pre-match xG when no external roster is supplied."""
-    roster: list[PlayerProfile] = []
-    template = [
-        # (slot, pos, is_starter, xg_share, xa_share, def_imp, pen_conv)
-        ("GK #1", "GK", True, 0.00, 0.01, 0.09, 0.42),
-        ("RB #2", "DF", True, 0.04, 0.09, 0.13, 0.68),
-        ("CB #4", "DF", True, 0.04, 0.03, 0.18, 0.65),
-        ("CB #5", "DF", True, 0.05, 0.02, 0.19, 0.66),
-        ("LB #3", "DF", True, 0.04, 0.10, 0.12, 0.69),
-        ("DM #6", "MF", True, 0.06, 0.09, 0.16, 0.75),
-        ("CM #8", "MF", True, 0.11, 0.16, 0.10, 0.79),
-        ("AM #10", "MF", True, 0.18, 0.24, 0.03, 0.83),
-        ("RW #7", "FW", True, 0.22, 0.19, -0.02, 0.82),
-        ("LW #11", "FW", True, 0.21, 0.18, -0.03, 0.81),
-        ("ST #9", "FW", True, 0.36, 0.12, -0.05, 0.87),
-        # Bench substitutes
-        ("Impact ST #19", "FW", False, 0.39, 0.14, -0.05, 0.85),
-        ("Direct Winger #17", "FW", False, 0.27, 0.23, -0.02, 0.80),
-        ("Playmaker #20", "MF", False, 0.19, 0.27, 0.02, 0.82),
-        ("Anchor DM #16", "MF", False, 0.05, 0.07, 0.21, 0.74),
-        ("Lock CB #15", "DF", False, 0.03, 0.02, 0.23, 0.64),
-    ]
-    for side, tname, lam in (("home", home_team, lambda_home_pre), ("away", away_team, lambda_away_pre)):
-        scale = max(0.55, min(2.2, lam / 1.35))
-        mins = max(0.0, float(current_minute))
-        fat = compute_player_fatigue_factor(mins)
-        for idx, (role, pos, is_st, xgs, xas, dfi, pconv) in enumerate(template, 1):
-            roster.append(
-                PlayerProfile(
-                    player_id=f"{side}-slot-{idx}",
-                    name=f"{tname} {role}",
-                    team=side,  # type: ignore[arg-type]
-                    jersey=idx,
-                    position=pos,  # type: ignore[arg-type]
-                    is_starter=is_st,
-                    is_on_pitch=is_st,
-                    minutes_played=mins if is_st else 0.0,
-                    fatigue_factor=fat if is_st else 1.0,
-                    xg_per90=round(xgs * scale, 3),
-                    xa_per90=round(xas * scale, 3),
-                    defensive_impact_per90=round(dfi, 3),
-                    penalty_conversion=pconv,
-                    gk_penalty_save_pct=0.20 if pos == "GK" else 0.05,
-                    source="positional_prior",
-                )
-            )
-    return roster
-
-
 def _window_goal_probs(
     engine: TrajectoryEngine,
     minute: float,
@@ -199,16 +143,24 @@ def compute_goal_timing_threat(
     )
 
 
+# Zones follow the pitch markings (Law 1; StatsBomb pitch 120 x 80 yards, shot x / y are % of length / width):
+# outside the 18-yard penalty area = long range; inside it, the goal-area width (20 yards, centred) = central.
+PENALTY_AREA_DEPTH_PCT = 18.0 / 120.0 * 100.0
+GOAL_AREA_Y_PCT = (30.0 / 80.0 * 100.0, 50.0 / 80.0 * 100.0)
+Z_95 = 1.959964  # two-sided 95% normal quantile
+
+
 def _classify_shot_zone(shot: ShotEvent) -> PitchZoneKey:
-    """Classify shot coordinates (x, y) into 4 tactical pitch zones."""
+    """Classify shot coordinates (x, y) into 4 pitch zones."""
     dist_x = (100.0 - shot.x) if shot.team == "home" else shot.x
-    if dist_x > 18.0:
+    if dist_x > PENALTY_AREA_DEPTH_PCT:
         return "long_range"
-    if 36.0 <= shot.y <= 64.0:
+    lo, hi = GOAL_AREA_Y_PCT
+    if lo <= shot.y <= hi:
         return "central_box"
     if shot.team == "home":
-        return "left_channel" if shot.y < 36.0 else "right_channel"
-    return "right_channel" if shot.y < 36.0 else "left_channel"
+        return "left_channel" if shot.y < lo else "right_channel"
+    return "right_channel" if shot.y < lo else "left_channel"
 
 
 def compute_zone_and_finishing_diagnostics(
@@ -261,8 +213,10 @@ def compute_zone_and_finishing_diagnostics(
         xg = live_stats.home_xg if is_home else live_stats.away_xg
         sh_cnt = live_stats.home_shots if is_home else live_stats.away_shots
         sot = live_stats.home_sot if is_home else live_stats.away_sot
-        bc = live_stats.home_big_chances if is_home else live_stats.away_big_chances
         delta = round(goals - xg, 2)
+        # sampling SD of goals given the shots taken (sum of Bernoulli(xG) variances); a 95% band flags luck vs skill
+        side_xgs = [sh.xg for sh in shots if sh.team == side]
+        sd_goals = math.sqrt(sum(x * (1.0 - x) for x in side_xgs)) if side_xgs else math.sqrt(max(xg, 0.0))
         xg_per_sh = round(xg / sh_cnt, 2) if sh_cnt > 0 else 0.0
 
         primary = max(zones, key=lambda z: z.home_xg if is_home else z.away_xg)
@@ -270,15 +224,15 @@ def compute_zone_and_finishing_diagnostics(
         p_vi = primary.label_vi if has_shots else "Chưa có cú sút"
         p_en = primary.label_en if has_shots else "No shots yet"
 
-        if delta >= 0.45:
+        if sd_goals > 0.0 and delta >= Z_95 * sd_goals:
             v_vi = f"Dứt điểm cực sắc bén (+{delta:.2f} bàn so với xG)"
             v_en = f"Clinical finishing (+{delta:.2f} goals above xG)"
-        elif delta <= -0.55:
+        elif sd_goals > 0.0 and delta <= -Z_95 * sd_goals:
             v_vi = f"Phung phí cơ hội ({delta:.2f} bàn so với xG) — cần chỉnh thước ngắm"
             v_en = f"Wasteful finishing ({delta:.2f} goals vs xG) — creating but missing"
         else:
-            v_vi = "Hiệu suất dứt điểm đúng kỳ vọng xG"
-            v_en = "Finishing in line with expected shot quality"
+            v_vi = "Hiệu suất dứt điểm trong biên dao động ngẫu nhiên của xG (95%)"
+            v_en = "Finishing within normal xG variance (95% band)"
 
         return TeamFinishingDiagnostic(
             team=side,
@@ -287,7 +241,6 @@ def compute_zone_and_finishing_diagnostics(
             finishing_delta=delta,
             shots=sh_cnt,
             sot=sot,
-            big_chances=bc,
             xg_per_shot=xg_per_sh,
             primary_zone_vi=p_vi,
             primary_zone_en=p_en,
@@ -361,27 +314,26 @@ def _evaluate_modified_rates(
 def compute_player_swap_multipliers(
     starter_out: PlayerProfile,
     sub_in: PlayerProfile,
-    team_lambda_pre: float,
+    team_on_pitch: list[PlayerProfile],
 ) -> tuple[float, float, float]:
     """
-    Compute exact (attack_mult, defense_mult, starter_fatigue_pct) when replacing `starter_out`
-    with fresh bench substitute `sub_in`, accounting for starter minute-based fatigue decay.
+    (attack_mult, defense_mult, starter_fatigue_pct) for replacing `starter_out` with the fresh `sub_in`.
 
-    Note: `defense_mult` < 1.0 tightens defense (reduces opponent remaining expected goals).
+    A player's attacking involvement is xG/90 + xA/90 (shots taken + shots created); the team's remaining scoring
+    rate moves by the change in involvement as a share of the side's current on-pitch total, with the starter's
+    output scaled by the fitted fatigue factor. No player-level defensive effect is fitted, so defense_mult is 1.
     """
     fat = compute_player_fatigue_factor(starter_out.minutes_played)
     fatigue_loss_pct = round((1.0 - fat) * 100.0, 1)
 
-    att_out_eff = (starter_out.xg_per90 + 0.70 * starter_out.xa_per90) * fat
-    att_in_eff = sub_in.xg_per90 + 0.70 * sub_in.xa_per90
+    def _inv(p: PlayerProfile) -> float:
+        return p.xg_per90 + p.xa_per90
 
-    def_out_eff = starter_out.defensive_impact_per90 * fat
-    def_in_eff = sub_in.defensive_impact_per90
-
-    denom = max(0.85, float(team_lambda_pre))
-    att_mult = max(0.70, min(1.45, 1.0 + (att_in_eff - att_out_eff) / denom))
-    def_mult = max(0.70, min(1.38, 1.0 - (def_in_eff - def_out_eff)))
-    return round(att_mult, 4), round(def_mult, 4), fatigue_loss_pct
+    team_total = sum(_inv(p) * compute_player_fatigue_factor(p.minutes_played) for p in team_on_pitch)
+    if team_total <= 0.0:
+        return 1.0, 1.0, fatigue_loss_pct
+    att_mult = 1.0 + (_inv(sub_in) - _inv(starter_out) * fat) / team_total
+    return round(att_mult, 4), 1.0, fatigue_loss_pct
 
 
 def simulate_single_player_swap(
@@ -403,8 +355,8 @@ def simulate_single_player_swap(
         knockout_config=knockout_config,
         roster_override=full_roster,
     )
-    team_lam_pre = engine.lambda_home_pre if focus_side == "home" else engine.lambda_away_pre
-    att_m, def_m, fat_pct = compute_player_swap_multipliers(starter_out, sub_in, team_lam_pre)
+    team_on_pitch = [p for p in (full_roster or []) if p.team == focus_side and p.is_on_pitch] or [starter_out]
+    att_m, def_m, fat_pct = compute_player_swap_multipliers(starter_out, sub_in, team_on_pitch)
 
     # Update simulated on-pitch flags so penalty shootout 5-taker DP also reflects the sub!
     swapped_roster: list[PlayerProfile] | None = None
@@ -486,17 +438,8 @@ def evaluate_coach_decision_lab(
     focus_team = home_team if focus_side == "home" else away_team
     opp_team = away_team if focus_side == "home" else home_team
 
-    effective_roster = (
-        roster
-        if (roster and any(p.team == focus_side for p in roster))
-        else build_default_positional_roster(
-            home_team=home_team,
-            away_team=away_team,
-            lambda_home_pre=engine.lambda_home_pre,
-            lambda_away_pre=engine.lambda_away_pre,
-            current_minute=query_result.minute,
-        )
-    )
+    # No line-up from the feed -> no player-level options (no invented squad)
+    effective_roster = roster if (roster and any(p.team == focus_side for p in roster)) else []
 
     base_win, base_draw, base_loss, _base_cs, _base_c10, base_qual = _evaluate_modified_rates(
         engine=engine,

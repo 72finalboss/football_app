@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 
 from app.engine.bayesian_live_stats import compute_bayesian_lambda_multipliers
-from app.engine.calibration_loader import get_calibrated_params
+from app.engine.calibration_loader import default_prematch_lambdas, get_calibrated_params
 from app.engine.markov_red_card import (
     game_state_multiplier,
     phi_time,
@@ -42,8 +42,8 @@ class TrajectoryEngine:
 
     def __init__(
         self,
-        lambda_home_pre: float = 1.55,
-        lambda_away_pre: float = 1.20,
+        lambda_home_pre: float | None = None,
+        lambda_away_pre: float | None = None,
         rho: float | None = None,
         total_minutes: int = 90,
         beta_self: float | None = None,
@@ -52,9 +52,10 @@ class TrajectoryEngine:
         live_stats: LiveTacticalStats | None = None,
     ) -> None:
         cal = get_calibrated_params()
-        self.lambda_home_pre = max(0.05, float(lambda_home_pre))
-        self.lambda_away_pre = max(0.05, float(lambda_away_pre))
-        self.rho = float(cal.get("dixon_coles_rho", -0.1017)) if rho is None else float(rho)
+        d_h, d_a = default_prematch_lambdas()
+        self.lambda_home_pre = max(0.05, float(d_h if lambda_home_pre is None else lambda_home_pre))
+        self.lambda_away_pre = max(0.05, float(d_a if lambda_away_pre is None else lambda_away_pre))
+        self.rho = float(cal["dixon_coles_rho"]) if rho is None else float(rho)
         self.total_minutes = max(1, int(total_minutes))
         self.beta_self = float(cal["red_card_beta_self"]) if beta_self is None else float(beta_self)
         self.beta_opp = float(cal["red_card_beta_opp"]) if beta_opp is None else float(beta_opp)

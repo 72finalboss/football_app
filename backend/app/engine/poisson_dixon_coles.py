@@ -55,7 +55,7 @@ def dixon_coles_tau_matrix(
 def remaining_goals_distribution(
     lambda_home_rem: float,
     lambda_away_rem: float,
-    rho_effective: float = -0.10,
+    rho_effective: float,
     max_delta_goals: int = 22,
 ) -> np.ndarray:
     """

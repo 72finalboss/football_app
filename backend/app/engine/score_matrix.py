@@ -60,8 +60,8 @@ def build_score_matrix_11x11(
 
 def get_time_bucket_temperature(minute: float, total_minutes: int = 90) -> float:
     """
-    Smoothly interpolated time-bucketed temperature T(t) across 0'-30', 30'-60', 60'-90'+
-    fitted via 5-fold GroupKFold(match_id) in `calibrated_params.json`.
+    Time-bucketed temperature T(t) for 0'-30', 30'-60', 60'-90'+ (fitted in `calibrated_params.json`), linearly
+    interpolated between the bucket mid-points (15', 45', 75').
     """
     from app.engine.calibration_loader import get_calibrated_params
 
@@ -80,7 +80,7 @@ def get_time_bucket_temperature(minute: float, total_minutes: int = 90) -> float
         temp = t1 + ((m - 45.0) / 30.0) * (t2 - t1)
     else:
         temp = t2
-    return max(0.75, min(1.35, temp))
+    return temp
 
 
 def apply_temperature_scaling_11x11(

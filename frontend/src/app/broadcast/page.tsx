@@ -27,6 +27,7 @@ import {
   fetchMatchFullState,
   fetchMatches,
 } from "@/lib/apiClient";
+import { localTrQuery } from "@/lib/localEngineFallback";
 import { formatMinuteDisplay, formatPct } from "@/lib/probabilityFormatters";
 import { useMatchStore } from "@/store/useMatchStore";
 import type {
@@ -141,7 +142,7 @@ function BroadcastStudioContent() {
     const ko = analytics.knockout;
     const topPoint = desk.talking_points[0];
 
-    // Optional studio preview boost for demonstrating live ScoreDigit flip & probability wipe
+    // Studio preview of the ScoreDigit flip & probability wipe: the model re-queried with one more goal now
     const activeDemo = !cleanMode ? demoBoost : "none";
     const dispHomeGoals = m.state.home_goals + (activeDemo === "home_goal" ? 1 : 0);
     const dispAwayGoals = m.state.away_goals + (activeDemo === "away_goal" ? 1 : 0);
@@ -149,22 +150,22 @@ function BroadcastStudioContent() {
     let dispHomeWin = baseP.home_win;
     let dispDraw = baseP.draw;
     let dispAwayWin = baseP.away_win;
-    if (activeDemo === "home_goal") {
-      const rawH = baseP.home_win + 0.18;
-      const rawD = Math.max(0.03, baseP.draw * 0.55);
-      const rawA = Math.max(0.01, baseP.away_win * 0.45);
-      const tot = rawH + rawD + rawA;
-      dispHomeWin = rawH / tot;
-      dispDraw = rawD / tot;
-      dispAwayWin = rawA / tot;
-    } else if (activeDemo === "away_goal") {
-      const rawA = baseP.away_win + 0.18;
-      const rawD = Math.max(0.03, baseP.draw * 0.65);
-      const rawH = Math.max(0.02, baseP.home_win * 0.48);
-      const tot = rawH + rawD + rawA;
-      dispHomeWin = rawH / tot;
-      dispDraw = rawD / tot;
-      dispAwayWin = rawA / tot;
+    if (activeDemo !== "none") {
+      const preview = localTrQuery({
+        minute: fullState.current_query.minute,
+        lambdaHomePre: m.lambda_home_pre,
+        lambdaAwayPre: m.lambda_away_pre,
+        homeGoals: dispHomeGoals,
+        awayGoals: dispAwayGoals,
+        homeReds: m.state.home_reds,
+        awayReds: m.state.away_reds,
+        totalMinutes: m.total_minutes,
+        addedTime: m.added_time,
+        liveStats: m.live_stats,
+      }).probabilities;
+      dispHomeWin = preview.home_win;
+      dispDraw = preview.draw;
+      dispAwayWin = preview.away_win;
     }
 
     const pulseTone: "emerald" | "amber" | "rose" =

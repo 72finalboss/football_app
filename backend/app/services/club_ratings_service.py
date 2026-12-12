@@ -9,6 +9,10 @@ and answers synchronous `(lambda_H^0, lambda_A^0)` lookups for the ESPN parsers.
 Every lookup only uses results dated strictly before kickoff (and before the dataset's own date for that fixture),
 so replaying a finished match never lets the match, or anything after it, into its own prior.
 
+When the calibration enables cup linking (`club_prior.elo.cup_k` / `club_prior.glm.country_tau`), the European cup
+results of the same seasons (openfootball/champions-league) are downloaded too, resolved to club ids with the learned
+aliases and added to the index so clubs from different leagues are compared on one scale.
+
 Historical StatsBomb club matches are served from `app/data/statsbomb_club_priors.json`, precomputed by the same
 calibration run with the full football-data history.
 """
@@ -29,14 +33,21 @@ from app.engine.calibration_loader import get_calibrated_params
 from app.engine.club_ratings import (
     ALL_DIVISIONS,
     CROSS_LEAGUE_ESPN_SLUGS,
+    CUP_FIRST_SEASON,
+    ESPN_SLUG_TO_CUP,
     ESPN_SLUG_TO_DIVISION,
     EXTRA_LEAGUES,
     MAIN_DIVISIONS,
+    OPENFOOTBALL_CUP_FILES,
     ClubPriorConfig,
     ClubRatingsIndex,
     ClubResult,
+    CupFixture,
     football_data_url,
+    openfootball_cup_url,
     parse_football_data_csv,
+    parse_openfootball_cup_txt,
+    resolve_cup_fixtures,
 )
 
 _DATA_DIR = Path(__file__).resolve().parents[1] / "data"
@@ -113,9 +124,34 @@ async def _fetch_results(today: date, window_days: int) -> list[ClubResult]:
     return [r for part in parts for r in part]
 
 
-def _build_index(results: list[ClubResult]) -> ClubRatingsIndex:
+async def _fetch_cup_fixtures(today: date, window_days: int) -> list[CupFixture]:
+    """European cup matches of the seasons covering the GLM window (missing files are skipped)."""
+    first = max(CUP_FIRST_SEASON, _season_start(today - timedelta(days=window_days + 30)))
+    last = _season_start(today)
+    sem = asyncio.Semaphore(_MAX_PARALLEL_DOWNLOADS)
+    jobs = [(y, code, comp) for y in range(first, last + 1) for code, comp in OPENFOOTBALL_CUP_FILES.items()]
+
+    async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as client:
+
+        async def _one(y: int, code: str, comp: str) -> list[CupFixture]:
+            async with sem:
+                resp = await client.get(openfootball_cup_url(y, code))
+            if resp.status_code == 404:
+                return []
+            resp.raise_for_status()
+            return parse_openfootball_cup_txt(resp.content.decode("utf-8", errors="replace"), comp, y)
+
+        parts = await asyncio.gather(*(_one(y, c, comp) for y, c, comp in jobs))
+    return [f for part in parts for f in part]
+
+
+def _build_index(results: list[ClubResult], cups: list[CupFixture] | None = None) -> ClubRatingsIndex:
     cfg = ClubPriorConfig.from_calibrated_params(get_calibrated_params())
-    index = ClubRatingsIndex(results, config=cfg, aliases=load_club_aliases())
+    aliases = load_club_aliases()
+    cup_results: list[ClubResult] = []
+    if cups and cfg.uses_cups:
+        cup_results, _stats = resolve_cup_fixtures(ClubRatingsIndex(results, aliases=aliases), cups)
+    index = ClubRatingsIndex(results + cup_results, config=cfg, aliases=aliases)
     today = datetime.now(UTC).date()
     index.elo_before(today)  # warm the expensive caches off the event loop
     index.glm_before(today)
@@ -135,10 +171,17 @@ async def get_club_ratings_index(force_refresh: bool = False) -> ClubRatingsInde
             return _INDEX
         try:
             cfg = ClubPriorConfig.from_calibrated_params(get_calibrated_params())
-            results = await _fetch_results(datetime.now(UTC).date(), int(cfg.glm_window_days))
+            today = datetime.now(UTC).date()
+            results = await _fetch_results(today, int(cfg.glm_window_days))
             if not results:
                 raise RuntimeError("no club results downloaded")
-            _INDEX = await asyncio.to_thread(_build_index, results)
+            cups: list[CupFixture] = []
+            if cfg.uses_cups:
+                try:
+                    cups = await _fetch_cup_fixtures(today, int(cfg.glm_window_days))
+                except Exception:
+                    cups = []  # cup data unavailable: leagues fall back to equal strength (δ = 0)
+            _INDEX = await asyncio.to_thread(_build_index, results, cups)
             _LOADED_AT = time.monotonic()
         except Exception:
             _LAST_FAIL = time.monotonic()
@@ -161,15 +204,16 @@ def get_cached_club_priors_sync(
 ) -> tuple[float, float] | None:
     """Leak-free club `(lambda_H^0, lambda_A^0)` from the in-memory index, or None if unavailable.
 
-    Domestic slugs pin the fixture to its division (and the clubs to that country); European cup slugs compare the
-    clubs' own-league ratings, treating the match as neutral only when ESPN flags a neutral venue (finals).
+    Domestic slugs pin the fixture to its division (and the clubs to that country); European cup slugs use the cup's
+    scoring bases and the league-strength offsets learned from earlier cup results (when the calibration enables
+    them), treating the match as neutral only when ESPN or the cup data flags a neutral venue (finals).
     """
     index = _INDEX
     slug = (league_slug or "").strip().lower()
     if index is None or not is_club_rating_competition(slug):
         return None
-    division = ESPN_SLUG_TO_DIVISION.get(slug)
-    country = ALL_DIVISIONS[division][0] if division else None
+    division = ESPN_SLUG_TO_DIVISION.get(slug) or ESPN_SLUG_TO_CUP.get(slug)
+    country = ALL_DIVISIONS[division][0] if division in ALL_DIVISIONS else None
     try:
         on_date: Any = match_date if match_date else datetime.now(UTC).date()
         pair = index.predict_lambdas(

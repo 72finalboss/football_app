@@ -6,9 +6,9 @@ import pytest
 
 from app.engine.markov_red_card import ctmc_red_card_transition_matrix, phi_time
 from app.engine.momentum import build_ghost_ribbon, build_ribbon_and_markers
-from app.engine.strength_model import compute_lambdas_from_team_ratings
+from app.engine.strength_model import compute_lambdas_from_season_stats
 from app.engine.trajectory import TrajectoryEngine
-from app.schemas.match_schema import MatchEvent, MatchStateSnapshot
+from app.schemas.match_schema import MatchEvent, MatchStateSnapshot, TeamSeasonStatsInput
 
 
 def test_phi_time_empirical_curve_landmarks() -> None:
@@ -96,12 +96,26 @@ def test_event_inference_and_ribbon_generation() -> None:
     assert ghost[-1].minute == 94.0
 
 
-def test_team_strength_rating_model_and_query_speed() -> None:
-    converted = compute_lambdas_from_team_ratings(
-        home_attack=86,
-        home_defense=82,
-        away_attack=74,
-        away_defense=72,
+def test_season_stats_model_matches_fitted_fallback_and_query_speed() -> None:
+    from app.engine.calibration_loader import get_calibrated_params
+    from app.engine.club_ratings import SeasonFallbackConfig
+
+    cfg = SeasonFallbackConfig.from_calibrated_params(get_calibrated_params())
+    m = 0.5 * (cfg.global_home_goals + cfg.global_away_goals)
+    # zero matches played -> exactly the fitted average home / away goals
+    empty = compute_lambdas_from_season_stats(TeamSeasonStatsInput(matches_played=0), TeamSeasonStatsInput(matches_played=0))
+    assert empty.lambda_home_pre == pytest.approx(cfg.global_home_goals, abs=0.006)
+    assert empty.lambda_away_pre == pytest.approx(cfg.global_away_goals, abs=0.006)
+    # one record: attack = (GF + k m) / (MP + k) / m
+    one = compute_lambdas_from_season_stats(
+        TeamSeasonStatsInput(matches_played=10, goals_for=25, goals_against=None), TeamSeasonStatsInput(matches_played=0)
+    )
+    att = (25 + cfg.k_team * m) / (10 + cfg.k_team) / m
+    assert one.lambda_home_pre == pytest.approx(cfg.global_home_goals * att, abs=0.006)
+
+    converted = compute_lambdas_from_season_stats(
+        TeamSeasonStatsInput(matches_played=20, goals_for=45, goals_against=15),
+        TeamSeasonStatsInput(matches_played=20, goals_for=20, goals_against=35),
     )
     assert converted.lambda_home_pre > converted.lambda_away_pre
     probs = converted.kickoff_probabilities

@@ -30,8 +30,22 @@ def test_coach_decision_lab_leading_vs_trailing_postures() -> None:
     safest = min(fitted, key=lambda k: fitted[k]["defense_mult"])
     by_risk = min(lab_lead.postures, key=lambda p: p.concede_10m_prob)
     assert by_risk.posture == safest
-    assert len(lab_lead.substitutions) == 5
+    assert lab_lead.substitutions == [] and lab_lead.player_swaps == []  # no line-up known -> no invented swaps
     assert len(lab_lead.pivot_curve) >= 2
+
+    # With a real line-up, swaps are offered for the players actually on the pitch / on the bench
+    from app.engine.player_profiles import default_profile_fields
+    from app.schemas.match_schema import PlayerProfile
+
+    def player(pid: str, pos: str, on: bool, xg: float) -> PlayerProfile:
+        return PlayerProfile(
+            player_id=pid, name=pid, team="home", position=pos, is_starter=on, is_on_pitch=on,
+            minutes_played=78.0 if on else 0.0, **{**default_profile_fields(pos), "xg_per90": xg},
+        )
+
+    roster = [player("st9", "FW", True, 0.30), player("cm8", "MF", True, 0.10), player("sub19", "FW", False, 0.45)]
+    lab_roster = evaluate_coach_decision_lab("m1", tr, q_lead, "Arsenal", "Liverpool", focus_side="home", roster=roster)
+    assert lab_roster.player_swaps and {s.sub_in.player_id for s in lab_roster.player_swaps} == {"sub19"}
 
     # Trailing 0-1 late at 78': the most attacking fitted posture gives the best chance of a comeback win
     q_trail = tr.query(minute=78.0, home_goals=0, away_goals=1, added_time=4)

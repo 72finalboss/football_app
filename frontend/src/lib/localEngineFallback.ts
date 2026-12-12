@@ -47,44 +47,70 @@ import type {
 } from "@/types/match";
 import { formatMinuteDisplay } from "@/lib/probabilityFormatters";
 
-// Empirically calibrated 5-minute + stoppage goal arrival curve from 1,940 StatsBomb matches (`calibrated_params.json` v3.2.0)
+// Fitted constants mirrored from backend/app/engine/calibrated_params.json by backend/scripts/sync_mirrors.py
+// (fitted by backend/scripts/fit_and_backtest.py) — regenerate, do not edit by hand.
 const EMPIRICAL_5M_SHARES: number[] = [
-  0.03747, 0.0481, 0.04787, 0.05065, 0.04903, 0.0488,
-  0.05389, 0.04949, 0.07586, 0.05342, 0.05828, 0.06568,
-  0.05759, 0.05944, 0.0592, 0.0599, 0.06568, 0.05967,
+  0.03747, 0.0481, 0.04787, 0.05065, 0.04903, 0.0488, 0.05389, 0.04949, 0.07586, 0.05342, 0.05828, 0.06568, 0.05759, 0.05944, 0.0592, 0.0599, 0.06568, 0.05967,
 ];
 const EMPIRICAL_5M_TOTAL = EMPIRICAL_5M_SHARES.reduce((a, b) => a + b, 0);
 const STOPPAGE_2H_WEIGHT_PER_MIN = 0.01373;
-const CALIBRATED_RHO = -0.0776;
-const CALIBRATED_KAPPA = 0.2099;
+const DEFAULT_ADDED_TIME = 4;
+const EXTRA_TIME_FACTOR = 0.2936;
+const CALIBRATED_RHO = -0.0772;
+const CALIBRATED_KAPPA = 0.0922;
+const POSSESSION_COEF = -1.962;
 const GS_PARAMS = {
-  lead1Early: -0.12,
-  lead1CounterLate: -0.0013,
-  trail1Base: 0.0786,
-  trail1Late: 0.009,
-  lead2Plus: -0.0503,
-  trail2Plus: 0.1624,
+  lead1Early: -0.4257,
+  lead1CounterLate: -0.5109,
+  trail1Base: -0.0605,
+  trail1Late: 0.0612,
+  lead2Plus: -0.0642,
+  trail2Plus: 0.1979,
 };
 const MOM_WEIGHTS = {
-  wShots10m: 0.011,
-  wXg5mDecay: 0.0035,
-  wXg15mDecay: 0.0022,
-  wBoxShots15m: 0.0108,
-  wFieldTilt15m: 0.0215,
+  wShots10m: 0.2812,
+  wXg5mDecay: -0.7303,
+  wXg15mDecay: 0.9719,
+  wBoxShots15m: 0.4631,
+  wFieldTilt15m: 0.1226,
 };
-// Mirrored from backend/app/engine/calibrated_params.json (fitted by backend/scripts/fit_and_backtest.py)
-const RED_CARD_BETA_SELF = 0.4151;
-const RED_CARD_BETA_OPP = 0.5213;
+const MOM_SCALES = {
+  shots10m: 1.941,
+  xg5mDecay: 0.1624,
+  xg15mDecay: 0.2786,
+  boxShots15m: 1.8026,
+  fieldTilt15m: 0.1987,
+};
+const SHOT_PROXY: [number, number] = [0.1929, 0.0539];
+const RED_CARD_BETA_SELF = 0.4154;
+const RED_CARD_BETA_OPP = 0.5167;
 const FATIGUE_ONSET_MIN = 0;
 const FATIGUE_DECAY_PER_35M = 0.12;
-const FATIGUE_FLOOR = 0.6656;
+const FATIGUE_FLOOR = 0.6657;
 const POSTURE_MULTS: Partial<Record<PostureKey, [number, number]>> = {
-  low_block: [0.9739, 0.9883],
+  low_block: [0.9877, 0.9956],
   balanced: [1.0, 1.0],
-  high_press: [1.0206, 1.0105],
+  high_press: [1.0233, 1.0054],
 };
-const TIME_BUCKET_TEMPS: [number, number, number] = [0.9805, 0.9676, 0.9834];
-const SHOT_XG_WEIGHTS = [-1.26544, -0.1346, 1.34875, 0.07689, -1.2789, 0.99238, -0.24515];
+const TIME_BUCKET_TEMPS: [number, number, number] = [0.9723, 0.952, 0.9664];
+const SHOT_XG_WEIGHTS = [-1.32703, -0.14044, 1.18294, 0.11393, -1.27145, 0.99437, -0.24614];
+const PENALTY_CONVERSION = 0.751;
+const SHOOTOUT_CONVERSION = 0.6441;
+const SHOOTOUT_KEEPER_SAVE = 0.2542;
+const GLOBAL_GOALS: [number, number] = [1.5, 1.1393];
+const SEASON_K_TEAM = 12;
+
+// Structural choices of the in-play model (backend/app/engine/inplay_model.py), not fitted numbers
+const LATE_START_MINUTE = 65;
+const LATE_SPAN_MINUTES = 25;
+const XG_FAST_DECAY_MIN = 5;
+// Pitch markings (Law 1; StatsBomb 120 x 80 yards; shot x / y are % of length / width)
+const PENALTY_AREA_DEPTH_PCT = (18 / 120) * 100;
+const GOAL_AREA_Y_PCT: [number, number] = [(30 / 80) * 100, (50 / 80) * 100];
+const PITCH_LENGTH_M = 105.0;
+const PITCH_WIDTH_M = 68.0;
+const GOAL_WIDTH_M = 7.32;
+const Z_95 = 1.959964;
 
 const FACTORIALS: number[] = [1];
 for (let k = 1; k <= 26; k++) FACTORIALS[k] = FACTORIALS[k - 1] * k;
@@ -96,12 +122,8 @@ const DEFAULT_STATS: LiveTacticalStats = {
   away_shots: 0,
   home_sot: 0,
   away_sot: 0,
-  home_big_chances: 0,
-  away_big_chances: 0,
   home_possession: 50,
   away_possession: 50,
-  home_dangerous_attacks: 0,
-  away_dangerous_attacks: 0,
   home_corners: 0,
   away_corners: 0,
 };
@@ -111,7 +133,7 @@ const DEFAULT_KO: KnockoutConfig = {
   is_two_leg: false,
   first_leg_home_goals: 0,
   first_leg_away_goals: 0,
-  home_penalty_skill: 0.515,
+  home_penalty_skill: 0.5,
 };
 
 export function localComputeShotGeometryXg(
@@ -126,17 +148,18 @@ export function localComputeShotGeometryXg(
   }
 ): { xg: number; distanceM: number; angleDeg: number } {
   if (opts?.isPenalty) {
-    const angleRad = 2 * Math.atan(3.66 / 11.0);
-    return { xg: 0.7297, distanceM: 11.0, angleDeg: Number(((angleRad * 180) / Math.PI).toFixed(1)) };
+    const angleRad = 2 * Math.atan(GOAL_WIDTH_M / 2 / 11.0);
+    return { xg: PENALTY_CONVERSION, distanceM: 11.0, angleDeg: Number(((angleRad * 180) / Math.PI).toFixed(1)) };
   }
   const xc = Math.max(0, Math.min(100, xNorm));
   const yc = Math.max(0, Math.min(100, yNorm));
   const distPctX = team === "home" ? 100 - xc : xc;
-  const dxM = Math.max(0.6, (distPctX / 100) * 105.0);
-  const dyM = (Math.abs(yc - 50) / 100) * 68.0;
+  const dxM = (distPctX / 100) * PITCH_LENGTH_M;
+  const dyM = (Math.abs(yc - 50) / 100) * PITCH_WIDTH_M;
   const distanceM = Math.hypot(dxM, dyM);
-  const denom = dxM * dxM + dyM * dyM - 3.66 * 3.66;
-  const angleRad = Math.max(0.01, Math.min(Math.PI, Math.atan2(7.32 * dxM, Math.max(0.25, denom))));
+  // visible angle between the posts (same geometry as backend shot_distance_angle)
+  const denom = dxM * dxM + dyM * dyM - (GOAL_WIDTH_M / 2) * (GOAL_WIDTH_M / 2);
+  const angleRad = Math.atan2(GOAL_WIDTH_M * dxM, denom);
   const feats = [
     1.0,
     distanceM,
@@ -148,9 +171,9 @@ export function localComputeShotGeometryXg(
   ];
   let z = 0;
   for (let i = 0; i < SHOT_XG_WEIGHTS.length; i++) z += SHOT_XG_WEIGHTS[i] * feats[i];
-  const prob = 1.0 / (1.0 + Math.exp(-Math.max(-20, Math.min(20, z))));
+  const prob = z >= 0 ? 1.0 / (1.0 + Math.exp(-z)) : Math.exp(z) / (1.0 + Math.exp(z));
   return {
-    xg: Number(Math.max(0.01, Math.min(0.96, prob)).toFixed(4)),
+    xg: Number(prob.toFixed(4)),
     distanceM: Number(distanceM.toFixed(1)),
     angleDeg: Number(((angleRad * 180) / Math.PI).toFixed(1)),
   };
@@ -197,6 +220,7 @@ function poissonPmf(k: number, lam: number): number {
   return (Math.exp(-lam) * Math.pow(lam, k)) / FACTORIALS[k];
 }
 
+// Mirror of backend app/engine/bayesian_live_stats.compute_bayesian_lambda_multipliers + inplay_model.live_factor
 export function computeLocalBayesianMultipliers(
   lambdaHomePre: number,
   lambdaAwayPre: number,
@@ -205,59 +229,107 @@ export function computeLocalBayesianMultipliers(
   totalMinutes = 90,
   addedTime = 0
 ): { multH: number; multA: number; liveWeight: number } {
-  if (
-    !stats ||
-    minute <= 3 ||
-    (stats.home_xg === 0 && stats.away_xg === 0 && stats.home_shots === 0 && stats.away_shots === 0)
-  ) {
+  if (!stats || (stats.home_xg <= 0 && stats.away_xg <= 0 && stats.home_shots <= 0 && stats.away_shots <= 0)) {
     return { multH: 1, multA: 1, liveWeight: 0 };
   }
-  const phiRem = phiTimeLocal(minute, totalMinutes, addedTime);
-  const phiElapsed = Math.max(0.05, 1 - phiRem);
-  const proxyH =
-    0.26 * stats.home_sot +
-    0.035 * Math.max(0, stats.home_shots - stats.home_sot) +
-    0.2 * stats.home_big_chances +
-    0.012 * stats.home_dangerous_attacks;
-  const proxyA =
-    0.26 * stats.away_sot +
-    0.035 * Math.max(0, stats.away_shots - stats.away_sot) +
-    0.2 * stats.away_big_chances +
-    0.012 * stats.away_dangerous_attacks;
-  const sigH = stats.home_xg > 0 || stats.away_xg > 0 ? 0.72 * stats.home_xg + 0.28 * proxyH : proxyH;
-  const sigA = stats.home_xg > 0 || stats.away_xg > 0 ? 0.72 * stats.away_xg + 0.28 * proxyA : proxyA;
-  const possEdge = (stats.home_possession - 50) / 100;
-  let paceH = (sigH / phiElapsed) * (1 + 0.12 * possEdge);
-  let paceA = (sigA / phiElapsed) * (1 - 0.12 * possEdge);
+  const elapsed = 1 - phiTimeLocal(minute, totalMinutes, addedTime);
+  // measured xG when the feed has it, otherwise the fitted shot-count proxy
+  const measured = stats.home_xg > 0 || stats.away_xg > 0;
+  const xgH = measured
+    ? stats.home_xg
+    : SHOT_PROXY[0] * stats.home_sot + SHOT_PROXY[1] * Math.max(0, stats.home_shots - stats.home_sot);
+  const xgA = measured
+    ? stats.away_xg
+    : SHOT_PROXY[0] * stats.away_sot + SHOT_PROXY[1] * Math.max(0, stats.away_shots - stats.away_sot);
 
-  let microTilt = 0;
-  const rollDiff = (stats.home_shots_10m ?? 0) - (stats.away_shots_10m ?? 0);
-  if (rollDiff !== 0) microTilt += MOM_WEIGHTS.wShots10m * Math.tanh(rollDiff / 4.0);
-  const xg5Diff = (stats.home_xg_5m_decay ?? 0) - (stats.away_xg_5m_decay ?? 0);
-  if (xg5Diff !== 0) microTilt += MOM_WEIGHTS.wXg5mDecay * Math.tanh(xg5Diff / 0.65);
-  const xg15Diff = (stats.home_xg_15m_decay ?? 0) - (stats.away_xg_15m_decay ?? 0);
-  if (xg15Diff !== 0) microTilt += MOM_WEIGHTS.wXg15mDecay * Math.tanh(xg15Diff / 1.1);
-  const box15Diff = (stats.home_box_shots_15m ?? 0) - (stats.away_box_shots_15m ?? 0);
-  if (box15Diff !== 0) microTilt += MOM_WEIGHTS.wBoxShots15m * Math.tanh(box15Diff / 3.0);
-  if (stats.home_field_tilt_15m !== undefined && stats.home_field_tilt_15m !== null) {
-    const ftEdge = stats.home_field_tilt_15m - 0.5;
-    if (Math.abs(ftEdge) > 1e-6) microTilt += MOM_WEIGHTS.wFieldTilt15m * Math.tanh(ftEdge / 0.25);
-  }
-  if (microTilt !== 0) {
-    microTilt = Math.max(-0.22, Math.min(0.22, microTilt));
-    paceH *= 1 + microTilt;
-    paceA *= 1 - microTilt;
-  }
+  const diffs = [
+    (stats.home_shots_10m ?? 0) - (stats.away_shots_10m ?? 0),
+    (stats.home_xg_5m_decay ?? 0) - (stats.away_xg_5m_decay ?? 0),
+    (stats.home_xg_15m_decay ?? 0) - (stats.away_xg_15m_decay ?? 0),
+    (stats.home_box_shots_15m ?? 0) - (stats.away_box_shots_15m ?? 0),
+    stats.home_field_tilt_15m !== undefined && stats.home_field_tilt_15m !== null ? stats.home_field_tilt_15m - 0.5 : 0,
+  ];
+  const weights = [
+    MOM_WEIGHTS.wShots10m,
+    MOM_WEIGHTS.wXg5mDecay,
+    MOM_WEIGHTS.wXg15mDecay,
+    MOM_WEIGHTS.wBoxShots15m,
+    MOM_WEIGHTS.wFieldTilt15m,
+  ];
+  const scales = [
+    MOM_SCALES.shots10m,
+    MOM_SCALES.xg5mDecay,
+    MOM_SCALES.xg15mDecay,
+    MOM_SCALES.boxShots15m,
+    MOM_SCALES.fieldTilt15m,
+  ];
+  let tilt = 0;
+  for (let i = 0; i < diffs.length; i++) tilt += weights[i] * Math.tanh(diffs[i] / scales[i]);
+  const logM = (POSSESSION_COEF * (stats.home_possession - 50)) / 100 + tilt;
 
-  let w = (CALIBRATED_KAPPA * phiElapsed) / (1 + CALIBRATED_KAPPA * phiElapsed);
-  if (minute < 15) w *= minute / 15;
-  const postH = (1 - w) * lambdaHomePre + w * paceH;
-  const postA = (1 - w) * lambdaAwayPre + w * paceA;
+  const k = CALIBRATED_KAPPA;
+  const lh = Math.max(1e-6, lambdaHomePre);
+  const la = Math.max(1e-6, lambdaAwayPre);
+  const multH = (lh + k * xgH * Math.exp(logM)) / (1 + k * elapsed) / lh;
+  const multA = (la + k * xgA * Math.exp(-logM)) / (1 + k * elapsed) / la;
+  const w = (k * elapsed) / (1 + k * elapsed);
   return {
-    multH: Number(Math.max(0.65, Math.min(1.5, postH / Math.max(0.05, lambdaHomePre))).toFixed(4)),
-    multA: Number(Math.max(0.65, Math.min(1.5, postA / Math.max(0.05, lambdaAwayPre))).toFixed(4)),
+    multH: Number(multH.toFixed(4)),
+    multA: Number(multA.toFixed(4)),
     liveWeight: Number(w.toFixed(4)),
   };
+}
+
+// Game-state factors (backend inplay_model.game_state_factors): exp(effect), late share 0 -> 1 from 65' to 90'
+function gameStateFactors(diff: number, minute: number): [number, number] {
+  if (diff === 0) return [1, 1];
+  const lr = Math.max(0, Math.min(1, (minute - LATE_START_MINUTE) / LATE_SPAN_MINUTES));
+  const lead1 = Math.exp(GS_PARAMS.lead1Early * (1 - lr) + GS_PARAMS.lead1CounterLate * lr);
+  const trail1 = Math.exp(GS_PARAMS.trail1Base + GS_PARAMS.trail1Late * lr);
+  const lead2 = Math.exp(GS_PARAMS.lead2Plus);
+  const trail2 = Math.exp(GS_PARAMS.trail2Plus);
+  if (diff === 1) return [lead1, trail1];
+  if (diff === -1) return [trail1, lead1];
+  if (diff >= 2) return [lead2, trail2];
+  return [trail2, lead2];
+}
+
+// Final-score matrix from remaining-goal rates (backend remaining_goals_distribution + build_score_matrix_11x11)
+function scoreMatrix11(lamH: number, lamA: number, gH: number, gA: number, rho: number, maxDelta = 22): number[][] {
+  const matrix: number[][] = Array.from({ length: 11 }, () => Array(11).fill(0));
+  for (let di = 0; di <= maxDelta; di++) {
+    const pH = poissonPmf(di, lamH);
+    for (let dj = 0; dj <= maxDelta; dj++) {
+      let tau = 1.0;
+      if (di === 0 && dj === 0) tau = Math.max(0, 1 - lamH * lamA * rho);
+      else if (di === 0 && dj === 1) tau = Math.max(0, 1 + lamH * rho);
+      else if (di === 1 && dj === 0) tau = Math.max(0, 1 + lamA * rho);
+      else if (di === 1 && dj === 1) tau = Math.max(0, 1 - rho);
+      matrix[Math.min(10, gH + di)][Math.min(10, gA + dj)] += pH * poissonPmf(dj, lamA) * tau;
+    }
+  }
+  let tot = 0;
+  for (let i = 0; i < 11; i++) for (let j = 0; j < 11; j++) tot += matrix[i][j];
+  if (tot > 0) {
+    for (let i = 0; i < 11; i++) for (let j = 0; j < 11; j++) matrix[i][j] /= tot;
+  } else {
+    matrix[Math.min(10, gH)][Math.min(10, gA)] = 1;
+  }
+  return matrix;
+}
+
+function matrix1x2(m: number[][]): { hw: number; d: number; aw: number } {
+  let hw = 0;
+  let d = 0;
+  let aw = 0;
+  for (let i = 0; i < 11; i++) {
+    for (let j = 0; j < 11; j++) {
+      if (i > j) hw += m[i][j];
+      else if (i === j) d += m[i][j];
+      else aw += m[i][j];
+    }
+  }
+  return { hw, d, aw };
 }
 
 function buildFoldedGrid6x6(matrix11: number[][]): number[][] {
@@ -295,7 +367,7 @@ export function localTrQuery(params: {
   liveStats?: LiveTacticalStats;
 }): TrajectoryQueryResult {
   const totalMinutes = params.totalMinutes ?? 90;
-  const addedTime = params.addedTime ?? 3;
+  const addedTime = params.addedTime ?? DEFAULT_ADDED_TIME;
   const rho0 = params.rho ?? CALIBRATED_RHO;
   const phi = phiTimeLocal(params.minute, totalMinutes, addedTime);
   const { multH, multA } = computeLocalBayesianMultipliers(
@@ -312,33 +384,7 @@ export function localTrQuery(params: {
   const rH = Math.max(0, Math.round(params.homeReds));
   const rA = Math.max(0, Math.round(params.awayReds));
 
-  const diff = gH - gA;
-  const scale = Math.max(1, totalMinutes) / 90;
-  const tEquiv = params.minute / scale;
-  const lateRamp = Math.max(0, Math.min(1, (tEquiv - 65) / 25));
-  let psiH = 1.0;
-  let psiA = 1.0;
-  if (diff !== 0) {
-    let lead: number;
-    let trail: number;
-    if (Math.abs(diff) === 1) {
-      lead = Math.max(
-        0.8,
-        Math.min(1.25, 1 + GS_PARAMS.lead1Early * (1 - lateRamp) + GS_PARAMS.lead1CounterLate * lateRamp)
-      );
-      trail = Math.max(0.85, Math.min(1.32, 1 + GS_PARAMS.trail1Base + GS_PARAMS.trail1Late * lateRamp));
-    } else {
-      lead = Math.max(0.78, Math.min(1.25, 1 + GS_PARAMS.lead2Plus));
-      trail = Math.max(0.85, Math.min(1.3, 1 + GS_PARAMS.trail2Plus));
-    }
-    if (diff > 0) {
-      psiH = lead;
-      psiA = trail;
-    } else {
-      psiH = trail;
-      psiA = lead;
-    }
-  }
+  const [psiH, psiA] = gameStateFactors(gH - gA, params.minute);
 
   const gammaH = Math.exp(-RED_CARD_BETA_SELF * rH + RED_CARD_BETA_OPP * rA);
   const gammaA = Math.exp(-RED_CARD_BETA_SELF * rA + RED_CARD_BETA_OPP * rH);
@@ -348,9 +394,9 @@ export function localTrQuery(params: {
   const rho = rho0 * phi;
 
   const matrix: number[][] = Array.from({ length: 11 }, () => Array(11).fill(0));
-  for (let di = 0; di <= 20; di++) {
+  for (let di = 0; di <= 22; di++) {
     const pH = poissonPmf(di, lamH);
-    for (let dj = 0; dj <= 20; dj++) {
+    for (let dj = 0; dj <= 22; dj++) {
       let tau = 1.0;
       if (lamH > 1e-12 || lamA > 1e-12) {
         if (di === 0 && dj === 0) tau = Math.max(0, 1 - lamH * lamA * rho);
@@ -471,34 +517,24 @@ export function localTrQuery(params: {
   };
 }
 
+// Mirror of backend app/engine/strength_model.compute_lambdas_from_season_stats (fitted in-season model)
 export function localConvertSeasonStats(
   homeStats: TeamSeasonStatsInput,
-  awayStats: TeamSeasonStatsInput,
-  leagueAvg = 1.36,
-  homeAdvantage = 1.09
+  awayStats: TeamSeasonStatsInput
 ): TeamStrengthConvertResponse {
-  const priorM = 5.0;
-  const shrunk = (st: TeamSeasonStatsInput) => {
-    const mp = Math.max(1, st.matches_played);
-    const gf = st.goals_for != null ? st.goals_for / mp : null;
-    const ga = st.goals_against != null ? st.goals_against / mp : null;
-    const rawAtt =
-      st.xg_for_per90 != null && gf != null
-        ? 0.68 * st.xg_for_per90 + 0.32 * gf
-        : st.xg_for_per90 ?? gf ?? leagueAvg;
-    const rawDef =
-      st.xga_per90 != null && ga != null
-        ? 0.68 * st.xga_per90 + 0.32 * ga
-        : st.xga_per90 ?? ga ?? leagueAvg;
-    return {
-      att: (mp * rawAtt + priorM * leagueAvg) / (mp + priorM),
-      def: (mp * rawDef + priorM * leagueAvg) / (mp + priorM),
-    };
+  const [baseH, baseA] = GLOBAL_GOALS;
+  const m = 0.5 * (baseH + baseA);
+  const k = SEASON_K_TEAM;
+  const rates = (st: TeamSeasonStatsInput) => {
+    const n = Math.max(0, st.matches_played);
+    const gf = st.goals_for ?? n * m;
+    const ga = st.goals_against ?? n * m;
+    return { att: (gf + k * m) / (n + k) / m, def: (ga + k * m) / (n + k) / m };
   };
-  const h = shrunk(homeStats);
-  const a = shrunk(awayStats);
-  const lamH = Number(Math.max(0.25, Math.min(4.2, ((h.att * a.def) / leagueAvg) * Math.sqrt(homeAdvantage))).toFixed(2));
-  const lamA = Number(Math.max(0.25, Math.min(4.2, (a.att * h.def) / leagueAvg / Math.sqrt(homeAdvantage))).toFixed(2));
+  const h = rates(homeStats);
+  const a = rates(awayStats);
+  const lamH = Number((baseH * h.att * a.def).toFixed(2));
+  const lamA = Number((baseA * a.att * h.def).toFixed(2));
   const ko = localTrQuery({
     minute: 0,
     lambdaHomePre: lamH,
@@ -516,48 +552,8 @@ export function localConvertSeasonStats(
     kickoff_probabilities: ko.probabilities,
     most_likely_score: best,
     top_scores: ko.top_exact_scores.slice(0, 3),
-    rating_summary_vi: `Hiệu chỉnh Empirical-Bayes từ thống kê mùa giải: λ₀ = (${lamH.toFixed(2)}, ${lamA.toFixed(2)}).`,
-    rating_summary_en: `Empirical-Bayes priors from season stats: λ₀ = (${lamH.toFixed(2)}, ${lamA.toFixed(2)}).`,
-  };
-}
-
-export function localConvertTeamStrength(
-  homeAttack: number,
-  homeDefense: number,
-  awayAttack: number,
-  awayDefense: number,
-  homeAdvantage = 1.12
-): TeamStrengthConvertResponse {
-  const hAtt = Math.max(1, Math.min(100, Math.round(homeAttack)));
-  const hDef = Math.max(1, Math.min(100, Math.round(homeDefense)));
-  const aAtt = Math.max(1, Math.min(100, Math.round(awayAttack)));
-  const aDef = Math.max(1, Math.min(100, Math.round(awayDefense)));
-  const hfa = Math.max(1.0, Math.min(1.35, homeAdvantage));
-
-  const rawH = 1.36 * Math.exp(0.022 * (hAtt - 75) - 0.02 * (aDef - 75)) * hfa;
-  const rawA = (1.36 * Math.exp(0.022 * (aAtt - 75) - 0.02 * (hDef - 75))) / Math.sqrt(hfa);
-  const lamH = Number(Math.max(0.25, Math.min(4.2, rawH)).toFixed(2));
-  const lamA = Number(Math.max(0.25, Math.min(4.2, rawA)).toFixed(2));
-
-  const kickoff = localTrQuery({
-    minute: 0,
-    lambdaHomePre: lamH,
-    lambdaAwayPre: lamA,
-    homeGoals: 0,
-    awayGoals: 0,
-    homeReds: 0,
-    awayReds: 0,
-    addedTime: 0,
-  });
-
-  return {
-    lambda_home_pre: lamH,
-    lambda_away_pre: lamA,
-    kickoff_probabilities: kickoff.probabilities,
-    most_likely_score: kickoff.top_exact_scores[0] ?? null,
-    top_scores: kickoff.top_exact_scores.slice(0, 3),
-    rating_summary_vi: `Chỉ số công–thủ quy đổi ra xG đầu trận: ${lamH.toFixed(2)} vs ${lamA.toFixed(2)}.`,
-    rating_summary_en: `Attack/defense ratings project pre-match xG of ${lamH.toFixed(2)} vs ${lamA.toFixed(2)}.`,
+    rating_summary_vi: `Mô hình mùa giải đã hiệu chỉnh (co về trung bình ${k} trận): λ₀ = (${lamH.toFixed(2)}, ${lamA.toFixed(2)}).`,
+    rating_summary_en: `Fitted season model (shrunk by ${k} average matches): λ₀ = (${lamH.toFixed(2)}, ${lamA.toFixed(2)}).`,
   };
 }
 
@@ -605,10 +601,11 @@ export function buildLocalGoalThreat(
 
 function classifyZone(sh: ShotEvent): PitchZoneKey {
   const distX = sh.team === "home" ? 100 - sh.x : sh.x;
-  if (distX > 18) return "long_range";
-  if (sh.y >= 36 && sh.y <= 64) return "central_box";
-  if (sh.team === "home") return sh.y < 36 ? "left_channel" : "right_channel";
-  return sh.y < 36 ? "right_channel" : "left_channel";
+  if (distX > PENALTY_AREA_DEPTH_PCT) return "long_range";
+  const [lo, hi] = GOAL_AREA_Y_PCT;
+  if (sh.y >= lo && sh.y <= hi) return "central_box";
+  if (sh.team === "home") return sh.y < lo ? "left_channel" : "right_channel";
+  return sh.y < lo ? "right_channel" : "left_channel";
 }
 
 function buildLocalZonesAndFinishing(
@@ -662,6 +659,11 @@ function buildLocalZonesAndFinishing(
     const xg = isH ? stats.home_xg : stats.away_xg;
     const shCnt = isH ? stats.home_shots : stats.away_shots;
     const delta = Number((goals - xg).toFixed(2));
+    // sampling SD of goals given the shots taken; outside the 95% band = finishing beyond chance
+    const sideXg = shots.filter((s) => s.team === side).map((s) => s.xg);
+    const sd = sideXg.length > 0 ? Math.sqrt(sideXg.reduce((acc, q) => acc + q * (1 - q), 0)) : Math.sqrt(Math.max(0, xg));
+    const clinical = sd > 0 && delta >= Z_95 * sd;
+    const wasteful = sd > 0 && delta <= -Z_95 * sd;
     const topZ = [...pitch_zones].sort((a, b) => (isH ? b.home_xg - a.home_xg : b.away_xg - a.away_xg))[0];
     return {
       team: side,
@@ -670,62 +672,176 @@ function buildLocalZonesAndFinishing(
       finishing_delta: delta,
       shots: shCnt,
       sot: isH ? stats.home_sot : stats.away_sot,
-      big_chances: isH ? stats.home_big_chances : stats.away_big_chances,
       xg_per_shot: shCnt > 0 ? Number((xg / shCnt).toFixed(2)) : 0,
       primary_zone_vi: topZ.label_vi,
       primary_zone_en: topZ.label_en,
-      verdict_vi: delta >= 0.45 ? "Dứt điểm sắc bén vượt xG" : delta <= -0.55 ? "Phung phí cơ hội so với xG" : "Dứt điểm đúng kỳ vọng xG",
-      verdict_en: delta >= 0.45 ? "Clinical finishing above xG" : delta <= -0.55 ? "Under-finishing shot quality" : "Finishing in line with xG",
+      verdict_vi: clinical
+        ? `Dứt điểm cực sắc bén (+${delta.toFixed(2)} bàn so với xG)`
+        : wasteful
+        ? `Phung phí cơ hội (${delta.toFixed(2)} bàn so với xG)`
+        : "Hiệu suất dứt điểm trong biên dao động ngẫu nhiên của xG (95%)",
+      verdict_en: clinical
+        ? `Clinical finishing (+${delta.toFixed(2)} goals above xG)`
+        : wasteful
+        ? `Wasteful finishing (${delta.toFixed(2)} goals vs xG)`
+        : "Finishing within normal xG variance (95% band)",
     };
   };
 
   return { pitch_zones, home_finishing: buildDiag("home"), away_finishing: buildDiag("away") };
 }
 
-function buildDefaultLocalRoster(match: MatchSummary): PlayerProfile[] {
-  const seeded = OFFLINE_MATCH_SEEDS[match.match_id]?.roster;
-  if (seeded && seeded.length > 0) return seeded;
-  const roles: [string, "GK" | "DF" | "MF" | "FW", boolean, number, number, number, number][] = [
-    ["GK #1", "GK", true, 0.0, 0.01, 0.09, 0.45],
-    ["CB #4", "DF", true, 0.04, 0.03, 0.18, 0.66],
-    ["DM #6", "MF", true, 0.06, 0.09, 0.16, 0.75],
-    ["AM #10", "MF", true, 0.19, 0.24, 0.03, 0.82],
-    ["LW #11", "FW", true, 0.23, 0.18, -0.03, 0.81],
-    ["ST #9", "FW", true, 0.36, 0.12, -0.05, 0.87],
-    ["Impact ST #19", "FW", false, 0.42, 0.15, -0.04, 0.85],
-    ["Direct Winger #17", "FW", false, 0.29, 0.23, -0.02, 0.80],
-    ["Anchor DM #16", "MF", false, 0.05, 0.07, 0.21, 0.74],
-    ["Lock CB #15", "DF", false, 0.03, 0.02, 0.23, 0.65],
-  ];
-  const out: PlayerProfile[] = [];
-  (["home", "away"] as TeamSide[]).forEach((side) => {
-    const tName = side === "home" ? match.home_short : match.away_short;
-    const mins = match.current_minute;
-    const fat =
-      mins > FATIGUE_ONSET_MIN
-        ? Math.max(FATIGUE_FLOOR, 1 - FATIGUE_DECAY_PER_35M * ((mins - FATIGUE_ONSET_MIN) / 35))
-        : 1.0;
-    roles.forEach(([r, pos, st, xg, xa, df, pc], idx) => {
-      out.push({
-        player_id: `${side}-loc-${idx}`,
-        name: `${tName} ${r}`,
-        team: side,
-        jersey: idx + 1,
-        position: pos,
-        is_starter: st,
-        is_on_pitch: st,
-        minutes_played: st ? mins : 0,
-        fatigue_factor: st ? Number(fat.toFixed(3)) : 1,
-        xg_per90: xg,
-        xa_per90: xa,
-        defensive_impact_per90: df,
-        penalty_conversion: pc,
-        gk_penalty_save_pct: pos === "GK" ? 0.21 : 0.05,
-        source: "offline_prior",
-      });
-    });
+// Shoot-out with no squads (backend penalty_shootout fallback): both sides kick at the fitted shoot-out rate
+function localShootout(match: MatchSummary): PenaltyShootoutDetail {
+  const pmf: number[] = [1];
+  for (let k = 0; k < 5; k++) {
+    const next = Array(pmf.length + 1).fill(0);
+    for (let i = 0; i < pmf.length; i++) {
+      next[i] += pmf[i] * (1 - SHOOTOUT_CONVERSION);
+      next[i + 1] += pmf[i] * SHOOTOUT_CONVERSION;
+    }
+    pmf.splice(0, pmf.length, ...next);
+  }
+  const pH = match.knockout.home_penalty_skill;
+  return {
+    home_shootout_win_prob: Number(pH.toFixed(5)),
+    away_shootout_win_prob: Number((1 - pH).toFixed(5)),
+    sudden_death_prob: Number(pmf.reduce((acc, p) => acc + p * p, 0).toFixed(5)),
+    home_gk_name: `${match.home_short} GK`,
+    away_gk_name: `${match.away_short} GK`,
+    home_gk_save_pct: SHOOTOUT_KEEPER_SAVE,
+    away_gk_save_pct: SHOOTOUT_KEEPER_SAVE,
+    home_takers: [],
+    away_takers: [],
+    source: "prior_skill_fallback",
+  };
+}
+
+// Mirror of backend app/engine/knockout_engine.evaluate_knockout_qualification
+function localKnockout(
+  match: MatchSummary,
+  q: TrajectoryQueryResult,
+  lamHPre: number,
+  lamAPre: number
+): KnockoutQualificationResult {
+  const ko = match.knockout;
+  const flH = ko.is_two_leg ? ko.first_leg_home_goals : 0;
+  const flA = ko.is_two_leg ? ko.first_leg_away_goals : 0;
+  const base = {
+    is_two_leg: ko.is_two_leg,
+    aggregate_home: q.state.home_goals + flH,
+    aggregate_away: q.state.away_goals + flA,
+    first_leg_home_goals: flH,
+    first_leg_away_goals: flA,
+  };
+  if (!ko.enabled) {
+    // not a knockout tie: "qualify" just splits the draw evenly (no tie-break is played)
+    return {
+      ...base,
+      enabled: false,
+      home_qualify_prob: q.probabilities.home_win + 0.5 * q.probabilities.draw,
+      away_qualify_prob: q.probabilities.away_win + 0.5 * q.probabilities.draw,
+      extra_time_prob: 0,
+      penalties_prob: 0,
+      home_qualify_90: 0,
+      away_qualify_90: 0,
+      home_qualify_et: 0,
+      away_qualify_et: 0,
+      home_qualify_pens: 0,
+      away_qualify_pens: 0,
+      shootout_detail: null,
+    };
+  }
+  const mat = q.score_matrix_11x11;
+  let home90 = 0;
+  let tie90 = 0;
+  let away90 = 0;
+  for (let i = 0; i < 11; i++) {
+    for (let j = 0; j < 11; j++) {
+      const dAgg = i + flH - (j + flA);
+      if (dAgg > 0) home90 += mat[i][j];
+      else if (dAgg === 0) tie90 += mat[i][j];
+      else away90 += mat[i][j];
+    }
+  }
+  const alreadyInEt = q.minute > 90.5 && q.phi_time > 0;
+  let homeEt = 0;
+  let awayEt = 0;
+  let pens = tie90;
+  if (!alreadyInEt) {
+    const gammaH = Math.exp(-RED_CARD_BETA_SELF * q.state.home_reds + RED_CARD_BETA_OPP * q.state.away_reds);
+    const gammaA = Math.exp(-RED_CARD_BETA_SELF * q.state.away_reds + RED_CARD_BETA_OPP * q.state.home_reds);
+    const etH = lamHPre * EXTRA_TIME_FACTOR * gammaH * q.bayesian_multiplier_home;
+    const etA = lamAPre * EXTRA_TIME_FACTOR * gammaA * q.bayesian_multiplier_away;
+    const et = matrix1x2(scoreMatrix11(etH, etA, 0, 0, CALIBRATED_RHO * EXTRA_TIME_FACTOR, 12));
+    homeEt = tie90 * et.hw;
+    awayEt = tie90 * et.aw;
+    pens = tie90 * et.d;
+  }
+  const so = localShootout(match);
+  const homePens = pens * so.home_shootout_win_prob;
+  const awayPens = pens * (1 - so.home_shootout_win_prob);
+  const totalHome = home90 + homeEt + homePens;
+  return {
+    ...base,
+    enabled: true,
+    home_qualify_prob: Number(totalHome.toFixed(6)),
+    away_qualify_prob: Number(Math.max(0, 1 - totalHome).toFixed(6)),
+    extra_time_prob: Number((alreadyInEt ? 0 : tie90).toFixed(6)),
+    penalties_prob: Number(pens.toFixed(6)),
+    home_qualify_90: Number(home90.toFixed(6)),
+    away_qualify_90: Number(away90.toFixed(6)),
+    home_qualify_et: Number(homeEt.toFixed(6)),
+    away_qualify_et: Number(awayEt.toFixed(6)),
+    home_qualify_pens: Number(homePens.toFixed(6)),
+    away_qualify_pens: Number(awayPens.toFixed(6)),
+    shootout_detail: so,
+  };
+}
+
+// Mirror of backend live_feed_ingestor._compute_radar
+function localRadar(
+  summary: Pick<MatchSummary, "lambda_home_pre" | "lambda_away_pre" | "total_minutes" | "added_time" | "home_short" | "away_short" | "knockout" | "current_minute">,
+  q: TrajectoryQueryResult
+): MatchSummary["radar"] {
+  const pre = localTrQuery({
+    minute: 0,
+    lambdaHomePre: summary.lambda_home_pre,
+    lambdaAwayPre: summary.lambda_away_pre,
+    homeGoals: 0,
+    awayGoals: 0,
+    homeReds: 0,
+    awayReds: 0,
+    totalMinutes: summary.total_minutes,
+    addedTime: summary.added_time,
   });
-  return out;
+  const favHome = pre.probabilities.home_win >= pre.probabilities.away_win;
+  const favPre = favHome ? pre.probabilities.home_win : pre.probabilities.away_win;
+  const favNow = favHome ? q.probabilities.home_win : q.probabilities.away_win;
+  const dogNow = favHome ? q.probabilities.away_win : q.probabilities.home_win;
+  const upset = favPre > 0 ? Number(((100 * Math.max(0, favPre - favNow)) / favPre).toFixed(1)) : 0;
+  const lamTot = q.remaining_xg.home + q.remaining_xg.away;
+  const phiNow = phiTimeLocal(q.minute, summary.total_minutes, summary.added_time);
+  const phiNext = phiTimeLocal(q.minute + 10, summary.total_minutes, summary.added_time);
+  const frac = phiNow > 1e-9 ? Math.max(0, Math.min(1, (phiNow - phiNext) / phiNow)) : 0;
+  const tension = 1 - Math.exp(-lamTot * frac);
+  const matchLen = summary.total_minutes + summary.added_time;
+  const avg10 = 1 - Math.exp((-(summary.lambda_home_pre + summary.lambda_away_pre) * 10) / matchLen);
+  const surgeHome = q.bayesian_multiplier_home >= q.bayesian_multiplier_away;
+  const surge = Number((surgeHome ? q.bayesian_multiplier_home : q.bayesian_multiplier_away).toFixed(2));
+  const tags: string[] = [];
+  if (summary.knockout.enabled) tags.push(summary.knockout.is_two_leg ? "knockout_2leg" : "knockout");
+  if (dogNow > favNow) tags.push("upset_alert");
+  if (tension > avg10 && summary.current_minute < summary.total_minutes + summary.added_time) tags.push("goal_tension");
+  if (surge > 1 && surgeHome !== favHome) tags.push("tactical_surge");
+  if (q.state.home_reds > 0 || q.state.away_reds > 0) tags.push("red_card_chaos");
+  return {
+    upset_score: upset,
+    late_goal_tension_10m: Number(tension.toFixed(4)),
+    tactical_surge_mult: surge,
+    tactical_surge_team: surgeHome ? summary.home_short : summary.away_short,
+    tags,
+  };
 }
 
 export function buildLocalAnalytics(
@@ -760,89 +876,69 @@ export function buildLocalAnalytics(
     match.added_time
   );
 
-  // Pure causal Event-Driven Attack Momentum Wave (zero synthetic sin/cos!)
+  // Momentum chart (backend build_attack_momentum_wave): 100 * tanh(net decayed xG / its spread on training minutes)
   const wave: MomentumBarPoint[] = [];
   const endM = Math.max(1, Math.round(match.current_minute));
+  const netByMin: number[] = Array(endM + 1).fill(0);
+  for (const sh of seedShots) {
+    const mm = Math.max(1, Math.min(endM, Math.ceil(sh.minute)));
+    netByMin[mm] += sh.team === "home" ? sh.xg : -sh.xg;
+  }
   let carry = 0;
-  const decay = Math.exp(-0.48);
+  const step = Math.exp(-1 / XG_FAST_DECAY_MIN);
   for (let m = 1; m <= endM; m++) {
-    let imp = 0;
-    for (const sh of seedShots) {
-      if (Math.ceil(sh.minute) === m) {
-        const sgn = sh.team === "home" ? 1 : -1;
-        const boost = sh.outcome === "goal" ? 1.3 : sh.outcome === "saved" ? 1.1 : 1.0;
-        imp += sgn * (24 + 96 * sh.xg) * boost;
-      }
-    }
-    carry = carry * decay + imp;
-    const val = Math.abs(carry) < 0.05 ? 0 : Math.max(-98, Math.min(98, carry));
-    wave.push({ minute: m, pressure: Number(val.toFixed(1)) });
+    carry = carry * step + netByMin[m];
+    wave.push({ minute: m, pressure: Number((100 * Math.tanh(carry / MOM_SCALES.xg5mDecay)).toFixed(1)) });
   }
 
-  const board: PlayerWPAEntry[] = markers.map((mk) => ({
-    player: mk.event.player || "Player",
-    team: mk.event.team,
-    goals: mk.event.type === "goal" ? 1 : 0,
-    red_cards: mk.event.type === "red_card" ? 1 : 0,
-    shots: mk.event.type === "goal" ? 1 : 0,
-    xg: mk.event.type === "goal" ? 0.32 : 0,
-    total_wpa: mk.event.team === "home" ? mk.home_win_swing : mk.away_win_swing,
-    peak_moment_minute: mk.event.minute,
-    peak_moment_vi: mk.summary_vi,
-    peak_moment_en: mk.summary_en,
-  }));
-  board.sort((a, b) => b.total_wpa - a.total_wpa);
-
-  const roster = buildDefaultLocalRoster(match);
-  const hOutfield = roster.filter((p) => p.team === "home" && p.position !== "GK").slice(0, 5);
-  const aOutfield = roster.filter((p) => p.team === "away" && p.position !== "GK").slice(0, 5);
-  const hGk = roster.find((p) => p.team === "home" && p.position === "GK");
-  const aGk = roster.find((p) => p.team === "away" && p.position === "GK");
-
-  const shootout_detail: PenaltyShootoutDetail = {
-    home_shootout_win_prob: 0.52,
-    away_shootout_win_prob: 0.48,
-    sudden_death_prob: 0.21,
-    home_gk_name: hGk?.name ?? `${match.home_short} GK`,
-    away_gk_name: aGk?.name ?? `${match.away_short} GK`,
-    home_gk_save_pct: hGk?.gk_penalty_save_pct ?? 0.21,
-    away_gk_save_pct: aGk?.gk_penalty_save_pct ?? 0.19,
-    home_takers: hOutfield.map((p, idx) => ({
-      order: idx + 1,
-      player: p.name,
-      position: p.position,
-      base_conversion: p.penalty_conversion,
-      effective_conversion: p.penalty_conversion,
-    })),
-    away_takers: aOutfield.map((p, idx) => ({
-      order: idx + 1,
-      player: p.name,
-      position: p.position,
-      base_conversion: p.penalty_conversion,
-      effective_conversion: p.penalty_conversion,
-    })),
-    source: "markov_5taker",
+  // Win-probability added: the swing of each goal / red card; shots and xG from the logged shots
+  const agg = new Map<string, PlayerWPAEntry & { peakAbs: number }>();
+  const entryFor = (player: string, team: TeamSide) => {
+    const name = player.trim() || (team === "home" ? match.home_short : match.away_short);
+    const key = `${team}|${name}`;
+    let e = agg.get(key);
+    if (!e) {
+      e = { player: name, team, goals: 0, red_cards: 0, shots: 0, xg: 0, total_wpa: 0, peak_moment_minute: null, peak_moment_vi: "", peak_moment_en: "", peakAbs: -1 };
+      agg.set(key, e);
+    }
+    return e;
   };
+  for (const mk of markers) {
+    const e = entryFor(mk.event.player, mk.event.team);
+    if (mk.event.type === "goal") e.goals += 1;
+    else e.red_cards += 1;
+    const sw = mk.event.team === "home" ? mk.home_win_swing : mk.away_win_swing;
+    e.total_wpa += sw;
+    if (Math.abs(sw) > e.peakAbs) {
+      e.peakAbs = Math.abs(sw);
+      e.peak_moment_minute = mk.event.minute;
+      e.peak_moment_vi = mk.summary_vi;
+      e.peak_moment_en = mk.summary_en;
+    }
+  }
+  for (const sh of seedShots) {
+    const e = entryFor(sh.player, sh.team);
+    e.shots += 1;
+    e.xg += sh.xg;
+  }
+  const board: PlayerWPAEntry[] = [...agg.values()]
+    .map(({ peakAbs: _peak, ...rest }) => ({ ...rest, xg: Number(rest.xg.toFixed(2)), total_wpa: Number(rest.total_wpa.toFixed(4)) }))
+    .sort((a, b) => b.total_wpa - a.total_wpa);
 
-  const ko: KnockoutQualificationResult = {
-    enabled: match.knockout.enabled,
-    is_two_leg: match.knockout.is_two_leg,
-    aggregate_home: match.state.home_goals + (match.knockout.is_two_leg ? match.knockout.first_leg_home_goals : 0),
-    aggregate_away: match.state.away_goals + (match.knockout.is_two_leg ? match.knockout.first_leg_away_goals : 0),
-    first_leg_home_goals: match.knockout.first_leg_home_goals,
-    first_leg_away_goals: match.knockout.first_leg_away_goals,
-    home_qualify_prob: Number((match.probabilities.home_win + 0.52 * match.probabilities.draw).toFixed(4)),
-    away_qualify_prob: Number((match.probabilities.away_win + 0.48 * match.probabilities.draw).toFixed(4)),
-    extra_time_prob: match.knockout.enabled ? match.probabilities.draw : 0,
-    penalties_prob: match.knockout.enabled ? Number((match.probabilities.draw * 0.45).toFixed(4)) : 0,
-    home_qualify_90: match.probabilities.home_win,
-    away_qualify_90: match.probabilities.away_win,
-    home_qualify_et: Number((match.probabilities.draw * 0.28).toFixed(4)),
-    away_qualify_et: Number((match.probabilities.draw * 0.27).toFixed(4)),
-    home_qualify_pens: Number((match.probabilities.draw * 0.23).toFixed(4)),
-    away_qualify_pens: Number((match.probabilities.draw * 0.22).toFixed(4)),
-    shootout_detail,
-  };
+  // No line-up offline: no player-level features (the shoot-out uses the fitted average kick)
+  const roster: PlayerProfile[] = [];
+  const ko = localKnockout(match, q, match.lambda_home_pre, match.lambda_away_pre);
+
+  const dh = (multH - 1) * 100;
+  const da = (multA - 1) * 100;
+  const sigVi =
+    liveWeight === 0
+      ? "Chưa có số liệu trực tiếp — mô hình giữ nguyên cường độ trước trận."
+      : `Cập nhật theo số liệu trực tiếp: ${match.home_team} ${dh >= 0 ? "+" : ""}${dh.toFixed(1)}%, ${match.away_team} ${da >= 0 ? "+" : ""}${da.toFixed(1)}% (trọng số ${(liveWeight * 100).toFixed(0)}%).`;
+  const sigEn =
+    liveWeight === 0
+      ? "No live statistics yet — the pre-match scoring rates are unchanged."
+      : `Live update: ${match.home_team} ${dh >= 0 ? "+" : ""}${dh.toFixed(1)}%, ${match.away_team} ${da >= 0 ? "+" : ""}${da.toFixed(1)}% (${(liveWeight * 100).toFixed(0)}% live weight).`;
 
   const goal_threat = buildLocalGoalThreat(match, q);
   const { pitch_zones, home_finishing, away_finishing } = buildLocalZonesAndFinishing(
@@ -863,8 +959,8 @@ export function buildLocalAnalytics(
       multiplier_home: multH,
       multiplier_away: multA,
       live_weight: liveWeight,
-      signal_summary_vi: "Cập nhật hậu nghiệm Bayesian hiệu chỉnh trên dữ liệu StatsBomb.",
-      signal_summary_en: "StatsBomb-calibrated Empirical-Bayes updating active.",
+      signal_summary_vi: sigVi,
+      signal_summary_en: sigEn,
     },
     goal_threat,
     momentum_wave: wave,
@@ -884,32 +980,49 @@ export function buildLocalCoachLab(
   query: TrajectoryQueryResult,
   focusSide: TeamSide = "home"
 ): CoachDecisionLabResponse {
+  // Mirror of backend app/engine/tactical_coach.evaluate_coach_decision_lab (no line-up offline -> no swaps)
   const focusTeam = focusSide === "home" ? match.home_team : match.away_team;
   const oppTeam = focusSide === "home" ? match.away_team : match.home_team;
+  const ko = match.knockout;
 
-  const evalMults = (attM: number, defM: number) => {
-    const qSim = localTrQuery({
-      minute: query.minute,
-      lambdaHomePre: match.lambda_home_pre * (focusSide === "home" ? attM : defM),
-      lambdaAwayPre: match.lambda_away_pre * (focusSide === "home" ? defM : attM),
-      homeGoals: query.state.home_goals,
-      awayGoals: query.state.away_goals,
-      homeReds: query.state.home_reds,
-      awayReds: query.state.away_reds,
-      totalMinutes: match.total_minutes,
-      addedTime: match.added_time,
-      liveStats: match.live_stats,
-    });
-    const gt = buildLocalGoalThreat(match, qSim);
-    const winP = focusSide === "home" ? qSim.probabilities.home_win : qSim.probabilities.away_win;
-    const lossP = focusSide === "home" ? qSim.probabilities.away_win : qSim.probabilities.home_win;
-    const csP = focusSide === "home" ? gt.home_clean_sheet : gt.away_clean_sheet;
-    const c10 = focusSide === "home" ? gt.home_concede_10m : gt.away_concede_10m;
-    const qualP = match.knockout.enabled ? Number((winP + 0.5 * qSim.probabilities.draw).toFixed(4)) : null;
-    return { winP, drawP: qSim.probabilities.draw, lossP, csP, c10, qualP };
+  const evalAt = (qBase: TrajectoryQueryResult, attM: number, defM: number) => {
+    const lh = qBase.remaining_xg.home * (focusSide === "home" ? attM : defM);
+    const la = qBase.remaining_xg.away * (focusSide === "home" ? defM : attM);
+    const st = qBase.state;
+    const mat = scoreMatrix11(lh, la, st.home_goals, st.away_goals, CALIBRATED_RHO * qBase.phi_time);
+    const p = matrix1x2(mat);
+    const phiNow = phiTimeLocal(qBase.minute, match.total_minutes, match.added_time);
+    const phiNext = phiTimeLocal(Math.min(match.total_minutes + match.added_time, qBase.minute + 10), match.total_minutes, match.added_time);
+    const frac = phiNow > 1e-9 ? Math.max(0, Math.min(1, (phiNow - phiNext) / phiNow)) : 0;
+    const p10H = 1 - Math.exp(-lh * frac);
+    const p10A = 1 - Math.exp(-la * frac);
+    let cs = 0;
+    if (focusSide === "home" && st.away_goals === 0) for (let i = 0; i < 11; i++) cs += mat[i][0];
+    if (focusSide === "away" && st.home_goals === 0) for (let j = 0; j < 11; j++) cs += mat[0][j];
+    const winP = focusSide === "home" ? p.hw : p.aw;
+    const lossP = focusSide === "home" ? p.aw : p.hw;
+    let qualP: number | null = null;
+    if (ko.enabled) {
+      const sim: TrajectoryQueryResult = {
+        ...qBase,
+        remaining_xg: { home: lh, away: la },
+        probabilities: { home_win: p.hw, draw: p.d, away_win: p.aw },
+        score_matrix_11x11: mat,
+      };
+      const res = localKnockout(
+        match,
+        sim,
+        match.lambda_home_pre * (focusSide === "home" ? attM : defM),
+        match.lambda_away_pre * (focusSide === "home" ? defM : attM)
+      );
+      qualP = focusSide === "home" ? res.home_qualify_prob : res.away_qualify_prob;
+    }
+    return { winP, drawP: p.d, lossP, csP: cs, c10: focusSide === "home" ? p10A : p10H, qualP };
   };
+  const objective = (r: { winP: number; drawP: number; qualP: number | null }) =>
+    ko.enabled && r.qualP !== null ? r.qualP : (3 * r.winP + r.drawP) / 3;
 
-  const base = evalMults(1, 1);
+  const base = evalAt(query, 1, 1);
   const labels: [PostureKey, string, string, string][] = [
     ["low_block", "Khối Thấp Bảo Toàn", "Low Block (5-Back Lock)", "5-4-1 / 3-5-2"],
     ["balanced", "Cân Bằng Khối Trung Bình", "Balanced Mid-Block", "4-3-3"],
@@ -923,9 +1036,9 @@ export function buildLocalCoachLab(
   let bestScore = -1;
   let bestPosture: PostureKey = "balanced";
   const postures: TacticalPostureOption[] = specs.map(([posture, label_vi, label_en, formation_hint, att, def]) => {
-    const r = evalMults(att, def);
-    const score = r.qualP !== null ? r.qualP : (3 * r.winP + r.drawP) / 3;
-    if (score > bestScore) {
+    const r = evalAt(query, att, def);
+    const score = objective(r);
+    if (score > bestScore + 1e-6) {
       bestScore = score;
       bestPosture = posture;
     }
@@ -941,9 +1054,9 @@ export function buildLocalCoachLab(
       loss_prob: Number(r.lossP.toFixed(4)),
       win_delta: Number((r.winP - base.winP).toFixed(4)),
       not_lose_delta: Number((r.winP + r.drawP - (base.winP + base.drawP)).toFixed(4)),
-      clean_sheet_prob: r.csP,
-      concede_10m_prob: r.c10,
-      qualify_prob: r.qualP,
+      clean_sheet_prob: Number(r.csP.toFixed(4)),
+      concede_10m_prob: Number(r.c10.toFixed(4)),
+      qualify_prob: r.qualP !== null ? Number(r.qualP.toFixed(4)) : null,
       qualify_delta: r.qualP !== null && base.qualP !== null ? Number((r.qualP - base.qualP).toFixed(4)) : null,
       is_recommended: false,
       rationale_vi: `Nguy cơ thủng lưới 10' tới: ${(r.c10 * 100).toFixed(1)}% · Giữ sạch lưới ${(r.csP * 100).toFixed(1)}%.`,
@@ -953,72 +1066,52 @@ export function buildLocalCoachLab(
   postures.forEach((p) => {
     p.is_recommended = p.posture === bestPosture;
   });
-  const rec = postures.find((p) => p.is_recommended) ?? postures[1];
+  const rec = postures.find((p) => p.is_recommended) ?? postures[0];
 
-  const roster = buildDefaultLocalRoster(match);
-  const onPitch = roster.filter((p) => p.team === focusSide && p.is_on_pitch);
-  const bench = roster.filter((p) => p.team === focusSide && !p.is_on_pitch);
-  const startersOut = onPitch.filter((p) => p.position !== "GK");
-  const subsIn = bench.filter((p) => p.position !== "GK");
-
-  const player_swaps: PlayerSwapRecommendation[] = [];
-  for (const stOut of startersOut.slice(0, 3)) {
-    for (const sbIn of subsIn.slice(0, 3)) {
-      const fat = stOut.fatigue_factor || 0.9;
-      const attOut = (stOut.xg_per90 + 0.7 * stOut.xa_per90) * fat;
-      const attIn = sbIn.xg_per90 + 0.7 * sbIn.xa_per90;
-      const attM = Math.max(0.75, Math.min(1.4, 1 + (attIn - attOut) / 1.2));
-      const defM = Math.max(0.75, Math.min(1.3, 1 - (sbIn.defensive_impact_per90 - stOut.defensive_impact_per90 * fat)));
-      const r = evalMults(attM, defM);
-      const wd = Number((r.winP - base.winP).toFixed(4));
-      const c10d = Number((r.c10 - base.c10).toFixed(4));
-      const fatPct = Number(((1 - fat) * 100).toFixed(1));
-      player_swaps.push({
-        swap_id: `${stOut.player_id}__to__${sbIn.player_id}`,
-        starter_out: stOut,
-        sub_in: sbIn,
-        starter_fatigue_pct: fatPct,
-        attack_mult: Number(attM.toFixed(4)),
-        defense_mult: Number(defM.toFixed(4)),
-        attack_delta_pct: Number(((attM - 1) * 100).toFixed(1)),
-        defense_delta_pct: Number(((defM - 1) * 100).toFixed(1)),
-        win_prob: Number(r.winP.toFixed(4)),
-        win_delta: wd,
-        concede_10m_delta: c10d,
-        qualify_delta: r.qualP !== null && base.qualP !== null ? Number((r.qualP - base.qualP).toFixed(4)) : null,
-        projected_goals_delta: Number((0.4 * (attM - defM)).toFixed(3)),
-        rationale_vi: `Rút ${stOut.name} → Tung ${sbIn.name} (${sbIn.xg_per90.toFixed(2)} xG/90).`,
-        rationale_en: `Off ${stOut.name} → On ${sbIn.name} (${sbIn.xg_per90.toFixed(2)} xG/90).`,
-      });
-    }
-  }
-  player_swaps.sort((a, b) => (b.qualify_delta ?? b.win_delta) - (a.qualify_delta ?? a.win_delta));
-  const topSwaps = player_swaps.slice(0, 5);
-  const substitutions: SubstitutionImpactOption[] = topSwaps.map((sw) => ({
-    sub_key: sw.swap_id,
-    label_vi: `${sw.sub_in.name} thay ${sw.starter_out.name}`,
-    label_en: `${sw.sub_in.name} for ${sw.starter_out.name}`,
-    role_tag: `${sw.starter_out.position}→${sw.sub_in.position} · ATT ${sw.attack_delta_pct >= 0 ? "+" : ""}${Math.round(sw.attack_delta_pct)}%`,
-    attack_delta_pct: Math.round(sw.attack_delta_pct),
-    defense_delta_pct: Math.round(sw.defense_delta_pct),
-    win_prob: sw.win_prob,
-    win_delta: sw.win_delta,
-    concede_10m_delta: sw.concede_10m_delta,
-    qualify_delta: sw.qualify_delta,
-    summary_vi: sw.rationale_vi,
-    summary_en: sw.rationale_en,
-  }));
-
+  // Pivot curve: re-query the engine at each 5' checkpoint with the current score
+  const lb = POSTURE_MULTS.low_block ?? [1, 1];
+  const hp = POSTURE_MULTS.high_press ?? [1, 1];
+  const curM = Math.floor(query.minute);
+  const fullEnd = match.total_minutes + match.added_time;
+  const cps = new Set<number>([Math.min(fullEnd, Math.max(1, curM))]);
+  for (let m = Math.max(5, curM); m <= Math.min(fullEnd, 90); m += 5) cps.add(m);
   const pivot_curve: PivotMinutePoint[] = [];
-  for (let m = Math.max(5, Math.floor(query.minute)); m <= 90; m += 5) {
-    pivot_curve.push({
+  let lockdown: number | null = null;
+  for (const m of [...cps].sort((a, b) => a - b)) {
+    const qPt = localTrQuery({
       minute: m,
-      low_block_win: postures[0].win_prob,
-      balanced_win: postures[1].win_prob,
-      high_press_win: postures[2].win_prob,
-      optimal_posture: bestPosture,
+      lambdaHomePre: match.lambda_home_pre,
+      lambdaAwayPre: match.lambda_away_pre,
+      homeGoals: query.state.home_goals,
+      awayGoals: query.state.away_goals,
+      homeReds: query.state.home_reds,
+      awayReds: query.state.away_reds,
+      totalMinutes: match.total_minutes,
+      addedTime: match.added_time,
+      liveStats: match.live_stats,
     });
+    const rLb = evalAt(qPt, lb[0], lb[1]);
+    const rBal = evalAt(qPt, 1, 1);
+    const rHp = evalAt(qPt, hp[0], hp[1]);
+    const scores: Record<PostureKey, number> = {
+      low_block: objective(rLb),
+      balanced: objective(rBal),
+      high_press: objective(rHp),
+    };
+    const opt = (Object.keys(scores) as PostureKey[]).reduce((a, b) => (scores[b] > scores[a] ? b : a));
+    if (opt === "low_block" && lockdown === null) lockdown = m;
+    const shown = (r: { winP: number; qualP: number | null }) => Number((ko.enabled && r.qualP !== null ? r.qualP : r.winP).toFixed(4));
+    pivot_curve.push({ minute: m, low_block_win: shown(rLb), balanced_win: shown(rBal), high_press_win: shown(rHp), optimal_posture: opt });
   }
+
+  const headVi =
+    ko.enabled && rec.qualify_prob != null
+      ? `Khuyến nghị cho HLV ${focusTeam}: ${rec.label_vi} (${rec.formation_hint}) → xác suất đi tiếp ${(rec.qualify_prob * 100).toFixed(1)}%.`
+      : `Khuyến nghị cho HLV ${focusTeam}: ${rec.label_vi} (${rec.formation_hint}) — Xác suất thắng ${(rec.win_prob * 100).toFixed(1)}%.`;
+  const headEn =
+    ko.enabled && rec.qualify_prob != null
+      ? `Coach call for ${focusTeam}: ${rec.label_en} (${rec.formation_hint}) → ${(rec.qualify_prob * 100).toFixed(1)}% to qualify.`
+      : `Coach call for ${focusTeam}: ${rec.label_en} (${rec.formation_hint}) — ${(rec.win_prob * 100).toFixed(1)}% win.`;
 
   return {
     match_id: match.match_id,
@@ -1026,20 +1119,20 @@ export function buildLocalCoachLab(
     focus_side: focusSide,
     focus_team: focusTeam,
     opponent_team: oppTeam,
-    baseline_win_prob: base.winP,
-    baseline_draw_prob: base.drawP,
-    baseline_loss_prob: base.lossP,
-    baseline_qualify_prob: base.qualP,
+    baseline_win_prob: Number(base.winP.toFixed(4)),
+    baseline_draw_prob: Number(base.drawP.toFixed(4)),
+    baseline_loss_prob: Number(base.lossP.toFixed(4)),
+    baseline_qualify_prob: base.qualP !== null ? Number(base.qualP.toFixed(4)) : null,
     recommended_posture: bestPosture,
-    headline_call_vi: `Khuyến nghị cho HLV ${focusTeam}: ${rec.label_vi} (${rec.formation_hint}).`,
-    headline_call_en: `Coach call for ${focusTeam}: ${rec.label_en} (${rec.formation_hint}).`,
-    optimal_lockdown_minute: rec.posture === "low_block" ? Math.round(query.minute) : null,
+    headline_call_vi: headVi,
+    headline_call_en: headEn,
+    optimal_lockdown_minute: lockdown,
     posture_source: "statsbomb_calibrated",
     postures,
-    substitutions,
-    player_swaps: topSwaps,
-    on_pitch_roster: onPitch,
-    bench_roster: bench,
+    substitutions: [] as SubstitutionImpactOption[],
+    player_swaps: [] as PlayerSwapRecommendation[],
+    on_pitch_roster: [] as PlayerProfile[],
+    bench_roster: [] as PlayerProfile[],
     pivot_curve,
   };
 }
@@ -1149,190 +1242,9 @@ interface OfflineMatchSeed {
   roster?: PlayerProfile[];
 }
 
-const OFFLINE_MATCH_SEEDS: Record<string, OfflineMatchSeed> = {
-  "sb-3943043": {
-    summary: {
-      match_id: "sb-3943043",
-      mode: "live",
-      league_vi: "UEFA Euro 2024 · Chung Kết (Dữ Liệu StatsBomb Thực)",
-      league_en: "UEFA Euro 2024 · Final (Real StatsBomb Telemetry)",
-      home_team: "Spain",
-      away_team: "England",
-      home_short: "ESP",
-      away_short: "ENG",
-      home_color: "#10B981",
-      away_color: "#F97316",
-      lambda_home_pre: 1.05,
-      lambda_away_pre: 0.96,
-      current_minute: 70,
-      total_minutes: 90,
-      added_time: 5,
-      status: "live",
-      playback_speed: 1,
-      telemetry_source: "statsbomb",
-      headline_vi: "Tây Ban Nha 1–0 Anh phút 70' (trước khi Palmer 73' & Oyarzabal 86' vào sân ghi bàn!)",
-      headline_en: "Spain 1–0 England at 70' — right before subs Cole Palmer (73') & Mikel Oyarzabal (86') strike!",
-      live_stats: { ...DEFAULT_STATS, home_xg: 1.18, away_xg: 0.34, home_shots: 11, away_shots: 5, home_sot: 4, away_sot: 1, home_possession: 63.5, away_possession: 36.5 },
-      knockout: { enabled: true, is_two_leg: false, first_leg_home_goals: 0, first_leg_away_goals: 0, home_penalty_skill: 0.52 },
-      radar: { upset_score: 0, late_goal_tension_10m: 0.27, tactical_surge_mult: 1.18, tactical_surge_team: "ESP", tags: ["knockout", "tactical_surge"] },
-    },
-    allEvents: [
-      { id: "sb-e1", minute: 46.1, added_minute: 0, type: "goal", team: "home", player: "Nico Williams", detail_vi: "xG 0.11", detail_en: "xG 0.11" },
-      { id: "sb-e2", minute: 72.1, added_minute: 0, type: "goal", team: "away", player: "Cole Palmer", detail_vi: "xG 0.04", detail_en: "xG 0.04" },
-      { id: "sb-e3", minute: 85.9, added_minute: 0, type: "goal", team: "home", player: "Mikel Oyarzabal", detail_vi: "xG 0.28", detail_en: "xG 0.28" },
-    ],
-    shots: [
-      { id: "s1", minute: 46.1, team: "home", player: "Nico Williams", x: 89.2, y: 36.5, xg: 0.11, outcome: "goal", body_part: "left_foot" },
-      { id: "s2", minute: 55.2, team: "home", player: "Dani Olmo", x: 87.5, y: 52.0, xg: 0.24, outcome: "off_target", body_part: "left_foot" },
-      { id: "s3", minute: 65.4, team: "home", player: "Lamine Yamal", x: 88.0, y: 63.0, xg: 0.19, outcome: "saved", body_part: "left_foot" },
-    ],
-  },
-  "sb-3942226": {
-    summary: {
-      match_id: "sb-3942226",
-      mode: "replay",
-      league_vi: "UEFA Euro 2024 · Tứ Kết Hiệp Phụ & Thẻ Đỏ (StatsBomb)",
-      league_en: "UEFA Euro 2024 · Quarter-Final ET & Red Card (StatsBomb)",
-      home_team: "Spain",
-      away_team: "Germany",
-      home_short: "ESP",
-      away_short: "GER",
-      home_color: "#10B981",
-      away_color: "#F97316",
-      lambda_home_pre: 1.24,
-      lambda_away_pre: 1.21,
-      current_minute: 82,
-      total_minutes: 120,
-      added_time: 6,
-      status: "paused",
-      playback_speed: 5,
-      telemetry_source: "statsbomb",
-      headline_vi: "Tây Ban Nha 1–0 Đức phút 82' trước bàn gỡ Wirtz 89', Hiệp phụ & bàn thắng Merino!",
-      headline_en: "Spain 1–0 Germany at 82' before Wirtz's 89' equalizer, Extra Time & Merino's winner!",
-      live_stats: { ...DEFAULT_STATS, home_xg: 1.12, away_xg: 1.38, home_shots: 13, away_shots: 16, home_sot: 5, away_sot: 5, home_possession: 48, away_possession: 52 },
-      knockout: { enabled: true, is_two_leg: false, first_leg_home_goals: 0, first_leg_away_goals: 0, home_penalty_skill: 0.51 },
-      radar: { upset_score: 0, late_goal_tension_10m: 0.34, tactical_surge_mult: 1.22, tactical_surge_team: "GER", tags: ["knockout", "goal_tension"] },
-    },
-    allEvents: [
-      { id: "sg-1", minute: 50.8, added_minute: 0, type: "goal", team: "home", player: "Dani Olmo", detail_vi: "xG 0.14", detail_en: "xG 0.14" },
-      { id: "sg-2", minute: 88.4, added_minute: 0, type: "goal", team: "away", player: "Florian Wirtz", detail_vi: "xG 0.17", detail_en: "xG 0.17" },
-      { id: "sg-3", minute: 118.6, added_minute: 0, type: "goal", team: "home", player: "Mikel Merino", detail_vi: "xG 0.21", detail_en: "xG 0.21" },
-    ],
-    shots: [
-      { id: "sgs1", minute: 50.8, team: "home", player: "Dani Olmo", x: 87.5, y: 50.2, xg: 0.14, outcome: "goal", body_part: "right_foot" },
-    ],
-  },
-  "sb-3869685": {
-    summary: {
-      match_id: "sb-3869685",
-      mode: "replay",
-      league_vi: "World Cup 2022 · Chung Kết Lịch Sử 3–3 (StatsBomb)",
-      league_en: "FIFA World Cup 2022 · Final 3–3 & Shootout (StatsBomb)",
-      home_team: "Argentina",
-      away_team: "France",
-      home_short: "ARG",
-      away_short: "FRA",
-      home_color: "#10B981",
-      away_color: "#F97316",
-      lambda_home_pre: 1.38,
-      lambda_away_pre: 1.29,
-      current_minute: 78,
-      total_minutes: 120,
-      added_time: 8,
-      status: "paused",
-      playback_speed: 5,
-      telemetry_source: "statsbomb",
-      headline_vi: "Argentina 2–0 Pháp phút 78' ngay trước cú đúp Mbappé, Hiệp phụ 3–3 & Luân lưu!",
-      headline_en: "Argentina 2–0 France at 78' right before Mbappé's brace, 3–3 Extra Time & Shootout!",
-      live_stats: { ...DEFAULT_STATS, home_xg: 1.84, away_xg: 0.19, home_shots: 11, away_shots: 2, home_sot: 6, away_sot: 0, home_possession: 57, away_possession: 43 },
-      knockout: { enabled: true, is_two_leg: false, first_leg_home_goals: 0, first_leg_away_goals: 0, home_penalty_skill: 0.56 },
-      radar: { upset_score: 0, late_goal_tension_10m: 0.29, tactical_surge_mult: 1.21, tactical_surge_team: "ARG", tags: ["knockout"] },
-    },
-    allEvents: [
-      { id: "wc-1", minute: 22.3, added_minute: 0, type: "goal", team: "home", player: "Lionel Messi", detail_vi: "Penalty", detail_en: "Penalty" },
-      { id: "wc-2", minute: 35.6, added_minute: 0, type: "goal", team: "home", player: "Ángel Di María", detail_vi: "xG 0.36", detail_en: "xG 0.36" },
-      { id: "wc-3", minute: 79.6, added_minute: 0, type: "goal", team: "away", player: "Kylian Mbappé", detail_vi: "Penalty", detail_en: "Penalty" },
-      { id: "wc-4", minute: 80.9, added_minute: 0, type: "goal", team: "away", player: "Kylian Mbappé", detail_vi: "Volley", detail_en: "Volley" },
-    ],
-    shots: [
-      { id: "wcs1", minute: 22.3, team: "home", player: "Lionel Messi", x: 90, y: 50, xg: 0.78, outcome: "goal", body_part: "left_foot" },
-      { id: "wcs2", minute: 35.6, team: "home", player: "Ángel Di María", x: 91, y: 42, xg: 0.36, outcome: "goal", body_part: "left_foot" },
-    ],
-  },
-  "sb-2302764": {
-    summary: {
-      match_id: "sb-2302764",
-      mode: "replay",
-      league_vi: "Champions League 2005 · Đêm Istanbul 3–3 (StatsBomb)",
-      league_en: "Champions League 2005 Final · Miracle of Istanbul (StatsBomb)",
-      home_team: "AC Milan",
-      away_team: "Liverpool",
-      home_short: "MIL",
-      away_short: "LIV",
-      home_color: "#10B981",
-      away_color: "#F97316",
-      lambda_home_pre: 1.52,
-      lambda_away_pre: 1.28,
-      current_minute: 52,
-      total_minutes: 120,
-      added_time: 4,
-      status: "paused",
-      playback_speed: 5,
-      telemetry_source: "statsbomb",
-      headline_vi: "AC Milan 3–0 Liverpool phút 52' với tọa độ cú sút & đội hình thực tế từ StatsBomb!",
-      headline_en: "AC Milan 3–0 Liverpool at 52' with real StatsBomb shot coordinates & shootout takers!",
-      live_stats: { ...DEFAULT_STATS, home_xg: 1.41, away_xg: 0.24, home_shots: 9, away_shots: 4, home_sot: 5, away_sot: 1, home_possession: 55, away_possession: 45 },
-      knockout: { enabled: true, is_two_leg: false, first_leg_home_goals: 0, first_leg_away_goals: 0, home_penalty_skill: 0.48 },
-      radar: { upset_score: 0, late_goal_tension_10m: 0.28, tactical_surge_mult: 1.15, tactical_surge_team: "MIL", tags: ["knockout"] },
-    },
-    allEvents: [
-      { id: "ist-1", minute: 0.9, added_minute: 0, type: "goal", team: "home", player: "Paolo Maldini", detail_vi: "", detail_en: "" },
-      { id: "ist-2", minute: 38.6, added_minute: 0, type: "goal", team: "home", player: "Hernán Crespo", detail_vi: "", detail_en: "" },
-      { id: "ist-3", minute: 43.7, added_minute: 0, type: "goal", team: "home", player: "Hernán Crespo", detail_vi: "", detail_en: "" },
-    ],
-    shots: [
-      { id: "is1", minute: 0.9, team: "home", player: "Paolo Maldini", x: 89, y: 47, xg: 0.22, outcome: "goal", body_part: "right_foot" },
-      { id: "is2", minute: 38.6, team: "home", player: "Hernán Crespo", x: 94, y: 51, xg: 0.61, outcome: "goal", body_part: "right_foot" },
-      { id: "is3", minute: 43.7, team: "home", player: "Hernán Crespo", x: 90, y: 45, xg: 0.44, outcome: "goal", body_part: "right_foot" },
-    ],
-  },
-  "sb-18245": {
-    summary: {
-      match_id: "sb-18245",
-      mode: "replay",
-      league_vi: "Champions League 2018 · Siêu Dự Bị Gareth Bale (StatsBomb)",
-      league_en: "Champions League 2018 Final · Bale Bench Impact (StatsBomb)",
-      home_team: "Real Madrid",
-      away_team: "Liverpool",
-      home_short: "RMA",
-      away_short: "LIV",
-      home_color: "#10B981",
-      away_color: "#F97316",
-      lambda_home_pre: 1.68,
-      lambda_away_pre: 1.48,
-      current_minute: 60,
-      total_minutes: 90,
-      added_time: 4,
-      status: "paused",
-      playback_speed: 5,
-      telemetry_source: "statsbomb",
-      headline_vi: "Real Madrid 1–1 Liverpool phút 60' ngay khi HLV Zidane chuẩn bị tung Gareth Bale!",
-      headline_en: "Real Madrid 1–1 Liverpool at 60' right as Gareth Bale prepares to enter off the bench!",
-      live_stats: { ...DEFAULT_STATS, home_xg: 0.92, away_xg: 1.04, home_shots: 8, away_shots: 9, home_sot: 3, away_sot: 2, home_possession: 62, away_possession: 38 },
-      knockout: { enabled: true, is_two_leg: false, first_leg_home_goals: 0, first_leg_away_goals: 0, home_penalty_skill: 0.53 },
-      radar: { upset_score: 12, late_goal_tension_10m: 0.36, tactical_surge_mult: 1.14, tactical_surge_team: "RMA", tags: ["knockout", "goal_tension"] },
-    },
-    allEvents: [
-      { id: "rm-1", minute: 50.4, added_minute: 0, type: "goal", team: "home", player: "Karim Benzema", detail_vi: "", detail_en: "" },
-      { id: "rm-2", minute: 54.6, added_minute: 0, type: "goal", team: "away", player: "Sadio Mané", detail_vi: "", detail_en: "" },
-      { id: "rm-3", minute: 63.3, added_minute: 0, type: "goal", team: "home", player: "Gareth Bale", detail_vi: "Bicycle Kick", detail_en: "Bicycle Kick" },
-    ],
-    shots: [
-      { id: "rms1", minute: 50.4, team: "home", player: "Karim Benzema", x: 88, y: 53, xg: 0.34, outcome: "goal", body_part: "right_foot" },
-      { id: "rms2", minute: 54.6, team: "away", player: "Sadio Mané", x: 6, y: 50, xg: 0.62, outcome: "goal", body_part: "left_foot" },
-    ],
-  },
-};
+// Offline mode bundles no matches (hand-typed copies of real matches are not real data); custom matches created
+// while offline live here for the session.
+const OFFLINE_MATCH_SEEDS: Record<string, OfflineMatchSeed> = {};
 
 export function buildLocalFullState(seed: OfflineMatchSeed): MatchFullStateResponse {
   const curMin = seed.summary.current_minute;
@@ -1510,20 +1422,47 @@ export function getOfflineMatchSummaries(): MatchSummary[] {
 }
 
 export function getOfflineMatchState(matchId: string): MatchFullStateResponse | null {
-  const seed = OFFLINE_MATCH_SEEDS[matchId] ?? OFFLINE_MATCH_SEEDS["sb-3943043"];
+  // Only the bundled replays exist offline: an unknown id must not turn into a different match
+  const seed = OFFLINE_MATCH_SEEDS[matchId];
   return seed ? buildLocalFullState(seed) : null;
 }
 
 export function createOfflineCustomMatch(req: CustomMatchCreateRequest): MatchFullStateResponse {
   const solved =
     req.home_season_stats && req.away_season_stats
-      ? localConvertSeasonStats(req.home_season_stats, req.away_season_stats, req.league_avg_goals ?? 1.36)
-      : req.home_attack && req.home_defense && req.away_attack && req.away_defense
-      ? localConvertTeamStrength(req.home_attack, req.home_defense, req.away_attack, req.away_defense)
+      ? localConvertSeasonStats(req.home_season_stats, req.away_season_stats)
       : null;
-  const lamH = solved ? solved.lambda_home_pre : req.lambda_home_pre ?? 1.48;
-  const lamA = solved ? solved.lambda_away_pre : req.lambda_away_pre ?? 1.22;
+  // nothing known about the teams -> the fitted average home / away goals
+  const lamH = solved ? solved.lambda_home_pre : req.lambda_home_pre ?? GLOBAL_GOALS[0];
+  const lamA = solved ? solved.lambda_away_pre : req.lambda_away_pre ?? GLOBAL_GOALS[1];
   const id = `custom-${Math.random().toString(36).slice(2, 8)}`;
+  const homeShort = req.home_team.slice(0, 3).toUpperCase();
+  const awayShort = req.away_team.slice(0, 3).toUpperCase();
+
+  // the score / red cards at the start minute become events (their exact minutes are unknown: spread evenly)
+  const seedEvents: MatchEvent[] = [];
+  const items: [MatchEvent["type"], TeamSide][] = [
+    ...Array.from({ length: req.home_goals }, () => ["goal", "home"] as [MatchEvent["type"], TeamSide]),
+    ...Array.from({ length: req.away_goals }, () => ["goal", "away"] as [MatchEvent["type"], TeamSide]),
+    ...Array.from({ length: req.home_reds }, () => ["red_card", "home"] as [MatchEvent["type"], TeamSide]),
+    ...Array.from({ length: req.away_reds }, () => ["red_card", "away"] as [MatchEvent["type"], TeamSide]),
+  ];
+  if (req.initial_minute > 0) {
+    const spacing = Math.max(1, req.initial_minute / (items.length + 1));
+    items.forEach(([type, team], k) => {
+      seedEvents.push({
+        id: `${id}-seed-${k}`,
+        minute: Number(Math.min(req.initial_minute, spacing * (k + 1)).toFixed(1)),
+        added_minute: 0,
+        type,
+        team,
+        player: team === "home" ? req.home_team : req.away_team,
+        detail_vi: "",
+        detail_en: "",
+      });
+    });
+  }
+
   const seed: OfflineMatchSeed = {
     summary: {
       match_id: id,
@@ -1532,29 +1471,32 @@ export function createOfflineCustomMatch(req: CustomMatchCreateRequest): MatchFu
       league_en: req.league_en ?? "Custom Match Tracker",
       home_team: req.home_team,
       away_team: req.away_team,
-      home_short: req.home_team.slice(0, 3).toUpperCase(),
-      away_short: req.away_team.slice(0, 3).toUpperCase(),
+      home_short: homeShort,
+      away_short: awayShort,
       home_color: "#10B981",
       away_color: "#F97316",
       lambda_home_pre: lamH,
       lambda_away_pre: lamA,
       current_minute: req.initial_minute,
       total_minutes: 90,
-      added_time: req.added_time,
+      added_time: req.added_time ?? DEFAULT_ADDED_TIME,
       status: "paused",
       playback_speed: 1,
-      telemetry_source: "custom",
+      telemetry_source: solved ? "season_stats" : "custom_xg",
       headline_vi: `λ₀ = (${lamH.toFixed(2)}, ${lamA.toFixed(2)})`,
       headline_en: `λ₀ = (${lamH.toFixed(2)}, ${lamA.toFixed(2)})`,
       live_stats: DEFAULT_STATS,
       knockout: req.knockout ?? DEFAULT_KO,
-      radar: { upset_score: 0, late_goal_tension_10m: 0.25, tactical_surge_mult: 1.0, tactical_surge_team: req.home_team.slice(0, 3).toUpperCase(), tags: [] },
+      radar: { upset_score: 0, late_goal_tension_10m: 0, tactical_surge_mult: 1, tactical_surge_team: "", tags: [] },
     },
-    allEvents: [],
+    allEvents: seedEvents,
     shots: [],
   };
   OFFLINE_MATCH_SEEDS[id] = seed;
-  return buildLocalFullState(seed);
+  const full = buildLocalFullState(seed);
+  full.match.radar = localRadar(full.match, full.current_query);
+  seed.summary.radar = full.match.radar;
+  return full;
 }
 
 export function runOfflineWhatIf(
@@ -1682,7 +1624,6 @@ export function runOfflineWhatIf(
       target_away_reds: tAR,
       target_team: teamSide,
       parser_source: req.override_minute !== undefined ? "slider" : "rule_engine",
-      confidence: 0.95,
       description_vi: ansVi,
       description_en: ansEn,
     },
@@ -1845,8 +1786,8 @@ export function getOfflineCalibrationReport(): ModelCalibrationReport {
       total_shots_fitted: 47750,
       total_pitch_events: 6821452,
     },
-    dixon_coles_rho: -0.0776,
-    bayesian_prior_kappa: 0.2099,
+    dixon_coles_rho: -0.0772,
+    bayesian_prior_kappa: 0.0922,
     extra_time_intensity_factor: 0.2288,
     time_intensity_15min_shares: [0.13344, 0.14848, 0.17924, 0.17738, 0.17623, 0.18525],
     shot_xg_brier: 0.0707,
@@ -1854,46 +1795,46 @@ export function getOfflineCalibrationReport(): ModelCalibrationReport {
     shot_xg_pr_auc: 0.2312,
     shot_xg_f1_max: 0.2837,
     penalty_conversion_rate: 0.7482,
-    multiclass_brier: 0.5171,
-    multiclass_log_loss: 0.8538,
-    rps_overall: 0.1495,
-    rps_inplay: 0.1415,
-    macro_f1_overall: 0.5661,
-    weighted_f1_overall: 0.5641,
-    macro_roc_auc_overall: 0.7841,
-    macro_f1_inplay: 0.593,
-    macro_roc_auc_inplay: 0.8016,
-    calibration_ece: 0.0311,
+    multiclass_brier: 0.5159,
+    multiclass_log_loss: 0.8512,
+    rps_overall: 0.1492,
+    rps_inplay: 0.1412,
+    macro_f1_overall: 0.5639,
+    weighted_f1_overall: 0.5617,
+    macro_roc_auc_overall: 0.7849,
+    macro_f1_inplay: 0.5909,
+    macro_roc_auc_inplay: 0.8021,
+    calibration_ece: 0.034,
     exact_score_top1_prematch_pct: 21.74,
     exact_score_top3_prematch_pct: 45.65,
-    goal_mae_prematch: 0.8005,
-    exact_score_top1_inplay_pct: 32.17,
-    exact_score_top3_inplay_pct: 66.96,
-    goal_mae_inplay: 0.6181,
+    goal_mae_prematch: 0.799,
+    exact_score_top1_inplay_pct: 31.3,
+    exact_score_top3_inplay_pct: 67.54,
+    goal_mae_inplay: 0.6157,
     checkpoint_accuracy: [
-      { minute: 0, top1_exact_pct: 21.74, top3_exact_pct: 45.65, goal_mae: 0.8005, brier: 0.6158 },
-      { minute: 15, top1_exact_pct: 20.29, top3_exact_pct: 48.55, goal_mae: 0.7674, brier: 0.5993 },
-      { minute: 30, top1_exact_pct: 22.46, top3_exact_pct: 55.07, goal_mae: 0.7236, brier: 0.5568 },
-      { minute: 45, top1_exact_pct: 28.26, top3_exact_pct: 63.77, goal_mae: 0.6497, brier: 0.5168 },
-      { minute: 60, top1_exact_pct: 37.68, top3_exact_pct: 76.09, goal_mae: 0.5472, brier: 0.4258 },
-      { minute: 75, top1_exact_pct: 52.17, top3_exact_pct: 91.3, goal_mae: 0.4027, brier: 0.3879 },
+      { minute: 0, top1_exact_pct: 21.74, top3_exact_pct: 45.65, goal_mae: 0.799, brier: 0.6143 },
+      { minute: 15, top1_exact_pct: 20.29, top3_exact_pct: 50.0, goal_mae: 0.76, brier: 0.5949 },
+      { minute: 30, top1_exact_pct: 20.29, top3_exact_pct: 55.8, goal_mae: 0.7215, brier: 0.5539 },
+      { minute: 45, top1_exact_pct: 26.09, top3_exact_pct: 63.04, goal_mae: 0.6512, brier: 0.515 },
+      { minute: 60, top1_exact_pct: 37.68, top3_exact_pct: 77.54, goal_mae: 0.5472, brier: 0.4275 },
+      { minute: 75, top1_exact_pct: 52.17, top3_exact_pct: 91.3, goal_mae: 0.3984, brier: 0.3896 },
     ],
     reliability_bins: [
-      { bin_label: "0–10%", predicted_mean: 0.0386, observed_freq: 0.0394, count: 432 },
-      { bin_label: "10–20%", predicted_mean: 0.1502, observed_freq: 0.165, count: 406 },
-      { bin_label: "20–30%", predicted_mean: 0.2533, observed_freq: 0.2629, count: 483 },
-      { bin_label: "30–40%", predicted_mean: 0.3421, observed_freq: 0.3966, count: 411 },
-      { bin_label: "40–50%", predicted_mean: 0.4451, observed_freq: 0.4706, count: 204 },
-      { bin_label: "50–60%", predicted_mean: 0.5421, observed_freq: 0.4527, count: 148 },
-      { bin_label: "60–70%", predicted_mean: 0.65, observed_freq: 0.5821, count: 134 },
-      { bin_label: "70–80%", predicted_mean: 0.7486, observed_freq: 0.726, count: 73 },
-      { bin_label: "80–90%", predicted_mean: 0.852, observed_freq: 0.7184, count: 103 },
-      { bin_label: "90–100%", predicted_mean: 0.9653, observed_freq: 0.9556, count: 90 },
+      { bin_label: "0–10%", predicted_mean: 0.0372, observed_freq: 0.0376, count: 426 },
+      { bin_label: "10–20%", predicted_mean: 0.1489, observed_freq: 0.1618, count: 414 },
+      { bin_label: "20–30%", predicted_mean: 0.2541, observed_freq: 0.2479, count: 476 },
+      { bin_label: "30–40%", predicted_mean: 0.3414, observed_freq: 0.4146, count: 410 },
+      { bin_label: "40–50%", predicted_mean: 0.4444, observed_freq: 0.4762, count: 210 },
+      { bin_label: "50–60%", predicted_mean: 0.5422, observed_freq: 0.4406, count: 143 },
+      { bin_label: "60–70%", predicted_mean: 0.6482, observed_freq: 0.587, count: 138 },
+      { bin_label: "70–80%", predicted_mean: 0.7474, observed_freq: 0.7067, count: 75 },
+      { bin_label: "80–90%", predicted_mean: 0.8513, observed_freq: 0.7383, count: 107 },
+      { bin_label: "90–100%", predicted_mean: 0.9665, observed_freq: 0.9529, count: 85 },
     ],
     formation_postures: {
-      low_block: { attack_mult: 0.9739, defense_mult: 0.9883, sample_minutes: 28638.9 },
+      low_block: { attack_mult: 0.9877, defense_mult: 0.9956, sample_minutes: 28638.9 },
       balanced: { attack_mult: 1.0, defense_mult: 1.0, sample_minutes: 173744.9 },
-      high_press: { attack_mult: 1.0206, defense_mult: 1.0105, sample_minutes: 109010.3 },
+      high_press: { attack_mult: 1.0233, defense_mult: 1.0054, sample_minutes: 109010.3 },
     },
   };
 }
@@ -1914,14 +1855,6 @@ export function getOfflineStatsBombSeasons(): StatsBombSeasonEntry[] {
 }
 
 export function getOfflineTeamPresets(): TeamPresetEntry[] {
-  return [
-    { team_id: "of-arsenal", team_name: "Arsenal FC", league_code: "en.1", league_name: "Premier League", season: "2025-26", matches_played: 38, goals_for: 84, goals_against: 31 },
-    { team_id: "of-liverpool", team_name: "Liverpool FC", league_code: "en.1", league_name: "Premier League", season: "2025-26", matches_played: 38, goals_for: 86, goals_against: 36 },
-    { team_id: "of-mancity", team_name: "Manchester City FC", league_code: "en.1", league_name: "Premier League", season: "2025-26", matches_played: 38, goals_for: 82, goals_against: 34 },
-    { team_id: "of-realmadrid", team_name: "Real Madrid CF", league_code: "es.1", league_name: "La Liga", season: "2025-26", matches_played: 38, goals_for: 83, goals_against: 33 },
-    { team_id: "of-barcelona", team_name: "FC Barcelona", league_code: "es.1", league_name: "La Liga", season: "2025-26", matches_played: 38, goals_for: 92, goals_against: 37 },
-    { team_id: "of-bayern", team_name: "FC Bayern München", league_code: "de.1", league_name: "1. Bundesliga", season: "2025-26", matches_played: 34, goals_for: 88, goals_against: 32 },
-    { team_id: "of-inter", team_name: "FC Internazionale Milano", league_code: "it.1", league_name: "Serie A", season: "2025-26", matches_played: 38, goals_for: 80, goals_against: 32 },
-    { team_id: "of-psg", team_name: "Paris Saint-Germain FC", league_code: "fr.1", league_name: "Ligue 1", season: "2025-26", matches_played: 34, goals_for: 82, goals_against: 29 },
-  ];
+  // Season records come only from the backend's OpenFootball feed: none are invented offline
+  return [];
 }

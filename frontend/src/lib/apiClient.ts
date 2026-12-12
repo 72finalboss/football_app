@@ -10,6 +10,7 @@ import type {
   ExternalSyncRequest,
   KnockoutConfig,
   Language,
+  LiveFeedStatus,
   LiveTacticalStats,
   MatchAnalyticsResponse,
   MatchFullStateResponse,
@@ -41,7 +42,6 @@ import {
   getOfflineStatsBombSeasons,
   getOfflineTeamPresets,
   localConvertSeasonStats,
-  localConvertTeamStrength,
   runOfflineChainedWhatIf,
   runOfflineWhatIf,
 } from "@/lib/localEngineFallback";
@@ -50,6 +50,17 @@ const API_BASE = process.env.NEXT_PUBLIC_API_URL
   ? `${process.env.NEXT_PUBLIC_API_URL.replace(/\/$/, "")}/api/v1`
   : "/api/v1";
 
+/** HTTP error from the backend (status > 0) or no answer at all (status 0: offline / timeout). */
+export class ApiError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
 async function fetchJsonWithTimeout<T>(
   url: string,
   init?: RequestInit,
@@ -57,8 +68,9 @@ async function fetchJsonWithTimeout<T>(
 ): Promise<T> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  let res: Response;
   try {
-    const res = await fetch(url, {
+    res = await fetch(url, {
       ...init,
       headers: {
         "Content-Type": "application/json",
@@ -66,54 +78,98 @@ async function fetchJsonWithTimeout<T>(
       },
       signal: ctrl.signal,
     });
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
-    }
-    return (await res.json()) as T;
+  } catch (err) {
+    const timedOut = err instanceof DOMException && err.name === "AbortError";
+    throw new ApiError(
+      0,
+      timedOut
+        ? `The backend did not answer within ${Math.round(timeoutMs / 1000)} s.`
+        : "The backend is not reachable."
+    );
   } finally {
     clearTimeout(timer);
+  }
+  if (!res.ok) {
+    let detail = `HTTP ${res.status}`;
+    try {
+      const body = (await res.json()) as { detail?: unknown };
+      if (typeof body.detail === "string") detail = body.detail;
+    } catch {
+      // non-JSON error body
+    }
+    throw new ApiError(res.status, detail);
+  }
+  return (await res.json()) as T;
+}
+
+function errorText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+export interface MatchListResult {
+  matches: MatchSummary[];
+  /** true when the backend could not be reached and the bundled offline replays are shown instead */
+  offline: boolean;
+}
+
+export async function fetchMatchList(): Promise<MatchListResult> {
+  try {
+    return { matches: await fetchJsonWithTimeout<MatchSummary[]>(`${API_BASE}/matches`), offline: false };
+  } catch {
+    return { matches: getOfflineMatchSummaries(), offline: true };
   }
 }
 
 export async function fetchMatches(): Promise<MatchSummary[]> {
+  return (await fetchMatchList()).matches;
+}
+
+export async function fetchLiveFeedStatus(): Promise<LiveFeedStatus | null> {
   try {
-    return await fetchJsonWithTimeout<MatchSummary[]>(`${API_BASE}/matches`);
+    return await fetchJsonWithTimeout<LiveFeedStatus>(`${API_BASE}/live-feed/status`);
   } catch {
-    return getOfflineMatchSummaries();
+    return null;
   }
+}
+
+export interface ApiResult<T> {
+  data: T | null;
+  error?: string;
 }
 
 export async function syncExternalMatches(
   payload?: ExternalSyncRequest
-): Promise<MatchSummary[]> {
+): Promise<ApiResult<MatchSummary[]>> {
   try {
-    return await fetchJsonWithTimeout<MatchSummary[]>(
+    const data = await fetchJsonWithTimeout<MatchSummary[]>(
       `${API_BASE}/matches/sync-external`,
       {
         method: "POST",
         body: payload ? JSON.stringify(payload) : undefined,
       },
-      10000
+      60000
     );
-  } catch {
-    return getOfflineMatchSummaries();
+    return { data };
+  } catch (err) {
+    return { data: null, error: errorText(err) };
   }
 }
 
 export async function importEspnMatch(
   eventIdOrUrl: string
-): Promise<MatchFullStateResponse | null> {
+): Promise<ApiResult<MatchFullStateResponse>> {
   try {
-    return await fetchJsonWithTimeout<MatchFullStateResponse>(
+    const data = await fetchJsonWithTimeout<MatchFullStateResponse>(
       `${API_BASE}/matches/import-espn`,
       {
         method: "POST",
         body: JSON.stringify({ event_id_or_url: eventIdOrUrl }),
       },
-      10000
+      30000
     );
-  } catch {
-    return null;
+    return { data };
+  } catch (err) {
+    return { data: null, error: errorText(err) };
   }
 }
 
@@ -163,18 +219,23 @@ export async function fetchTeamPresets(
 
 export async function importStatsBombMatch(
   payload: StatsBombImportRequest
-): Promise<MatchFullStateResponse | null> {
+): Promise<ApiResult<MatchFullStateResponse>> {
   try {
-    return await fetchJsonWithTimeout<MatchFullStateResponse>(
+    // An uncached match downloads its full event file from StatsBomb Open Data first
+    const data = await fetchJsonWithTimeout<MatchFullStateResponse>(
       `${API_BASE}/statsbomb/import`,
       {
         method: "POST",
         body: JSON.stringify(payload),
       },
-      12000
+      90000
     );
-  } catch {
-    return getOfflineMatchState(`sb-${payload.statsbomb_match_id}`);
+    return { data };
+  } catch (err) {
+    // Offline: only the bundled replays exist locally — never substitute a different match
+    const offline = err instanceof ApiError && err.status === 0;
+    const local = offline ? getOfflineMatchState(`sb-${payload.statsbomb_match_id}`) : null;
+    return local ? { data: local } : { data: null, error: errorText(err) };
   }
 }
 
@@ -187,12 +248,24 @@ export async function fetchModelCalibration(): Promise<ModelCalibrationReport> {
 }
 
 export async function fetchMatchFullState(matchId: string): Promise<MatchFullStateResponse | null> {
+  return (await fetchMatchFullStateResult(matchId)).data;
+}
+
+/** `notFound`: the backend answered and does not know this match (e.g. it restarted since the import). */
+export async function fetchMatchFullStateResult(
+  matchId: string
+): Promise<ApiResult<MatchFullStateResponse> & { notFound?: boolean }> {
   try {
-    return await fetchJsonWithTimeout<MatchFullStateResponse>(
+    const data = await fetchJsonWithTimeout<MatchFullStateResponse>(
       `${API_BASE}/matches/${encodeURIComponent(matchId)}/state`
     );
-  } catch {
-    return getOfflineMatchState(matchId);
+    return { data };
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) {
+      return { data: null, error: err.message, notFound: true };
+    }
+    // Backend unreachable: bundled replays still work offline; any other match id has no local copy
+    return { data: getOfflineMatchState(matchId), error: errorText(err) };
   }
 }
 
@@ -318,34 +391,9 @@ export async function postKnockoutConfig(
   }
 }
 
-export async function convertTeamStrength(
-  homeAttack: number,
-  homeDefense: number,
-  awayAttack: number,
-  awayDefense: number
-): Promise<TeamStrengthConvertResponse> {
-  try {
-    return await fetchJsonWithTimeout<TeamStrengthConvertResponse>(
-      `${API_BASE}/strength/convert`,
-      {
-        method: "POST",
-        body: JSON.stringify({
-          home_attack: homeAttack,
-          home_defense: homeDefense,
-          away_attack: awayAttack,
-          away_defense: awayDefense,
-        }),
-      }
-    );
-  } catch {
-    return localConvertTeamStrength(homeAttack, homeDefense, awayAttack, awayDefense);
-  }
-}
-
 export async function convertTeamSeasonStats(
   homeSeasonStats: TeamSeasonStatsInput,
-  awaySeasonStats: TeamSeasonStatsInput,
-  leagueAvgGoals = 1.36
+  awaySeasonStats: TeamSeasonStatsInput
 ): Promise<TeamStrengthConvertResponse> {
   try {
     return await fetchJsonWithTimeout<TeamStrengthConvertResponse>(
@@ -355,12 +403,11 @@ export async function convertTeamSeasonStats(
         body: JSON.stringify({
           home_season_stats: homeSeasonStats,
           away_season_stats: awaySeasonStats,
-          league_avg_goals: leagueAvgGoals,
         }),
       }
     );
   } catch {
-    return localConvertSeasonStats(homeSeasonStats, awaySeasonStats, leagueAvgGoals);
+    return localConvertSeasonStats(homeSeasonStats, awaySeasonStats);
   }
 }
 

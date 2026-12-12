@@ -1,8 +1,11 @@
 """Pydantic v2 schemas for matches, exact scoreline predictions, season priors, rosters, and importers."""
 
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
+
+from app.engine.calibration_loader import default_added_time
 
 MatchMode = Literal["live", "replay", "custom", "external"]
 EventType = Literal["goal", "red_card"]
@@ -43,22 +46,18 @@ class LiveTacticalStats(BaseModel):
     away_shots: int = Field(default=0, ge=0, le=80)
     home_sot: int = Field(default=0, ge=0, le=50)
     away_sot: int = Field(default=0, ge=0, le=50)
-    home_big_chances: int = Field(default=0, ge=0, le=25)
-    away_big_chances: int = Field(default=0, ge=0, le=25)
-    home_possession: float = Field(default=50.0, ge=5.0, le=95.0)
-    away_possession: float = Field(default=50.0, ge=5.0, le=95.0)
-    home_dangerous_attacks: int = Field(default=0, ge=0, le=400)
-    away_dangerous_attacks: int = Field(default=0, ge=0, le=400)
+    home_possession: float = Field(default=50.0, ge=0.0, le=100.0)
+    away_possession: float = Field(default=50.0, ge=0.0, le=100.0)
     home_corners: int = Field(default=0, ge=0, le=40)
     away_corners: int = Field(default=0, ge=0, le=40)
-    home_shots_10m: int = Field(default=0, ge=0, le=30)
-    away_shots_10m: int = Field(default=0, ge=0, le=30)
-    home_xg_5m_decay: float = Field(default=0.0, ge=0.0, le=10.0)
-    away_xg_5m_decay: float = Field(default=0.0, ge=0.0, le=10.0)
-    home_xg_15m_decay: float = Field(default=0.0, ge=0.0, le=12.0)
-    away_xg_15m_decay: float = Field(default=0.0, ge=0.0, le=12.0)
-    home_box_shots_15m: int = Field(default=0, ge=0, le=30)
-    away_box_shots_15m: int = Field(default=0, ge=0, le=30)
+    home_shots_10m: int = Field(default=0, ge=0, le=80)
+    away_shots_10m: int = Field(default=0, ge=0, le=80)
+    home_xg_5m_decay: float = Field(default=0.0, ge=0.0, le=15.0)
+    away_xg_5m_decay: float = Field(default=0.0, ge=0.0, le=15.0)
+    home_xg_15m_decay: float = Field(default=0.0, ge=0.0, le=15.0)
+    away_xg_15m_decay: float = Field(default=0.0, ge=0.0, le=15.0)
+    home_box_shots_15m: int = Field(default=0, ge=0, le=80)
+    away_box_shots_15m: int = Field(default=0, ge=0, le=80)
     home_field_tilt_15m: float | None = Field(default=None, ge=0.0, le=1.0)
 
 
@@ -69,7 +68,8 @@ class KnockoutConfig(BaseModel):
     is_two_leg: bool = False
     first_leg_home_goals: int = Field(default=0, ge=0, le=15)
     first_leg_away_goals: int = Field(default=0, ge=0, le=15)
-    home_penalty_skill: float = Field(default=0.515, ge=0.20, le=0.80)
+    # Probability the home side wins a shoot-out when no squads are known: 0.5 by symmetry unless the user sets it
+    home_penalty_skill: float = Field(default=0.5, ge=0.0, le=1.0)
 
 
 class MatchRadarSummary(BaseModel):
@@ -77,7 +77,7 @@ class MatchRadarSummary(BaseModel):
 
     upset_score: float = Field(default=0.0, ge=0.0, le=100.0)
     late_goal_tension_10m: float = Field(default=0.0, ge=0.0, le=1.0)
-    tactical_surge_mult: float = Field(default=1.0, ge=0.5, le=2.0)
+    tactical_surge_mult: float = Field(default=1.0, ge=0.0)
     tactical_surge_team: str = ""
     tags: list[str] = Field(default_factory=list)
 
@@ -123,8 +123,8 @@ class TrajectoryQueryResult(BaseModel):
     minute: float
     added_time: int = 0
     phi_time: float = Field(..., ge=0.0, le=1.5)
-    bayesian_multiplier_home: float = Field(default=1.0, ge=0.5, le=2.0)
-    bayesian_multiplier_away: float = Field(default=1.0, ge=0.5, le=2.0)
+    bayesian_multiplier_home: float = Field(default=1.0, ge=0.0)
+    bayesian_multiplier_away: float = Field(default=1.0, ge=0.0)
     state: MatchStateSnapshot
     remaining_xg: RemainingXG
     probabilities: MatchProbabilities
@@ -173,23 +173,22 @@ class PlayerProfile(BaseModel):
     is_starter: bool = True
     is_on_pitch: bool = True
     minutes_played: float = Field(default=0.0, ge=0.0, le=140.0)
-    fatigue_factor: float = Field(default=1.0, ge=0.5, le=1.1)
-    xg_per90: float = Field(default=0.14, ge=0.0, le=3.5)
-    xa_per90: float = Field(default=0.10, ge=0.0, le=3.5)
-    defensive_impact_per90: float = Field(default=0.05, ge=-0.5, le=0.6)
-    penalty_conversion: float = Field(default=0.78, ge=0.25, le=0.98)
-    gk_penalty_save_pct: float = Field(default=0.18, ge=0.0, le=0.60)
+    fatigue_factor: float = Field(default=1.0, ge=0.0, le=1.0)
+    # per-90 rates and penalty numbers come from the feed / StatsBomb history or the calibrated position baselines
+    # (app.engine.player_profiles); the bounds are only validity ranges
+    xg_per90: float = Field(ge=0.0, le=3.5)
+    xa_per90: float = Field(ge=0.0, le=3.5)
+    penalty_conversion: float = Field(ge=0.0, le=1.0)
+    gk_penalty_save_pct: float = Field(ge=0.0, le=1.0)
     source: str = "statsbomb"
 
 
 class TeamSeasonStatsInput(BaseModel):
-    """Empirical team season record (Matches Played, GF, GA or xG/90, xGA/90) for prior calibration."""
+    """A team's season record so far (matches played, goals for, goals against)."""
 
-    matches_played: int = Field(default=10, ge=1, le=70)
+    matches_played: int = Field(ge=0, le=70)
     goals_for: float | None = Field(default=None, ge=0.0, le=250.0)
     goals_against: float | None = Field(default=None, ge=0.0, le=250.0)
-    xg_for_per90: float | None = Field(default=None, gt=0.05, le=5.0)
-    xga_per90: float | None = Field(default=None, gt=0.05, le=5.0)
 
 
 class MatchSummary(BaseModel):
@@ -240,7 +239,7 @@ class MatchFullStateResponse(BaseModel):
 
 
 class CustomMatchCreateRequest(BaseModel):
-    """Payload to create a custom real-world match from Season Stats, Attack/Defense ratings, or direct xG."""
+    """Payload to create a custom match from season records or directly entered pre-match expected goals."""
 
     home_team: str = Field(..., min_length=2, max_length=60)
     away_team: str = Field(..., min_length=2, max_length=60)
@@ -248,19 +247,14 @@ class CustomMatchCreateRequest(BaseModel):
     league_en: str = "Custom Match Tracker"
     lambda_home_pre: float | None = Field(default=None, gt=0.05, le=6.0)
     lambda_away_pre: float | None = Field(default=None, gt=0.05, le=6.0)
-    home_attack: int | None = Field(default=None, ge=1, le=100)
-    home_defense: int | None = Field(default=None, ge=1, le=100)
-    away_attack: int | None = Field(default=None, ge=1, le=100)
-    away_defense: int | None = Field(default=None, ge=1, le=100)
     home_season_stats: TeamSeasonStatsInput | None = None
     away_season_stats: TeamSeasonStatsInput | None = None
-    league_avg_goals: float = Field(default=1.36, ge=0.7, le=2.5)
     initial_minute: float = Field(default=0.0, ge=0.0, le=120.0)
     home_goals: int = Field(default=0, ge=0, le=15)
     away_goals: int = Field(default=0, ge=0, le=15)
     home_reds: int = Field(default=0, ge=0, le=4)
     away_reds: int = Field(default=0, ge=0, le=4)
-    added_time: int = Field(default=4, ge=0, le=20)
+    added_time: int = Field(default_factory=default_added_time, ge=0, le=20)
     auto_tick: bool = False
     knockout: KnockoutConfig | None = None
     roster: list[PlayerProfile] | None = None
@@ -292,16 +286,10 @@ class MatchControlRequest(BaseModel):
 
 
 class TeamStrengthConvertRequest(BaseModel):
-    """Convert Attack/Defense ratings (1–100) OR Empirical Season Stats (MP, GF, GA / xG90) into pre-match xG."""
+    """Convert two season records (MP, GF, GA) into pre-match expected goals."""
 
-    home_attack: int = Field(default=80, ge=1, le=100)
-    home_defense: int = Field(default=78, ge=1, le=100)
-    away_attack: int = Field(default=76, ge=1, le=100)
-    away_defense: int = Field(default=75, ge=1, le=100)
-    home_advantage: float = Field(default=1.10, ge=1.0, le=1.35)
-    home_season_stats: TeamSeasonStatsInput | None = None
-    away_season_stats: TeamSeasonStatsInput | None = None
-    league_avg_goals: float = Field(default=1.36, ge=0.7, le=2.5)
+    home_season_stats: TeamSeasonStatsInput
+    away_season_stats: TeamSeasonStatsInput
 
 
 class TeamStrengthConvertResponse(BaseModel):
@@ -321,6 +309,26 @@ class ExternalSyncRequest(BaseModel):
 
     leagues: list[str] | None = None
     date: str | None = Field(default=None, description="Optional YYYYMMDD matchday date")
+
+
+class LiveFeedProviderStatus(BaseModel):
+    name: str
+    configured: bool
+    last_checked: datetime | None = None
+    last_ok: datetime | None = None
+    last_error: str | None = None
+    last_fixture_count: int = 0
+
+
+class LiveFeedStatus(BaseModel):
+    """Whether any live-score provider works right now, and what to do if none does."""
+
+    live_available: bool
+    providers: list[LiveFeedProviderStatus]
+    last_sync_at: datetime | None = None
+    live_matches: int = 0
+    hint_en: str | None = None
+    hint_vi: str | None = None
 
 
 class ESPNImportRequest(BaseModel):
@@ -378,5 +386,3 @@ class TeamPresetEntry(BaseModel):
     matches_played: int
     goals_for: int
     goals_against: int
-    glm_attack: float | None = None
-    glm_defense: float | None = None

@@ -462,9 +462,8 @@ export function TacticalShotMapPanel({
           {[
             { label: lang === "vi" ? "Bàn thắng kỳ vọng (xG)" : "Live Expected Goals (xG)", hKey: "home_xg" as const, aKey: "away_xg" as const, step: 0.25, max: 10, fmt: (v: number) => v.toFixed(2) },
             { label: lang === "vi" ? "Sút trúng đích" : "Shots on Target", hKey: "home_sot" as const, aKey: "away_sot" as const, step: 1, max: 30, fmt: (v: number) => String(Math.round(v)) },
-            { label: lang === "vi" ? "Cơ hội rõ rệt" : "Big Chances", hKey: "home_big_chances" as const, aKey: "away_big_chances" as const, step: 1, max: 15, fmt: (v: number) => String(Math.round(v)) },
-            { label: lang === "vi" ? "Kiểm soát bóng" : "Possession", hKey: "home_possession" as const, aKey: "away_possession" as const, step: 3, max: 90, fmt: (v: number) => `${Math.round(v)}%` },
-            { label: lang === "vi" ? "Đột nhập 1/3 cuối" : "Final-Third Entries", hKey: "home_dangerous_attacks" as const, aKey: "away_dangerous_attacks" as const, step: 5, max: 250, fmt: (v: number) => String(Math.round(v)) },
+            { label: lang === "vi" ? "Tổng số cú sút" : "Total Shots", hKey: "home_shots" as const, aKey: "away_shots" as const, step: 1, max: 40, fmt: (v: number) => String(Math.round(v)) },
+            { label: lang === "vi" ? "Kiểm soát bóng" : "Possession", hKey: "home_possession" as const, aKey: "away_possession" as const, step: 1, max: 100, fmt: (v: number) => `${Math.round(v)}%` },
           ].map((row) => {
             const hVal = Number(draftStats[row.hKey]);
             const aVal = Number(draftStats[row.aKey]);

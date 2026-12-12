@@ -8,15 +8,20 @@ tiers of the main European leagues since 1997/98, plus single-file leagues such 
      Division bases are unpenalised; promoted / relegated clubs tie the tiers of a country together, so a team's
      ratings stay on one scale when it changes division.
   2. Elo with a goal-difference multiplier and home advantage; a club entering the data starts at its division's
-     running mean rating. Mapped to goals around the same division bases:
+     current mean rating. Mapped to goals around the same division bases:
         log λ_H = bH[div] + c1·Δ + c2·Δ²           log λ_A = bA[div] − c1·Δ + c2·Δ²       Δ = (Elo_H − Elo_A) / 400
   3. Log-linear blend:  log λ = w·log λ_GLM + (1 − w)·log λ_Elo
 
 Hyper-parameters are chosen by walk-forward validation on seasons that END before the 2015/16 training seasons of
 `scripts/fit_and_backtest.py`; 2016/17 onwards is kept as an untouched test period.
 
-Cross-country fixtures (European cups) have no direct link between national ladders: ratings are compared as if
-the leagues were equally strong. That approximation is documented in the calibration report.
+Cross-country fixtures: domestic results alone cannot tell leagues apart, so European cup results
+(openfootball/champions-league: UCL / UEL / UECL, 90' scores) link the national ladders when enabled:
+  * Elo: cup matches move rating points between clubs of different countries (K = `elo_cup_k`);
+  * GLM: one strength offset δ per country, identified only by cup matches (L2 `glm_country_tau`):
+        cup match   log λ_H = bH[cup] + att_H + def_A + δ[c_H] − δ[c_A]      (δ cancels in domestic matches)
+With `elo_cup_k = 0` and `glm_country_tau = inf` cup results are ignored and leagues are compared as equally strong.
+Countries with no cup data (e.g. Club World Cup opponents from other continents) keep δ = 0.
 """
 
 from __future__ import annotations
@@ -24,6 +29,7 @@ from __future__ import annotations
 import csv
 import io
 import math
+import re
 from collections import Counter, OrderedDict, defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
@@ -74,6 +80,22 @@ EXTRA_LEAGUES: dict[str, tuple[str, int]] = {
     "POL": ("POL", 1),
 }
 ALL_DIVISIONS: dict[str, tuple[str, int]] = {**MAIN_DIVISIONS, **EXTRA_LEAGUES}
+COVERED_COUNTRIES = frozenset(c for c, _ in ALL_DIVISIONS.values())
+
+# European club competitions (openfootball/champions-league Football.TXT files, CC0) used to link the leagues
+CUP_COMPETITIONS: dict[str, str] = {
+    "UCL": "UEFA Champions League",
+    "UEL": "UEFA Europa League",
+    "UECL": "UEFA Conference League",
+}
+OPENFOOTBALL_CUPS_BASE = "https://raw.githubusercontent.com/openfootball/champions-league/master"
+OPENFOOTBALL_CUP_FILES: dict[str, str] = {"cl": "UCL", "clq": "UCL", "el": "UEL", "elq": "UEL", "conf": "UECL", "confq": "UECL"}
+CUP_FIRST_SEASON = 2011
+ESPN_SLUG_TO_CUP: dict[str, str] = {"uefa.champions": "UCL", "uefa.europa": "UEL", "uefa.europa.conf": "UECL"}
+
+
+def is_cup(division: str | None) -> bool:
+    return division in CUP_COMPETITIONS
 
 ESPN_SLUG_TO_DIVISION: dict[str, str] = {
     "eng.1": "E0",
@@ -114,8 +136,6 @@ CROSS_LEAGUE_ESPN_SLUGS = frozenset(
 STATSBOMB_CID_TO_DIVISION: dict[int, str] = {2: "E0", 11: "SP1", 12: "I1", 9: "D1", 7: "F1", 44: "USA"}
 STATSBOMB_CROSS_LEAGUE_CIDS = frozenset({16, 35})
 
-LAMBDA_FLOOR = 0.15
-LAMBDA_CEIL = 4.50
 MIN_MATCHES_IN_WINDOW = 3
 
 # Club-name affixes dropped by the last-resort matcher ("FC Porto" -> "porto", "AC Milan" -> "milan")
@@ -160,6 +180,7 @@ class ClubResult:
     home_score: int
     away_score: int
     division: str
+    neutral: bool = False
 
 
 def parse_football_data_csv(text: str, division: str) -> list[ClubResult]:
@@ -182,6 +203,193 @@ def parse_football_data_csv(text: str, division: str) -> list[ClubResult]:
     return out
 
 
+# ----------------------------------------------------------------------------------------------- European cups
+
+
+@dataclass(frozen=True)
+class CupFixture:
+    """One European cup match from an openfootball Football.TXT file (names not yet resolved to team ids)."""
+
+    match_date: date
+    home_name: str
+    home_country: str
+    away_name: str
+    away_country: str
+    home_score: int  # after 90 minutes
+    away_score: int
+    competition: str
+    neutral: bool
+
+
+def openfootball_cup_url(start_year: int, file_code: str) -> str:
+    return f"{OPENFOOTBALL_CUPS_BASE}/{start_year}-{(start_year + 1) % 100:02d}/{file_code}.txt"
+
+
+_MONTHS = {m: i for i, m in enumerate(("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"), 1)}
+_CUP_DATE_RE = re.compile(
+    r"^\s*\[?(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\.?\s+(?P<mon>[A-Z][a-z]{2})\s+(?P<day>\d{1,2})(?:\s+(?P<year>\d{4}))?\]?\s*$"
+)
+_CUP_MATCH_RE = re.compile(
+    r"^\s*(?:\d{1,2}[:.]\d{2}\s+)?(?P<h>.+?) \((?P<hc>[A-Z]{3})\)\s+v\s+(?P<a>.+?) \((?P<ac>[A-Z]{3})\)\s+(?P<sc>.+?)\s*$"
+)
+_SCORE_FT_RE = re.compile(r"^(\d+)-(\d+)(?:\s+\((\d+)-(\d+)\))?$")
+_SCORE_AET_RE = re.compile(r"^(?:\d+-\d+\s+pen\.\s+)?(\d+)-(\d+)\s+a\.e\.t\.\s+\((\d+)-(\d+)(?:,\s*(\d+)-(\d+))?\)$")
+_FINAL_STAGE_RE = re.compile(r"(^|,\s*)Final$")
+
+
+def _cup_score_90(score: str) -> tuple[int, int] | None:
+    """90-minute score from a Football.TXT score field; None for awarded / cancelled / unprovable results.
+
+    'FT (HT)' -> FT;  'AET a.e.t. (FT, HT)' -> FT;  'AET a.e.t. (X)' -> X only if X == AET (otherwise X may be HT).
+    """
+    m = _SCORE_FT_RE.match(score)
+    if m:
+        return int(m.group(1)), int(m.group(2))
+    m = _SCORE_AET_RE.match(score)
+    if m:
+        aet = (int(m.group(1)), int(m.group(2)))
+        first = (int(m.group(3)), int(m.group(4)))
+        if m.group(5) is not None or first == aet:
+            return first
+    return None
+
+
+def parse_openfootball_cup_txt(text: str, competition: str, season_start_year: int) -> list[CupFixture]:
+    """Parse one openfootball/champions-league Football.TXT file.
+
+    Date lines without a year continue the last one (rolling over December -> January); matches under a 'Final'
+    stage are at a neutral venue. Every team carries a 3-letter country code, e.g. 'Arsenal FC (ENG)'.
+    """
+    out: list[CupFixture] = []
+    ref = date(season_start_year, 7, 1)  # dates without a year take the year that puts them closest to the last date
+    current: date | None = None
+    neutral = False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped[0] in "#=":
+            continue
+        if stripped.startswith("\u25aa"):
+            neutral = bool(_FINAL_STAGE_RE.search(stripped.lstrip("\u25aa").strip()))
+            continue
+        dm = _CUP_DATE_RE.match(line)
+        if dm:
+            month = _MONTHS.get(dm.group("mon"))
+            if month is None:
+                continue
+            years = [int(dm.group("year"))] if dm.group("year") else [ref.year - 1, ref.year, ref.year + 1]
+            cands = []
+            for y in years:
+                try:
+                    cands.append(date(y, month, int(dm.group("day"))))
+                except ValueError:
+                    continue
+            current = min(cands, key=lambda d: abs((d - ref).days)) if cands else None
+            # a season file never leaves [June of the start year, July of the next]: anything else is a parse error
+            if current is not None and not (date(season_start_year, 6, 1) <= current <= date(season_start_year + 1, 7, 31)):
+                current = None
+            if current is not None:
+                ref = current
+            continue
+        mm = _CUP_MATCH_RE.match(line)
+        if mm is None or current is None:
+            continue
+        score = _cup_score_90(mm.group("sc").strip())
+        if score is None:
+            continue
+        out.append(
+            CupFixture(
+                current, mm.group("h").strip(), mm.group("hc"), mm.group("a").strip(), mm.group("ac"),
+                score[0], score[1], competition, neutral,
+            )
+        )
+    return out
+
+
+_TRANSLIT = str.maketrans({"ø": "o", "Ø": "o", "ł": "l", "Ł": "l", "æ": "ae", "Æ": "ae", "ß": "ss", "đ": "d", "ı": "i"})
+_NAME_STOPWORDS = _AFFIXES | frozenset(
+    {"fk", "if", "bk", "sk", "ik", "ff", "bsc", "sv", "de", "e", "di", "la", "le", "du", "del", "do", "da"}
+)
+
+
+def club_name_tokens(name: str) -> frozenset[str]:
+    """Distinctive words of a club name: transliterated, without affixes / numbers / genitive -s ('FC Basel 1893'
+    -> {basel}, 'Djurgårdens IF' -> {djurgarden})."""
+    key = re.sub(r"[^a-z0-9]+", " ", _norm_key(str(name or "").translate(_TRANSLIT)))
+    out = set()
+    for tok in key.split():
+        if tok in _NAME_STOPWORDS or tok.isdigit():
+            continue
+        out.add(tok[:-1] if len(tok) >= 6 and tok.endswith("s") else tok)
+    return frozenset(out)
+
+
+class _TopFlightNameMatcher:
+    """Last-resort resolver for cup names: within the club's country, the UNIQUE club that played the top division in
+    the cup season or the one before and whose name words are a subset (or superset) of the cup name's words."""
+
+    def __init__(self, index: ClubRatingsIndex) -> None:
+        top = {div for div, (_c, tier) in ALL_DIVISIONS.items() if tier == 1}
+        self.seasons: dict[str, set[int]] = defaultdict(set)
+        for r in index.results:
+            if r.division in top:
+                sk = r.match_date.year if r.match_date.month >= 7 else r.match_date.year - 1
+                self.seasons[r.home].add(sk)
+                self.seasons[r.away].add(sk)
+        self.tokens = {t: club_name_tokens(t.split("/", 1)[1]) for t in self.seasons}
+
+    def resolve(self, name: str, country: str, on: date) -> str | None:
+        toks = club_name_tokens(name)
+        if not toks:
+            return None
+        sk = on.year if on.month >= 7 else on.year - 1
+        hits = [
+            t
+            for t, ft in self.tokens.items()
+            if t.startswith(country + "/") and ft and (ft <= toks or toks <= ft) and self.seasons[t] & {sk, sk - 1}
+        ]
+        return hits[0] if len(hits) == 1 else None
+
+
+def resolve_cup_fixtures(
+    index: ClubRatingsIndex, fixtures: Iterable[CupFixture]
+) -> tuple[list[ClubResult], dict[str, Any]]:
+    """Map cup fixtures to team ids (name + country code): learned aliases / exact names first, then the unique
+    top-flight club of that country whose name words match. Fixtures involving a country without league data, or a
+    club that cannot be resolved unambiguously, are dropped and counted."""
+    out: list[ClubResult] = []
+    stats: dict[str, Any] = {"total": 0, "resolved": 0, "uncovered_country": 0, "unresolved_name": 0}
+    missing: Counter[str] = Counter()
+    token_matches: dict[str, str] = {}
+    matcher = _TopFlightNameMatcher(index)
+
+    def _resolve(name: str, country: str, on: date) -> str | None:
+        hit = index.resolve(name, country)
+        if hit is None:
+            hit = matcher.resolve(name, country, on)
+            if hit is not None:
+                token_matches[f"{name} ({country})"] = hit
+        return hit
+
+    for f in fixtures:
+        stats["total"] += 1
+        if f.home_country not in COVERED_COUNTRIES or f.away_country not in COVERED_COUNTRIES:
+            stats["uncovered_country"] += 1
+            continue
+        h = _resolve(f.home_name, f.home_country, f.match_date)
+        a = _resolve(f.away_name, f.away_country, f.match_date)
+        if h is None or a is None or h == a:
+            stats["unresolved_name"] += 1
+            for nm, cc, got in ((f.home_name, f.home_country, h), (f.away_name, f.away_country, a)):
+                if got is None:
+                    missing[f"{nm} ({cc})"] += 1
+            continue
+        stats["resolved"] += 1
+        out.append(ClubResult(f.match_date, h, a, f.home_score, f.away_score, f.competition, f.neutral))
+    stats["top_unresolved"] = dict(missing.most_common(25))
+    stats["name_word_matches"] = dict(sorted(token_matches.items()))
+    return out, stats
+
+
 def _strip_affixes(key: str) -> str:
     toks = [t for t in key.replace("-", " ").split() if t not in _AFFIXES]
     return " ".join(toks)
@@ -197,6 +405,12 @@ class ClubPriorConfig:
     elo_home_advantage: float = 70.0
     elo_lambda_coefs: tuple[float, ...] = (0.75, 0.0)
     blend_w_glm: float = 0.7
+    elo_cup_k: float = 0.0  # 0: European cup results never touch Elo
+    glm_country_tau: float = math.inf  # inf: no country offsets (leagues treated as equally strong)
+
+    @property
+    def uses_cups(self) -> bool:
+        return self.elo_cup_k > 0.0 or math.isfinite(self.glm_country_tau)
 
     @classmethod
     def from_calibrated_params(cls, params: dict[str, Any] | None) -> ClubPriorConfig:
@@ -215,6 +429,8 @@ class ClubPriorConfig:
             elo_home_advantage=float(elo.get("home_advantage", base.elo_home_advantage)),
             elo_lambda_coefs=tuple(float(c) for c in (elo.get("lambda_coefs") or base.elo_lambda_coefs)),
             blend_w_glm=float(block.get("blend_w_glm", base.blend_w_glm)),
+            elo_cup_k=float(elo.get("cup_k", base.elo_cup_k)),
+            glm_country_tau=float(glm["country_tau"]) if glm.get("country_tau") is not None else base.glm_country_tau,
         )
 
 
@@ -227,6 +443,8 @@ class ClubGLM:
     theta: np.ndarray
     n_in_window: np.ndarray
     fitted_through: int  # ordinal of the snapped cutoff actually used
+    country_delta: np.ndarray  # per country (zeros when cup results are not used)
+    uses_cups: bool = False
 
 
 @dataclass
@@ -239,8 +457,12 @@ class ClubRatingsIndex:
     cache_size: int = 64
 
     def __post_init__(self) -> None:
-        # Drop exact duplicates (a fixture listed twice would double its weight)
-        rs = sorted(set(self.results), key=lambda r: (r.match_date, r.division, r.home))
+        # Drop exact duplicates (a fixture listed twice would double its weight). Cup results are kept only when the
+        # config uses them, so the default config reproduces the domestic-only model exactly.
+        rs = sorted(
+            (r for r in set(self.results) if self.config.uses_cups or not is_cup(r.division)),
+            key=lambda r: (r.match_date, r.division, r.home),
+        )
         self.results = rs
         self.teams: list[str] = sorted({r.home for r in rs} | {r.away for r in rs})
         self.tidx: dict[str, int] = {t: i for i, t in enumerate(self.teams)}
@@ -258,6 +480,13 @@ class ClubRatingsIndex:
         self._l_yh: list[float] = self.yh.tolist()
         self._l_ya: list[float] = self.ya.tolist()
         self._l_di: list[int] = self.di.tolist()
+        self.cup_row = np.fromiter((is_cup(r.division) for r in rs), dtype=bool, count=n)
+        self.neutral_row = np.fromiter((r.neutral for r in rs), dtype=bool, count=n)
+        self._l_cup: list[bool] = self.cup_row.tolist()
+        self._l_neutral: list[bool] = self.neutral_row.tolist()
+        self.countries: list[str] = sorted({t.split("/", 1)[0] for t in self.teams})
+        self.cidx: dict[str, int] = {c: i for i, c in enumerate(self.countries)}
+        self.tcountry = np.fromiter((self.cidx[t.split("/", 1)[0]] for t in self.teams), dtype=np.int64, count=len(self.teams))
         self._elo_cache: OrderedDict[int, tuple[list[float], list[float]]] = OrderedDict()
         self._glm_cache: OrderedDict[int, ClubGLM] = OrderedDict()
         self._pre_match: np.ndarray | None = None
@@ -304,18 +533,32 @@ class ClubRatingsIndex:
 
     # ------------------------------------------------------------------ Elo
     def _elo_state_initial(self) -> tuple[list[float], list[float]]:
-        return [math.nan] * len(self.teams), [1500.0] * len(self.divisions)
+        """(rating per club, division index of the club's latest league match; NaN = not yet seen)."""
+        return [math.nan] * len(self.teams), [math.nan] * len(self.teams)
+
+    @staticmethod
+    def _division_mean(state: tuple[list[float], list[float]], dv: int) -> float:
+        """Current mean rating of the clubs whose latest league match was in division `dv` (the Elo scale's 1500
+        before any club of that division has played)."""
+        r, last_div = state
+        vals = [r[t] for t in range(len(r)) if last_div[t] == dv]
+        return sum(vals) / len(vals) if vals else 1500.0
 
     def _elo_run(self, state: tuple[list[float], list[float]], start: int, stop: int) -> None:
-        """Apply matches [start, stop) chronologically to (ratings, division running mean rating)."""
-        r, div_mean = state
+        """Apply matches [start, stop) chronologically to (ratings, latest league division per club)."""
+        r, last_div = state
         cfg = self.config
         hfa, k_f = float(cfg.elo_home_advantage), float(cfg.elo_k)
+        k_cup = float(cfg.elo_cup_k)
         for k_idx in range(start, stop):
+            if self._l_cup[k_idx]:
+                self._elo_cup_update(r, k_idx, k_cup, hfa)
+                continue
             dv = self._l_di[k_idx]
             for t in (self._l_hi[k_idx], self._l_ai[k_idx]):
                 if math.isnan(r[t]):
-                    r[t] = div_mean[dv]  # new club enters at its division's running mean
+                    r[t] = self._division_mean(state, dv)  # a new club enters at its division's current mean
+                last_div[t] = dv
             h, a = self._l_hi[k_idx], self._l_ai[k_idx]
             gh, ga = self._l_yh[k_idx], self._l_ya[k_idx]
             we = 1.0 / (10.0 ** (-(r[h] - r[a] + hfa) / 400.0) + 1.0)
@@ -325,7 +568,21 @@ class ClubRatingsIndex:
             delta = k_f * g * (w - we)
             r[h] += delta
             r[a] -= delta
-            div_mean[dv] += 0.01 * (0.5 * (r[h] + r[a]) - div_mean[dv])
+
+    def _elo_cup_update(self, r: list[float], k_idx: int, k_cup: float, hfa: float) -> None:
+        """European cup match: moves points between the clubs (and so between countries)."""
+        h, a = self._l_hi[k_idx], self._l_ai[k_idx]
+        if k_cup <= 0.0 or math.isnan(r[h]) or math.isnan(r[a]):
+            return
+        gh, ga = self._l_yh[k_idx], self._l_ya[k_idx]
+        hfa_k = 0.0 if self._l_neutral[k_idx] else hfa
+        we = 1.0 / (10.0 ** (-(r[h] - r[a] + hfa_k) / 400.0) + 1.0)
+        gd = abs(gh - ga)
+        g = 1.0 if gd <= 1 else (1.5 if gd == 2 else (11.0 + gd) / 8.0)
+        w = 1.0 if gh > ga else (0.5 if gh == ga else 0.0)
+        delta = k_cup * g * (w - we)
+        r[h] += delta
+        r[a] -= delta
 
     def _elo_state_before(self, end: int) -> tuple[list[float], list[float]]:
         hit = self._elo_cache.get(end)
@@ -348,11 +605,11 @@ class ClubRatingsIndex:
             self._elo_cache.popitem(last=False)
         return state
 
-    @staticmethod
-    def _entry_rating(state: tuple[list[float], list[float]], t: int, dv: int) -> float:
+    @classmethod
+    def _entry_rating(cls, state: tuple[list[float], list[float]], t: int, dv: int) -> float:
         """Rating team `t` carries into a match in division `dv` (division mean if it has never played)."""
         v = state[0][t]
-        return state[1][dv] if math.isnan(v) else v
+        return cls._division_mean(state, dv) if math.isnan(v) else v
 
     def elo_before(self, as_of: date | datetime | str) -> np.ndarray:
         """Elo of every team using only matches dated strictly before `as_of` (NaN = never played)."""
@@ -397,19 +654,33 @@ class ClubRatingsIndex:
             self._glm_cache.move_to_end(end)
             return hit
         cfg = self.config
-        sel = np.where((self.d < end) & (self.d >= end - int(cfg.glm_window_days)))[0]
+        in_window = (self.d < end) & (self.d >= end - int(cfg.glm_window_days))
+        uses_cups = math.isfinite(float(cfg.glm_country_tau))
+        # cup matches enter the GLM only with country offsets; neutral finals (a handful a year) are left to Elo
+        sel = np.where(in_window & (~self.cup_row | (uses_cups & ~self.neutral_row)))[0]
         n_t, n_d = len(self.teams), len(self.divisions)
+        n_c = len(self.countries) if uses_cups else 0
         hi, ai, di = self.hi[sel], self.ai[sel], self.di[sel]
         yh, ya = self.yh[sel], self.ya[sel]
         w = np.power(0.5, (end - self.d[sel]) / float(cfg.glm_half_life_days))
         tau = float(cfg.glm_l2_tau)
-        o_bh, o_ba = 2 * n_t, 2 * n_t + n_d
+        tau_c = float(cfg.glm_country_tau) if uses_cups else 0.0
+        o_bh, o_ba, o_c = 2 * n_t, 2 * n_t + n_d, 2 * n_t + 2 * n_d
+        cup_pos = np.where(self.cup_row[sel])[0] if uses_cups else np.zeros(0, dtype=np.int64)
+        ch, ca = self.tcountry[hi[cup_pos]], self.tcountry[ai[cup_pos]]
 
         def _loss(th: np.ndarray) -> tuple[float, np.ndarray]:
             att, dfn = th[:n_t], th[n_t : 2 * n_t]
             bh, ba = th[o_bh : o_bh + n_d], th[o_ba : o_ba + n_d]
-            eh = np.clip(bh[di] + att[hi] + dfn[ai], -5.0, 3.0)
-            ea = np.clip(ba[di] + att[ai] + dfn[hi], -5.0, 3.0)
+            eh = bh[di] + att[hi] + dfn[ai]
+            ea = ba[di] + att[ai] + dfn[hi]
+            if n_c:
+                delta = th[o_c : o_c + n_c]
+                gap = delta[ch] - delta[ca]
+                eh[cup_pos] += gap
+                ea[cup_pos] -= gap
+            eh = np.clip(eh, -5.0, 3.0)
+            ea = np.clip(ea, -5.0, 3.0)
             lh, la = np.exp(eh), np.exp(ea)
             loss = float(np.sum(w * (lh - yh * eh + la - ya * ea))) + 0.5 * tau * float(att @ att + dfn @ dfn)
             rh, ra = w * (lh - yh), w * (la - ya)
@@ -418,6 +689,10 @@ class ClubRatingsIndex:
             g[n_t : 2 * n_t] = np.bincount(ai, rh, n_t) + np.bincount(hi, ra, n_t) + tau * dfn
             g[o_bh : o_bh + n_d] = np.bincount(di, rh, n_d)
             g[o_ba : o_ba + n_d] = np.bincount(di, ra, n_d)
+            if n_c:
+                diff = rh[cup_pos] - ra[cup_pos]
+                loss += 0.5 * tau_c * float(delta @ delta)
+                g[o_c : o_c + n_c] = np.bincount(ch, diff, n_c) - np.bincount(ca, diff, n_c) + tau_c * delta
             return loss, g
 
         # Warm-start only from a fit on EARLIER data: a later fit's optimum would carry post-cutoff information into
@@ -427,7 +702,7 @@ class ClubRatingsIndex:
         if earlier:
             theta0 = self._glm_cache[max(earlier)].theta.copy()
         if theta0 is None:
-            theta0 = np.zeros(2 * n_t + 2 * n_d)
+            theta0 = np.zeros(2 * n_t + 2 * n_d + n_c)
             theta0[o_bh : o_bh + n_d] = math.log(1.5)
             theta0[o_ba : o_ba + n_d] = math.log(1.15)
         th = minimize(
@@ -441,6 +716,8 @@ class ClubRatingsIndex:
             theta=th,
             n_in_window=np.bincount(hi, minlength=n_t) + np.bincount(ai, minlength=n_t),
             fitted_through=end,
+            country_delta=th[o_c : o_c + n_c] if n_c else np.zeros(len(self.countries)),
+            uses_cups=uses_cups,
         )
         self._glm_cache[end] = fit
         if len(self._glm_cache) > self.cache_size:
@@ -449,12 +726,12 @@ class ClubRatingsIndex:
 
     # ------------------------------------------------------------------ fixtures & prediction
     def last_division_before(self, team: str, as_of: date | datetime | str) -> str | None:
-        """The division `team` most recently played a league match in, strictly before `as_of`."""
+        """The division `team` most recently played a league match in, strictly before `as_of` (cups ignored)."""
         ti = self.tidx.get(team)
         if ti is None:
             return None
         stop = int(np.searchsorted(self.d, _to_date(as_of).toordinal(), side="left"))
-        rows = np.where((self.hi[:stop] == ti) | (self.ai[:stop] == ti))[0]
+        rows = np.where(((self.hi[:stop] == ti) | (self.ai[:stop] == ti)) & ~self.cup_row[:stop])[0]
         return self.divisions[int(self.di[rows[-1]])] if len(rows) else None
 
     def find_fixture(
@@ -496,10 +773,13 @@ class ClubRatingsIndex:
             k_idx, same = found
             cutoff = min(d0, date.fromordinal(int(self.d[k_idx])))
             division = division or self.divisions[int(self.di[k_idx])]
+            neutral = neutral or bool(self.neutral_row[k_idx])
         hi_i, ai_i = self.tidx[home_id], self.tidx[away_id]
         glm = self.glm_before(cutoff)
         if min(int(glm.n_in_window[hi_i]), int(glm.n_in_window[ai_i])) < MIN_MATCHES_IN_WINDOW:
             return None
+        if is_cup(division) and not glm.uses_cups:
+            division = None  # cup scoring bases are only fitted alongside country offsets
         if division is not None and division in self.didx:
             dh = da = self.didx[division]
         else:
@@ -516,11 +796,13 @@ class ClubRatingsIndex:
         delta = (self._entry_rating(state, hi_i, dh) - self._entry_rating(state, ai_i, da)) / 400.0
         c1, c2 = (float(c) for c in self.config.elo_lambda_coefs[:2])
         w = float(self.config.blend_w_glm)
-        log_h = bh + w * (float(glm.att[hi_i]) + float(glm.dfn[ai_i])) + (1.0 - w) * (c1 * delta + c2 * delta * delta)
-        log_a = ba + w * (float(glm.att[ai_i]) + float(glm.dfn[hi_i])) + (1.0 - w) * (-c1 * delta + c2 * delta * delta)
+        c_h, c_a = int(self.tcountry[hi_i]), int(self.tcountry[ai_i])
+        league = float(glm.country_delta[c_h] - glm.country_delta[c_a]) if c_h != c_a else 0.0
+        log_h = bh + w * (float(glm.att[hi_i]) + float(glm.dfn[ai_i]) + league) + (1.0 - w) * (c1 * delta + c2 * delta * delta)
+        log_a = ba + w * (float(glm.att[ai_i]) + float(glm.dfn[hi_i]) - league) + (1.0 - w) * (-c1 * delta + c2 * delta * delta)
         return (
-            max(LAMBDA_FLOOR, min(LAMBDA_CEIL, math.exp(log_h))),
-            max(LAMBDA_FLOOR, min(LAMBDA_CEIL, math.exp(log_a))),
+            math.exp(log_h),
+            math.exp(log_a),
         )
 
     def predict_lambdas(
@@ -678,8 +960,8 @@ class _SeasonStats:
             return (self.ga[t] + k_team * m) / (self.n[t] + k_team) / m
 
         return (
-            max(LAMBDA_FLOOR, min(LAMBDA_CEIL, mh * _att(h) * _def(a))),
-            max(LAMBDA_FLOOR, min(LAMBDA_CEIL, ma * _att(a) * _def(h))),
+            mh * _att(h) * _def(a),
+            ma * _att(a) * _def(h),
         )
 
 

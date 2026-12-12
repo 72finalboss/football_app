@@ -6,8 +6,8 @@
   "league_en": "Champions League 2018 Final · Bale Bench Impact (StatsBomb)",
   "home_team": "Real Madrid",
   "away_team": "Liverpool",
-  "lambda_home_pre": 1.51,
-  "lambda_away_pre": 1.5,
+  "lambda_home_pre": 1.75,
+  "lambda_away_pre": 1.41,
   "initial_minute": 60.0,
   "total_minutes": 90,
   "added_time": 4,
@@ -412,7 +412,7 @@
       "player": "Roberto Firmino Barbosa de Oliveira",
       "x": 8.33,
       "y": 25.75,
-      "xg": 0.01,
+      "xg": 0.009,
       "outcome": "saved",
       "body_part": "right_foot",
       "is_header": false,
@@ -457,7 +457,7 @@
       "player": "Gareth Frank Bale",
       "x": 75.17,
       "y": 73.25,
-      "xg": 0.01,
+      "xg": 0.0075,
       "outcome": "goal",
       "body_part": "left_foot",
       "is_header": false,
@@ -525,9 +525,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.049,
       "xa_per90": 0.042,
-      "defensive_impact_per90": 0.137,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -541,9 +540,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.112,
       "xa_per90": 0.09,
-      "defensive_impact_per90": 0.105,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -557,9 +555,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.112,
       "xa_per90": 0.09,
-      "defensive_impact_per90": 0.105,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -573,9 +570,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.112,
       "xa_per90": 0.09,
-      "defensive_impact_per90": 0.105,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -589,9 +585,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.27,
       "xa_per90": 0.115,
-      "defensive_impact_per90": 0.026,
-      "penalty_conversion": 0.8,
-      "gk_penalty_save_pct": 0.05,
+      "penalty_conversion": 0.751,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -605,9 +600,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.112,
       "xa_per90": 0.09,
-      "defensive_impact_per90": 0.105,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -621,9 +615,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.27,
       "xa_per90": 0.115,
-      "defensive_impact_per90": 0.026,
-      "penalty_conversion": 0.8,
-      "gk_penalty_save_pct": 0.05,
+      "penalty_conversion": 0.751,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -637,9 +630,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.112,
       "xa_per90": 0.09,
-      "defensive_impact_per90": 0.105,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -653,9 +645,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.112,
       "xa_per90": 0.09,
-      "defensive_impact_per90": 0.105,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -669,9 +660,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.112,
       "xa_per90": 0.09,
-      "defensive_impact_per90": 0.105,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -685,9 +675,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.27,
       "xa_per90": 0.115,
-      "defensive_impact_per90": 0.026,
-      "penalty_conversion": 0.8,
-      "gk_penalty_save_pct": 0.05,
+      "penalty_conversion": 0.751,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -701,9 +690,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.0,
       "xa_per90": 0.0,
-      "defensive_impact_per90": -0.033,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.22,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -717,9 +705,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.049,
       "xa_per90": 0.042,
-      "defensive_impact_per90": 0.137,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -733,9 +720,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.049,
       "xa_per90": 0.042,
-      "defensive_impact_per90": 0.137,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -749,9 +735,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.049,
       "xa_per90": 0.042,
-      "defensive_impact_per90": 0.137,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -765,9 +750,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.27,
       "xa_per90": 0.115,
-      "defensive_impact_per90": 0.026,
-      "penalty_conversion": 0.8,
-      "gk_penalty_save_pct": 0.05,
+      "penalty_conversion": 0.751,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -781,9 +765,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.112,
       "xa_per90": 0.09,
-      "defensive_impact_per90": 0.105,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -797,9 +780,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.112,
       "xa_per90": 0.09,
-      "defensive_impact_per90": 0.105,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -813,9 +795,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.112,
       "xa_per90": 0.09,
-      "defensive_impact_per90": 0.105,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -829,9 +810,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.112,
       "xa_per90": 0.09,
-      "defensive_impact_per90": 0.105,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -845,9 +825,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.049,
       "xa_per90": 0.042,
-      "defensive_impact_per90": 0.137,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -861,9 +840,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.049,
       "xa_per90": 0.042,
-      "defensive_impact_per90": 0.137,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -877,9 +855,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.27,
       "xa_per90": 0.115,
-      "defensive_impact_per90": 0.026,
-      "penalty_conversion": 0.8,
-      "gk_penalty_save_pct": 0.05,
+      "penalty_conversion": 0.751,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -893,9 +870,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.112,
       "xa_per90": 0.09,
-      "defensive_impact_per90": 0.105,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -909,9 +885,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.112,
       "xa_per90": 0.09,
-      "defensive_impact_per90": 0.105,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -925,9 +900,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.049,
       "xa_per90": 0.042,
-      "defensive_impact_per90": 0.137,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -941,9 +915,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.112,
       "xa_per90": 0.09,
-      "defensive_impact_per90": 0.105,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -957,9 +930,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.049,
       "xa_per90": 0.042,
-      "defensive_impact_per90": 0.137,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -973,9 +945,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.112,
       "xa_per90": 0.09,
-      "defensive_impact_per90": 0.105,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -989,9 +960,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.0,
       "xa_per90": 0.0,
-      "defensive_impact_per90": -0.033,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.22,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -1005,9 +975,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.27,
       "xa_per90": 0.115,
-      "defensive_impact_per90": 0.026,
-      "penalty_conversion": 0.8,
-      "gk_penalty_save_pct": 0.05,
+      "penalty_conversion": 0.751,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -1021,9 +990,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.049,
       "xa_per90": 0.042,
-      "defensive_impact_per90": 0.137,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -1037,9 +1005,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.112,
       "xa_per90": 0.09,
-      "defensive_impact_per90": 0.105,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -1053,9 +1020,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.112,
       "xa_per90": 0.09,
-      "defensive_impact_per90": 0.105,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -1069,9 +1035,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.112,
       "xa_per90": 0.09,
-      "defensive_impact_per90": 0.105,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -1085,9 +1050,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.27,
       "xa_per90": 0.115,
-      "defensive_impact_per90": 0.026,
-      "penalty_conversion": 0.8,
-      "gk_penalty_save_pct": 0.05,
+      "penalty_conversion": 0.751,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     }
   ],

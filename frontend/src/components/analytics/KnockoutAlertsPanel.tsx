@@ -63,7 +63,7 @@ export function KnockoutAlertsPanel({
         is_two_leg: isTwoLeg,
         first_leg_home_goals: Math.max(0, leg1H),
         first_leg_away_goals: Math.max(0, leg1A),
-        home_penalty_skill: match.knockout.home_penalty_skill || 0.515,
+        home_penalty_skill: match.knockout.home_penalty_skill ?? 0.5,
       });
       if (updated) setFullState(updated);
       await onRefresh();

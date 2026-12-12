@@ -38,21 +38,28 @@ ROOT_DIR = Path(__file__).resolve().parents[1]
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
+from app.engine import inplay_model  # noqa: E402
 from app.engine.club_ratings import (  # noqa: E402
     ALL_DIVISIONS,
+    CUP_FIRST_SEASON,
     EXTRA_LEAGUES,
     MAIN_DIVISIONS,
     MIN_MATCHES_IN_WINDOW,
+    OPENFOOTBALL_CUP_FILES,
     OPENFOOTBALL_TO_DIVISION,
     STATSBOMB_CID_TO_DIVISION,
     STATSBOMB_CROSS_LEAGUE_CIDS,
     ClubPriorConfig,
     ClubRatingsIndex,
     ClubResult,
+    CupFixture,
     SeasonFallbackConfig,
     football_data_url,
     learn_aliases_from_fixtures,
+    openfootball_cup_url,
     parse_football_data_csv,
+    parse_openfootball_cup_txt,
+    resolve_cup_fixtures,
     season_code,
     season_walkforward_lambdas,
     season_walkforward_lambdas_series,
@@ -66,6 +73,7 @@ from app.engine.international_ratings import (  # noqa: E402
     parse_international_results_csv,
 )
 from app.engine.poisson_glm_priors import clustered_logloss_diff  # noqa: E402
+from app.engine.shot_xg_model import PITCH_LENGTH_M, PITCH_WIDTH_M, shot_distance_angle  # noqa: E402
 
 CACHE_DIR = ROOT_DIR / ".statsbomb_cache"
 BUNDLED_DIR = ROOT_DIR / "app" / "data" / "statsbomb_bundled"
@@ -94,6 +102,18 @@ CLUB_VALIDATION_START = date(2010, 7, 1)
 CLUB_VALIDATION_END = date(2015, 7, 1)
 CLUB_FRESH_TEST_START = date(2016, 7, 1)
 CLUB_FRESH_TEST_END = date(2026, 7, 1)
+# Cup linking (league-strength offsets) is chosen on UCL seasons 2013/14-2015/16 (two burn-in seasons after the first
+# cup data in 2011/12), guarded by one domestic validation season; cup matches from 2016/17 on are untouched.
+CUP_VALIDATION_START = date(2013, 7, 1)
+CUP_VALIDATION_END = date(2016, 7, 1)
+CUP_DOMESTIC_GUARD = (date(2014, 7, 1), date(2015, 7, 1))
+CUP_LINK_GRID_K = (0.0, 20.0, 40.0, 60.0)
+CUP_LINK_GRID_TAU = (math.inf, 8.0, 2.0, 0.5)
+DOMESTIC_GUARD_TOL = 0.0005
+BIG5_COUNTRIES = frozenset({"ENG", "ESP", "GER", "ITA", "FRA"})
+# Optimiser box for the in-play fit [6 game-state log-effects, kappa, 5 momentum weights, possession coef]: wide
+# enough not to bind on this data (the run reports any parameter that ends up on a bound)
+INPLAY_BOUNDS: list[tuple[float, float]] = [(-1.5, 1.5)] * 6 + [(1e-3, 20.0)] + [(-1.5, 1.5)] * 5 + [(-3.0, 3.0)]
 INTL_RESULTS_CACHE = CACHE_DIR / "international_results" / f"results-{INTL_RESULTS_SHA[:12]}.csv"
 # StatsBomb competitions contested by national teams (World Cup, Euro, Copa América, AFCON)
 NATIONAL_TEAM_CIDS = frozenset({43, 55, 223, 1267})
@@ -212,13 +232,9 @@ def shot_geometry_from_sb(loc: list[float]) -> tuple[float, float]:
     """Compute (distance_m, goal_angle_rad) on standard 105m x 68m pitch from StatsBomb [0..120, 0..80]."""
     x_sb = float(loc[0])
     y_sb = float(loc[1])
-    dx_m = max(0.5, (120.0 - x_sb) * (105.0 / 120.0))
-    dy_m = abs(y_sb - 40.0) * (68.0 / 80.0)
-    dist_m = math.hypot(dx_m, dy_m)
-    goal_w = 7.32
-    denom = dx_m * dx_m + dy_m * dy_m - (goal_w / 2.0) ** 2
-    angle_rad = math.atan2(goal_w * dx_m, max(0.25, denom))
-    return dist_m, max(0.01, min(math.pi, angle_rad))
+    dx_m = (120.0 - x_sb) * (PITCH_LENGTH_M / 120.0)
+    dy_m = abs(y_sb - 40.0) * (PITCH_WIDTH_M / 80.0)
+    return shot_distance_angle(dx_m, dy_m)
 
 
 def normalize_pos(sb_pos_name: str) -> str:
@@ -734,7 +750,7 @@ def club_fresh_test(index: ClubRatingsIndex, fallback: dict[str, Any]) -> dict[s
     baselines: division home/away base rates only, and the in-season walk-forward fallback."""
     s_ord, e_ord = CLUB_FRESH_TEST_START.toordinal(), CLUB_FRESH_TEST_END.toordinal()
     idx7 = index.with_config(replace(index.config, glm_refit_step_days=7))
-    rows = np.where((idx7.d >= s_ord) & (idx7.d < e_ord))[0]
+    rows = np.where((idx7.d >= s_ord) & (idx7.d < e_ord) & ~idx7.cup_row)[0]  # domestic league matches only
     comp, n_min = _club_glm_components(idx7, rows)
     keep = n_min >= MIN_MATCHES_IN_WINDOW
     rows, comp = rows[keep], comp[keep]
@@ -769,6 +785,113 @@ def club_fresh_test(index: ClubRatingsIndex, fallback: dict[str, Any]) -> dict[s
             "club_prior": _ll_brier_1x2(yh[m], ya[m], lh[m], la[m]),
             "division_base_rates_only": _ll_brier_1x2(yh[m], ya[m], np.exp(comp[m, 0]), np.exp(comp[m, 1])),
             "in_season_walkforward_fallback": _ll_brier_1x2(yh[m], ya[m], fb[m, 0], fb[m, 1]),
+        }
+    return out
+
+
+def _walkforward_predictions(index: ClubRatingsIndex, rows: list[ClubResult]) -> list[tuple[float, float] | None]:
+    """Leak-free (λ_H, λ_A) for each listed match through the public prediction path (None if not rateable)."""
+    return [
+        index.predict_ids(r.home, r.away, r.match_date, neutral=r.neutral, division=r.division)
+        for r in sorted(rows, key=lambda r: r.match_date)
+    ]
+
+
+def _per_match_logloss(rows: list[ClubResult], preds: list[tuple[float, float]], rho: float = -0.07) -> np.ndarray:
+    yh = np.array([r.home_score for r in rows], dtype=np.float64)
+    ya = np.array([r.away_score for r in rows], dtype=np.float64)
+    lam = np.array(preds, dtype=np.float64)
+    probs = dc_1x2_probs(lam[:, 0], lam[:, 1], rho)
+    cls = np.where(yh > ya, 0, np.where(yh == ya, 1, 2))
+    return -np.log(np.maximum(1e-9, probs[np.arange(len(cls)), cls]))
+
+
+def select_cup_linking(
+    base_cfg: ClubPriorConfig,
+    domestic: list[ClubResult],
+    cups: list[ClubResult],
+    aliases: dict[str, str],
+) -> tuple[ClubPriorConfig, dict[str, Any]]:
+    """Choose Elo cup K and GLM country-offset L2 on UCL validation seasons (walk-forward, weekly refits), keeping
+    only settings whose domestic log-loss on one validation season is within DOMESTIC_GUARD_TOL of the domestic-only
+    model. (0, inf) IS the domestic-only model, so linking is adopted only if it helps."""
+    val_cup = sorted(
+        (r for r in cups if CUP_VALIDATION_START <= r.match_date < CUP_VALIDATION_END), key=lambda r: r.match_date
+    )
+    g0, g1 = CUP_DOMESTIC_GUARD
+    val_dom = sorted((r for r in domestic if g0 <= r.match_date < g1), key=lambda r: r.match_date)
+    preds: dict[tuple[float, float], tuple[list[Any], list[Any]]] = {}
+    for k_cup in CUP_LINK_GRID_K:
+        for tau_c in CUP_LINK_GRID_TAU:
+            cfg = replace(base_cfg, elo_cup_k=k_cup, glm_country_tau=tau_c, glm_refit_step_days=7)
+            idx = ClubRatingsIndex(domestic + cups, config=cfg, aliases=aliases, cache_size=8)
+            preds[(k_cup, tau_c)] = (_walkforward_predictions(idx, val_cup), _walkforward_predictions(idx, val_dom))
+    ok_cup = [all(p[0][i] is not None for p in preds.values()) for i in range(len(val_cup))]
+    ok_dom = [all(p[1][i] is not None for p in preds.values()) for i in range(len(val_dom))]
+    cup_rows = [r for r, ok in zip(val_cup, ok_cup, strict=True) if ok]
+    dom_rows = [r for r, ok in zip(val_dom, ok_dom, strict=True) if ok]
+    cup_ll: dict[str, float] = {}
+    dom_ll: dict[str, float] = {}
+    for key, (pc, pd_) in preds.items():
+        label = f"k={key[0]:g},tau={key[1]:g}"
+        cup_ll[label] = round(float(_per_match_logloss(cup_rows, [x for x, ok in zip(pc, ok_cup, strict=True) if ok]).mean()), 5)
+        dom_ll[label] = round(float(_per_match_logloss(dom_rows, [x for x, ok in zip(pd_, ok_dom, strict=True) if ok]).mean()), 5)
+    base_label = f"k=0,tau={math.inf:g}"
+    allowed = [lbl for lbl in cup_ll if dom_ll[lbl] <= dom_ll[base_label] + DOMESTIC_GUARD_TOL]
+    best = min(allowed, key=lambda lbl: cup_ll[lbl])
+    k_best, tau_best = (float(part.split("=")[1]) for part in best.split(","))
+    report = {
+        "cup_validation_window": [CUP_VALIDATION_START.isoformat(), CUP_VALIDATION_END.isoformat()],
+        "cup_validation_matches": len(cup_rows),
+        "domestic_guard_window": [g0.isoformat(), g1.isoformat()],
+        "domestic_guard_matches": len(dom_rows),
+        "domestic_guard_tolerance": DOMESTIC_GUARD_TOL,
+        "cup_logloss": cup_ll,
+        "domestic_logloss": dom_ll,
+        "chosen": best,
+    }
+    return replace(base_cfg, elo_cup_k=k_best, glm_country_tau=tau_best), report
+
+
+def cup_fresh_test(
+    linked_cfg: ClubPriorConfig, domestic: list[ClubResult], cups: list[ClubResult], aliases: dict[str, str]
+) -> dict[str, Any]:
+    """European cup matches 2016/17-2025/26 (never used for any choice): league-linked prior vs the domestic-only
+    (equal league strength) prior vs pre-window average cup goals, with a paired per-match log-loss difference."""
+    test = sorted(
+        (r for r in cups if CLUB_FRESH_TEST_START <= r.match_date < CLUB_FRESH_TEST_END), key=lambda r: r.match_date
+    )
+    linked = ClubRatingsIndex(
+        domestic + cups, config=replace(linked_cfg, glm_refit_step_days=7), aliases=aliases, cache_size=8
+    )
+    equal = ClubRatingsIndex(
+        domestic,
+        config=replace(linked_cfg, elo_cup_k=0.0, glm_country_tau=math.inf, glm_refit_step_days=7),
+        aliases=aliases,
+        cache_size=8,
+    )
+    p_link, p_eq = _walkforward_predictions(linked, test), _walkforward_predictions(equal, test)
+    rows = [r for r, a, b in zip(test, p_link, p_eq, strict=True) if a is not None and b is not None]
+    pl = [a for a, b in zip(p_link, p_eq, strict=True) if a is not None and b is not None]
+    pe = [b for a, b in zip(p_link, p_eq, strict=True) if a is not None and b is not None]
+    before = [r for r in cups if r.match_date < CLUB_FRESH_TEST_START]
+    flat = (float(np.mean([r.home_score for r in before])), float(np.mean([r.away_score for r in before])))
+    ll_l, ll_e = _per_match_logloss(rows, pl), _per_match_logloss(rows, pe)
+    ll_f = _per_match_logloss(rows, [flat] * len(rows))
+    out: dict[str, Any] = {"window": [CLUB_FRESH_TEST_START.isoformat(), CLUB_FRESH_TEST_END.isoformat()]}
+    big5 = np.array([r.home[:3] in BIG5_COUNTRIES and r.away[:3] in BIG5_COUNTRIES for r in rows])
+    cross = np.array([r.home[:3] != r.away[:3] for r in rows])
+    for label, m in (("all", np.ones(len(rows), dtype=bool)), ("cross_country", cross), ("big5_vs_big5", big5), ("involving_non_big5", ~big5)):
+        if not m.any():
+            continue
+        diff = ll_e[m] - ll_l[m]
+        out[label] = {
+            "n_matches": int(m.sum()),
+            "logloss_linked": round(float(ll_l[m].mean()), 5),
+            "logloss_equal_strength": round(float(ll_e[m].mean()), 5),
+            "logloss_pre_window_average": round(float(ll_f[m].mean()), 5),
+            "gain_vs_equal_strength": round(float(diff.mean()), 5),
+            "gain_se": round(float(diff.std(ddof=1) / math.sqrt(len(diff))), 5) if len(diff) > 1 else None,
         }
     return out
 
@@ -821,7 +944,7 @@ def ensure_openfootball_fixtures(client: httpx.Client) -> list[tuple[date, str, 
     """Recent openfootball (public-domain) league fixtures, used ONLY to learn club-name aliases by fixture matching."""
     cache = CACHE_DIR / "openfootball"
     cache.mkdir(parents=True, exist_ok=True)
-    jobs = [(f"{y}-{(y + 1) % 100:02d}", code, div) for y in range(2019, 2026) for code, div in OPENFOOTBALL_TO_DIVISION.items()]
+    jobs = [(f"{y}-{(y + 1) % 100:02d}", code, div) for y in range(2010, 2026) for code, div in OPENFOOTBALL_TO_DIVISION.items()]
     jobs += [(str(y), "mls", "USA") for y in range(2020, 2027)]
     out: list[tuple[date, str, str, int, int, str | None]] = []
     for season, code, div in jobs:
@@ -849,6 +972,66 @@ def ensure_openfootball_fixtures(client: httpx.Client) -> list[tuple[date, str, 
     return out
 
 
+def ensure_openfootball_cups(client: httpx.Client) -> list[CupFixture]:
+    """European cup matches (openfootball/champions-league, CC0): UCL since 2011/12, UEL / UECL and qualifiers later."""
+    cache = CACHE_DIR / "openfootball_cups"
+    cache.mkdir(parents=True, exist_ok=True)
+    out: list[CupFixture] = []
+    for y in range(CUP_FIRST_SEASON, FD_LAST_SEASON + 1):
+        for code, comp in OPENFOOTBALL_CUP_FILES.items():
+            path = cache / f"{y}-{(y + 1) % 100:02d}-{code}.txt"
+            miss = path.with_suffix(".missing")
+            if not path.exists() and not miss.exists():
+                resp = client.get(openfootball_cup_url(y, code))
+                if resp.status_code != 200:
+                    miss.write_text(str(resp.status_code), encoding="utf-8")
+                    continue
+                path.write_bytes(resp.content)
+            if path.exists():
+                out.extend(parse_openfootball_cup_txt(path.read_text(encoding="utf-8", errors="replace"), comp, y))
+    return out
+
+
+def eb_prior_minutes(totals: np.ndarray, minutes: np.ndarray, sum_sq: float) -> float | None:
+    """Empirical-Bayes prior weight (in minutes) for per-minute xG-type rates: between-player variance by the method
+    of moments, with compound-Poisson sampling noise (variance per minute = sum of squared shot xG / minutes).
+    None = no detectable between-player spread (every player gets the position mean)."""
+    m_tot = float(minutes.sum())
+    if m_tot <= 0 or len(minutes) < 2:
+        return None
+    mu = float(totals.sum()) / m_tot
+    s2 = sum_sq / m_tot
+    rates = totals / minutes
+    tau2 = (float(np.sum(minutes * (rates - mu) ** 2)) - len(minutes) * s2) / m_tot
+    return round(s2 / tau2, 1) if tau2 > 0 else None
+
+
+def eb_shrunk_per90(total: float, minutes: float, base_per90: float, prior_minutes: float | None) -> float:
+    if prior_minutes is None:
+        return base_per90
+    return (total + prior_minutes * base_per90 / 90.0) / (minutes + prior_minutes) * 90.0
+
+
+def eb_beta_prior_strength(successes: np.ndarray, trials: np.ndarray) -> float | None:
+    """Beta-binomial prior strength (pseudo-trials) by the method of moments; None = no detectable spread."""
+    n_tot = float(trials.sum())
+    if n_tot <= 0 or len(trials) < 2:
+        return None
+    p = float(successes.sum()) / n_tot
+    tau2 = (float(np.sum(trials * (successes / trials - p) ** 2)) - len(trials) * p * (1.0 - p)) / n_tot
+    return round(p * (1.0 - p) / tau2 - 1.0, 2) if tau2 > 0 and p * (1.0 - p) / tau2 > 1.0 else None
+
+
+def eb_shrunk_rate(successes: float, trials: float, base: float, strength: float | None) -> float:
+    if strength is None:
+        return base
+    return (successes + strength * base) / (trials + strength)
+
+
+# StatsBomb shot outcomes that reached the goal frame (goal or keeper save)
+SHOT_ON_TARGET_OUTCOMES = frozenset({"Goal", "Saved", "Saved To Post"})
+
+
 def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[str, Any]:
     """Download/read events JSON for one match, extract compact telemetry, and immediately free raw events."""
     mid = int(meta["match_id"])
@@ -864,6 +1047,9 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
     shot_rows: list[tuple[list[float], int]] = []
     pen_attempts = 0
     pen_goals = 0
+    # regulation-time [xG, shots on target, other shots] per team (fits the shot-count xG proxy)
+    team_shot_tally: dict[str, list[float]] = {h_team: [0.0, 0.0, 0.0], a_team: [0.0, 0.0, 0.0]}
+    shootout_kicks: list[tuple[str, str]] = []  # (team, outcome) in kick order
     band_goals = np.zeros(6, dtype=np.float64)
     bins_5m = np.zeros(18, dtype=np.float64)
     stop_1h_goals = 0.0
@@ -901,7 +1087,10 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
 
     # Player per-90 collection (used primarily when building flagship bundles cleanly)
     flagship_player_deltas: dict[str, dict[str, Any]] = defaultdict(
-        lambda: {"mins": 0.0, "xg": 0.0, "xa": 0.0, "def_actions": 0, "pen_att": 0, "pen_scored": 0, "pos": "MF"}
+        lambda: {
+            "mins": 0.0, "xg": 0.0, "xa": 0.0, "xg2": 0.0, "xa2": 0.0,
+            "def_actions": 0, "pen_att": 0, "pen_scored": 0, "pos": "MF",
+        }
     )
     collect_players = mid in FLAGSHIP_IDS or cid in (43, 55, 16)
     pass_by_id: dict[str, str] = {}
@@ -917,6 +1106,8 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
     for e in evs:
         period = int(e.get("period", 1))
         if period == 5:
+            if e["type"]["name"] == "Shot":
+                shootout_kicks.append((e.get("team", {}).get("name", ""), e["shot"]["outcome"]["name"]))
             if collect_players and e["type"]["name"] == "Shot" and "player" in e:
                 pn = e["player"]["name"]
                 flagship_player_deltas[pn]["pen_att"] += 1
@@ -929,7 +1120,7 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
         raw_t = float(e.get("minute", 0)) + float(e.get("second", 0)) / 60.0
         t_m_90 = 45.0 if (period == 1 and raw_t > 45.0) else raw_t
         if period == 1:
-            max_p1_min = max(max_p1_min, min(55.0, raw_t))
+            max_p1_min = max(max_p1_min, raw_t)
             p1_len = max(p1_len, raw_t)
         # continuous elapsed playing time (first-half stoppage no longer overlaps the second half)
         elapsed = raw_t if period == 1 else raw_t + (p1_len - 45.0)
@@ -948,7 +1139,7 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
                 if ("Red" in card_f or "Second Yellow" in card_f) and pn_f in fat_on:
                     fat_spells[pn_f].append((fat_on.pop(pn_f), elapsed))
         elif period == 2:
-            max_reg_min = max(max_reg_min, min(102.0, raw_t))
+            max_reg_min = max(max_reg_min, raw_t)
 
         etype = e["type"]["name"]
         tname = e.get("team", {}).get("name", "")
@@ -1043,7 +1234,7 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
             stype = sh.get("type", {}).get("name", "Open Play")
             outcome = sh["outcome"]["name"]
             is_goal = 1 if outcome == "Goal" else 0
-            sb_xg = float(sh.get("statsbomb_xg", 0.08))
+            sb_xg = float(sh["statsbomb_xg"])
             loc = e.get("location") or [108.0, 40.0]
             in_box = 1 if (float(loc[0]) >= 102.0 and 18.0 <= float(loc[1]) <= 62.0) else 0
 
@@ -1051,10 +1242,16 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
                 pname = e.get("player", {}).get("name", "")
                 if pname:
                     flagship_player_deltas[pname]["xg"] += sb_xg
+                    flagship_player_deltas[pname]["xg2"] += sb_xg * sb_xg
                 kp_id = sh.get("key_pass_id")
                 if kp_id and kp_id in pass_by_id:
                     flagship_player_deltas[pass_by_id[kp_id]]["xa"] += sb_xg
+                    flagship_player_deltas[pass_by_id[kp_id]]["xa2"] += sb_xg * sb_xg
 
+            if period <= 2 and tname in team_shot_tally:
+                tally = team_shot_tally[tname]
+                tally[0] += sb_xg
+                tally[1 if outcome in SHOT_ON_TARGET_OUTCOMES else 2] += 1.0
             if period <= 2:
                 opp = a_team if tname == h_team else h_team
                 if tname in cur_form and opp in cur_form:
@@ -1136,6 +1333,8 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
         "a_team": a_team,
         "total_events": total_evs,
         "shot_rows": shot_rows,
+        "team_shot_tally": [tuple(v) for v in team_shot_tally.values()],
+        "shootout_kicks": shootout_kicks,
         "pen_attempts": pen_attempts,
         "pen_goals": pen_goals,
         "band_goals": band_goals,
@@ -1213,9 +1412,10 @@ def main() -> None:
         )
         sb_club_catalog = ensure_statsbomb_club_catalog(client)
         of_fixtures = ensure_openfootball_fixtures(client)
+        cup_fixtures = ensure_openfootball_cups(client)
         print(
             f"   StatsBomb men's club catalog: {len(sb_club_catalog):,} matches; openfootball alias fixtures: "
-            f"{len(of_fixtures):,}."
+            f"{len(of_fixtures):,}; European cup matches: {len(cup_fixtures):,}."
         )
 
         print("2. Streaming & extracting real match telemetry (parallel HTTP/disk, low-RAM)...")
@@ -1223,6 +1423,8 @@ def main() -> None:
         shot_rows_test: list[tuple[list[float], int]] = []
         pen_attempts = 0
         pen_goals = 0
+        shot_tallies_train: list[tuple[float, float, float]] = []
+        shootouts_train: list[list[tuple[str, str]]] = []
         band_goals = np.zeros(6, dtype=np.float64)
         bins_5m_train = np.zeros(18, dtype=np.float64)
         stop_1h_train = 0.0
@@ -1241,7 +1443,6 @@ def main() -> None:
         player_match_deltas: list[tuple[str, str, dict[str, dict[str, Any]]]] = []
         total_events_count = 0
         match_snapshots: list[dict[str, Any]] = []
-        team_season_xg: dict[tuple[int, int, str], list[tuple[int, float, float]]] = defaultdict(list)
 
         with ThreadPoolExecutor(max_workers=12) as pool:
             futs = [pool.submit(extract_compact_match, client, m) for m in all_meta]
@@ -1266,6 +1467,9 @@ def main() -> None:
                     # fitted quantities never see the holdout matches
                     pen_attempts += res["pen_attempts"]
                     pen_goals += res["pen_goals"]
+                    shot_tallies_train.extend(res["team_shot_tally"])
+                    if res["shootout_kicks"]:
+                        shootouts_train.append(res["shootout_kicks"])
                     band_goals += res["band_goals"]
                     reg_matches_count += 1
                     reg_total_goals += res["reg_total_goals"]
@@ -1284,12 +1488,6 @@ def main() -> None:
 
                 sn = res["snapshot"]
                 match_snapshots.append(sn)
-                team_season_xg[(sn["cid"], sn["sid"], sn["h_team"])].append(
-                    (sn["mid"], sn["tot_h_xg"], sn["tot_a_xg"])
-                )
-                team_season_xg[(sn["cid"], sn["sid"], sn["a_team"])].append(
-                    (sn["mid"], sn["tot_a_xg"], sn["tot_h_xg"])
-                )
 
                 if idx % 250 == 0 or idx == len(futs):
                     print(f"   Processed {idx}/{len(futs)} matches ({total_events_count:,} events)...")
@@ -1319,6 +1517,38 @@ def main() -> None:
     shot_pr_auc = pr_auc_binary(y_te.astype(np.int64), p_te_xg)
     shot_f1_max = best_f1_binary(y_te.astype(np.int64), p_te_xg)
     pen_conv = round(pen_goals / max(1, pen_attempts), 4)
+
+    # Shot-count xG proxy for feeds without shot locations: team xG ~ a * shots on target + b * other shots
+    # (least squares through the origin on regulation-time team totals of the non-holdout matches)
+    tallies = np.array(shot_tallies_train, dtype=np.float64)
+    coef, *_ = np.linalg.lstsq(tallies[:, 1:], tallies[:, 0], rcond=None)
+    resid = tallies[:, 0] - tallies[:, 1:] @ coef
+    shot_proxy = {
+        "per_shot_on_target": round(float(coef[0]), 4),
+        "per_other_shot": round(float(coef[1]), 4),
+        "n_team_matches": int(len(tallies)),
+        "r2": round(float(1.0 - resid.var() / tallies[:, 0].var()), 4),
+    }
+    # Shoot-out base rates (non-holdout StatsBomb shoot-outs)
+    so_kicks = [k for so in shootouts_train for k in so]
+    so_goals = sum(1 for _t, out in so_kicks if out == "Goal")
+    so_saved = sum(1 for _t, out in so_kicks if out in ("Saved", "Saved To Post"))
+    first_wins = 0
+    for so in shootouts_train:
+        first = so[0][0]
+        first_goals = sum(1 for t, out in so if t == first and out == "Goal")
+        second_goals = sum(1 for t, out in so if t != first and out == "Goal")
+        first_wins += int(first_goals > second_goals)
+    shootout_fit = {
+        "n_shootouts": len(shootouts_train),
+        "kicks": len(so_kicks),
+        "conversion_rate": round(so_goals / max(1, len(so_kicks)), 4),
+        "keeper_save_share": round(so_saved / max(1, len(so_kicks)), 4),
+        "first_kicker_win_rate": round(first_wins / max(1, len(shootouts_train)), 4),
+    }
+    print(
+        f"   Shot-count xG proxy: {shot_proxy} | shoot-outs: {shootout_fit}"
+    )
     print(
         f"3. Fitted Shot xG Logistic Model on {len(y_tr):,} train shots -> "
         f"Out-of-Sample Test ({len(y_te):,} shots): ROC-AUC={shot_auc:.4f}, PR-AUC={shot_pr_auc:.4f}, "
@@ -1326,10 +1556,10 @@ def main() -> None:
     )
 
     # 4. Empirical 15-minute goal arrival shares & Extra-Time intensity factor
-    band_shares = (band_goals / max(1.0, band_goals.sum())).tolist()
     reg_goals_per_match = reg_total_goals / max(1, reg_matches_count)
     et_goals_per_match = et_total_goals / max(1, et_matches_count)
-    et_intensity_factor = round(max(0.22, min(0.42, et_goals_per_match / max(0.5, reg_goals_per_match))), 4)
+    # extra-time goals per match (30') relative to regulation goals per match (90')
+    et_intensity_factor = round(et_goals_per_match / reg_goals_per_match, 4)
 
     # 6a. Leak-free national-team priors: Elo x neutral-aware time-decayed Poisson GLM from full-international
     #     results strictly before kickoff. The Elo->goals link and the GLM/Elo blend weight are re-fitted here by
@@ -1345,24 +1575,6 @@ def main() -> None:
         f"3b. National-team priors: Elo->goals link {elo_coefs} & blend w_glm={blend_w:.1f} chosen on {n_intl_val:,} "
         f"competitive internationals [{INTL_VALIDATION_START}, {INTL_VALIDATION_END}) (val log-loss {blend_ll_by_w})"
     )
-
-    # 6b. Legacy v3.2 prior: leave-one-out empirical lambdas per competition-season (still used for club matches)
-    def _legacy_match_priors(sn: dict[str, Any]) -> tuple[float, float]:
-        cid, sid, mid = sn["cid"], sn["sid"], sn["mid"]
-        ht, at = sn["h_team"], sn["a_team"]
-        h_hist = [(xf, xa) for m_i, xf, xa in team_season_xg[(cid, sid, ht)] if m_i != mid]
-        a_hist = [(xf, xa) for m_i, xf, xa in team_season_xg[(cid, sid, at)] if m_i != mid]
-        base_lg = 1.32
-        h_att = (sum(x[0] for x in h_hist) + 4.0 * base_lg) / (len(h_hist) + 4.0)
-        h_def = (sum(x[1] for x in h_hist) + 4.0 * base_lg) / (len(h_hist) + 4.0)
-        a_att = (sum(x[0] for x in a_hist) + 4.0 * base_lg) / (len(a_hist) + 4.0)
-        a_def = (sum(x[1] for x in a_hist) + 4.0 * base_lg) / (len(a_hist) + 4.0)
-        is_domestic = cid in (2, 7, 9, 11, 12)
-        hfa_h = 1.08 if is_domestic else 1.03
-        hfa_a = 0.93 if is_domestic else 0.97
-        lam_h0 = max(0.35, min(3.5, math.sqrt(h_att * a_def) * hfa_h))
-        lam_a0 = max(0.35, min(3.5, math.sqrt(a_att * h_def) * hfa_a))
-        return lam_h0, lam_a0
 
     # 6c. Leak-free club priors: Elo x division-aware time-decayed Poisson GLM over football-data.co.uk league results
     #     strictly before kickoff; hyper-parameters chosen on 2010/11-2014/15, before every StatsBomb training season.
@@ -1383,7 +1595,17 @@ def main() -> None:
     sb_aliases = learn_aliases_from_fixtures(alias_probe, sb_alias_fixtures)
     of_aliases = learn_aliases_from_fixtures(alias_probe, of_fixtures)
     club_aliases = {**of_aliases, **sb_aliases}
-    club_index = ClubRatingsIndex(club_results, config=club_cfg, aliases=club_aliases)
+    # League strength: European cup results (resolved with the learned aliases) link the national ladders
+    cup_results, cup_cov = resolve_cup_fixtures(ClubRatingsIndex(club_results, aliases=club_aliases), cup_fixtures)
+    club_cfg, cup_link_report = select_cup_linking(club_cfg, club_results, cup_results, club_aliases)
+    club_index = ClubRatingsIndex(club_results + cup_results, config=club_cfg, aliases=club_aliases)
+    print(
+        f"    European cups: {cup_cov['resolved']:,}/{cup_cov['total']:,} matches resolved "
+        f"({cup_cov['uncovered_country']:,} involve a country without league data, {cup_cov['unresolved_name']:,} an "
+        f"unmatched club name) | linking chosen: {cup_link_report['chosen']} (val cup log-loss "
+        f"{cup_link_report['cup_logloss'][cup_link_report['chosen']]} vs equal strength "
+        f"{cup_link_report['cup_logloss'][f'k=0,tau={math.inf:g}']}, n={cup_link_report['cup_validation_matches']})"
+    )
     print(
         f"3c. Club priors: GLM half-life={club_cfg.glm_half_life_days:.0f}d tau={club_cfg.glm_l2_tau:g} | Elo K={club_cfg.elo_k:g} "
         f"HFA={club_cfg.elo_home_advantage:g} link={club_cfg.elo_lambda_coefs} | blend w_glm={club_cfg.blend_w_glm:.1f} "
@@ -1402,6 +1624,7 @@ def main() -> None:
     catalog_by_comp: dict[tuple[int, int], list[dict[str, Any]]] = defaultdict(list)
     for m in sb_club_catalog:
         catalog_by_comp[(m["cid"], m["sid"])].append(m)
+    sb_cup_codes = {16: "UCL", 35: "UEL"}
     for m in sorted(sb_club_catalog, key=lambda r: r["date"]):
         div = STATSBOMB_CID_TO_DIVISION.get(m["cid"])
         cross = m["cid"] in STATSBOMB_CROSS_LEAGUE_CIDS
@@ -1410,7 +1633,7 @@ def main() -> None:
             country = ALL_DIVISIONS[div][0] if div is not None else None
             h_id, a_id = club_index.resolve(m["home"], country), club_index.resolve(m["away"], country)
             if h_id is not None and a_id is not None:
-                pr_c = club_index.predict_ids(h_id, a_id, m["date"], neutral=cross, division=div)
+                pr_c = club_index.predict_ids(h_id, a_id, m["date"], neutral=cross, division=div or sb_cup_codes.get(m["cid"]))
         if pr_c is None:
             sb_club_cov["not_covered"] += 1
             continue
@@ -1477,27 +1700,30 @@ def main() -> None:
     )
 
     # 5a. Position baselines for player profiles (training matches only): per-90 xG / xA and defensive actions
-    pos_acc: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0, 0.0])
+    # Per-player totals over the non-holdout matches -> position means + empirical-Bayes prior minutes
+    player_tot: dict[tuple[str, str], dict[str, float]] = defaultdict(lambda: defaultdict(float))
     for _d_m, split_m, deltas in player_match_deltas:
         if split_m == "test_full":
             continue
-        for pd in deltas.values():
-            a_p = pos_acc[pd["pos"]]
-            a_p[0] += pd["mins"]
-            a_p[1] += pd["xg"]
-            a_p[2] += pd["xa"]
-            a_p[3] += pd["def_actions"]
-    pos_baselines = {
-        pos_k: {
-            "xg_per90": round(v[1] / max(1.0, v[0]) * 90.0, 4),
-            "xa_per90": round(v[2] / max(1.0, v[0]) * 90.0, 4),
-            "def_actions_per90": round(v[3] / max(1.0, v[0]) * 90.0, 3),
-            # same actions -> impact mapping the bundled player profiles use
-            "defensive_impact_per90": round((v[3] / max(1.0, v[0]) * 90.0 - 5.5) * 0.025, 4),
-            "player_minutes": round(v[0], 1),
-        }
-        for pos_k, v in sorted(pos_acc.items())
-    }
+        for pn, pd in deltas.items():
+            acc = player_tot[(pd["pos"], pn)]
+            for key in ("mins", "xg", "xa", "xg2", "xa2", "def_actions", "pen_att", "pen_scored"):
+                acc[key] += float(pd.get(key, 0.0))
+    pos_baselines: dict[str, dict[str, Any]] = {}
+    for pos_k in sorted({pos for pos, _pn in player_tot}):
+        rows_p = [v for (pos, _pn), v in player_tot.items() if pos == pos_k and v["mins"] > 0]
+        mins_p = np.array([v["mins"] for v in rows_p])
+        entry: dict[str, Any] = {"player_minutes": round(float(mins_p.sum()), 1), "players": len(rows_p)}
+        for stat in ("xg", "xa"):
+            tot = np.array([v[stat] for v in rows_p])
+            mu = float(tot.sum() / mins_p.sum())  # per minute
+            entry[f"{stat}_per90"] = round(mu * 90.0, 4)
+            entry[f"{stat}_prior_minutes"] = eb_prior_minutes(tot, mins_p, float(sum(v[f"{stat}2"] for v in rows_p)))
+        entry["def_actions_per90"] = round(float(sum(v["def_actions"] for v in rows_p) / mins_p.sum() * 90.0), 3)
+        pos_baselines[pos_k] = entry
+    pen_att_arr = np.array([v["pen_att"] for v in player_tot.values() if v["pen_att"] > 0])
+    pen_sc_arr = np.array([v["pen_scored"] for v in player_tot.values() if v["pen_att"] > 0])
+    pen_prior_strength = eb_beta_prior_strength(pen_sc_arr, pen_att_arr)
     print("3e. Position baselines (train only): " + ", ".join(f"{k}: xG90={v['xg_per90']} xA90={v['xa_per90']}" for k, v in pos_baselines.items()))
 
     # 5b. Red-card scoring effects (Poisson regression on train_full goal timelines, leak-free prior offsets)
@@ -1556,23 +1782,6 @@ def main() -> None:
     stop_1h_share = round(float(stop_1h_train / max(1.0, reg_tot_train + stop_2h_train)), 4)
     stop_2h_share = round(float(stop_2h_train / max(1.0, reg_tot_train + stop_2h_train)), 4)
     stop_2h_weight_per_min = round(float((stop_2h_train / reg_tot_train) / max(1.0, mean_p2_extra)), 5)
-
-    def _phi_rem_v31(minute: float) -> float:
-        if minute >= 94.0:
-            return 0.0
-        if minute <= 0.0:
-            return 1.0
-        late_rate = band_shares[5] / 15.0
-        tot_w = 1.0 + late_rate * 4.0
-        rem = 0.0
-        for idx_b, sh_b in enumerate(band_shares):
-            bs = idx_b * 15.0
-            be = (idx_b + 1) * 15.0
-            if minute < be:
-                rem += sh_b * ((be - max(minute, bs)) / 15.0)
-        if minute < 94.0:
-            rem += late_rate * (94.0 - max(minute, 90.0))
-        return max(0.0, min(1.0, rem / tot_w))
 
     def _phi_rem_v32(minute: float, added: float = 4.0) -> float:
         if minute >= 90.0 + added:
@@ -1642,33 +1851,29 @@ def main() -> None:
                     dt = ck - tm
                     if tn == ht:
                         h_xg += xv
-                        if dt < 10.0:
+                        if dt < inplay_model.SHOT_WINDOW_MIN:
                             h_sh10 += 1
-                        if dt <= 18.0:
-                            h_xg5 += xv * math.exp(-dt / 5.0)
-                        if dt <= 45.0:
-                            h_xg15 += xv * math.exp(-dt / 15.0)
-                        if dt <= 15.0 and in_box:
+                        h_xg5 += xv * math.exp(-dt / inplay_model.XG_FAST_DECAY_MIN)
+                        h_xg15 += xv * math.exp(-dt / inplay_model.XG_SLOW_DECAY_MIN)
+                        if dt <= inplay_model.BOX_WINDOW_MIN and in_box:
                             h_box15 += 1
                     else:
                         a_xg += xv
-                        if dt < 10.0:
+                        if dt < inplay_model.SHOT_WINDOW_MIN:
                             a_sh10 += 1
-                        if dt <= 18.0:
-                            a_xg5 += xv * math.exp(-dt / 5.0)
-                        if dt <= 45.0:
-                            a_xg15 += xv * math.exp(-dt / 15.0)
-                        if dt <= 15.0 and in_box:
+                        a_xg5 += xv * math.exp(-dt / inplay_model.XG_FAST_DECAY_MIN)
+                        a_xg15 += xv * math.exp(-dt / inplay_model.XG_SLOW_DECAY_MIN)
+                        if dt <= inplay_model.BOX_WINDOW_MIN and in_box:
                             a_box15 += 1
                 if ck > 0:
                     hi_i = min(104, ck)
                     hp_tot = int(pass_h[: hi_i + 1].sum())
                     ap_tot = int(pass_a[: hi_i + 1].sum())
                     poss_h = (hp_tot / (hp_tot + ap_tot) * 100.0) if (hp_tot + ap_tot) > 0 else 50.0
-                    lo_ft = max(0, hi_i - 14)
-                    hf3_w = sum(float(f3_h[mi]) * math.exp(-(hi_i - mi) / 12.0) for mi in range(lo_ft, hi_i + 1))
-                    af3_w = sum(float(f3_a[mi]) * math.exp(-(hi_i - mi) / 12.0) for mi in range(lo_ft, hi_i + 1))
-                    ft_15m = (hf3_w / (hf3_w + af3_w)) if (hf3_w + af3_w) >= 2.5 else 0.5
+                    lo_ft = max(0, hi_i - (inplay_model.TILT_WINDOW_MIN - 1))
+                    hf3_n = int(f3_h[lo_ft : hi_i + 1].sum())
+                    af3_n = int(f3_a[lo_ft : hi_i + 1].sum())
+                    ft_15m = inplay_model.field_tilt_share(hf3_n, af3_n)
                 else:
                     poss_h = 50.0
                     ft_15m = 0.5
@@ -1749,50 +1954,37 @@ def main() -> None:
             [r[k_f] for r in train_rows],
             dtype=np.int64 if k_f in ("gh", "ga", "rh", "ra", "true_cls") else np.float64,
         )
-    tr_a["phi"] = np.array([_phi_rem_v32(float(m), 4.0) for m in tr_a["minute"]], dtype=np.float64)
+    tr_a["phi"] = np.array([_phi_rem_v32(float(m), mean_p2_extra) for m in tr_a["minute"]], dtype=np.float64)
     tr_a["pe"] = np.maximum(0.05, 1.0 - tr_a["phi"])
     tr_a["gam_h"] = np.exp(-beta_self * tr_a["rh"] + beta_opp * tr_a["ra"])
     tr_a["gam_a"] = np.exp(-beta_self * tr_a["ra"] + beta_opp * tr_a["rh"])
-    tr_a["lr"] = np.clip((tr_a["minute"] - 65.0) / 25.0, 0.0, 1.0)
-    tr_a["t_sh10"] = np.tanh((tr_a["h_sh10"] - tr_a["a_sh10"]) / 4.0)
-    tr_a["t_xg5"] = np.tanh((tr_a["h_xg5"] - tr_a["a_xg5"]) / 0.65)
-    tr_a["t_xg15"] = np.tanh((tr_a["h_xg15"] - tr_a["a_xg15"]) / 1.10)
-    tr_a["t_box15"] = np.tanh((tr_a["h_box15"] - tr_a["a_box15"]) / 3.0)
-    tr_a["t_ft15"] = np.tanh((tr_a["ft_15m"] - 0.5) / 0.25)
+    tr_a["el"] = 1.0 - tr_a["phi"]  # elapsed share of the match's expected goals
+    tr_a["mom_d"] = np.stack(
+        [
+            tr_a["h_sh10"] - tr_a["a_sh10"],
+            tr_a["h_xg5"] - tr_a["a_xg5"],
+            tr_a["h_xg15"] - tr_a["a_xg15"],
+            tr_a["h_box15"] - tr_a["a_box15"],
+            tr_a["ft_15m"] - 0.5,
+        ],
+        axis=1,
+    )
     tr_a["poss_e"] = (tr_a["poss_h"] - 50.0) / 100.0
+    # tanh scales = spread of each momentum difference on the training minutes (standardisation, not a choice)
+    in_play_rows = tr_a["minute"] > 0
+    mom_scales = tuple(
+        round(float(max(1e-6, np.std(tr_a["mom_d"][in_play_rows, j]))), 4) for j in range(tr_a["mom_d"].shape[1])
+    )
 
-    def _vec_lambdas(idx: np.ndarray, gs_p: np.ndarray, kap: float, mw: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        ck = tr_a["minute"][idx]
+    def _vec_lambdas(idx: np.ndarray, x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """x = [6 game-state effects, kappa, 5 momentum weights, possession coef] -> remaining-goal rates."""
+        gs_p, kap, mw, pc = x[:6], float(x[6]), x[7:12], float(x[12])
+        lh0, la0 = tr_a["lh0"][idx], tr_a["la0"][idx]
+        log_m = pc * tr_a["poss_e"][idx] + inplay_model.momentum_tilt(tr_a["mom_d"][idx], mw, mom_scales)
+        mult_h = inplay_model.live_factor(lh0, tr_a["h_xg"][idx], tr_a["el"][idx], kap, log_m)
+        mult_a = inplay_model.live_factor(la0, tr_a["a_xg"][idx], tr_a["el"][idx], kap, -log_m)
+        psi_h, psi_a = inplay_model.game_state_factors(tr_a["gh"][idx] - tr_a["ga"][idx], tr_a["minute"][idx], gs_p)
         phi = tr_a["phi"][idx]
-        pe = tr_a["pe"][idx]
-        lh0 = tr_a["lh0"][idx]
-        la0 = tr_a["la0"][idx]
-        pace_h = (tr_a["h_xg"][idx] / pe) * (1.0 + 0.12 * tr_a["poss_e"][idx])
-        pace_a = (tr_a["a_xg"][idx] / pe) * (1.0 - 0.12 * tr_a["poss_e"][idx])
-        tilt = np.clip(
-            mw[0] * tr_a["t_sh10"][idx]
-            + mw[1] * tr_a["t_xg5"][idx]
-            + mw[2] * tr_a["t_xg15"][idx]
-            + mw[3] * tr_a["t_box15"][idx]
-            + mw[4] * tr_a["t_ft15"][idx],
-            -0.22,
-            0.22,
-        )
-        pace_h = pace_h * (1.0 + tilt)
-        pace_a = pace_a * (1.0 - tilt)
-        w_l = (kap * pe) / (1.0 + kap * pe)
-        w_l = np.where(ck < 15.0, w_l * (ck / 15.0), w_l)
-        w_l = np.where(ck < 10.0, 0.0, w_l)
-        mult_h = np.clip(((1.0 - w_l) * lh0 + w_l * pace_h) / lh0, 0.65, 1.50)
-        mult_a = np.clip(((1.0 - w_l) * la0 + w_l * pace_a) / la0, 0.65, 1.50)
-        diff = tr_a["gh"][idx] - tr_a["ga"][idx]
-        lr = tr_a["lr"][idx]
-        lead1 = np.clip(1.0 + gs_p[0] * (1.0 - lr) + gs_p[1] * lr, 0.80, 1.25)
-        trail1 = np.clip(1.0 + gs_p[2] + gs_p[3] * lr, 0.85, 1.32)
-        lead2 = np.clip(1.0 + gs_p[4], 0.78, 1.25)
-        trail2 = np.clip(1.0 + gs_p[5], 0.85, 1.30)
-        psi_h = np.where(diff == 0, 1.0, np.where(diff == 1, lead1, np.where(diff == -1, trail1, np.where(diff >= 2, lead2, trail2))))
-        psi_a = np.where(diff == 0, 1.0, np.where(diff == -1, lead1, np.where(diff == 1, trail1, np.where(diff <= -2, lead2, trail2))))
         return lh0 * phi * tr_a["gam_h"][idx] * psi_h * mult_h, la0 * phi * tr_a["gam_a"][idx] * psi_a * mult_a
 
     fold_xs: list[np.ndarray] = []
@@ -1810,33 +2002,26 @@ def main() -> None:
             _rho_f: np.ndarray = rho_f,
             _tc_f: np.ndarray = tc_f,
         ) -> float:
-            lh, la = _vec_lambdas(_tr_idx, x[:6], float(x[6]), x[7:12])
-            return (
-                _vec_dc_ll(lh, la, _gh_f, _ga_f, _rho_f, _tc_f)
-                + 0.004 * float(np.sum(x[:6] ** 2))
-                + 0.015 * float(np.sum(x[7:12] ** 2))
-            )
+            lh, la = _vec_lambdas(_tr_idx, x)
+            return _vec_dc_ll(lh, la, _gh_f, _ga_f, _rho_f, _tc_f)
 
-        res_j = minimize(
-            _obj_joint,
-            np.array([-0.02, 0.06, 0.05, 0.08, 0.04, 0.04, 0.45, 0.03, 0.03, 0.03, 0.03, 0.04]),
-            method="L-BFGS-B",
-            bounds=[
-                (-0.12, 0.12), (-0.06, 0.18), (-0.04, 0.18), (-0.04, 0.22), (-0.15, 0.18), (-0.10, 0.20),
-                (0.20, 1.20),
-                (0.0, 0.12), (0.0, 0.14), (0.0, 0.14), (0.0, 0.12), (0.0, 0.15),
-            ],
-        )
+        # Plain maximum likelihood from the neutral point (no effect, data weight 1); bounds only keep the optimiser
+        # inside a numerically safe region and are reported below if any is reached
+        res_j = minimize(_obj_joint, np.array([0.0] * 6 + [1.0] + [0.0] * 6), method="L-BFGS-B", bounds=INPLAY_BOUNDS)
         fold_xs.append(res_j.x)
 
     mean_x = np.mean(fold_xs, axis=0)
     best_gs = tuple(round(float(v), 4) for v in mean_x[:6])
     best_kappa = round(float(mean_x[6]), 4)
     best_mom_w = tuple(round(float(v), 4) for v in mean_x[7:12])
+    best_poss = round(float(mean_x[12]), 4)
+    inplay_at_bound = [
+        i for i, (v, (lo, hi)) in enumerate(zip(mean_x, INPLAY_BOUNDS, strict=True)) if min(v - lo, hi - v) < 1e-3
+    ]
 
     # Fit Time-Bucketed Temperature Scaling via 5-fold GroupKFold(match_id) directly on the 11x11 matrix
     all_tr_idx = np.arange(len(train_rows))
-    lh_tr_all, la_tr_all = _vec_lambdas(all_tr_idx, np.array(best_gs), best_kappa, np.array(best_mom_w))
+    lh_tr_all, la_tr_all = _vec_lambdas(all_tr_idx, np.array([*best_gs, best_kappa, *best_mom_w, best_poss]))
     raw_mats_tr = np.zeros((len(train_rows), 11, 11), dtype=np.float64)
     for idx_r, r in enumerate(train_rows):
         raw_mats_tr[idx_r] = poisson_dc_matrix(
@@ -1876,18 +2061,16 @@ def main() -> None:
             sc = np.where(_nz_f, np.exp(_lm_f / t_vec[:, None, None]), 0.0)
             sc /= np.maximum(1e-12, sc.sum(axis=(1, 2)))[:, None, None]
             pr = np.stack([sc[:, tri_h].sum(axis=1), sc[:, tri_d].sum(axis=1), sc[:, tri_a].sum(axis=1)], axis=1)
-            return (
-                float(-np.mean(np.log(np.maximum(1e-6, pr[np.arange(len(_tc_f)), _tc_f]))))
-                + 0.005 * float(np.sum((x - 1.0) ** 2))
-            )
+            return float(-np.mean(np.log(np.maximum(1e-6, pr[np.arange(len(_tc_f)), _tc_f]))))
 
-        res_t = minimize(_obj_temp, np.array([1.0, 1.0, 1.0]), method="L-BFGS-B", bounds=[(0.82, 1.25)] * 3)
+        res_t = minimize(_obj_temp, np.array([1.0, 1.0, 1.0]), method="L-BFGS-B", bounds=[(0.25, 4.0)] * 3)
         temp_fold_xs.append(res_t.x)
 
     best_temps = tuple(round(float(v), 4) for v in np.mean(temp_fold_xs, axis=0))
     print(
         f"4b. 5-Fold GroupKFold(match_id) on {len(train_full_sorted)} matches:\n"
-        f"    GS={best_gs} | kappa={best_kappa} | mom={best_mom_w} | temps={best_temps}"
+        f"    GS={best_gs} | kappa={best_kappa} | possession={best_poss} | mom={best_mom_w} (scales {mom_scales}) | "
+        f"temps={best_temps} | parameters at an optimiser bound: {inplay_at_bound or 'none'}"
     )
 
     # 8b. Out-of-Sample Validation across Euro 2024 + Copa America 2024 + AFCON 2023 + UCL Finals (138 unseen matches)
@@ -1931,60 +2114,26 @@ def main() -> None:
             ft_h, ft_a, true_cls = r["ft_h"], r["ft_a"], r["true_cls"]
             actual_1x2 = [1.0 if true_cls == 0 else 0.0, 1.0 if true_cls == 1 else 0.0, 1.0 if true_cls == 2 else 0.0]
 
-            phi = _phi_rem_v32(float(ck_min), 4.0) if mode == "v32" else _phi_rem_v31(float(ck_min))
-            phi_el = max(0.05, 1.0 - phi)
-            if ck_min >= 10:
-                pace_h = (r["h_xg"] / phi_el) * (1.0 + 0.12 * (r["poss_h"] - 50.0) / 100.0)
-                pace_a = (r["a_xg"] / phi_el) * (1.0 - 0.12 * (r["poss_h"] - 50.0) / 100.0)
-                if mode == "v32":
-                    tilt = (
-                        best_mom_w[0] * math.tanh(float(r["h_sh10"] - r["a_sh10"]) / 4.0)
-                        + best_mom_w[1] * math.tanh((r["h_xg5"] - r["a_xg5"]) / 0.65)
-                        + best_mom_w[2] * math.tanh((r["h_xg15"] - r["a_xg15"]) / 1.10)
-                        + best_mom_w[3] * math.tanh(float(r["h_box15"] - r["a_box15"]) / 3.0)
-                        + best_mom_w[4] * math.tanh((r["ft_15m"] - 0.5) / 0.25)
-                    )
-                    tilt = max(-0.22, min(0.22, tilt))
-                    kap_use = best_kappa
-                else:
-                    tilt = 0.06 * math.tanh(float(r["h_sh10"] - r["a_sh10"]) / 4.0)
-                    kap_use = 0.45
-                pace_h *= 1.0 + tilt
-                pace_a *= 1.0 - tilt
-                w_l = (kap_use * phi_el) / (1.0 + kap_use * phi_el)
-                if ck_min < 15:
-                    w_l *= ck_min / 15.0
-                mult_h = max(0.65, min(1.50, ((1.0 - w_l) * lam_h0 + w_l * pace_h) / lam_h0))
-                mult_a = max(0.65, min(1.50, ((1.0 - w_l) * lam_a0 + w_l * pace_a) / lam_a0))
-            else:
-                mult_h, mult_a = 1.0, 1.0
-
+            phi = _phi_rem_v32(float(ck_min), mean_p2_extra)
+            log_m = best_poss * (r["poss_h"] - 50.0) / 100.0 + float(
+                inplay_model.momentum_tilt(
+                    [r["h_sh10"] - r["a_sh10"], r["h_xg5"] - r["a_xg5"], r["h_xg15"] - r["a_xg15"],
+                     r["h_box15"] - r["a_box15"], r["ft_15m"] - 0.5],
+                    best_mom_w,
+                    mom_scales,
+                )
+            )
+            mult_h = float(inplay_model.live_factor(lam_h0, r["h_xg"], 1.0 - phi, best_kappa, log_m))
+            mult_a = float(inplay_model.live_factor(lam_a0, r["a_xg"], 1.0 - phi, best_kappa, -log_m))
             gam_h = math.exp(-beta_self * rh + beta_opp * ra)
             gam_a = math.exp(-beta_self * ra + beta_opp * rh)
-            diff = gh - ga
-            if diff == 0:
-                psi_h, psi_a = 1.0, 1.0
-            elif mode == "v32":
-                lr = max(0.0, min(1.0, (ck_min - 65.0) / 25.0))
-                if abs(diff) == 1:
-                    lead = max(0.80, min(1.25, 1.0 + best_gs[0] * (1.0 - lr) + best_gs[1] * lr))
-                    trail = max(0.85, min(1.32, 1.0 + best_gs[2] + best_gs[3] * lr))
-                else:
-                    lead = max(0.78, min(1.25, 1.0 + best_gs[4]))
-                    trail = max(0.85, min(1.30, 1.0 + best_gs[5]))
-                psi_h, psi_a = (lead, trail) if diff > 0 else (trail, lead)
-            else:
-                prog = ck_min / 94.0
-                c = min(2, abs(diff))
-                lead = max(0.76, 1.0 - (0.03 + 0.05 * prog) * c)
-                trail = min(1.30, 1.0 + (0.06 + 0.08 * prog) * c)
-                psi_h, psi_a = (lead, trail) if diff > 0 else (trail, lead)
+            psi_h_a, psi_a_a = inplay_model.game_state_factors(gh - ga, float(ck_min), best_gs)
+            psi_h, psi_a = float(psi_h_a), float(psi_a_a)
 
             lh_rem = lam_h0 * phi * gam_h * psi_h * mult_h
             la_rem = lam_a0 * phi * gam_a * psi_a * mult_a
             mat = poisson_dc_matrix(lh_rem, la_rem, gh, ga, fitted_rho * phi)
-            if mode == "v32":
-                mat = _apply_temp_11x11(mat, _interp_temp(float(ck_min), best_temps))
+            mat = _apply_temp_11x11(mat, _interp_temp(float(ck_min), best_temps))
 
             preds = [
                 float(np.tril(mat, k=-1).sum()),
@@ -2096,18 +2245,23 @@ def main() -> None:
 
     test_snaps = [s for s in match_snapshots if s["split"] == "test_full"]
     test_eval_v32 = _eval_snapshots(test_snaps, mode="v32", return_cluster_arrays=True)
-    test_eval_v31 = _eval_snapshots(test_snaps, mode="v31", return_cluster_arrays=True)
-    # Same fitted in-play parameters, but the v3.2 leave-one-out tournament-xG prior: isolates the prior upgrade
-    test_eval_legacy = _eval_snapshots(test_snaps, mode="v32", return_cluster_arrays=True, prior_fn=_legacy_match_priors)
+    # Same fitted in-play parameters with a no-information prior (average home / away goals of the fitted results):
+    # isolates what the team-strength priors add
+    def _base_rate_priors(sn: dict[str, Any]) -> tuple[float, float]:
+        if sn["cid"] in NATIONAL_TEAM_CIDS:
+            return float(intl_base_rates[0]), float(intl_base_rates[1])
+        return float(season_fb["global_home_goals"]), float(season_fb["global_away_goals"])
+
+    intl_val_mask = (intl_index.d >= date.fromisoformat(INTL_VALIDATION_START).toordinal()) & (
+        intl_index.d < date.fromisoformat(INTL_VALIDATION_END).toordinal()
+    )
+    intl_base_rates = (float(np.mean(intl_index.yh[intl_val_mask])), float(np.mean(intl_index.ya[intl_val_mask])))
+    test_eval_legacy = _eval_snapshots(test_snaps, mode="v32", return_cluster_arrays=True, prior_fn=_base_rate_priors)
     cl_v32 = test_eval_v32.pop("_cluster")
-    cl_v31 = test_eval_v31.pop("_cluster")
     cl_legacy = test_eval_legacy.pop("_cluster")
 
     inplay_vs_pre_se = clustered_logloss_diff(
         cl_v32["mids_all"], cl_v32["y_true_all"], cl_v32["probs_all"], cl_v32["probs_pre"]
-    )
-    v32_vs_v31_se = clustered_logloss_diff(
-        cl_v32["mids_all"], cl_v32["y_true_all"], cl_v32["probs_all"], cl_v31["probs_all"]
     )
     prior_vs_legacy_se = clustered_logloss_diff(
         cl_v32["mids_all"], cl_v32["y_true_all"], cl_v32["probs_all"], cl_legacy["probs_all"]
@@ -2125,7 +2279,7 @@ def main() -> None:
         return {
             "n_matches": len(d),
             "brier_new": round(float(b_new.mean()), 4),
-            "brier_legacy_prior": round(float(b_old.mean()), 4),
+            "brier_base_rate_prior": round(float(b_old.mean()), 4),
             "diff": round(float(d.mean()), 4),
             "se": round(se, 4),
             "n_sd": round(float(d.mean() / se), 2) if se > 0 else 0.0,
@@ -2134,31 +2288,37 @@ def main() -> None:
     prematch_prior_gain = _paired_brier_at(cl_v32, cl_legacy, 0)
     test_eval = test_eval_v32
     test_eval["prior_comparison"] = {
-        "prematch_brier_vs_legacy_xg_prior": prematch_prior_gain,
-        "legacy_xg_prior_checkpoint_brier": [
+        "baseline": "average home / away goals, no team information",
+        "prematch_brier_vs_base_rate_prior": prematch_prior_gain,
+        "base_rate_prior_checkpoint_brier": [
             {"minute": c["minute"], "brier": c["brier"]} for c in test_eval_legacy["checkpoint_accuracy"]
         ],
-        "legacy_xg_prior_multiclass_brier": test_eval_legacy["multiclass_brier"],
-        "cluster_se_logloss_vs_legacy_xg_prior": prior_vs_legacy_se,
+        "base_rate_prior_multiclass_brier": test_eval_legacy["multiclass_brier"],
+        "cluster_se_logloss_vs_base_rate_prior": prior_vs_legacy_se,
     }
     print(
         f"5. Out-of-Sample Holdout Validation ({len(test_snaps)} unseen matches, v3.4.0 kappa={best_kappa}):\n"
         f"   Priors used: {dict(prior_sources)}\n"
-        f"   0' Brier: v3.4 leak-free prior={prematch_prior_gain['brier_new']} vs legacy xG prior="
-        f"{prematch_prior_gain['brier_legacy_prior']} -> diff={prematch_prior_gain['diff']:+.4f} +/- "
+        f"   0' Brier: leak-free team prior={prematch_prior_gain['brier_new']} vs base-rate prior="
+        f"{prematch_prior_gain['brier_base_rate_prior']} -> diff={prematch_prior_gain['diff']:+.4f} +/- "
         f"{prematch_prior_gain['se']:.4f} (n_sd={prematch_prior_gain['n_sd']:+.2f})\n"
-        f"   Cluster-SE all checkpoints (v3.4 prior vs legacy xG prior, N={prior_vs_legacy_se['n_matches']} matches): "
+        f"   Cluster-SE all checkpoints (team prior vs base-rate prior, N={prior_vs_legacy_se['n_matches']} matches): "
         f"diff={prior_vs_legacy_se['diff']:+.4f} +/- {prior_vs_legacy_se['se_cluster']:.4f} (n_sd={prior_vs_legacy_se['n_sd']:+.2f})\n"
         f"   Pre-Match Top-1={test_eval['exact_score_top1_prematch_pct']}%, Top-3={test_eval['exact_score_top3_prematch_pct']}%, MAE={test_eval['goal_mae_prematch']}\n"
         f"   In-Play   Top-1={test_eval['exact_score_top1_inplay_pct']}%, Top-3={test_eval['exact_score_top3_inplay_pct']}%, MAE={test_eval['goal_mae_inplay']}\n"
         f"   Overall Macro F1={test_eval['macro_f1_overall']}, ROC-AUC={test_eval['macro_roc_auc_overall']} | In-Play Macro F1={test_eval['macro_f1_inplay']}, ROC-AUC={test_eval['macro_roc_auc_inplay']}\n"
         f"   Brier={test_eval['multiclass_brier']}, Log-Loss={test_eval['multiclass_log_loss']}, RPS={test_eval['rps_overall']}, ECE={test_eval['calibration_ece']}\n"
-        f"   Cluster-SE (In-Play vs Pre-Match, N={inplay_vs_pre_se['n_matches']} matches): diff={inplay_vs_pre_se['diff']:+.4f} +/- {inplay_vs_pre_se['se_cluster']:.4f} (n_sd={inplay_vs_pre_se['n_sd']:+.2f})\n"
-        f"   Cluster-SE (v3.2.0 Upgrades vs v3.1.0 Baseline, N={v32_vs_v31_se['n_matches']} matches): diff={v32_vs_v31_se['diff']:+.4f} +/- {v32_vs_v31_se['se_cluster']:.4f} (n_sd={v32_vs_v31_se['n_sd']:+.2f})"
+        f"   Cluster-SE (In-Play vs Pre-Match, N={inplay_vs_pre_se['n_matches']} matches): diff={inplay_vs_pre_se['diff']:+.4f} +/- {inplay_vs_pre_se['se_cluster']:.4f} (n_sd={inplay_vs_pre_se['n_sd']:+.2f})"
     )
 
     # Untouched-period checks of both pre-match priors (nothing above was tuned on these matches)
     club_fresh = club_fresh_test(club_index, season_fb)
+    cup_fresh = cup_fresh_test(club_cfg, club_results, cup_results, club_aliases)
+    strength_glm = club_index.glm_before(FD_HISTORY_END)
+    cup_countries = sorted({r.home[:3] for r in cup_results} | {r.away[:3] for r in cup_results})
+    country_strength = {
+        c: round(float(strength_glm.country_delta[club_index.cidx[c]]), 4) for c in cup_countries if c in club_index.cidx
+    }
     intl_fresh = intl_fresh_test(intl_index, INTL_VALIDATION_END, INTL_FRESH_TEST_END)
     intl_val_rows = (intl_index.d >= date.fromisoformat(INTL_VALIDATION_START).toordinal()) & (
         intl_index.d < date.fromisoformat(INTL_VALIDATION_END).toordinal()
@@ -2167,6 +2327,9 @@ def main() -> None:
     print(
         "6. Fresh tests on periods untouched by any tuning:\n"
         f"   Clubs {club_fresh['window']}: all divisions {club_fresh['all_divisions']} | Big-5 {club_fresh['big5_top_flights']}\n"
+        f"   European cups {cup_fresh['window']}: {cup_fresh.get('all')} | cross-country {cup_fresh.get('cross_country')}\n"
+        f"   League strength offsets as of {FD_HISTORY_END}: "
+        f"{dict(sorted(country_strength.items(), key=lambda kv: -kv[1]))}\n"
         f"   Internationals {intl_fresh['window']} (n={intl_fresh['n_matches']}): log-loss={intl_fresh['logloss_chosen_blend']} "
         f"vs pre-window average goals {intl_fresh['logloss_brier_pre_window_average_goals']}"
     )
@@ -2207,16 +2370,19 @@ def main() -> None:
             "fallback_lambdas": intl_fallback,
         },
         "club_prior": {
-            "source": "football-data.co.uk domestic league results (dates & scores only), strictly pre-kickoff",
+            "source": "football-data.co.uk domestic league results + openfootball European cup results (90' scores), "
+            "dates & scores only, strictly pre-kickoff",
             "divisions": sorted({r.division for r in club_results}),
             "history": [min(r.match_date for r in club_results).isoformat(), max(r.match_date for r in club_results).isoformat()],
             "glm": {
                 "half_life_days": club_cfg.glm_half_life_days,
                 "l2_tau": club_cfg.glm_l2_tau,
                 "window_days": club_cfg.glm_window_days,
+                "country_tau": club_cfg.glm_country_tau if math.isfinite(club_cfg.glm_country_tau) else None,
             },
             "elo": {
                 "k": club_cfg.elo_k,
+                "cup_k": club_cfg.elo_cup_k,
                 "home_advantage": club_cfg.elo_home_advantage,
                 "lambda_coefs": list(club_cfg.elo_lambda_coefs),
                 "lambda_link": "log lam_H = bH[div] + c1*d + c2*d^2; log lam_A = bA[div] - c1*d + c2*d^2; d = (Elo_H - Elo_A)/400",
@@ -2228,7 +2394,15 @@ def main() -> None:
             "fresh_test": club_fresh,
             "statsbomb_catalog_coverage": dict(sb_club_cov),
             "aliases_learned": {"statsbomb": len(sb_aliases), "openfootball": len(of_aliases)},
-            "cross_league_note": "European cup fixtures compare clubs across leagues as if the leagues were equally strong",
+            "cup_linking": cup_link_report,
+            "cup_coverage": cup_cov,
+            "cup_fresh_test": cup_fresh,
+            "country_strength_offsets": country_strength,
+            "cross_league_note": (
+                "UEFA cup results link the leagues (Elo points flow between countries; GLM country offsets identified by "
+                "cup matches only). Countries without cup data (other continents) keep offset 0, i.e. an average "
+                "European league."
+            ),
         },
         "prior_sources": dict(prior_sources),
         "time_intensity_15min_shares": shares_15m_exact,
@@ -2241,6 +2415,11 @@ def main() -> None:
         "extra_time_intensity_factor": et_intensity_factor,
         "dixon_coles_rho": fitted_rho,
         "bayesian_prior_kappa": best_kappa,
+        "possession_pace_coef": best_poss,
+        "momentum_scales": dict(zip(inplay_model.MOMENTUM_FEATURES, mom_scales, strict=True)),
+        "inplay_params_at_bound": inplay_at_bound,
+        "shot_count_xg_proxy": shot_proxy,
+        "shootout": shootout_fit,
         "game_state_params": {
             "lead1_early": best_gs[0],
             "lead1_counter_late": best_gs[1],
@@ -2262,6 +2441,7 @@ def main() -> None:
             "t_60_90p": best_temps[2],
         },
         "player_position_baselines": pos_baselines,
+        "penalty_conversion_prior_strength": pen_prior_strength,
         "red_card_beta_self": beta_self,
         "red_card_beta_opp": beta_opp,
         "red_card_fit": red_fit,
@@ -2362,19 +2542,12 @@ def main() -> None:
                     pos = normalize_pos(raw_pos) if len(raw_pos) > 2 else (raw_pos or "MF")
                     is_st = pname in starters_set[tname]
                     ps = p_stats[pname]
-                    mins_tot = max(45.0, float(ps["mins"]))
                     base_p = pos_baselines.get(pos) or pos_baselines["MF"]
-                    pos_base_xg = base_p["xg_per90"]
-                    pos_base_xa = base_p["xa_per90"]
-                    pos_base_def = base_p["defensive_impact_per90"]
-                    w_p = float(ps["mins"]) / (float(ps["mins"]) + 180.0)
-                    xg90 = round((1.0 - w_p) * pos_base_xg + w_p * (float(ps["xg"]) / mins_tot * 90.0), 3)
-                    xa90 = round((1.0 - w_p) * pos_base_xa + w_p * (float(ps["xa"]) / mins_tot * 90.0), 3)
-                    obs_def_rate = (float(ps["def_actions"]) / mins_tot * 90.0 - 5.5) * 0.025
-                    def90 = round(max(-0.18, min(0.28, (1.0 - w_p) * pos_base_def + w_p * obs_def_rate)), 3)
-                    pen_conv_p = round((float(ps["pen_scored"]) + 3.0 * pen_conv) / (float(ps["pen_att"]) + 3.0), 3)
-                    if pos == "FW":
-                        pen_conv_p = min(0.92, max(pen_conv_p, 0.80))
+                    xg90 = round(eb_shrunk_per90(ps["xg"], ps["mins"], base_p["xg_per90"], base_p["xg_prior_minutes"]), 3)
+                    xa90 = round(eb_shrunk_per90(ps["xa"], ps["mins"], base_p["xa_per90"], base_p["xa_prior_minutes"]), 3)
+                    pen_conv_p = round(
+                        eb_shrunk_rate(ps["pen_scored"], ps["pen_att"], pen_conv, pen_prior_strength), 3
+                    )
                     roster_list.append(
                         {
                             "player_id": f"sb-p-{pl['player_id']}",
@@ -2387,9 +2560,8 @@ def main() -> None:
                             "minutes_played": 0.0,
                             "xg_per90": xg90,
                             "xa_per90": xa90,
-                            "defensive_impact_per90": def90,
                             "penalty_conversion": pen_conv_p,
-                            "gk_penalty_save_pct": 0.22 if pos == "GK" else 0.05,
+                            "gk_penalty_save_pct": shootout_fit["keeper_save_share"],
                             "source": "statsbomb",
                         }
                     )
@@ -2503,7 +2675,7 @@ def main() -> None:
                     )
                     bpart = sh.get("body_part", {}).get("name", "Right Foot")
                     stype = sh.get("type", {}).get("name", "Open Play")
-                    xg_val = round(max(0.01, min(0.99, float(sh.get("statsbomb_xg", 0.08)))), 4)
+                    xg_val = round(float(sh["statsbomb_xg"]), 4)
                     pname = e.get("player", {}).get("name", "")
                     bundle_shots.append(
                         {
@@ -2550,7 +2722,7 @@ def main() -> None:
                 "lambda_away_pre": lam_a_pre,
                 "initial_minute": spec["initial_minute"],
                 "total_minutes": total_reg,
-                "added_time": max(2, max_match_min - total_reg),
+                "added_time": max(0, max_match_min - total_reg),
                 "headline_vi": spec["headline_vi"],
                 "headline_en": spec["headline_en"],
                 "knockout": spec["knockout"],

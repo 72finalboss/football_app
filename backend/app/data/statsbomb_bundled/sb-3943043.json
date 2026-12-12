@@ -480,11 +480,10 @@
       "is_starter": false,
       "is_on_pitch": false,
       "minutes_played": 0.0,
-      "xg_per90": 0.206,
-      "xa_per90": 0.128,
-      "defensive_impact_per90": 0.119,
-      "penalty_conversion": 0.8,
-      "gk_penalty_save_pct": 0.05,
+      "xg_per90": 0.252,
+      "xa_per90": 0.12,
+      "penalty_conversion": 0.751,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -496,11 +495,10 @@
       "is_starter": false,
       "is_on_pitch": false,
       "minutes_played": 0.0,
-      "xg_per90": 0.229,
-      "xa_per90": 0.077,
-      "defensive_impact_per90": 0.022,
-      "penalty_conversion": 0.8,
-      "gk_penalty_save_pct": 0.05,
+      "xg_per90": 0.261,
+      "xa_per90": 0.103,
+      "penalty_conversion": 0.751,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -512,11 +510,10 @@
       "is_starter": true,
       "is_on_pitch": true,
       "minutes_played": 0.0,
-      "xg_per90": 0.523,
-      "xa_per90": 0.067,
-      "defensive_impact_per90": 0.033,
-      "penalty_conversion": 0.8,
-      "gk_penalty_save_pct": 0.05,
+      "xg_per90": 0.411,
+      "xa_per90": 0.083,
+      "penalty_conversion": 0.692,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -530,9 +527,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.0,
       "xa_per90": 0.0,
-      "defensive_impact_per90": -0.02,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.22,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -544,11 +540,10 @@
       "is_starter": true,
       "is_on_pitch": true,
       "minutes_played": 0.0,
-      "xg_per90": 0.028,
-      "xa_per90": 0.026,
-      "defensive_impact_per90": 0.058,
+      "xg_per90": 0.034,
+      "xa_per90": 0.028,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -560,11 +555,10 @@
       "is_starter": false,
       "is_on_pitch": false,
       "minutes_played": 0.0,
-      "xg_per90": 0.024,
-      "xa_per90": 0.071,
-      "defensive_impact_per90": 0.085,
+      "xg_per90": 0.036,
+      "xa_per90": 0.064,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -577,10 +571,9 @@
       "is_on_pitch": true,
       "minutes_played": 0.0,
       "xg_per90": 0.048,
-      "xa_per90": 0.102,
-      "defensive_impact_per90": 0.106,
+      "xa_per90": 0.092,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -592,11 +585,10 @@
       "is_starter": true,
       "is_on_pitch": true,
       "minutes_played": 0.0,
-      "xg_per90": 0.174,
-      "xa_per90": 0.152,
-      "defensive_impact_per90": 0.096,
+      "xg_per90": 0.177,
+      "xa_per90": 0.14,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -608,11 +600,10 @@
       "is_starter": false,
       "is_on_pitch": false,
       "minutes_played": 0.0,
-      "xg_per90": 0.229,
-      "xa_per90": 0.24,
-      "defensive_impact_per90": 0.016,
-      "penalty_conversion": 0.813,
-      "gk_penalty_save_pct": 0.05,
+      "xg_per90": 0.255,
+      "xa_per90": 0.174,
+      "penalty_conversion": 0.761,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -624,11 +615,10 @@
       "is_starter": false,
       "is_on_pitch": false,
       "minutes_played": 0.0,
-      "xg_per90": 0.324,
-      "xa_per90": 0.103,
-      "defensive_impact_per90": 0.01,
-      "penalty_conversion": 0.813,
-      "gk_penalty_save_pct": 0.05,
+      "xg_per90": 0.297,
+      "xa_per90": 0.108,
+      "penalty_conversion": 0.761,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -640,11 +630,10 @@
       "is_starter": true,
       "is_on_pitch": true,
       "minutes_played": 0.0,
-      "xg_per90": 0.05,
-      "xa_per90": 0.037,
-      "defensive_impact_per90": 0.129,
-      "penalty_conversion": 0.563,
-      "gk_penalty_save_pct": 0.05,
+      "xg_per90": 0.048,
+      "xa_per90": 0.043,
+      "penalty_conversion": 0.72,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -656,11 +645,10 @@
       "is_starter": false,
       "is_on_pitch": false,
       "minutes_played": 0.0,
-      "xg_per90": 0.025,
-      "xa_per90": 0.056,
-      "defensive_impact_per90": 0.136,
+      "xg_per90": 0.04,
+      "xa_per90": 0.051,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -672,11 +660,10 @@
       "is_starter": false,
       "is_on_pitch": false,
       "minutes_played": 0.0,
-      "xg_per90": 0.029,
-      "xa_per90": 0.162,
-      "defensive_impact_per90": 0.108,
+      "xg_per90": 0.042,
+      "xa_per90": 0.113,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -690,9 +677,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.0,
       "xa_per90": 0.0,
-      "defensive_impact_per90": -0.039,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.22,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -704,11 +690,10 @@
       "is_starter": true,
       "is_on_pitch": true,
       "minutes_played": 0.0,
-      "xg_per90": 0.281,
-      "xa_per90": 0.194,
-      "defensive_impact_per90": 0.087,
-      "penalty_conversion": 0.651,
-      "gk_penalty_save_pct": 0.05,
+      "xg_per90": 0.287,
+      "xa_per90": 0.182,
+      "penalty_conversion": 0.731,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -720,11 +705,10 @@
       "is_starter": true,
       "is_on_pitch": true,
       "minutes_played": 0.0,
-      "xg_per90": 0.016,
-      "xa_per90": 0.058,
-      "defensive_impact_per90": 0.159,
+      "xg_per90": 0.032,
+      "xa_per90": 0.054,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -736,11 +720,10 @@
       "is_starter": true,
       "is_on_pitch": true,
       "minutes_played": 0.0,
-      "xg_per90": 0.044,
-      "xa_per90": 0.015,
-      "defensive_impact_per90": 0.064,
+      "xg_per90": 0.047,
+      "xa_per90": 0.022,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -752,11 +735,10 @@
       "is_starter": false,
       "is_on_pitch": false,
       "minutes_played": 0.0,
-      "xg_per90": 0.07,
-      "xa_per90": 0.061,
-      "defensive_impact_per90": 0.109,
+      "xg_per90": 0.063,
+      "xa_per90": 0.072,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -770,9 +752,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.112,
       "xa_per90": 0.09,
-      "defensive_impact_per90": 0.105,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -784,11 +765,10 @@
       "is_starter": false,
       "is_on_pitch": false,
       "minutes_played": 0.0,
-      "xg_per90": 0.093,
-      "xa_per90": 0.102,
-      "defensive_impact_per90": 0.09,
+      "xg_per90": 0.088,
+      "xa_per90": 0.101,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -800,11 +780,10 @@
       "is_starter": false,
       "is_on_pitch": false,
       "minutes_played": 0.0,
-      "xg_per90": 0.041,
-      "xa_per90": 0.024,
-      "defensive_impact_per90": 0.149,
+      "xg_per90": 0.046,
+      "xa_per90": 0.031,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -816,11 +795,10 @@
       "is_starter": true,
       "is_on_pitch": true,
       "minutes_played": 0.0,
-      "xg_per90": 0.151,
-      "xa_per90": 0.135,
-      "defensive_impact_per90": 0.037,
-      "penalty_conversion": 0.8,
-      "gk_penalty_save_pct": 0.05,
+      "xg_per90": 0.218,
+      "xa_per90": 0.126,
+      "penalty_conversion": 0.751,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -832,11 +810,10 @@
       "is_starter": false,
       "is_on_pitch": false,
       "minutes_played": 0.0,
-      "xg_per90": 0.106,
-      "xa_per90": 0.076,
-      "defensive_impact_per90": 0.114,
+      "xg_per90": 0.11,
+      "xa_per90": 0.083,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -848,11 +825,10 @@
       "is_starter": true,
       "is_on_pitch": true,
       "minutes_played": 0.0,
-      "xg_per90": 0.266,
-      "xa_per90": 0.295,
-      "defensive_impact_per90": 0.063,
-      "penalty_conversion": 0.8,
-      "gk_penalty_save_pct": 0.05,
+      "xg_per90": 0.269,
+      "xa_per90": 0.204,
+      "penalty_conversion": 0.751,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -866,9 +842,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.112,
       "xa_per90": 0.09,
-      "defensive_impact_per90": 0.105,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -880,11 +855,10 @@
       "is_starter": true,
       "is_on_pitch": true,
       "minutes_played": 0.0,
-      "xg_per90": 0.004,
-      "xa_per90": 0.012,
-      "defensive_impact_per90": 0.099,
+      "xg_per90": 0.014,
+      "xa_per90": 0.015,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -896,11 +870,10 @@
       "is_starter": true,
       "is_on_pitch": true,
       "minutes_played": 0.0,
-      "xg_per90": 0.09,
-      "xa_per90": 0.006,
-      "defensive_impact_per90": 0.066,
+      "xg_per90": 0.082,
+      "xa_per90": 0.009,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -912,11 +885,10 @@
       "is_starter": false,
       "is_on_pitch": false,
       "minutes_played": 0.0,
-      "xg_per90": 0.025,
-      "xa_per90": 0.202,
-      "defensive_impact_per90": 0.098,
-      "penalty_conversion": 0.813,
-      "gk_penalty_save_pct": 0.05,
+      "xg_per90": 0.031,
+      "xa_per90": 0.186,
+      "penalty_conversion": 0.761,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -928,11 +900,10 @@
       "is_starter": true,
       "is_on_pitch": true,
       "minutes_played": 0.0,
-      "xg_per90": 0.026,
-      "xa_per90": 0.125,
-      "defensive_impact_per90": 0.06,
+      "xg_per90": 0.033,
+      "xa_per90": 0.113,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -946,9 +917,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.0,
       "xa_per90": 0.0,
-      "defensive_impact_per90": -0.035,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.22,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -960,11 +930,10 @@
       "is_starter": false,
       "is_on_pitch": false,
       "minutes_played": 0.0,
-      "xg_per90": 0.108,
-      "xa_per90": 0.087,
-      "defensive_impact_per90": 0.101,
+      "xg_per90": 0.107,
+      "xa_per90": 0.089,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -977,10 +946,9 @@
       "is_on_pitch": false,
       "minutes_played": 0.0,
       "xg_per90": 0.048,
-      "xa_per90": 0.067,
-      "defensive_impact_per90": 0.094,
-      "penalty_conversion": 0.813,
-      "gk_penalty_save_pct": 0.05,
+      "xa_per90": 0.06,
+      "penalty_conversion": 0.761,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -992,11 +960,10 @@
       "is_starter": false,
       "is_on_pitch": false,
       "minutes_played": 0.0,
-      "xg_per90": 0.032,
-      "xa_per90": 0.028,
-      "defensive_impact_per90": 0.155,
+      "xg_per90": 0.043,
+      "xa_per90": 0.034,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -1008,11 +975,10 @@
       "is_starter": false,
       "is_on_pitch": false,
       "minutes_played": 0.0,
-      "xg_per90": 0.266,
-      "xa_per90": 0.265,
-      "defensive_impact_per90": 0.05,
-      "penalty_conversion": 0.813,
-      "gk_penalty_save_pct": 0.05,
+      "xg_per90": 0.271,
+      "xa_per90": 0.163,
+      "penalty_conversion": 0.761,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -1024,11 +990,10 @@
       "is_starter": true,
       "is_on_pitch": true,
       "minutes_played": 0.0,
-      "xg_per90": 0.022,
-      "xa_per90": 0.017,
-      "defensive_impact_per90": 0.134,
+      "xg_per90": 0.02,
+      "xa_per90": 0.024,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -1042,9 +1007,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.112,
       "xa_per90": 0.09,
-      "defensive_impact_per90": 0.105,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -1056,11 +1020,10 @@
       "is_starter": true,
       "is_on_pitch": true,
       "minutes_played": 0.0,
-      "xg_per90": 0.215,
-      "xa_per90": 0.072,
-      "defensive_impact_per90": 0.016,
+      "xg_per90": 0.22,
+      "xa_per90": 0.075,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -1072,11 +1035,10 @@
       "is_starter": false,
       "is_on_pitch": false,
       "minutes_played": 0.0,
-      "xg_per90": 0.276,
-      "xa_per90": 0.094,
-      "defensive_impact_per90": 0.006,
-      "penalty_conversion": 0.8,
-      "gk_penalty_save_pct": 0.05,
+      "xg_per90": 0.272,
+      "xa_per90": 0.109,
+      "penalty_conversion": 0.751,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -1088,11 +1050,10 @@
       "is_starter": false,
       "is_on_pitch": false,
       "minutes_played": 0.0,
-      "xg_per90": 0.084,
-      "xa_per90": 0.057,
-      "defensive_impact_per90": 0.104,
+      "xg_per90": 0.079,
+      "xa_per90": 0.07,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -1104,11 +1065,10 @@
       "is_starter": false,
       "is_on_pitch": false,
       "minutes_played": 0.0,
-      "xg_per90": 0.09,
-      "xa_per90": 0.138,
-      "defensive_impact_per90": 0.136,
+      "xg_per90": 0.085,
+      "xa_per90": 0.118,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -1120,11 +1080,10 @@
       "is_starter": true,
       "is_on_pitch": true,
       "minutes_played": 0.0,
-      "xg_per90": 0.481,
-      "xa_per90": 0.1,
-      "defensive_impact_per90": -0.013,
-      "penalty_conversion": 0.8,
-      "gk_penalty_save_pct": 0.05,
+      "xg_per90": 0.422,
+      "xa_per90": 0.103,
+      "penalty_conversion": 0.758,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -1136,11 +1095,10 @@
       "is_starter": true,
       "is_on_pitch": true,
       "minutes_played": 0.0,
-      "xg_per90": 0.114,
-      "xa_per90": 0.066,
-      "defensive_impact_per90": 0.065,
-      "penalty_conversion": 0.8,
-      "gk_penalty_save_pct": 0.05,
+      "xg_per90": 0.181,
+      "xa_per90": 0.082,
+      "penalty_conversion": 0.731,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -1154,9 +1112,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.112,
       "xa_per90": 0.09,
-      "defensive_impact_per90": 0.105,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -1169,10 +1126,9 @@
       "is_on_pitch": false,
       "minutes_played": 0.0,
       "xg_per90": 0.108,
-      "xa_per90": 0.089,
-      "defensive_impact_per90": 0.099,
+      "xa_per90": 0.095,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -1184,11 +1140,10 @@
       "is_starter": false,
       "is_on_pitch": false,
       "minutes_played": 0.0,
-      "xg_per90": 0.065,
-      "xa_per90": 0.053,
-      "defensive_impact_per90": 0.107,
+      "xg_per90": 0.058,
+      "xa_per90": 0.066,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -1200,11 +1155,10 @@
       "is_starter": true,
       "is_on_pitch": true,
       "minutes_played": 0.0,
-      "xg_per90": 0.14,
-      "xa_per90": 0.051,
-      "defensive_impact_per90": 0.116,
-      "penalty_conversion": 0.813,
-      "gk_penalty_save_pct": 0.05,
+      "xg_per90": 0.196,
+      "xa_per90": 0.072,
+      "penalty_conversion": 0.761,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -1216,11 +1170,10 @@
       "is_starter": true,
       "is_on_pitch": true,
       "minutes_played": 0.0,
-      "xg_per90": 0.016,
-      "xa_per90": 0.025,
-      "defensive_impact_per90": 0.085,
+      "xg_per90": 0.032,
+      "xa_per90": 0.029,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -1232,11 +1185,10 @@
       "is_starter": false,
       "is_on_pitch": false,
       "minutes_played": 0.0,
-      "xg_per90": 0.092,
-      "xa_per90": 0.062,
-      "defensive_impact_per90": 0.115,
-      "penalty_conversion": 0.813,
-      "gk_penalty_save_pct": 0.05,
+      "xg_per90": 0.089,
+      "xa_per90": 0.072,
+      "penalty_conversion": 0.761,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -1250,9 +1202,8 @@
       "minutes_played": 0.0,
       "xg_per90": 0.112,
       "xa_per90": 0.09,
-      "defensive_impact_per90": 0.105,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     },
     {
@@ -1264,11 +1215,10 @@
       "is_starter": true,
       "is_on_pitch": true,
       "minutes_played": 0.0,
-      "xg_per90": 0.087,
-      "xa_per90": 0.048,
-      "defensive_impact_per90": 0.071,
+      "xg_per90": 0.085,
+      "xa_per90": 0.059,
       "penalty_conversion": 0.751,
-      "gk_penalty_save_pct": 0.05,
+      "gk_penalty_save_pct": 0.2542,
       "source": "statsbomb"
     }
   ],

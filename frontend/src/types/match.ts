@@ -75,12 +75,8 @@ export interface LiveTacticalStats {
   away_shots: number;
   home_sot: number;
   away_sot: number;
-  home_big_chances: number;
-  away_big_chances: number;
   home_possession: number;
   away_possession: number;
-  home_dangerous_attacks: number;
-  away_dangerous_attacks: number;
   home_corners: number;
   away_corners: number;
   home_shots_10m?: number;
@@ -188,7 +184,6 @@ export interface PlayerProfile {
   fatigue_factor: number;
   xg_per90: number;
   xa_per90: number;
-  defensive_impact_per90: number;
   penalty_conversion: number;
   gk_penalty_save_pct: number;
   source: string;
@@ -198,8 +193,24 @@ export interface TeamSeasonStatsInput {
   matches_played: number;
   goals_for?: number | null;
   goals_against?: number | null;
-  xg_for_per90?: number | null;
-  xga_per90?: number | null;
+}
+
+export interface LiveFeedProviderStatus {
+  name: string;
+  configured: boolean;
+  last_checked: string | null;
+  last_ok: string | null;
+  last_error: string | null;
+  last_fixture_count: number;
+}
+
+export interface LiveFeedStatus {
+  live_available: boolean;
+  providers: LiveFeedProviderStatus[];
+  last_sync_at: string | null;
+  live_matches: number;
+  hint_en: string | null;
+  hint_vi: string | null;
 }
 
 export interface MatchSummary {
@@ -252,19 +263,14 @@ export interface CustomMatchCreateRequest {
   league_en?: string;
   lambda_home_pre?: number;
   lambda_away_pre?: number;
-  home_attack?: number;
-  home_defense?: number;
-  away_attack?: number;
-  away_defense?: number;
   home_season_stats?: TeamSeasonStatsInput;
   away_season_stats?: TeamSeasonStatsInput;
-  league_avg_goals?: number;
   initial_minute: number;
   home_goals: number;
   away_goals: number;
   home_reds: number;
   away_reds: number;
-  added_time: number;
+  added_time?: number;
   auto_tick?: boolean;
   knockout?: KnockoutConfig;
   roster?: PlayerProfile[];
@@ -327,8 +333,6 @@ export interface TeamPresetEntry {
   matches_played: number;
   goals_for: number;
   goals_against: number;
-  glm_attack?: number | null;
-  glm_defense?: number | null;
 }
 
 export interface ShotEvent {
@@ -467,7 +471,6 @@ export interface TeamFinishingDiagnostic {
   finishing_delta: number;
   shots: number;
   sot: number;
-  big_chances: number;
   xg_per_shot: number;
   primary_zone_vi: string;
   primary_zone_en: string;
@@ -641,7 +644,6 @@ export interface ScenarioSpec {
   target_team?: TeamSide | null;
   target_prob_threshold?: number | null;
   parser_source: string;
-  confidence: number;
   description_vi: string;
   description_en: string;
 }

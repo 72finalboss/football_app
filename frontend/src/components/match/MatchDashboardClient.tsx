@@ -45,7 +45,7 @@ export function MatchDashboardClient({
       ? searchParams.get("id") || "sb-3943043"
       : routeMatchId;
 
-  const { fullState, connected, sendPlaybackCommand } =
+  const { fullState, connected, sendPlaybackCommand, loadError } =
     useLiveMatchSocket(effectiveMatchId);
 
   const lang = useMatchStore((s) => s.lang);
@@ -117,6 +117,34 @@ export function MatchDashboardClient({
     coachFocusSide,
     refreshSupplementalData,
   ]);
+
+  if (!fullState && loadError) {
+    return (
+      <main className="max-w-[1080px] mx-auto px-4 sm:px-6 py-24">
+        <div className="max-w-md mx-auto text-center space-y-3">
+          <p className="text-sm text-[#F5F6F8]">
+            {loadError.notFound
+              ? lang === "vi"
+                ? "Không tìm thấy trận đấu này trên máy chủ."
+                : "This match is not available on the backend."
+              : lang === "vi"
+              ? "Không tải được trận đấu."
+              : "The match could not be loaded."}
+          </p>
+          <p className="text-xs text-[#9CA3AF]">
+            {loadError.notFound
+              ? lang === "vi"
+                ? "Trận nhập từ ESPN / StatsBomb chỉ lưu trong bộ nhớ máy chủ; hãy nhập lại sau khi khởi động lại backend."
+                : "Imported ESPN / StatsBomb matches live in backend memory only; import it again after a backend restart."
+              : loadError.message}
+          </p>
+          <a href="/" className="inline-block text-xs text-emerald-300 underline underline-offset-4">
+            {lang === "vi" ? "Về trang chủ" : "Back to all matches"}
+          </a>
+        </div>
+      </main>
+    );
+  }
 
   if (!fullState) {
     return (

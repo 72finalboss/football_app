@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from app.config import get_settings
+from app.engine.calibration_loader import default_prematch_lambdas
 from app.schemas.analytics_schema import AlertRuleCreateRequest, AlertRuleResponse
 from app.schemas.match_schema import MatchEvent
 
@@ -31,8 +32,8 @@ class CustomMatchRecord(Base):
     away_short: Mapped[str] = mapped_column(String(12), nullable=False)
     league_vi: Mapped[str] = mapped_column(String(80), default="Trận Đấu Tự Tạo")
     league_en: Mapped[str] = mapped_column(String(80), default="Custom Match Tracker")
-    lambda_home_pre: Mapped[float] = mapped_column(Float, default=1.55)
-    lambda_away_pre: Mapped[float] = mapped_column(Float, default=1.20)
+    lambda_home_pre: Mapped[float] = mapped_column(Float, default=lambda: default_prematch_lambdas()[0])
+    lambda_away_pre: Mapped[float] = mapped_column(Float, default=lambda: default_prematch_lambdas()[1])
     current_minute: Mapped[float] = mapped_column(Float, default=0.0)
     added_time: Mapped[int] = mapped_column(Integer, default=4)
     home_goals: Mapped[int] = mapped_column(Integer, default=0)

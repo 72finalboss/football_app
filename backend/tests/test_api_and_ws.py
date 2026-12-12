@@ -69,7 +69,7 @@ def test_custom_match_strength_conversion_events_and_what_if() -> None:
                 "home_goals": 1,
                 "away_goals": 0,
                 "added_time": 4,
-                "roster_csv": "home,Vinicius Junior,FW,true,0.52,0.34,-0.03,0.84\nhome,Brahim Diaz,FW,false,0.44,0.29,0.01,0.80\naway,Harry Kane,FW,true,0.68,0.22,-0.02,0.90",
+                "roster_csv": "home,Vinicius Junior,FW,true,0.52,0.34,0.84\nhome,Brahim Diaz,FW,false\naway,Harry Kane,FW,true,0.68,0.22,0.90",
             },
         )
         assert create_resp.status_code == 200

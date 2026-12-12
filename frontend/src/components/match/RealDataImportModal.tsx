@@ -10,6 +10,7 @@ import {
   SPRING_SNAPPY,
 } from "@/components/motion/MotionPrimitives";
 import {
+  fetchLiveFeedStatus,
   fetchStatsBombCatalog,
   fetchStatsBombCompetitions,
   importEspnMatch,
@@ -162,10 +163,13 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
     setBusy(true);
     setErrorMsg("");
     try {
-      const imported = await importEspnMatch(espnInput.trim());
+      const res = await importEspnMatch(espnInput.trim());
+      const imported = res.data;
       if (!imported) {
         setErrorMsg(
-          lang === "vi"
+          res.error && !res.error.startsWith("Could not resolve")
+            ? res.error
+            : lang === "vi"
             ? "Không tìm thấy trận đấu ESPN từ mã ID / URL này. Hãy kiểm tra lại gameId."
             : "Could not resolve an ESPN soccer match from that ID or URL."
         );
@@ -184,11 +188,27 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
     setErrorMsg("");
     try {
       const ymd = matchDate ? matchDate.replace(/-/g, "") : undefined;
-      const list = await syncExternalMatches({
+      const res = await syncExternalMatches({
         leagues: selectedSlugs.length > 0 ? selectedSlugs : undefined,
         date: ymd,
       });
-      setMatches(list);
+      if (!res.data) {
+        setErrorMsg(res.error ?? (lang === "vi" ? "Đồng bộ thất bại." : "Sync failed."));
+        return;
+      }
+      const external = res.data.filter((m) => m.mode === "external").length;
+      setMatches(res.data);
+      if (external === 0) {
+        const status = await fetchLiveFeedStatus();
+        const hint = status ? (lang === "vi" ? status.hint_vi : status.hint_en) : null;
+        setErrorMsg(
+          hint ??
+            (lang === "vi"
+              ? "Không có trận nào của các giải đã chọn trong ngày này."
+              : "No fixtures for the selected competitions on that day.")
+        );
+        return;
+      }
       onClose();
     } finally {
       setBusy(false);
@@ -205,14 +225,19 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
         season_id: entry.season_id,
         initial_minute: 65,
       });
-      if (res) {
-        setFullState(res);
-        onClose();
-        const targetHref = entry.is_bundled
-          ? `/match/${res.match.match_id}`
-          : `/match/custom?id=${encodeURIComponent(res.match.match_id)}`;
-        router.push(targetHref);
+      const state = res.data;
+      if (!state) {
+        setErrorMsg(
+          (lang === "vi" ? "Không nhập được trận StatsBomb: " : "StatsBomb import failed: ") + (res.error ?? "")
+        );
+        return;
       }
+      setFullState(state);
+      onClose();
+      const targetHref = entry.is_bundled
+        ? `/match/${state.match.match_id}`
+        : `/match/custom?id=${encodeURIComponent(state.match.match_id)}`;
+      router.push(targetHref);
     } finally {
       setBusy(false);
     }

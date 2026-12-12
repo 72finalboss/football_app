@@ -35,7 +35,8 @@ TOP_KEYS = [
     "stoppage_2h_weight_per_min", "extra_time_intensity_factor", "dixon_coles_rho", "bayesian_prior_kappa",
     "game_state_params", "momentum_weights", "time_bucket_temperatures", "red_card_beta_self", "red_card_beta_opp",
     "fatigue_onset_minute", "fatigue_decay_per_35m", "fatigue_floor", "player_position_baselines",
-    "shot_xg_logistic", "formation_postures",
+    "shot_xg_logistic", "formation_postures", "possession_pace_coef", "momentum_scales", "shot_count_xg_proxy",
+    "shootout",
 ]
 
 
@@ -75,8 +76,36 @@ def sync_frontend(cal: dict[str, Any]) -> None:
             raise SystemExit(f"pattern not found in {FRONTEND_PATH.name}: {pattern}")
         s = new
 
+    shares = ", ".join(str(v) for v in cal["time_intensity_5min_shares"])
+    sub1(r"^const EMPIRICAL_5M_SHARES: number\[\] = \[\n(?:  .*\n)*?\];$", f"const EMPIRICAL_5M_SHARES: number[] = [\n  {shares},\n];")
+    sub1(r"^const STOPPAGE_2H_WEIGHT_PER_MIN = .*;$", f"const STOPPAGE_2H_WEIGHT_PER_MIN = {cal['stoppage_2h_weight_per_min']};")
+    sub1(r"^const DEFAULT_ADDED_TIME = .*;$", f"const DEFAULT_ADDED_TIME = {int(round(cal['mean_stoppage_2h_min']))};")
+    sub1(r"^const EXTRA_TIME_FACTOR = .*;$", f"const EXTRA_TIME_FACTOR = {cal['extra_time_intensity_factor']};")
     sub1(r"^const CALIBRATED_RHO = .*;$", f"const CALIBRATED_RHO = {cal['dixon_coles_rho']};")
     sub1(r"^const CALIBRATED_KAPPA = .*;$", f"const CALIBRATED_KAPPA = {cal['bayesian_prior_kappa']};")
+    sub1(r"^const POSSESSION_COEF = .*;$", f"const POSSESSION_COEF = {cal['possession_pace_coef']};")
+    ms = cal["momentum_scales"]
+    for ts_key, py_key in (
+        ("shots10m", "shots_10m"), ("xg5mDecay", "xg_5m_decay"), ("xg15mDecay", "xg_15m_decay"),
+        ("boxShots15m", "box_shots_15m"), ("fieldTilt15m", "field_tilt_15m"),
+    ):
+        sub1(rf"^  {ts_key}: .*,$", f"  {ts_key}: {ms[py_key]},")
+    sp = cal["shot_count_xg_proxy"]
+    sub1(
+        r"^const SHOT_PROXY: \[number, number\] = \[.*\];$",
+        f"const SHOT_PROXY: [number, number] = [{sp['per_shot_on_target']}, {sp['per_other_shot']}];",
+    )
+    xg_cfg = cal["shot_xg_logistic"]
+    sub1(r"^const SHOT_XG_WEIGHTS = \[.*\];$", f"const SHOT_XG_WEIGHTS = [{', '.join(str(w) for w in xg_cfg['weights'])}];")
+    sub1(r"^const PENALTY_CONVERSION = .*;$", f"const PENALTY_CONVERSION = {xg_cfg['penalty_conversion_rate']};")
+    sub1(r"^const SHOOTOUT_CONVERSION = .*;$", f"const SHOOTOUT_CONVERSION = {cal['shootout']['conversion_rate']};")
+    sub1(r"^const SHOOTOUT_KEEPER_SAVE = .*;$", f"const SHOOTOUT_KEEPER_SAVE = {cal['shootout']['keeper_save_share']};")
+    sf = cal["club_prior"]["season_fallback"]
+    sub1(
+        r"^const GLOBAL_GOALS: \[number, number\] = \[.*\];$",
+        f"const GLOBAL_GOALS: [number, number] = [{sf['global_home_goals']}, {sf['global_away_goals']}];",
+    )
+    sub1(r"^const SEASON_K_TEAM = .*;$", f"const SEASON_K_TEAM = {sf['k_team']:g};")
     for ts_key, py_key in (
         ("lead1Early", "lead1_early"), ("lead1CounterLate", "lead1_counter_late"), ("trail1Base", "trail1_base"),
         ("trail1Late", "trail1_late"), ("lead2Plus", "lead2plus"), ("trail2Plus", "trail2plus"),

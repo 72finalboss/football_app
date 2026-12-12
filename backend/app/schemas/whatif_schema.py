@@ -37,9 +37,8 @@ class ScenarioSpec(BaseModel):
     target_home_reds: int = Field(..., ge=0, le=5)
     target_away_reds: int = Field(..., ge=0, le=5)
     target_team: TeamSide | None = None
-    target_win_prob_threshold: float | None = Field(default=None, ge=0.01, le=0.999)
+    target_win_prob_threshold: float | None = Field(default=None, gt=0.0, lt=1.0)
     parser_source: Literal["rule_engine", "llm_fallback", "slider"] = "rule_engine"
-    confidence: float = Field(default=1.0, ge=0.0, le=1.0)
     description_vi: str = ""
     description_en: str = ""
 

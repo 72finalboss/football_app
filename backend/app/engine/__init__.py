@@ -20,7 +20,7 @@ from app.engine.score_matrix import (
     build_score_matrix_11x11,
     extract_top_exact_scores,
 )
-from app.engine.strength_model import compute_lambdas_from_team_ratings
+from app.engine.strength_model import compute_lambdas_from_season_stats
 from app.engine.tactical_coach import (
     compute_goal_timing_threat,
     compute_zone_and_finishing_diagnostics,
@@ -39,7 +39,7 @@ __all__ = [
     "build_score_matrix_11x11",
     "compute_bayesian_lambda_multipliers",
     "compute_goal_timing_threat",
-    "compute_lambdas_from_team_ratings",
+    "compute_lambdas_from_season_stats",
     "compute_next_goal_swing",
     "compute_player_wpa_leaderboard",
     "compute_zone_and_finishing_diagnostics",
