@@ -541,5 +541,64 @@
       ]
     }
   ],
-  "seconds": 80.7
+  "main_divisions_vs_ml_learners": {
+    "n": 2399,
+    "app_prior": {
+      "log_loss": 1.00169,
+      "brier": 0.59797,
+      "rps": 0.20758,
+      "accuracy": 0.5119,
+      "draws_called": 0.0,
+      "mean_p_draw": 0.2591
+    },
+    "closing_odds_on_rows_with_odds": {
+      "n": 2399,
+      "log_loss": 0.98145,
+      "brier": 0.58411,
+      "rps": 0.20128,
+      "accuracy": 0.5252,
+      "draws_called": 0.0004,
+      "mean_p_draw": 0.2481
+    },
+    "multinomial_logistic+app_prior": {
+      "log_loss": 0.99664,
+      "brier": 0.59422,
+      "rps": 0.20574,
+      "accuracy": 0.5185,
+      "draws_called": 0.0017,
+      "mean_p_draw": 0.262,
+      "paired_vs_app_prior": {
+        "log_loss_gain": 0.00505,
+        "se": 0.00207,
+        "z": 2.44
+      }
+    },
+    "poisson_regression_dc": {
+      "log_loss": 0.99855,
+      "brier": 0.59553,
+      "rps": 0.20642,
+      "accuracy": 0.5165,
+      "draws_called": 0.0,
+      "mean_p_draw": 0.255,
+      "paired_vs_app_prior": {
+        "log_loss_gain": 0.00315,
+        "se": 0.00183,
+        "z": 1.72
+      }
+    },
+    "ordered_logit": {
+      "log_loss": 0.9983,
+      "brier": 0.59534,
+      "rps": 0.20634,
+      "accuracy": 0.516,
+      "draws_called": 0.0,
+      "mean_p_draw": 0.2629,
+      "paired_vs_app_prior": {
+        "log_loss_gain": 0.00339,
+        "se": 0.00208,
+        "z": 1.63
+      }
+    }
+  },
+  "seconds": 947.3
 }
