@@ -32,14 +32,13 @@ export function MatchCardExporter({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    // 1. Background Editorial Obsidian Gradient
+    // 1. Background gradient
     const bg = ctx.createLinearGradient(0, 0, W, H);
     bg.addColorStop(0, "#090A0C");
     bg.addColorStop(1, "#11141B");
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, W, H);
 
-    // Subtle hairline border
     ctx.strokeStyle = "rgba(255,255,255,0.10)";
     ctx.lineWidth = 1.5;
     ctx.strokeRect(24, 24, W - 48, H - 48);
@@ -107,7 +106,6 @@ export function MatchCardExporter({
     ctx.strokeStyle = "rgba(255,255,255,0.08)";
     ctx.strokeRect(plotX, plotY, plotW, plotH);
 
-    // Gridlines
     for (const frac of [0.25, 0.5, 0.75]) {
       const y = plotY + plotH * (1 - frac);
       ctx.beginPath();
@@ -168,7 +166,6 @@ export function MatchCardExporter({
       ctx.textAlign = "left";
     }
 
-    // Trigger PNG Download
     const link = document.createElement("a");
     link.download = `liveprob-${match.home_short}-${match.away_short}-${Math.round(match.current_minute)}m.png`;
     link.href = canvas.toDataURL("image/png");

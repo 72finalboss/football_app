@@ -48,7 +48,7 @@ def compute_shot_execution_wpa(
     else:
         delta_p_goal = max(0.0, q_if_goal.probabilities.away_win - q_no_goal.probabilities.away_win)
 
-    q = float(shot.xg)
+    q = shot.xg
     if shot.outcome == "goal":
         exec_wpa = (1.0 - q) * delta_p_goal
     else:
