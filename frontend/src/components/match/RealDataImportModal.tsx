@@ -107,18 +107,14 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
 
   const filteredSeasons = useMemo(() => {
     const q = sbSeasonSearch.trim().toLowerCase();
-    const list = q
+    return q
       ? sbSeasons.filter((s) =>
           `${s.label} ${s.country_name} ${s.competition_name} ${s.season_name} ${s.competition_gender}`
             .toLowerCase()
             .includes(q)
         )
       : sbSeasons;
-    if (list.length > 0 && !list.some((s) => `${s.competition_id}:${s.season_id}` === sbSeasonKey)) {
-      return list;
-    }
-    return list;
-  }, [sbSeasons, sbSeasonSearch, sbSeasonKey]);
+  }, [sbSeasons, sbSeasonSearch]);
 
   useEffect(() => {
     if (!open || tab !== "statsbomb") return;
@@ -143,10 +139,6 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
     setSelectedSlugs((prev) =>
       prev.includes(slug) ? prev.filter((s) => s !== slug) : [...prev, slug]
     );
-  };
-
-  const applySlugPreset = (slugs: string[]) => {
-    setSelectedSlugs(slugs);
   };
 
   const filteredEspnComps = useMemo(() => {
@@ -291,7 +283,6 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
           </button>
         </div>
 
-        {/* Shared-Element Sliding Tabs */}
         <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-white/[0.03] border border-white/[0.07] text-xs">
           {tabs.map((item) => {
             const active = tab === item.id;
@@ -407,7 +398,7 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
                   <button
                     type="button"
                     onClick={() =>
-                      applySlugPreset([
+                      setSelectedSlugs([
                         "eng.1",
                         "uefa.champions",
                         "uefa.europa",
@@ -424,7 +415,7 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
                   <button
                     type="button"
                     onClick={() =>
-                      applySlugPreset(
+                      setSelectedSlugs(
                         ESPN_COMP_OPTIONS.filter(
                           (c) => c.group === "top5" || c.group === "euro_club" || c.slug.startsWith("uefa.")
                         ).map((c) => c.slug)
@@ -437,7 +428,7 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
                   <button
                     type="button"
                     onClick={() =>
-                      applySlugPreset(
+                      setSelectedSlugs(
                         ESPN_COMP_OPTIONS.filter((c) => c.group === "americas_asia").map((c) => c.slug)
                       )
                     }
@@ -447,7 +438,7 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
                   </button>
                   <button
                     type="button"
-                    onClick={() => applySlugPreset(ESPN_COMP_OPTIONS.map((c) => c.slug))}
+                    onClick={() => setSelectedSlugs(ESPN_COMP_OPTIONS.map((c) => c.slug))}
                     className="px-2.5 py-1 rounded-full btn-editorial-ghost text-emerald-400"
                   >
                     All 32

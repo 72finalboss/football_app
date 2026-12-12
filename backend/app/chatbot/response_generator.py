@@ -28,7 +28,7 @@ def generate_bilingual_response(
     survival_probability: float | None = None,
     inverse_solution: InverseThresholdSolution | None = None,
 ) -> tuple[str, str]:
-    """Generate crisp, broadcast-grade data analyst commentary in both Vietnamese and English."""
+    """Return (Vietnamese, English) commentary for a What-If scenario."""
     t_lbl = format_minute_label(scenario.target_minute, regular_minutes)
     b_lbl = format_minute_label(scenario.baseline_minute, regular_minutes)
     sim_score = f"{counterfactual.state.home_goals}–{counterfactual.state.away_goals}"

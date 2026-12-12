@@ -57,7 +57,7 @@ export function ExactScorelinePredictionCard({ data }: ExactScorelinePredictionC
   const st = activeQuery.state;
   const best = sp.most_likely_score;
   const labels = sp.grid_labels?.length === 6 ? sp.grid_labels : ["0", "1", "2", "3", "4", "5+"];
-  const maxTopProb = Math.max(0.05, ...(sp.top_5_scores.map((s) => s.probability) || [0.2]));
+  const maxTopProb = Math.max(0.05, ...sp.top_5_scores.map((s) => s.probability));
 
   const bestAccent =
     best.home_goals > best.away_goals
@@ -71,7 +71,6 @@ export function ExactScorelinePredictionCard({ data }: ExactScorelinePredictionC
       id="exact-scoreline-prediction-card"
       className="surface-card rounded-2xl p-5 sm:p-6 space-y-6"
     >
-      {/* Header */}
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <div>
           {showProMetrics ? (
@@ -98,9 +97,8 @@ export function ExactScorelinePredictionCard({ data }: ExactScorelinePredictionC
         )}
       </div>
 
-      {/* Flattened Two-Column Editorial Split (Hairline Separated, Zero Nested Cards) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
-        {/* Left: Hero #1 Scoreline + Projected Totals + Top 5 */}
+        {/* Left: most likely score, projected totals, top 5 */}
         <div className="lg:col-span-5 space-y-6">
           <div className="grid grid-cols-2 gap-4 pb-5 hairline-b items-end">
             <div id="most-likely-final-score-box">
@@ -155,7 +153,6 @@ export function ExactScorelinePredictionCard({ data }: ExactScorelinePredictionC
             </div>
           </div>
 
-          {/* Top 5 Most Likely Scorelines with Spring Bars */}
           <div className="space-y-2.5">
             <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#646B78]">
               {lang === "vi" ? "Top 5 tỉ số khả dĩ nhất" : "Top 5 Most Likely Scorelines"}
@@ -196,7 +193,7 @@ export function ExactScorelinePredictionCard({ data }: ExactScorelinePredictionC
           </div>
         </div>
 
-        {/* Right: Minimalist 0-5+ x 0-5+ Folded Scoreline Probability Grid */}
+        {/* Right: 0-5+ scoreline probability grid */}
         <div className="lg:col-span-7 lg:pl-8 lg:border-l lg:border-white/[0.075] space-y-3 overflow-x-auto">
           <div className="flex items-center justify-between gap-2 text-[11px]">
             <span className="font-mono uppercase tracking-[0.12em] text-[#9CA3AF]">

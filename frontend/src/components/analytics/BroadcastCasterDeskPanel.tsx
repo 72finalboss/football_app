@@ -21,7 +21,7 @@ interface BroadcastCasterDeskPanelProps {
   onStatsUpdated: () => Promise<void>;
 }
 
-// Restrained Editorial Obsidian tag tones — zero purple-on-dark
+// Tag tone per talking-point category
 const CATEGORY_TONES: Record<string, string> = {
   breaking: "text-rose-400",
   next_goal: "text-amber-400",
@@ -60,7 +60,6 @@ export function BroadcastCasterDeskPanel({
 
   return (
     <div id="broadcast-caster-desk-panel" className="space-y-7">
-      {/* 1. Live Broadcast & Caster Desk */}
       <section className="surface-card rounded-2xl p-5 sm:p-6 space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -78,7 +77,7 @@ export function BroadcastCasterDeskPanel({
               id="open-obs-studio-link"
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full btn-editorial-primary"
             >
-              <span>{lang === "vi" ? "OBS Overlay Studio" : "OBS Overlay Studio"}</span>
+              <span>OBS Overlay Studio</span>
               <ArrowUpRight className="w-3.5 h-3.5" />
             </Link>
             <button
@@ -93,7 +92,7 @@ export function BroadcastCasterDeskPanel({
           </div>
         </div>
 
-        {/* Instant Next-Goal Leverage — Flat Hairline Two-Column Split */}
+        {/* Next-goal leverage: home vs away split */}
         <div className="py-4 hairline-t hairline-b space-y-3">
           <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#646B78]">
             {lang === "vi"
@@ -152,7 +151,7 @@ export function BroadcastCasterDeskPanel({
           </p>
         </div>
 
-        {/* Animated Collapsible Tactical Briefing */}
+        {/* Collapsible briefing */}
         <AnimatePresence initial={false}>
           {briefingOpen && (
             <motion.div
@@ -191,7 +190,7 @@ export function BroadcastCasterDeskPanel({
           )}
         </AnimatePresence>
 
-        {/* On-Air Talking Points — Clean Hairline Feed */}
+        {/* Talking points */}
         <div className="space-y-1">
           <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-[0.14em] text-[#646B78] pb-2">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
@@ -245,7 +244,6 @@ export function BroadcastCasterDeskPanel({
         </div>
       </section>
 
-      {/* 2. Pitch xG Shot-Map, Live Bayesian Telemetry & Broadcast MVP (Player WPA) */}
       <TacticalShotMapPanel
         match={match}
         analytics={analytics}

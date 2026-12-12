@@ -29,7 +29,7 @@ def evaluate_knockout_qualification(
     """
     cal = get_calibrated_params()
     et_factor = float(cal["extra_time_intensity_factor"])
-    dc_rho = float(cal["dixon_coles_rho"]) if rho is None else float(rho)
+    dc_rho = float(cal["dixon_coles_rho"]) if rho is None else rho
 
     fl_h = knockout_config.first_leg_home_goals if knockout_config.is_two_leg else 0
     fl_a = knockout_config.first_leg_away_goals if knockout_config.is_two_leg else 0

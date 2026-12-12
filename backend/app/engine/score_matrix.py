@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from app.engine.calibration_loader import get_calibrated_params
 from app.schemas.match_schema import (
     ExactScoreProbability,
     MatchProbabilities,
@@ -29,8 +30,8 @@ def build_score_matrix_11x11(
     2. Tail Capping: All probability mass for final goals >= 10 is folded into index 10.
     3. Exact Normalization: sum_{i=0..10, j=0..10} M[i, j] == 1.0.
     """
-    g_h = max(0, int(home_goals))
-    g_a = max(0, int(away_goals))
+    g_h = max(0, home_goals)
+    g_a = max(0, away_goals)
 
     matrix = np.zeros((MATRIX_DIM, MATRIX_DIM), dtype=np.float64)
 
@@ -63,15 +64,13 @@ def get_time_bucket_temperature(minute: float, total_minutes: int = 90) -> float
     Time-bucketed temperature T(t) for 0'-30', 30'-60', 60'-90'+ (fitted in `calibrated_params.json`), linearly
     interpolated between the bucket mid-points (15', 45', 75').
     """
-    from app.engine.calibration_loader import get_calibrated_params
-
     tb = get_calibrated_params().get("time_bucket_temperatures") or {}
     t0 = float(tb.get("t_0_30", 1.0))
     t1 = float(tb.get("t_30_60", 1.0))
     t2 = float(tb.get("t_60_90p", 1.0))
 
-    scale = max(1.0, float(total_minutes)) / 90.0
-    m = float(minute) / scale
+    scale = max(1.0, total_minutes) / 90.0
+    m = minute / scale
     if m <= 15.0:
         temp = t0
     elif m <= 45.0:
@@ -95,7 +94,7 @@ def apply_temperature_scaling_11x11(
     if abs(temperature - 1.0) < 1e-4:
         return matrix_11x11
     mask = matrix_11x11 > 0.0
-    if int(mask.sum()) <= 1:
+    if mask.sum() <= 1:
         return matrix_11x11
     scaled = np.zeros_like(matrix_11x11)
     scaled[mask] = np.power(matrix_11x11[mask], 1.0 / temperature)
@@ -193,12 +192,12 @@ def build_scoreline_prediction_summary(
         )
     )
     proj_goals = RemainingXG(
-        home=round(max(0.0, float(home_goals) + float(lam_home_rem)), 2),
-        away=round(max(0.0, float(away_goals) + float(lam_away_rem)), 2),
+        home=round(max(0.0, home_goals + lam_home_rem), 2),
+        away=round(max(0.0, away_goals + lam_away_rem), 2),
     )
     proj_xg = RemainingXG(
-        home=round(max(0.0, float(elapsed_xg_home) + float(lam_home_rem)), 2),
-        away=round(max(0.0, float(elapsed_xg_away) + float(lam_away_rem)), 2),
+        home=round(max(0.0, elapsed_xg_home + lam_home_rem), 2),
+        away=round(max(0.0, elapsed_xg_away + lam_away_rem), 2),
     )
     folded_6x6 = build_folded_score_grid_6x6(matrix_11x11)
     return ScorelinePredictionSummary(
