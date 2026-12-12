@@ -1,4 +1,4 @@
-"""Universal External Football Feed Adapter: Multi-Competition Sync, Direct ESPN Event/URL Import & Live Polling."""
+"""External football feed adapter: multi-competition sync, direct ESPN event/URL import and live polling."""
 
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ from app.services.live_feed_status import live_feed_status
 ESPN_SITE_BASE = "https://site.api.espn.com/apis/site/v2/sports/soccer"
 ESPN_STANDINGS_BASE = "https://site.api.espn.com/apis/v2/sports/soccer"
 
-# Expanded 32-competition global catalog (Big-5 + European Domestic + Continental Cups + Americas/Asia + Internationals)
+# Competitions synced from ESPN: Big-5 and other domestic leagues, continental cups, Americas / Asia, internationals
 SUPPORTED_ESPN_COMPETITIONS: list[tuple[str, str, str]] = [
     ("eng.1", "Ngoại Hạng Anh · ESPN", "Premier League · ESPN"),
     ("esp.1", "La Liga · ESPN", "La Liga · ESPN"),
@@ -410,10 +410,11 @@ def parse_espn_summary_payload(
         "live" if status_state == "in" else ("ft" if status_state == "post" else "pre_match")
     )
 
-    h_score = int(str(home_c.get("score") or "0") if str(home_c.get("score") or "0").isdigit() else 0)
-    a_score = int(str(away_c.get("score") or "0") if str(away_c.get("score") or "0").isdigit() else 0)
+    h_score_raw = str(home_c.get("score") or "0")
+    a_score_raw = str(away_c.get("score") or "0")
+    h_score = int(h_score_raw) if h_score_raw.isdigit() else 0
+    a_score = int(a_score_raw) if a_score_raw.isdigit() else 0
 
-    # Parse keyEvents (Goals, Own Goals, Red Cards, Substitutions)
     evs: list[MatchEvent] = []
     subs: list[dict[str, Any]] = []
     h_reds = 0
@@ -482,7 +483,6 @@ def parse_espn_summary_payload(
                 }
             )
 
-    # Parse boxscore team stats
     box_teams = (summary.get("boxscore") or {}).get("teams") or []
 
     def _box_stat(tid: str, stat_name: str, default: float = 0.0) -> float:
@@ -522,7 +522,6 @@ def parse_espn_summary_payload(
         completed=status_state == "post",
     )
 
-    # Parse real squad rosters (Starting XI + Bench)
     roster_out: list[PlayerProfile] = []
     for r_group in summary.get("rosters") or []:
         side_r: TeamSide = "home" if r_group.get("homeAway") == "home" else "away"
@@ -621,7 +620,7 @@ async def fetch_espn_match_by_id_or_url(
     force_fresh: bool = False,
 ) -> ExternalFixtureData | None:
     """
-    Universal ESPN Match Importer & Live Poller.
+    Fetch and parse one ESPN match by event id or URL.
 
     Caching policy:
     - Finished (`ft`) and scheduled (`pre_match`) fixtures are cached in Redis for 1 hour (`ttl=3600s`).
@@ -670,7 +669,7 @@ async def fetch_espn_match_by_id_or_url(
             if parsed is None:
                 return None
             live_feed_status.record_ok("espn", 1)
-            # Cache ONLY non-live matches for 1 hour!
+            # live matches are never cached
             if parsed.status in ("ft", "pre_match"):
                 await cache_service.set(cache_key, json.dumps(summary), ttl_seconds=3600)
             return parsed

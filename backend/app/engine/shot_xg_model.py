@@ -45,11 +45,11 @@ def compute_shot_geometry_and_xg(
     Compute exact distance (meters), visible goal angle (radians/degrees), and logistic xG
     from normalized [0..100] x [0..100] pitch coordinates (Home attacks x -> 100, Away -> 0).
 
-    Uses weights fitted via regularized MLE on 1,527 StatsBomb Open Data shots
-    (out-of-sample Euro 2024 Brier = 0.0660, ROC-AUC = 0.7415).
+    Weights are fitted by regularized MLE on StatsBomb Open Data shots (`shot_xg_logistic` in `calibrated_params.json`,
+    which also holds the out-of-sample Brier / ROC-AUC).
     """
     cal = get_calibrated_params()
-    xg_cfg = cal.get("shot_xg_logistic", {})
+    xg_cfg = cal["shot_xg_logistic"]
 
     if is_penalty:
         pen_xg = float(xg_cfg["penalty_conversion_rate"])
@@ -62,8 +62,8 @@ def compute_shot_geometry_and_xg(
             goal_angle_deg=round(math.degrees(pen_angle), 1),
         )
 
-    x_clamped = max(0.0, min(100.0, float(x_norm)))
-    y_clamped = max(0.0, min(100.0, float(y_norm)))
+    x_clamped = max(0.0, min(100.0, x_norm))
+    y_clamped = max(0.0, min(100.0, y_norm))
 
     # Distance along length toward attacking goal line
     dist_pct_x = (100.0 - x_clamped) if team == "home" else x_clamped
@@ -81,7 +81,7 @@ def compute_shot_geometry_and_xg(
         1.0 if is_set_piece else 0.0,
         1.0 if under_pressure else 0.0,
     ]
-    z = sum(float(w) * float(f) for w, f in zip(weights, feats, strict=False))
+    z = sum(w * f for w, f in zip(weights, feats, strict=False))
     prob = 1.0 / (1.0 + math.exp(-z)) if z >= 0 else math.exp(z) / (1.0 + math.exp(z))
 
     return ShotGeometryResult(

@@ -84,7 +84,7 @@ export function MatchHeader({
   const tension10m = analytics?.goal_threat.next_10m ?? match.radar.late_goal_tension_10m;
   const ko = analytics?.knockout;
 
-  // Fire subtle pulse wave when score or red cards change
+  // Pulse when score or red cards change
   useEffect(() => {
     const sig = `${st.home_goals}-${st.away_goals}-${st.home_reds}-${st.away_reds}`;
     if (prevScoreRef.current && prevScoreRef.current !== sig) {
@@ -134,7 +134,6 @@ export function MatchHeader({
 
   return (
     <header className="space-y-6">
-      {/* Quiet Top Bar */}
       <div className="flex items-center justify-between gap-3 py-3 hairline-b text-xs">
         <div className="flex items-center gap-3 min-w-0">
           <Link
@@ -169,7 +168,6 @@ export function MatchHeader({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          {/* Simple / Pro Specialist Telemetry Toggle */}
           <div
             className="relative inline-flex items-center rounded-full p-0.5 bg-white/[0.04] border border-white/[0.08]"
             role="group"
@@ -205,7 +203,6 @@ export function MatchHeader({
             })}
           </div>
 
-          {/* Sliding VI / EN Switcher */}
           <div
             className="relative inline-flex items-center rounded-full p-0.5 bg-white/[0.04] border border-white/[0.08]"
             role="group"
@@ -236,7 +233,6 @@ export function MatchHeader({
             })}
           </div>
 
-          {/* Quiet Overflow Utilities Menu */}
           <div className="relative" ref={menuRef}>
             <button
               type="button"
@@ -303,10 +299,8 @@ export function MatchHeader({
         </div>
       </div>
 
-      {/* Sculptural Editorial Scoreboard */}
       <div className="space-y-6">
         <div className="grid grid-cols-12 items-center gap-2 sm:gap-6">
-          {/* Home Team */}
           <div className="col-span-4 text-left sm:text-right min-w-0">
             <div className="text-lg sm:text-2xl font-semibold tracking-tight text-[#F5F6F8] truncate">
               {match.home_team}
@@ -332,7 +326,6 @@ export function MatchHeader({
             )}
           </div>
 
-          {/* Center Score & Odometer Digits */}
           <div className="col-span-4 flex flex-col items-center justify-center text-center">
             <div className="flex items-center gap-2 font-mono text-xs tabular-nums text-[#9CA3AF] mb-1">
               <span className="inline-flex items-center gap-1.5 text-[#F5F6F8]">
@@ -393,7 +386,6 @@ export function MatchHeader({
             </div>
           </div>
 
-          {/* Away Team */}
           <div className="col-span-4 text-right sm:text-left min-w-0">
             <div className="text-lg sm:text-2xl font-semibold tracking-tight text-[#F5F6F8] truncate">
               {match.away_team}
@@ -420,7 +412,6 @@ export function MatchHeader({
           </div>
         </div>
 
-        {/* Ultra-Clean Animated 3-Way Probability Track */}
         <div className="space-y-2">
           <div className="grid grid-cols-3 text-xs font-mono tabular-nums">
             <div className="text-left">
@@ -462,7 +453,6 @@ export function MatchHeader({
           </div>
         </div>
 
-        {/* Quiet Single-Line Playback & Live Event Controls */}
         <div className="pt-3 hairline-t flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-1.5">
             <button

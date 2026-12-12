@@ -148,7 +148,7 @@ export function ModelCalibrationModal({ open, onClose }: ModelCalibrationModalPr
           </div>
         ) : (
           <div className="space-y-6 text-xs">
-            {/* Flat Hairline KPI Grid (Zero Nested Boxes) */}
+            {/* KPI grid */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 py-4 hairline-t hairline-b font-mono tabular-nums">
               <div>
                 <div className="text-[10px] font-sans uppercase tracking-wider text-[#646B78]">
@@ -197,7 +197,7 @@ export function ModelCalibrationModal({ open, onClose }: ModelCalibrationModalPr
 
               <div>
                 <div className="text-[10px] font-sans uppercase tracking-wider text-[#646B78]">
-                  {lang === "vi" ? "Shot xG (ROC / PR-AUC)" : "Shot xG (ROC / PR-AUC)"}
+                  Shot xG (ROC / PR-AUC)
                 </div>
                 <div className="text-lg font-medium text-emerald-400 mt-1">
                   {report.shot_xg_roc_auc.toFixed(3)}

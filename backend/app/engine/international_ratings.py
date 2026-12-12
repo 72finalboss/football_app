@@ -241,12 +241,11 @@ def elo_lambdas(
     coefs: Sequence[float] | np.ndarray, delta: np.ndarray | float, home: np.ndarray | float, major: np.ndarray | float
 ) -> tuple[np.ndarray, np.ndarray]:
     """Map Elo difference Δ = (Elo_H − Elo_A)/400 to (λ_H, λ_A) with the fitted log-linear Poisson link."""
-    c = coefs
     dr = np.asarray(delta, dtype=np.float64)
     hm = np.asarray(home, dtype=np.float64)
     mj = np.asarray(major, dtype=np.float64)
-    eh = c[0] + c[1] * dr + c[2] * hm + c[4] * dr * dr + c[5] * mj
-    ea = c[0] - c[1] * dr + c[3] * hm + c[4] * dr * dr + c[5] * mj
+    eh = coefs[0] + coefs[1] * dr + coefs[2] * hm + coefs[4] * dr * dr + coefs[5] * mj
+    ea = coefs[0] - coefs[1] * dr + coefs[3] * hm + coefs[4] * dr * dr + coefs[5] * mj
     return np.exp(eh), np.exp(ea)
 
 
@@ -277,9 +276,9 @@ class InternationalRatingsIndex:
         self.major = np.fromiter((1.0 if r.tournament in MAJOR_TOURNAMENTS else 0.0 for r in rs), dtype=np.float64, count=n)
         cfg = self.config
         k_elo = np.fromiter((elo_k_factor(r.tournament) for r in rs), dtype=np.float64, count=n)
-        q = float(cfg.elo_k_importance_power)
+        q = cfg.elo_k_importance_power
         # k_base * (k_elo / 30)^q, written so the default (k_base 30, q 1) reproduces the eloratings.net K exactly
-        self.k = (float(cfg.elo_k_base) / 30.0) * np.power(k_elo, q) * 30.0 ** (1.0 - q)
+        self.k = (cfg.elo_k_base / 30.0) * np.power(k_elo, q) * 30.0 ** (1.0 - q)
         # Plain-list mirrors: the sequential Elo pass is ~20x faster on Python floats than on numpy scalars
         self._l_hi: list[int] = self.hi.tolist()
         self._l_ai: list[int] = self.ai.tolist()
@@ -304,8 +303,8 @@ class InternationalRatingsIndex:
     # ------------------------------------------------------------------ Elo
     def _elo_run(self, r: list[float], start: int, stop: int) -> None:
         """Apply matches [start, stop) in chronological order to ratings list `r` (in place)."""
-        hfa = float(self.config.elo_home_advantage)
-        p_m = float(self.config.elo_margin_power)
+        hfa = self.config.elo_home_advantage
+        p_m = self.config.elo_margin_power
         l_hi, l_ai, l_yh, l_ya, l_neu, l_k = self._l_hi, self._l_ai, self._l_yh, self._l_ya, self._l_neu, self._l_k
         for k_idx in range(start, stop):
             h, a = l_hi[k_idx], l_ai[k_idx]
@@ -372,15 +371,15 @@ class InternationalRatingsIndex:
             self._glm_cache.move_to_end(end)
             return hit
         cfg = self.config
-        sel = np.where((self.d < end) & (self.d >= end - int(cfg.glm_window_days)))[0]
+        sel = np.where((self.d < end) & (self.d >= end - cfg.glm_window_days))[0]
         n_t = len(self.teams)
         hi, ai = self.hi[sel], self.ai[sel]
         yh, ya = self.yh[sel], self.ya[sel]
         hm = 1.0 - self.neutral[sel]
-        w = np.power(0.5, (end - self.d[sel]) / float(cfg.glm_half_life_days)) * np.where(
-            self.friendly[sel], float(cfg.glm_friendly_weight), 1.0
+        w = np.power(0.5, (end - self.d[sel]) / cfg.glm_half_life_days) * np.where(
+            self.friendly[sel], cfg.glm_friendly_weight, 1.0
         )
-        tau = float(cfg.glm_l2_tau)
+        tau = cfg.glm_l2_tau
 
         def _loss(th: np.ndarray) -> tuple[float, np.ndarray]:
             att, dfn = th[:n_t], th[n_t : 2 * n_t]
@@ -483,20 +482,17 @@ class InternationalRatingsIndex:
             return None if swapped is None else (swapped[1], swapped[0])
         hi_i, ai_i = self.tidx[h], self.tidx[a]
         glm = self.glm_before(as_of)
-        if min(int(glm.n_in_window[hi_i]), int(glm.n_in_window[ai_i])) < int(self.config.min_matches):
+        if min(int(glm.n_in_window[hi_i]), int(glm.n_in_window[ai_i])) < self.config.min_matches:
             return None
         hm = 1.0 if host == "home" else 0.0
         lg_h = math.exp(glm.intercept + glm.att[hi_i] + glm.dfn[ai_i] + glm.home_h * hm)
         lg_a = math.exp(glm.intercept + glm.att[ai_i] + glm.dfn[hi_i] + glm.home_a * hm)
         elo = self.elo_before(as_of)
         le_h, le_a = elo_lambdas(self.config.elo_lambda_coefs, (elo[hi_i] - elo[ai_i]) / 400.0, hm, 1.0 if major else 0.0)
-        w = float(self.config.blend_w_glm)
+        w = self.config.blend_w_glm
         lam_h = math.exp(w * math.log(lg_h) + (1.0 - w) * math.log(float(le_h)))
         lam_a = math.exp(w * math.log(lg_a) + (1.0 - w) * math.log(float(le_a)))
-        return (
-            lam_h,
-            lam_a,
-        )
+        return lam_h, lam_a
 
     def with_config(self, config: InternationalPriorConfig) -> InternationalRatingsIndex:
         return InternationalRatingsIndex(self.results, config=config, cache_size=self.cache_size)

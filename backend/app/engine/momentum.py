@@ -31,7 +31,7 @@ def build_ribbon_and_markers(
     Generate minute-by-minute Live Probability Ribbon from 0' -> current_minute,
     inserting exact pre-event / post-event vertical jump points for every Goal and Red Card.
     """
-    end_min = max(0.0, float(current_minute))
+    end_min = max(0.0, current_minute)
     sorted_events: list[MatchEvent] = [
         ev
         for ev in sorted(engine.events, key=lambda e: e.minute + e.added_minute)
@@ -43,7 +43,7 @@ def build_ribbon_and_markers(
     sample_minutes.add(round(end_min, 2))
     event_by_minute: dict[float, list[MatchEvent]] = {}
     for ev in sorted_events:
-        ev_t = round(float(ev.minute + ev.added_minute), 2)
+        ev_t = round(ev.minute + ev.added_minute, 2)
         event_by_minute.setdefault(ev_t, []).append(ev)
         sample_minutes.add(ev_t)
 
@@ -234,14 +234,14 @@ def build_ghost_ribbon(
     through `target_minute` to full time `T = 90 + added_time`.
     """
     full_end = float(engine.total_minutes + max(0, added_time))
-    start_m = max(0.0, min(float(current_minute), float(target_minute)))
-    sim_m = max(0.0, min(full_end, float(target_minute)))
+    start_m = max(0.0, min(current_minute, target_minute))
+    sim_m = max(0.0, min(full_end, target_minute))
 
     ghost: list[RibbonPoint] = []
 
     # Segment 1: current_minute -> target_minute holding current_state (if target_minute > current_minute)
-    if sim_m > float(current_minute) + 0.5:
-        m = float(current_minute)
+    if sim_m > current_minute + 0.5:
+        m = current_minute
         while m < sim_m - 0.05:
             q = engine.query(
                 minute=m,

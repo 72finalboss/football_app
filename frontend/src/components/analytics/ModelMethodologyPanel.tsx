@@ -12,11 +12,11 @@ import type { ModelCalibrationReport } from "@/types/match";
 const FALLBACK_TIME_SHARES = [12.78, 13.99, 16.9, 16.86, 16.61, 22.86];
 const BAND_WINDOWS = ["0–15'", "15–30'", "30–45'", "45–60'", "60–75'", "75–90'+"];
 
-
 /** Animated metric from the fitted report, or "—" while it hasn't loaded. */
 function MetricNumber({ value, decimals, suffix }: { value: number | null | undefined; decimals: number; suffix?: string }) {
   return value === null || value === undefined ? <>—</> : <AnimatedNumber value={value} decimals={decimals} suffix={suffix} />;
 }
+
 export function ModelMethodologyPanel() {
   const lang = useMatchStore((s) => s.lang);
   const [report, setReport] = useState<ModelCalibrationReport | null>(null);
@@ -127,7 +127,7 @@ export function ModelMethodologyPanel() {
   const timeShareBars = BAND_WINDOWS.map((window, i) => ({
     window,
     share:
-      report?.time_intensity_15min_shares && report.time_intensity_15min_shares.length === 6
+      report?.time_intensity_15min_shares?.length === 6
         ? Number((report.time_intensity_15min_shares[i] * 100).toFixed(2))
         : FALLBACK_TIME_SHARES[i],
   }));
@@ -260,7 +260,7 @@ export function ModelMethodologyPanel() {
 
           <div>
             <div className="text-[10px] font-sans uppercase tracking-wider text-[#646B78]">
-              {vi ? "Shot xG ROC / PR" : "Shot xG ROC / PR"}
+              Shot xG ROC / PR
             </div>
             <div className="text-lg font-light text-emerald-400 mt-1">
               {formatMetric(report?.shot_xg_roc_auc, 3)}

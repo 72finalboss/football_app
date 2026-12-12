@@ -90,7 +90,6 @@ export function InteractiveScenarioSliders({
         />
       </div>
 
-      {/* Hypothetical Goals (Direct Number Input + Steppers) */}
       <div className="space-y-2.5">
         <div className="text-[10px] font-mono uppercase tracking-wider text-[#646B78]">
           {copy.hypotheticalScore}
@@ -158,7 +157,6 @@ export function InteractiveScenarioSliders({
         </div>
       </div>
 
-      {/* Hypothetical Red Cards (Direct Editable Number Input + Steppers) */}
       <div className="space-y-2.5">
         <div className="text-[10px] font-mono uppercase tracking-wider text-[#646B78]">
           {copy.hypotheticalReds} (0–4)

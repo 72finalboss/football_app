@@ -47,6 +47,9 @@ export function CoachTacticalLabPanel({
   const bench = coachLab.bench_roster ?? [];
   const outfieldOnPitch = onPitch.filter((p) => p.position !== "GK");
   const outfieldBench = bench.filter((p) => p.position !== "GK");
+  const isKo =
+    coachLab.baseline_qualify_prob !== null &&
+    coachLab.baseline_qualify_prob !== undefined;
 
   const [selectedOutId, setSelectedOutId] = useState<string>("");
   const [selectedInId, setSelectedInId] = useState<string>("");
@@ -69,9 +72,6 @@ export function CoachTacticalLabPanel({
       chartInst.current = echarts.init(chartRef.current);
     }
     const xs = coachLab.pivot_curve.map((p) => `${p.minute}'`);
-    const isKo =
-      coachLab.baseline_qualify_prob !== null &&
-      coachLab.baseline_qualify_prob !== undefined;
     chartInst.current.setOption({
       backgroundColor: "transparent",
       animationDuration: 340,
@@ -206,14 +206,10 @@ export function CoachTacticalLabPanel({
   };
 
   const gt = analytics.goal_threat;
-  const isKo =
-    coachLab.baseline_qualify_prob !== null &&
-    coachLab.baseline_qualify_prob !== undefined;
   const realSwaps = coachLab.player_swaps ?? [];
 
   return (
     <div id="coach-tactical-lab-panel" className="space-y-7">
-      {/* 1. Touchline Posture Optimizer */}
       <section className="surface-card rounded-2xl p-5 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -225,7 +221,7 @@ export function CoachTacticalLabPanel({
             </h2>
           </div>
 
-          {/* Sliding Home / Away Bench Switcher */}
+          {/* Home / away focus switcher */}
           <div className="inline-flex rounded-full p-0.5 bg-white/[0.03] border border-white/[0.08] text-xs">
             {(["home", "away"] as const).map((side) => {
               const active = focusSide === side;
@@ -254,7 +250,7 @@ export function CoachTacticalLabPanel({
           </div>
         </div>
 
-        {/* Quiet Editorial Optimal Call Strip */}
+        {/* Headline call */}
         <div
           id="coach-recommended-banner"
           className="py-3.5 px-4 rounded-xl bg-white/[0.035] border-l-2 border-emerald-400 flex flex-wrap items-center justify-between gap-3"
@@ -271,7 +267,7 @@ export function CoachTacticalLabPanel({
           )}
         </div>
 
-        {/* 4 Calibrated Tactical Postures — Hairline Grid */}
+        {/* Tactical postures */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           {coachLab.postures.map((p) => {
             const primaryProb = isKo && p.qualify_prob != null ? p.qualify_prob : p.win_prob;
@@ -353,7 +349,6 @@ export function CoachTacticalLabPanel({
         </div>
       </section>
 
-      {/* 2. Real Starter Out -> Bench Player In Swap Engine */}
       <section className="surface-card rounded-2xl p-5 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -413,7 +408,7 @@ export function CoachTacticalLabPanel({
           )}
         </AnimatePresence>
 
-        {/* Interactive Custom Pair Picker */}
+        {/* Custom swap pair picker */}
         {outfieldOnPitch.length > 0 && outfieldBench.length > 0 && (
           <div id="custom-player-swap-simulator" className="py-4 hairline-t hairline-b space-y-3 text-xs">
             <div className="text-[11px] font-mono uppercase tracking-wider text-[#9CA3AF] flex items-center gap-1.5">
@@ -508,7 +503,7 @@ export function CoachTacticalLabPanel({
           </div>
         )}
 
-        {/* Top 5 Ranked Real Swaps — Hairline List */}
+        {/* Ranked swaps, falling back to generic substitutions */}
         <div className="divide-y divide-white/[0.06]">
           {realSwaps.length > 0
             ? realSwaps.map((sw, idx) => {
@@ -590,7 +585,6 @@ export function CoachTacticalLabPanel({
         </div>
       </section>
 
-      {/* 3. Optimal Time-to-Pivot Curve */}
       <section className="surface-card rounded-2xl p-5 sm:p-6 space-y-3">
         <div>
           <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#646B78]">
@@ -605,7 +599,6 @@ export function CoachTacticalLabPanel({
         <div ref={chartRef} className="w-full h-56" />
       </section>
 
-      {/* 4. Immediate Risk Windows, Finishing Efficiency & 4 Tactical Pitch Zones */}
       <section className="surface-card rounded-2xl p-5 sm:p-6 space-y-6">
         <div>
           <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#646B78]">
@@ -618,7 +611,7 @@ export function CoachTacticalLabPanel({
           </h3>
         </div>
 
-        {/* 5-KPI Flat Hairline Bar */}
+        {/* Goal threat KPIs */}
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 py-4 hairline-t hairline-b font-mono tabular-nums">
           {[
             { lbl: lang === "vi" ? "Bàn 5' tới" : "Goal Next 5'", val: gt.next_5m, cls: "text-[#F5F6F8]" },
@@ -636,7 +629,7 @@ export function CoachTacticalLabPanel({
           ))}
         </div>
 
-        {/* Finishing Efficiency Split (Pro Telemetry) */}
+        {/* Finishing efficiency (pro metrics only) */}
         {showProMetrics && (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 text-xs">
             {[analytics.home_finishing, analytics.away_finishing].map((diag) => {
@@ -674,7 +667,7 @@ export function CoachTacticalLabPanel({
           </div>
         )}
 
-        {/* 4 Tactical Pitch Zones */}
+        {/* Pitch zones */}
         <div className="pt-4 hairline-t space-y-3">
           <div className="text-[10px] font-mono uppercase tracking-[0.14em] text-[#646B78]">
             {lang === "vi" ? "Phân bổ xG theo 4 vùng sân" : "xG Distribution · 4 Pitch Zones"}

@@ -496,14 +496,8 @@ async def parse_what_if_intent(
             matched_intents.append("score_change")
 
     if matched_intents:
-        unique_kinds = set(matched_intents)
-        final_intent: ScenarioIntentType = (
-            "compound" if len(matched_intents) > 1 and len(unique_kinds) > 1 else matched_intents[0]
-        )
-        if len(matched_intents) > 1:
-            final_intent = "compound"
         return ScenarioSpec(
-            intent_type=final_intent,
+            intent_type="compound" if len(matched_intents) > 1 else matched_intents[0],
             target_minute=target_min,
             baseline_minute=target_min,
             compare_against_current=False,

@@ -1,4 +1,4 @@
-"""Live & Real Telemetry Match Manager v3: StatsBomb Open Data, 20s ESPN Live Poller, Roster Swaps & Shot xG."""
+"""In-memory match manager: StatsBomb replays, custom matches and external live fixtures (20 s poller)."""
 
 from __future__ import annotations
 
@@ -187,7 +187,7 @@ def parse_roster_csv(csv_text: str, home_team: str = "Home", away_team: str = "A
 
 @dataclass
 class VarStateSnapshot:
-    """Immutable pre-event checkpoint enabling lossless VAR state rollback (score + xG + shots + momentum)."""
+    """Pre-event checkpoint (events, shots, manual overrides) restored on VAR rollback."""
 
     snapshot_id: str
     minute: float
@@ -255,7 +255,7 @@ class ManagedMatch:
         label_vi: str,
         label_en: str,
     ) -> VarStateSnapshot:
-        """Capture a lossless pre-event state snapshot before mutating goals, red cards, or shots."""
+        """Checkpoint the state before a goal, red card or shot is logged (the last 20 are kept)."""
         snap = VarStateSnapshot(
             snapshot_id=f"var-{uuid.uuid4().hex[:6]}",
             minute=round(self.current_minute, 2),
@@ -826,12 +826,8 @@ def _managed_from_statsbomb_bundle(bundle: dict[str, Any], as_live: bool = False
 
 def _seed_real_statsbomb_matches() -> list[ManagedMatch]:
     """Seed the 5 real StatsBomb Open Data matches (Euro 2024 Final/QF, WC 2022 Final, UCL 2005 & 2018 Finals)."""
-    bundles = load_bundled_statsbomb_dicts()
-    seeded: list[ManagedMatch] = []
-    for b in bundles:
-        # Historical matches are replays: only real feed fixtures are ever shown as live
-        seeded.append(_managed_from_statsbomb_bundle(b, as_live=False))
-    return seeded
+    # Historical matches are replays: only real feed fixtures are ever shown as live
+    return [_managed_from_statsbomb_bundle(b, as_live=False) for b in load_bundled_statsbomb_dicts()]
 
 
 class LiveMatchManager:
@@ -1031,6 +1027,26 @@ class LiveMatchManager:
             responses.append(_alert_to_schema(rec, current_value=cur_val))
         return responses
 
+    async def _persist_custom_match(self, match: ManagedMatch, st: MatchStateSnapshot) -> None:
+        await db_service.upsert_custom_match(
+            match_id=match.match_id,
+            home_team=match.home_team,
+            away_team=match.away_team,
+            home_short=match.home_short,
+            away_short=match.away_short,
+            league_vi=match.league_vi,
+            league_en=match.league_en,
+            lambda_home_pre=match.lambda_home_pre,
+            lambda_away_pre=match.lambda_away_pre,
+            current_minute=match.current_minute,
+            added_time=match.added_time,
+            home_goals=st.home_goals,
+            away_goals=st.away_goals,
+            home_reds=st.home_reds,
+            away_reds=st.away_reds,
+            events=match.all_scripted_events,
+        )
+
     async def create_custom_match(self, req: CustomMatchCreateRequest) -> MatchFullStateResponse:
         if req.home_season_stats is not None and req.away_season_stats is not None:
             solved_s = compute_lambdas_from_season_stats(req.home_season_stats, req.away_season_stats)
@@ -1054,7 +1070,6 @@ class LiveMatchManager:
             custom_roster = parse_roster_csv(req.roster_csv, req.home_team, req.away_team)
 
         seed_events: list[MatchEvent] = []
-        seed_shots: list[ShotEvent] = []
         if req.initial_minute > 0 and (
             req.home_goals > 0 or req.away_goals > 0 or req.home_reds > 0 or req.away_reds > 0
         ):
@@ -1116,7 +1131,6 @@ class LiveMatchManager:
             headline_vi=f"λ₀ = ({lam_h:.2f}, {lam_a:.2f}) · Dự báo tỉ số chính xác & ghi nhận cú sút trên sân!",
             headline_en=f"λ₀ = ({lam_h:.2f}, {lam_a:.2f}) · Live Exact Scoreline forecast & tap-on-pitch shot logger!",
             all_scripted_events=seed_events,
-            all_scripted_shots=seed_shots,
             base_roster=custom_roster,
             manual_state_override=MatchStateSnapshot(
                 home_goals=req.home_goals,
@@ -1127,25 +1141,7 @@ class LiveMatchManager:
             knockout_config=req.knockout or KnockoutConfig(),
         )
         self._matches[match_id] = managed
-        st = managed.current_state_snapshot()
-        await db_service.upsert_custom_match(
-            match_id=match_id,
-            home_team=managed.home_team,
-            away_team=managed.away_team,
-            home_short=h_short,
-            away_short=a_short,
-            league_vi=managed.league_vi,
-            league_en=managed.league_en,
-            lambda_home_pre=lam_h,
-            lambda_away_pre=lam_a,
-            current_minute=managed.current_minute,
-            added_time=managed.added_time,
-            home_goals=st.home_goals,
-            away_goals=st.away_goals,
-            home_reds=st.home_reds,
-            away_reds=st.away_reds,
-            events=managed.all_scripted_events,
-        )
+        await self._persist_custom_match(managed, managed.current_state_snapshot())
         return managed.to_full_state()
 
     async def add_live_event(
@@ -1187,25 +1183,7 @@ class LiveMatchManager:
         await cache_service.delete_prefix(f"match_state_v3:{match_id}")
         full = match.to_full_state()
         if match.mode == "custom":
-            st = full.match.state
-            await db_service.upsert_custom_match(
-                match_id=match.match_id,
-                home_team=match.home_team,
-                away_team=match.away_team,
-                home_short=match.home_short,
-                away_short=match.away_short,
-                league_vi=match.league_vi,
-                league_en=match.league_en,
-                lambda_home_pre=match.lambda_home_pre,
-                lambda_away_pre=match.lambda_away_pre,
-                current_minute=match.current_minute,
-                added_time=match.added_time,
-                home_goals=st.home_goals,
-                away_goals=st.away_goals,
-                home_reds=st.home_reds,
-                away_reds=st.away_reds,
-                events=match.all_scripted_events,
-            )
+            await self._persist_custom_match(match, full.match.state)
         await self._broadcast(match_id, full)
         return full
 
@@ -1329,25 +1307,7 @@ class LiveMatchManager:
         await cache_service.delete_prefix(f"match_state_v3:{match_id}")
         full = match.to_full_state()
         if match.mode == "custom":
-            st = full.match.state
-            await db_service.upsert_custom_match(
-                match_id=match.match_id,
-                home_team=match.home_team,
-                away_team=match.away_team,
-                home_short=match.home_short,
-                away_short=match.away_short,
-                league_vi=match.league_vi,
-                league_en=match.league_en,
-                lambda_home_pre=match.lambda_home_pre,
-                lambda_away_pre=match.lambda_away_pre,
-                current_minute=match.current_minute,
-                added_time=match.added_time,
-                home_goals=st.home_goals,
-                away_goals=st.away_goals,
-                home_reds=st.home_reds,
-                away_reds=st.away_reds,
-                events=match.all_scripted_events,
-            )
+            await self._persist_custom_match(match, full.match.state)
         await self._broadcast(match_id, full)
         return full
 

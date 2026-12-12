@@ -61,8 +61,8 @@ def remaining_goals_distribution(
     """
     Compute joint probability grid P(Delta G_H = di, Delta G_A = dj) for di, dj in 0..max_delta_goals.
     """
-    lam_h = max(0.0, float(lambda_home_rem))
-    lam_a = max(0.0, float(lambda_away_rem))
+    lam_h = max(0.0, lambda_home_rem)
+    lam_a = max(0.0, lambda_away_rem)
 
     pmf_h = poisson_pmf_vector(lam_h, max_goals=max_delta_goals)
     pmf_a = poisson_pmf_vector(lam_a, max_goals=max_delta_goals)

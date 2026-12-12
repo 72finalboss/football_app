@@ -1,4 +1,4 @@
-"""FastAPI application entrypoint for LiveProb Tactical v3 — Calibrated Real Telemetry & Exact Scoreline Suite."""
+"""FastAPI application entrypoint."""
 
 from __future__ import annotations
 
