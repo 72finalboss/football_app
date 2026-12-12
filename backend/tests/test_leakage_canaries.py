@@ -68,7 +68,11 @@ def _club_results(seasons: int = 4, seed: int = 11) -> list[ClubResult]:
     return out
 
 
-_SHOTS_ON = {"shot_stat": "sot", "shot_l2_tau": 1.0, "shot_link": 0.9, "blend_with_shots": (0.3, 0.4, 0.3)}
+_SHOTS_ON = {
+    "shot_stat": "sot", "shot_l2_tau": 1.0, "shot_link": 0.9, "blend_with_shots": (0.3, 0.4, 0.3),
+    # short-term adjustments ride on the same switch: form and promotion must also ignore later results
+    "adjust_groups": ("form", "promotion"), "adjust_coefs": (0.08, 0.05, -0.2, 0.2),
+}
 
 
 def _intl_results(rounds: int = 10, seed: int = 5) -> list[InternationalResult]:

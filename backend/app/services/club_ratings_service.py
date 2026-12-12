@@ -11,6 +11,8 @@ so replaying a finished match never lets the match, or anything after it, into i
 
 The same files carry shot counts (HS / AS / HST / AST) for the main European divisions; when the calibration adopts
 shot-based form (`club_prior.shots.stat`), a second GLM on those counts feeds the prior wherever both clubs have them.
+Adopted short-term adjustments (`club_prior.adjustments`: last-5 form, promotion) are computed from the same index at
+prediction time, from each club's league matches before kick-off.
 
 When the calibration enables cup linking (`club_prior.elo.cup_k` / `club_prior.glm.country_tau`), the European cup
 results of the same seasons (openfootball/champions-league) are downloaded too, resolved to club ids with the learned

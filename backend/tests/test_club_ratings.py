@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 
 from app.engine.club_ratings import (
+    ADJUST_GROUPS,
     ClubPriorConfig,
     ClubRatingsIndex,
     ClubResult,
@@ -390,6 +391,8 @@ def test_cross_country_fixtures_keep_the_goals_only_blend() -> None:
     on = max(r.match_date for r in rows) + timedelta(days=7)
     cross = ("ENG/Alpha", "AUT/Rapid")
     assert shots.predict_ids(*cross, on, division="UCL") == goals_only.predict_ids(*cross, on, division="UCL")
+    adjusted = ClubRatingsIndex(rows, config=replace(base, adjust_groups=ADJUST_GROUPS, adjust_coefs=(0.3, 0.3, 0.5, 0.5)))
+    assert adjusted.predict_ids(*cross, on, division="UCL") == goals_only.predict_ids(*cross, on, division="UCL")
     domestic = ("ENG/Alpha", "ENG/Delta")
     assert shots.predict_ids(*domestic, on) != goals_only.predict_ids(*domestic, on)  # same league: shots are used
 
@@ -415,3 +418,62 @@ def test_shot_ratings_recover_strength_faster_than_goals() -> None:
                     err_goals.append((math.log(lg[0]) - 0.3 - gap) ** 2 + (math.log(lg[1]) - 0.05 + gap) ** 2)
                     err_shots.append((math.log(ls[0]) - 0.3 - gap) ** 2 + (math.log(ls[1]) - 0.05 + gap) ** 2)
     assert np.mean(err_shots) < 0.6 * np.mean(err_goals)
+
+
+# ------------------------------------------------------------------ short-term adjustments
+
+
+def _promotion_world() -> list[ClubResult]:
+    """'Up' plays a 2020/21 E1 season (always 2-1), then E0 from August 2021 against two E0 regulars."""
+    rows: list[ClubResult] = []
+    d = date(2020, 8, 8)
+    for k in range(20):
+        opp = "Low1" if k % 2 else "Low2"
+        rows.append(ClubResult(d, team_id("E1", "Up"), team_id("E1", opp), 2, 1, "E1"))
+        rows.append(ClubResult(d, team_id("E1", "Low1" if opp == "Low2" else "Low2"), team_id("E1", "Low3"), 1, 1, "E1"))
+        rows.append(ClubResult(d, team_id("E0", "Top1"), team_id("E0", "Top2"), 1, 1, "E0"))
+        rows.append(ClubResult(d + timedelta(days=1), team_id("E0", "Top2"), team_id("E0", "Top3"), 2, 0, "E0"))
+        d += timedelta(days=7)
+    d = date(2021, 8, 14)
+    for k in range(6):
+        rows.append(ClubResult(d, team_id("E0", "Up"), team_id("E0", "Top1" if k % 2 else "Top3"), 0, 2, "E0"))
+        rows.append(ClubResult(d, team_id("E0", "Top2"), team_id("E0", "Top3" if k % 2 else "Top1"), 1, 0, "E0"))
+        d += timedelta(days=7)
+    return rows
+
+
+def test_adjustment_config_round_trips_from_calibrated_params() -> None:
+    block = {"glm": {}, "elo": {}, "adjustments": {"coefs": {"promotion": [-0.03, 0.04], "form": [0.05, 0.01]}, "form_matches": 4}}
+    cfg = ClubPriorConfig.from_calibrated_params({"club_prior": block})
+    assert cfg.adjust_groups == ("form", "promotion")  # always stored in ADJUST_GROUPS order
+    assert cfg.adjust_coefs == (0.05, 0.01, -0.03, 0.04) and cfg.form_matches == 4
+    assert not ClubPriorConfig.from_calibrated_params({"club_prior": {"glm": {}, "elo": {}}}).uses_adjustments
+
+
+def test_club_inputs_measure_form_and_promotion_exactly() -> None:
+    idx = ClubRatingsIndex(_promotion_world(), config=ClubPriorConfig(glm_l2_tau=1.0))
+    up, e0 = idx.tidx["ENG/Up"], idx.didx["E0"]
+    first_e0 = date(2021, 8, 14)
+    before = idx.club_inputs(up, first_e0.toordinal(), e0, idx.glm_before(first_e0))
+    assert before.tier_gap == pytest.approx(1.0)  # every window match was one tier lower
+    assert before.gf_dev - before.ga_dev == pytest.approx(1.0)  # last five: 2-1 each (division mean cancels)
+    later = date(2021, 9, 18)  # after five E0 matches (all 0-2)
+    after = idx.club_inputs(up, later.toordinal(), e0, idx.glm_before(later))
+    assert 0.0 < after.tier_gap < before.tier_gap  # the lower-tier share fades as E0 matches accumulate
+    assert after.gf_dev - after.ga_dev == pytest.approx(-2.0)
+    assert idx.club_inputs(idx.tidx["ENG/Top1"], later.toordinal(), e0, idx.glm_before(later)).tier_gap == 0.0
+
+
+def test_zero_adjustment_coefficients_change_nothing_and_promotion_term_is_exact() -> None:
+    rows = _promotion_world()
+    base = ClubPriorConfig(glm_l2_tau=1.0)
+    plain = ClubRatingsIndex(rows, config=base)
+    zero = ClubRatingsIndex(rows, config=replace(base, adjust_groups=ADJUST_GROUPS, adjust_coefs=(0.0,) * 4))
+    on = date(2021, 9, 20)
+    assert zero.predict_lambdas("Up", "Top2", on) == plain.predict_lambdas("Up", "Top2", on)
+    promo = ClubRatingsIndex(rows, config=replace(base, adjust_groups=("promotion",), adjust_coefs=(-0.3, 0.2)))
+    p, q = plain.predict_lambdas("Up", "Top2", on), promo.predict_lambdas("Up", "Top2", on)
+    assert p is not None and q is not None
+    gap = promo.club_inputs(promo.tidx["ENG/Up"], on.toordinal(), promo.didx["E0"], promo.glm_before(on)).tier_gap
+    assert gap > 0.0  # Top2 has only ever played E0, so only Up's tier gap enters
+    assert q[0] == pytest.approx(p[0] * math.exp(-0.3 * gap)) and q[1] == pytest.approx(p[1] * math.exp(0.2 * gap))

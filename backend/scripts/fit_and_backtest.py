@@ -20,6 +20,7 @@ and exports:
 from __future__ import annotations
 
 import gc
+import itertools
 import json
 import math
 import sys
@@ -40,6 +41,7 @@ if str(ROOT_DIR) not in sys.path:
 
 from app.engine import inplay_model  # noqa: E402
 from app.engine.club_ratings import (  # noqa: E402
+    ADJUST_GROUPS,
     ALL_DIVISIONS,
     CUP_FIRST_SEASON,
     EXTRA_LEAGUES,
@@ -49,11 +51,13 @@ from app.engine.club_ratings import (  # noqa: E402
     OPENFOOTBALL_TO_DIVISION,
     STATSBOMB_CID_TO_DIVISION,
     STATSBOMB_CROSS_LEAGUE_CIDS,
+    ClubInputs,
     ClubPriorConfig,
     ClubRatingsIndex,
     ClubResult,
     CupFixture,
     SeasonFallbackConfig,
+    adjustment_terms,
     football_data_url,
     learn_aliases_from_fixtures,
     openfootball_cup_url,
@@ -114,6 +118,8 @@ DOMESTIC_GUARD_TOL = 0.0005
 SHOT_GRID_STATS = ("sot", "shots")
 SHOT_GRID_HALF_LIFE = (60.0, 90.0, 180.0, 365.0)
 SHOT_GRID_TAU = (8.0, 32.0, 128.0)
+# Short-term adjustments: the date splitting the club validation window into two cross-validation folds
+ADJUST_CV_SPLIT = date(2013, 1, 1)
 BIG5_COUNTRIES = frozenset({"ENG", "ESP", "GER", "ITA", "FRA"})
 # Optimiser box for the in-play fit [6 game-state log-effects, kappa, 5 momentum weights, possession coef]: wide
 # enough not to bind on this data (the run reports any parameter that ends up on a bound)
@@ -516,10 +522,107 @@ def _club_shot_components(index: ClubRatingsIndex, rows: np.ndarray) -> tuple[np
     return comp, n_min
 
 
+def club_adjustment_inputs(index: ClubRatingsIndex, rows: np.ndarray) -> tuple[ClubInputs, ClubInputs]:
+    """Short-term state (form, tier gap) of the home and away clubs of DOMESTIC league rows, as arrays, at the
+    same cutoff the app uses (the fixture's date) and against the same GLM fit (the index's refit grid)."""
+    vals = np.zeros((len(rows), 2, 3), dtype=np.float64)
+    for j, k in enumerate(rows.tolist()):
+        g = index.glm_before(date.fromordinal(int(index.d[k])))
+        co, dv = int(index.d[k]), int(index.di[k])
+        vals[j, 0] = index.club_inputs(int(index.hi[k]), co, dv, g)
+        vals[j, 1] = index.club_inputs(int(index.ai[k]), co, dv, g)
+    return ClubInputs(*(vals[:, 0, c] for c in range(3))), ClubInputs(*(vals[:, 1, c] for c in range(3)))
+
+
+def _adjust_design(h: ClubInputs, a: ClubInputs, groups: tuple[str, ...]) -> tuple[np.ndarray, np.ndarray]:
+    """Regression columns of `adjustment_terms` (home-goal and away-goal equations share the coefficients)."""
+    cols_h: list[np.ndarray] = []
+    cols_a: list[np.ndarray] = []
+    for group in ADJUST_GROUPS:
+        if group not in groups:
+            continue
+        if group == "form":
+            cols_h += [h.gf_dev, a.ga_dev]
+            cols_a += [a.gf_dev, h.ga_dev]
+        else:  # promotion
+            cols_h += [h.tier_gap, a.tier_gap]
+            cols_a += [a.tier_gap, h.tier_gap]
+    return np.column_stack(cols_h), np.column_stack(cols_a)
+
+
+def _fit_poisson_offset(
+    off_h: np.ndarray, off_a: np.ndarray, x_h: np.ndarray, x_a: np.ndarray, yh: np.ndarray, ya: np.ndarray
+) -> np.ndarray:
+    """Poisson MLE of β in log E[goals] = offset + x·β (home and away equations stacked, no intercept)."""
+    off, x, y = np.concatenate([off_h, off_a]), np.vstack([x_h, x_a]), np.concatenate([yh, ya])
+
+    def _nll(b: np.ndarray) -> tuple[float, np.ndarray]:
+        eta = off + x @ b
+        mu = np.exp(eta)
+        return float(np.sum(mu - y * eta)), x.T @ (mu - y)
+
+    return np.asarray(minimize(_nll, np.zeros(x.shape[1]), jac=True, method="L-BFGS-B").x)
+
+
+def _row_logloss(yh: np.ndarray, ya: np.ndarray, lh: np.ndarray, la: np.ndarray, rho: float = -0.07) -> np.ndarray:
+    cls = np.where(yh > ya, 0, np.where(yh == ya, 1, 2))
+    return -np.log(np.maximum(1e-9, dc_1x2_probs(lh, la, rho)[np.arange(len(cls)), cls]))
+
+
+def select_adjustments(
+    index: ClubRatingsIndex, rows: np.ndarray, log_lh: np.ndarray, log_la: np.ndarray
+) -> tuple[ClubPriorConfig, dict[str, Any]]:
+    """Which short-term groups (form / promotion) to add to the club prior, by two-fold
+    cross-validation over the validation window split at ADJUST_CV_SPLIT: coefficients fitted on one fold are scored
+    (1X2 log-loss) on the other, so a group is adopted only if it helps on seasons it was not fitted on. The final
+    coefficients are refitted on the whole window."""
+    cfg = index.config
+    h_in, a_in = club_adjustment_inputs(index, rows)
+    yh, ya = index.yh[rows], index.ya[rows]
+    fold_a = index.d[rows] < ADJUST_CV_SPLIT.toordinal()
+    base_ll = float(_row_logloss(yh, ya, np.exp(log_lh), np.exp(log_la)).mean())
+    candidates = [groups for r in range(1, len(ADJUST_GROUPS) + 1) for groups in itertools.combinations(ADJUST_GROUPS, r)]
+    cv_ll: dict[str, float] = {}
+    best: tuple[float, tuple[str, ...]] | None = None
+    for groups in candidates:
+        x_h, x_a = _adjust_design(h_in, a_in, groups)
+        row_ll = np.zeros(len(rows))
+        for fit_m in (fold_a, ~fold_a):
+            b = _fit_poisson_offset(log_lh[fit_m], log_la[fit_m], x_h[fit_m], x_a[fit_m], yh[fit_m], ya[fit_m])
+            sc = ~fit_m
+            row_ll[sc] = _row_logloss(yh[sc], ya[sc], np.exp(log_lh[sc] + x_h[sc] @ b), np.exp(log_la[sc] + x_a[sc] @ b))
+        cv_ll["+".join(groups)] = round(float(row_ll.mean()), 5)
+        if best is None or row_ll.mean() < best[0]:
+            best = (float(row_ll.mean()), groups)
+    assert best is not None
+    report: dict[str, Any] = {
+        "validation_matches": int(len(rows)),
+        "cv_split": ADJUST_CV_SPLIT.isoformat(),
+        "logloss_without_adjustments": round(base_ll, 5),
+        "cv_logloss": cv_ll,
+    }
+    if best[0] >= base_ll:
+        report["adopted"] = False
+        return cfg, report
+    _ll, groups = best
+    x_h, x_a = _adjust_design(h_in, a_in, groups)
+    beta = _fit_poisson_offset(log_lh, log_la, x_h, x_a, yh, ya)
+    new_cfg = replace(cfg, adjust_groups=groups, adjust_coefs=tuple(round(float(b), 5) for b in beta))
+    adj_h, adj_a = adjustment_terms(new_cfg, h_in, a_in)  # the app's own formula must match the regression design
+    assert np.allclose(adj_h, x_h @ np.array(new_cfg.adjust_coefs)) and np.allclose(adj_a, x_a @ np.array(new_cfg.adjust_coefs))
+    report.update(
+        adopted=True,
+        chosen="+".join(groups),
+        coefs={g: list(new_cfg.adjust_coefs[2 * i : 2 * i + 2]) for i, g in enumerate(groups)},
+        logloss_in_sample=round(float(_row_logloss(yh, ya, np.exp(log_lh + adj_h), np.exp(log_la + adj_a)).mean()), 5),
+    )
+    return new_cfg, report
+
+
 def club_prior_log_lambdas(index: ClubRatingsIndex, rows: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """(log λ_H, log λ_A, min matches-in-window) of the app's club prior for DOMESTIC league rows of `index`, with the
     index's own refit grid: the `ClubRatingsIndex.predict_ids` formula, vectorised (goals GLM × Elo blend, plus shot-based
-    form where the config uses it and both clubs have shot ratings)."""
+    form where the config uses it and both clubs have shot ratings, and the adopted short-term adjustments)."""
     comp, n_min = _club_glm_components(index, rows)
     pre = index.pre_match_elo()
     dr = (pre[rows, 0] - pre[rows, 1]) / 400.0
@@ -536,6 +639,10 @@ def club_prior_log_lambdas(index: ClubRatingsIndex, rows: np.ndarray) -> tuple[n
         sl = cfg.shot_link
         log_lh[m] = comp[m, 0] + w_g * comp[m, 2] + w_s * sl * sc[m, 0] + w_e * e_h[m]
         log_la[m] = comp[m, 1] + w_g * comp[m, 3] + w_s * sl * sc[m, 1] + w_e * e_a[m]
+    if cfg.uses_adjustments:  # league rows are same-country fixtures
+        adj_h, adj_a = adjustment_terms(cfg, *club_adjustment_inputs(index, rows))
+        log_lh = log_lh + adj_h
+        log_la = log_la + adj_a
     return log_lh, log_la, n_min
 
 
@@ -704,6 +811,20 @@ def select_club_prior_config(results: list[ClubResult]) -> tuple[ClubPriorConfig
         "shots": shot_report,
     }
     return cfg, report
+
+
+def select_club_adjustments(
+    cfg: ClubPriorConfig, results: list[ClubResult], aliases: dict[str, str]
+) -> tuple[ClubPriorConfig, dict[str, Any]]:
+    """Short-term adjustments on top of the final prior (cup linking included, as in the app), on the validation
+    window's league rows where both clubs are rated."""
+    idx = ClubRatingsIndex(results, config=replace(cfg, glm_refit_step_days=7), aliases=aliases, cache_size=8)
+    s_ord, e_ord = CLUB_VALIDATION_START.toordinal(), CLUB_VALIDATION_END.toordinal()
+    rows = np.where((idx.d >= s_ord) & (idx.d < e_ord) & ~idx.cup_row)[0]
+    log_lh, log_la, n_min = club_prior_log_lambdas(idx, rows)
+    ok = n_min >= MIN_MATCHES_IN_WINDOW
+    new_cfg, report = select_adjustments(idx, rows[ok], log_lh[ok], log_la[ok])
+    return replace(new_cfg, glm_refit_step_days=cfg.glm_refit_step_days), report
 
 
 def _season_key(d: date) -> int:
@@ -911,6 +1032,22 @@ def club_fresh_test(index: ClubRatingsIndex, fallback: dict[str, Any]) -> dict[s
         sl = idx7.config.shot_link
         lh[m] = np.exp(comp[m, 0] + w_g * comp[m, 2] + w_s * sl * sc[m, 0] + w_e * (c1 * dr[m] + c2 * dr[m] ** 2))
         la[m] = np.exp(comp[m, 1] + w_g * comp[m, 3] + w_s * sl * sc[m, 1] + w_e * (-c1 * dr[m] + c2 * dr[m] ** 2))
+    lh_noadj, la_noadj = lh.copy(), la.copy()  # v3.7 (shots, no short-term adjustments)
+    ablation: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+    if idx7.config.uses_adjustments:
+        h_in, a_in = club_adjustment_inputs(idx7, rows)
+        adj_h, adj_a = adjustment_terms(idx7.config, h_in, a_in)
+        lh, la = lh * np.exp(adj_h), la * np.exp(adj_a)
+        groups_on = idx7.config.adjust_groups
+        for i, g in enumerate(groups_on):  # drop one group, keep the others' fitted coefficients
+            keep = [j for j in range(len(groups_on)) if j != i]
+            sub = replace(
+                idx7.config,
+                adjust_groups=tuple(groups_on[j] for j in keep),
+                adjust_coefs=tuple(c for j in keep for c in idx7.config.adjust_coefs[2 * j : 2 * j + 2]),
+            )
+            s_h, s_a = adjustment_terms(sub, h_in, a_in)
+            ablation[g] = (lh_noadj * np.exp(s_h), la_noadj * np.exp(s_a))
     yh, ya = idx7.yh[rows], idx7.ya[rows]
     # in-season walk-forward fallback on the same rows
     pos = {int(k): j for j, k in enumerate(rows.tolist())}
@@ -945,6 +1082,15 @@ def club_fresh_test(index: ClubRatingsIndex, fallback: dict[str, Any]) -> dict[s
             "division_base_rates_only": _ll_brier_1x2(yh[m], ya[m], np.exp(comp[m, 0]), np.exp(comp[m, 1])),
             "in_season_walkforward_fallback": _ll_brier_1x2(yh[m], ya[m], fb[m, 0], fb[m, 1]),
         }
+        if idx7.config.uses_adjustments:
+            ll_noadj = _row_logloss(yh[m], ya[m], lh_noadj[m], la_noadj[m])
+            d_adj = ll_noadj - ll_final[m]
+            out[label]["club_prior_without_adjustments"] = _ll_brier_1x2(yh[m], ya[m], lh_noadj[m], la_noadj[m])
+            out[label]["logloss_gain_vs_without_adjustments"] = round(float(d_adj.mean()), 5)
+            out[label]["adjustment_gain_se"] = round(float(d_adj.std(ddof=1) / math.sqrt(len(d_adj))), 5) if len(d_adj) > 1 else None
+            out[label]["logloss_dropping_group"] = {
+                g: round(float(_row_logloss(yh[m], ya[m], ph[m], pa[m]).mean()), 5) for g, (ph, pa) in ablation.items()
+            }
         if idx7.config.uses_shots:
             diff = ll_goals[m] - ll_final[m]
             out[label]["n_with_shot_ratings"] = int(has_shots[m].sum())
@@ -1763,6 +1909,8 @@ def main() -> None:
     # League strength: European cup results (resolved with the learned aliases) link the national ladders
     cup_results, cup_cov = resolve_cup_fixtures(ClubRatingsIndex(club_results, aliases=club_aliases), cup_fixtures)
     club_cfg, cup_link_report = select_cup_linking(club_cfg, club_results, cup_results, club_aliases)
+    # Short-term form / promotion adjustments, selected on top of the final (cup-linked) prior
+    club_cfg, club_val_report["adjustments"] = select_club_adjustments(club_cfg, club_results + cup_results, club_aliases)
     club_index = ClubRatingsIndex(club_results + cup_results, config=club_cfg, aliases=club_aliases)
     print(
         f"    European cups: {cup_cov['resolved']:,}/{cup_cov['total']:,} matches resolved "
@@ -1784,6 +1932,11 @@ def main() -> None:
         f"blend (goals, shots, Elo)={club_cfg.blend_with_shots} | val log-loss "
         f"{shot_rep['best_blend_by_candidate'][shot_rep['chosen']]['logloss']} vs goals-only "
         f"{shot_rep['goals_only_blend_logloss']} on {shot_rep['validation_matches_with_shot_ratings']:,} matches"
+    )
+    adj_rep = club_val_report["adjustments"]
+    print(
+        f"    Short-term adjustments: adopted={adj_rep['adopted']} {adj_rep.get('chosen', '')} coefs={adj_rep.get('coefs')} | "
+        f"2-fold CV log-loss {min(adj_rep['cv_logloss'].values())} vs {adj_rep['logloss_without_adjustments']} without"
     )
     print(
         f"    In-season fallback: k_team={season_fb['k_team']:g}, k_base={season_fb['k_base']:g}, global means "
@@ -2569,6 +2722,13 @@ def main() -> None:
                 "formula": "same-country fixture with shot ratings for both clubs: log lam_H = bH + w_g*(att_H+def_A)"
                 " + w_s*link*(satt_H+sdef_A) + w_e*(c1*d + c2*d^2); cross-country fixtures (European cups) and clubs"
                 " without shot counts: the goals-only blend",
+            },
+            "adjustments": {
+                "coefs": {g: list(club_cfg.adjust_coefs[2 * i : 2 * i + 2]) for i, g in enumerate(club_cfg.adjust_groups)},
+                "form_matches": club_cfg.form_matches,
+                "formula": "same-country fixtures: log lam_H += form*(gf_dev_H, ga_dev_A) + promotion*(tier_gap_H, tier_gap_A);"
+                " away side mirrored. gf/ga_dev: last-5 league goals for/against minus the division mean; tier_gap:"
+                " decay-weighted (tier of window matches - current tier). Rest days were tested and dropped.",
             },
             "selection": club_val_report,
             "season_fallback": season_fb,

@@ -20,6 +20,13 @@ tiers of the main European leagues since 1997/98, plus single-file leagues such 
      (w_g + w_s + w_e = 1); otherwise it is exactly step 3. Shot ratings only compare a club with its own league:
      a club that out-shoots a weak league looks too strong against foreign opposition (European cup log-loss got
      worse with them on both the cup validation and test seasons), so cross-country fixtures keep the goals-only blend.
+  5. Short-term adjustments (same-country fixtures, groups adopted by validation): log λ += β·x with
+        form       goals for / against over each club's last `form_matches` league matches minus its division mean
+        promotion  decay-weighted share of the club's window matches played in another tier (tier − current tier):
+                   ≈ +1 for a newly promoted club, fading as it plays in its new division
+     (Rest days were tested too and dropped: they improved 2010-15 validation log-loss by only 0.00001.)
+     Each group has an own-side and an opponent-side coefficient, fitted by Poisson regression with the prior above as
+     offset on the validation seasons (no intercept: x = 0 leaves the prior unchanged).
 
 Hyper-parameters are chosen by walk-forward validation on seasons that END before the 2015/16 training seasons of
 `scripts/fit_and_backtest.py`; 2016/17 onwards is kept as an untouched test period.
@@ -43,7 +50,7 @@ from collections import Counter, OrderedDict, defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 from scipy.optimize import minimize
@@ -431,6 +438,35 @@ def _strip_affixes(key: str) -> str:
     return " ".join(toks)
 
 
+ADJUST_GROUPS = ("form", "promotion")  # coefficient pairs (own side, opponent side) are stored in this order
+
+
+class ClubInputs(NamedTuple):
+    """A club's short-term state before kick-off (floats, or numpy arrays when vectorised over fixtures)."""
+
+    gf_dev: Any  # mean goals scored over its last `form_matches` league matches − its division's mean goals per team
+    ga_dev: Any  # mean goals conceded over the same matches − the same division mean
+    tier_gap: Any  # decay-weighted mean (tier of its window league matches − current tier); 0 without other tiers
+
+
+def adjustment_terms(config: ClubPriorConfig, home: ClubInputs, away: ClubInputs) -> tuple[Any, Any]:
+    """(Δ log λ_H, Δ log λ_A) of the adopted short-term adjustment groups (zeros when none are adopted)."""
+    adj_h: Any = 0.0
+    adj_a: Any = 0.0
+    coefs = iter(config.adjust_coefs)
+    for group in ADJUST_GROUPS:
+        if group not in config.adjust_groups:
+            continue
+        own, opp = next(coefs), next(coefs)
+        if group == "form":  # a side's goals: its own scoring form and the opponent's conceding form
+            adj_h = adj_h + own * home.gf_dev + opp * away.ga_dev
+            adj_a = adj_a + own * away.gf_dev + opp * home.ga_dev
+        else:  # promotion
+            adj_h = adj_h + own * home.tier_gap + opp * away.tier_gap
+            adj_a = adj_a + own * away.tier_gap + opp * home.tier_gap
+    return adj_h, adj_a
+
+
 @dataclass(frozen=True)
 class ClubPriorConfig:
     glm_half_life_days: float = 365.0
@@ -448,6 +484,9 @@ class ClubPriorConfig:
     shot_l2_tau: float = 4.0
     shot_link: float = 1.0  # log shot-rate rating -> log goal-rate scale
     blend_with_shots: tuple[float, float, float] = (1.0, 0.0, 0.0)  # (w_goals_glm, w_shots_glm, w_elo)
+    adjust_groups: tuple[str, ...] = ()  # adopted subset of ADJUST_GROUPS (empty: no short-term adjustment)
+    adjust_coefs: tuple[float, ...] = ()  # (own, opponent) per adopted group, in ADJUST_GROUPS order
+    form_matches: int = 5
 
     @property
     def uses_cups(self) -> bool:
@@ -456,6 +495,10 @@ class ClubPriorConfig:
     @property
     def uses_shots(self) -> bool:
         return self.shot_stat in ("sot", "shots")
+
+    @property
+    def uses_adjustments(self) -> bool:
+        return bool(self.adjust_groups)
 
     @classmethod
     def from_calibrated_params(cls, params: dict[str, Any] | None) -> ClubPriorConfig:
@@ -477,7 +520,20 @@ class ClubPriorConfig:
             elo_cup_k=float(elo.get("cup_k", base.elo_cup_k)),
             glm_country_tau=float(glm["country_tau"]) if glm.get("country_tau") is not None else base.glm_country_tau,
             **cls._shot_fields(block.get("shots") or {}, base),
+            **cls._adjust_fields(block.get("adjustments") or {}, base),
         )
+
+    @staticmethod
+    def _adjust_fields(adj: dict[str, Any], base: ClubPriorConfig) -> dict[str, Any]:
+        coefs = adj.get("coefs") or {}
+        groups = tuple(g for g in ADJUST_GROUPS if g in coefs)
+        if not groups:
+            return {}
+        return {
+            "adjust_groups": groups,
+            "adjust_coefs": tuple(float(c) for g in groups for c in coefs[g]),
+            "form_matches": int(adj.get("form_matches", base.form_matches)),
+        }
 
     @staticmethod
     def _shot_fields(shots: dict[str, Any], base: ClubPriorConfig) -> dict[str, Any]:
@@ -868,6 +924,45 @@ class ClubRatingsIndex:
             self._shot_cache.popitem(last=False)
         return fit
 
+    # ------------------------------------------------------------------ short-term club state
+    def _team_history(self) -> None:
+        """Per-club league row indices (date order), built on first use."""
+        if getattr(self, "_t_lrows", None) is not None:
+            return
+        rows: list[list[int]] = [[] for _ in self.teams]
+        for k, (h, a) in enumerate(zip(self._l_hi, self._l_ai, strict=True)):
+            if not self.cup_row[k]:
+                rows[h].append(k)
+                rows[a].append(k)
+        self._t_lrows = [np.array(r, dtype=np.int64) for r in rows]
+        self._t_ldays = [self.d[r] for r in self._t_lrows]
+        self._div_tier = np.array(
+            [float(ALL_DIVISIONS[dv][1]) if dv in ALL_DIVISIONS else math.nan for dv in self.divisions]
+        )
+
+    def club_inputs(self, t: int, cutoff: int, dv: int, glm: ClubGLM) -> ClubInputs:
+        """Short-term state of club `t` from its matches dated strictly before ordinal `cutoff`, for a fixture in
+        division `dv` (form is measured against that division's mean goals in `glm`, the fit for this cutoff)."""
+        self._team_history()
+        lr, ld = self._t_lrows[t], self._t_ldays[t]
+        j = int(np.searchsorted(ld, cutoff, side="left"))
+        last = lr[max(0, j - int(self.config.form_matches)) : j]
+        if len(last):
+            home = self.hi[last] == t
+            m = 0.5 * (math.exp(float(glm.base_h[dv])) + math.exp(float(glm.base_a[dv])))
+            gf_dev = float(np.where(home, self.yh[last], self.ya[last]).mean()) - m
+            ga_dev = float(np.where(home, self.ya[last], self.yh[last]).mean()) - m
+        else:
+            gf_dev = ga_dev = 0.0
+        tier_now = float(self._div_tier[dv])
+        lo = int(np.searchsorted(ld, cutoff - int(self.config.glm_window_days), side="left"))
+        win = lr[lo:j]
+        tier_gap = 0.0
+        if len(win) and not math.isnan(tier_now):
+            w = np.power(0.5, (cutoff - self.d[win]) / float(self.config.glm_half_life_days))
+            tier_gap = float(np.sum(w * (self._div_tier[self.di[win]] - tier_now)) / np.sum(w))
+        return ClubInputs(gf_dev, ga_dev, tier_gap)
+
     # ------------------------------------------------------------------ fixtures & prediction
     def last_division_before(self, team: str, as_of: date | datetime | str) -> str | None:
         """The division `team` most recently played a league match in, strictly before `as_of` (cups ignored)."""
@@ -952,13 +1047,17 @@ class ClubRatingsIndex:
             g_a = float(glm.att[ai_i]) + float(glm.dfn[hi_i])
             log_h = bh + w_g * g_h + w_s * s_h + w_e * (c1 * delta + c2 * delta * delta)
             log_a = ba + w_g * g_a + w_s * s_a + w_e * (-c1 * delta + c2 * delta * delta)
-            return math.exp(log_h), math.exp(log_a)
-        log_h = bh + w * (float(glm.att[hi_i]) + float(glm.dfn[ai_i]) + league) + (1.0 - w) * (c1 * delta + c2 * delta * delta)
-        log_a = ba + w * (float(glm.att[ai_i]) + float(glm.dfn[hi_i]) - league) + (1.0 - w) * (-c1 * delta + c2 * delta * delta)
-        return (
-            math.exp(log_h),
-            math.exp(log_a),
-        )
+        else:
+            log_h = bh + w * (float(glm.att[hi_i]) + float(glm.dfn[ai_i]) + league) + (1.0 - w) * (c1 * delta + c2 * delta * delta)
+            log_a = ba + w * (float(glm.att[ai_i]) + float(glm.dfn[hi_i]) - league) + (1.0 - w) * (-c1 * delta + c2 * delta * delta)
+        if c_h == c_a and self.config.uses_adjustments:  # fitted on (same-country) league matches only
+            co = cutoff.toordinal()
+            adj_h, adj_a = adjustment_terms(
+                self.config, self.club_inputs(hi_i, co, dh, glm), self.club_inputs(ai_i, co, da, glm)
+            )
+            log_h += float(adj_h)
+            log_a += float(adj_a)
+        return math.exp(log_h), math.exp(log_a)
 
     def predict_lambdas(
         self,
