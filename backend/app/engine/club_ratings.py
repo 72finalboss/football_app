@@ -7,8 +7,8 @@ tiers of the main European leagues since 1997/98, plus single-file leagues such 
         log λ_H = bH[div] + att_H + def_A          log λ_A = bA[div] + att_A + def_H
      Division bases are unpenalised; promoted / relegated clubs tie the tiers of a country together, so a team's
      ratings stay on one scale when it changes division.
-  2. Elo with a goal-difference multiplier and home advantage; a club entering the data starts at its division's
-     current mean rating. Mapped to goals around the same division bases:
+  2. Elo with a goal-difference multiplier g(margin)^p (eloratings.net g; p fitted, 0 = margin ignored) and home
+     advantage; a club entering the data starts at its division's current mean rating. Mapped to goals around the same division bases:
         log λ_H = bH[div] + c1·Δ + c2·Δ²           log λ_A = bA[div] − c1·Δ + c2·Δ²       Δ = (Elo_H − Elo_A) / 400
   3. Log-linear blend:  log λ = w·log λ_GLM + (1 − w)·log λ_Elo
   4. Shot-based form (when `shot_stat` is set, both clubs play in the same country's league system and both have
@@ -55,7 +55,7 @@ from typing import Any, NamedTuple
 import numpy as np
 from scipy.optimize import minimize
 
-from app.engine.international_ratings import _norm_key, _to_date
+from app.engine.international_ratings import _norm_key, _to_date, elo_margin_multiplier
 from app.engine.poisson_glm_priors import canonicalize_team_name
 
 FOOTBALL_DATA_BASE = "https://www.football-data.co.uk"
@@ -441,6 +441,12 @@ def _strip_affixes(key: str) -> str:
 ADJUST_GROUPS = ("form", "promotion")  # coefficient pairs (own side, opponent side) are stored in this order
 
 
+def shot_threshold(config: ClubPriorConfig) -> int:
+    """Shot-recorded matches both clubs need in the window for the shot blend: the rating threshold, and never
+    fewer than one (no shot data, no shot rating)."""
+    return max(1, int(config.min_matches))
+
+
 class ClubInputs(NamedTuple):
     """A club's short-term state before kick-off (floats, or numpy arrays when vectorised over fixtures)."""
 
@@ -487,6 +493,8 @@ class ClubPriorConfig:
     adjust_groups: tuple[str, ...] = ()  # adopted subset of ADJUST_GROUPS (empty: no short-term adjustment)
     adjust_coefs: tuple[float, ...] = ()  # (own, opponent) per adopted group, in ADJUST_GROUPS order
     form_matches: int = 5
+    elo_margin_power: float = 1.0  # p: 0 = goal margin ignored, 1 = eloratings.net multiplier
+    min_matches: int = MIN_MATCHES_IN_WINDOW  # fewer league matches in the window -> not rated (the app falls back)
 
     @property
     def uses_cups(self) -> bool:
@@ -518,6 +526,8 @@ class ClubPriorConfig:
             elo_lambda_coefs=tuple(float(c) for c in (elo.get("lambda_coefs") or base.elo_lambda_coefs)),
             blend_w_glm=float(block.get("blend_w_glm", base.blend_w_glm)),
             elo_cup_k=float(elo.get("cup_k", base.elo_cup_k)),
+            elo_margin_power=float(elo.get("margin_power", base.elo_margin_power)),
+            min_matches=int(block.get("min_matches", base.min_matches)),
             glm_country_tau=float(glm["country_tau"]) if glm.get("country_tau") is not None else base.glm_country_tau,
             **cls._shot_fields(block.get("shots") or {}, base),
             **cls._adjust_fields(block.get("adjustments") or {}, base),
@@ -731,6 +741,7 @@ class ClubRatingsIndex:
         cfg = self.config
         hfa, k_f = float(cfg.elo_home_advantage), float(cfg.elo_k)
         k_cup = float(cfg.elo_cup_k)
+        p_m = float(cfg.elo_margin_power)
         for k_idx in range(start, stop):
             if self._l_cup[k_idx]:
                 self._elo_cup_update(r, k_idx, k_cup, hfa)
@@ -743,8 +754,7 @@ class ClubRatingsIndex:
             h, a = self._l_hi[k_idx], self._l_ai[k_idx]
             gh, ga = self._l_yh[k_idx], self._l_ya[k_idx]
             we = 1.0 / (10.0 ** (-(r[h] - r[a] + hfa) / 400.0) + 1.0)
-            gd = abs(gh - ga)
-            g = 1.0 if gd <= 1 else (1.5 if gd == 2 else (11.0 + gd) / 8.0)
+            g = elo_margin_multiplier(gh - ga, p_m)
             w = 1.0 if gh > ga else (0.5 if gh == ga else 0.0)
             delta = k_f * g * (w - we)
             r[h] += delta
@@ -758,8 +768,7 @@ class ClubRatingsIndex:
         gh, ga = self._l_yh[k_idx], self._l_ya[k_idx]
         hfa_k = 0.0 if self._l_neutral[k_idx] else hfa
         we = 1.0 / (10.0 ** (-(r[h] - r[a] + hfa_k) / 400.0) + 1.0)
-        gd = abs(gh - ga)
-        g = 1.0 if gd <= 1 else (1.5 if gd == 2 else (11.0 + gd) / 8.0)
+        g = elo_margin_multiplier(gh - ga, float(self.config.elo_margin_power))
         w = 1.0 if gh > ga else (0.5 if gh == ga else 0.0)
         delta = k_cup * g * (w - we)
         r[h] += delta
@@ -940,13 +949,17 @@ class ClubRatingsIndex:
             [float(ALL_DIVISIONS[dv][1]) if dv in ALL_DIVISIONS else math.nan for dv in self.divisions]
         )
 
-    def club_inputs(self, t: int, cutoff: int, dv: int, glm: ClubGLM) -> ClubInputs:
+    def club_inputs(
+        self, t: int, cutoff: int, dv: int, glm: ClubGLM, form_matches: int | None = None
+    ) -> ClubInputs:
         """Short-term state of club `t` from its matches dated strictly before ordinal `cutoff`, for a fixture in
-        division `dv` (form is measured against that division's mean goals in `glm`, the fit for this cutoff)."""
+        division `dv` (form is measured against that division's mean goals in `glm`, the fit for this cutoff).
+        `form_matches` overrides the config's form window length (the fit script tries several)."""
         self._team_history()
         lr, ld = self._t_lrows[t], self._t_ldays[t]
         j = int(np.searchsorted(ld, cutoff, side="left"))
-        last = lr[max(0, j - int(self.config.form_matches)) : j]
+        n_form = int(self.config.form_matches if form_matches is None else form_matches)
+        last = lr[max(0, j - n_form) : j]
         if len(last):
             home = self.hi[last] == t
             m = 0.5 * (math.exp(float(glm.base_h[dv])) + math.exp(float(glm.base_a[dv])))
@@ -1015,7 +1028,7 @@ class ClubRatingsIndex:
             neutral = neutral or bool(self.neutral_row[k_idx])
         hi_i, ai_i = self.tidx[home_id], self.tidx[away_id]
         glm = self.glm_before(cutoff)
-        if min(int(glm.n_in_window[hi_i]), int(glm.n_in_window[ai_i])) < MIN_MATCHES_IN_WINDOW:
+        if min(int(glm.n_in_window[hi_i]), int(glm.n_in_window[ai_i])) < int(self.config.min_matches):
             return None
         if is_cup(division) and not glm.uses_cups:
             division = None  # cup scoring bases are only fitted alongside country offsets
@@ -1038,7 +1051,8 @@ class ClubRatingsIndex:
         c_h, c_a = int(self.tcountry[hi_i]), int(self.tcountry[ai_i])
         league = float(glm.country_delta[c_h] - glm.country_delta[c_a]) if c_h != c_a else 0.0
         shots = self.shots_before(cutoff) if c_h == c_a else None  # shot ratings live on one country's scale
-        if shots is not None and min(int(shots.n_in_window[hi_i]), int(shots.n_in_window[ai_i])) >= MIN_MATCHES_IN_WINDOW:
+        # a club with no shot-recorded match in the window has no shot rating, whatever the rating threshold
+        if shots is not None and min(int(shots.n_in_window[hi_i]), int(shots.n_in_window[ai_i])) >= shot_threshold(self.config):
             w_g, w_s, w_e = (float(x) for x in self.config.blend_with_shots)
             s = float(self.config.shot_link)
             s_h = s * (float(shots.att[hi_i]) + float(shots.dfn[ai_i]))

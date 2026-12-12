@@ -157,6 +157,20 @@ def extract_espn_event_id(event_id_or_url: str) -> str | None:
     return None
 
 
+def _espn_went_to_extra_time(status_obj: dict[str, Any], display_clock: str) -> bool:
+    """Whether an ESPN match is in (or went to) extra time, read from the feed itself: status.period 3-4 are the
+    extra-time halves and 5 the shootout. Without a period, the clock's own notation decides: regulation stoppage is
+    written "90'+5'", an extra-time minute as a plain number past 90 ("105'")."""
+    period = status_obj.get("period")
+    if isinstance(period, int) and not isinstance(period, bool):
+        return period >= 3
+    clk = (display_clock or "").replace("'", "").strip()
+    if "+" in clk:
+        clk = clk.split("+", 1)[0]
+    digits = "".join(c for c in clk if c.isdigit())
+    return bool(digits) and int(digits) > 90
+
+
 def _parse_clock_minute(display_clock: str, status_state: str) -> tuple[float, int]:
     """Parse ESPN displayClock (e.g. "67'", "45'+3'", "90'+5'") into (minute, expected added time). When the clock
     shows no stoppage figure, the expected second-half stoppage is the calibrated StatsBomb mean."""
@@ -556,7 +570,7 @@ def parse_espn_summary_payload(
                 )
             )
 
-    total_mins = 120 if cur_min > 96.0 else 90
+    total_mins = 120 if _espn_went_to_extra_time(status_obj, disp_clock) else 90
     is_ko = any(k in slug for k in ("champions", "europa", "cup", "world")) and (
         "final" in ((header.get("season") or {}).get("name") or "").lower() or total_mins == 120
     )

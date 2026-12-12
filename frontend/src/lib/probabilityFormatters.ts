@@ -92,3 +92,13 @@ export function getDeltaCellColors(
     borderColor: "rgba(244, 63, 94, 0.35)",
   };
 }
+
+/** A model metric for display, or "—" when the report doesn't provide it (never a stand-in number). */
+export function formatMetric(value: number | null | undefined, decimals: number, scale = 1, suffix = ""): string {
+  return value === null || value === undefined || !Number.isFinite(value) ? "—" : `${(value * scale).toFixed(decimals)}${suffix}`;
+}
+
+/** A count for display with thousands separators, or "—" when the report doesn't provide it. */
+export function formatCount(value: number | null | undefined): string {
+  return value === null || value === undefined || !Number.isFinite(value) ? "—" : value.toLocaleString();
+}

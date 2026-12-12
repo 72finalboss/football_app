@@ -30,6 +30,7 @@ from app.schemas.match_schema import (
 )
 from app.services.external_feed_adapter import (
     ExternalFixtureData,
+    _espn_went_to_extra_time,
     extract_espn_event_id,
     parse_espn_summary_payload,
 )
@@ -629,3 +630,26 @@ def test_strict_zero_betting_source_code_audit() -> None:
         content = py_file.read_text(encoding="utf-8")
         hit = banned_pattern.search(content)
         assert hit is None, f"Found banned betting keyword '{hit.group(0)}' in {py_file}"
+
+
+@pytest.mark.parametrize(
+    ("status", "clock", "extra_time"),
+    [
+        ({"period": 2}, "90'+8'", False),  # a long second-half stoppage is still regulation
+        ({"period": 3}, "95'", True),
+        ({"period": 5}, "120'", True),  # shootout
+        ({}, "90'+7'", False),  # no period: the clock's notation decides
+        ({}, "105'", True),
+        ({}, "67'", False),
+    ],
+)
+def test_espn_extra_time_is_read_from_the_feed(status: dict, clock: str, extra_time: bool) -> None:
+    assert _espn_went_to_extra_time(status, clock) is extra_time
+
+
+def test_trajectory_accepts_zero_rate_and_rejects_invalid_ones() -> None:
+    zero = TrajectoryEngine(lambda_home_pre=0.0, lambda_away_pre=1.2).query(minute=0.0, home_goals=0, away_goals=0)
+    assert zero.probabilities.home_win == pytest.approx(0.0, abs=1e-9)  # no floor: a zero rate stays zero
+    for bad in (-0.1, float("nan"), float("inf")):
+        with pytest.raises(ValueError):
+            TrajectoryEngine(lambda_home_pre=bad, lambda_away_pre=1.2)

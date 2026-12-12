@@ -3,8 +3,10 @@
 Built ONLY from full-international results played strictly before the kickoff date
 (`martj42/international_results`, CC0, 50,000+ matches since 1872):
 
-  1. Elo (eloratings.net method): K = 60 World Cup / 50 continental finals / 40 qualifiers & Nations League /
-     30 other tournaments / 20 friendlies, goal-difference multiplier, +60 Elo home advantage. Mapped to goals:
+  1. Elo after the eloratings.net method, with its constants fitted: K = k_base × (eloratings K / 30)^q, where the
+     eloratings K is 60 World Cup / 50 continental finals / 40 qualifiers & Nations League / 30 other / 20 friendlies
+     (q = 0: every match counts the same, q = 1: the eloratings.net weighting); goal-difference multiplier
+     g(margin)^p (p = 0: margin ignored, p = 1: eloratings.net); home advantage in Elo points. Mapped to goals:
         log λ_H = c0 + c1·Δ + c2·home + c4·Δ² + c5·major      Δ = (Elo_H − Elo_A) / 400
         log λ_A = c0 − c1·Δ + c3·home + c4·Δ² + c5·major
   2. Time-decayed (half-life 3 years) L2 Poisson GLM with team attack / defence and separate home / away venue
@@ -12,9 +14,10 @@ Built ONLY from full-international results played strictly before the kickoff da
         log λ_H = b + att_H + def_A + h_H·home              log λ_A = b + att_A + def_H + h_A·home
   3. Geometric blend:  log λ = w·log λ_GLM + (1 − w)·log λ_Elo
 
-Hyper-parameters (half-life, L2 tau, friendly weight, Elo home advantage) and the blend weight were selected by
-walk-forward validation on 4,147 competitive internationals (Jul 2016 – Dec 2022), strictly before every
-holdout tournament scored by `scripts/fit_and_backtest.py`.
+Every hyper-parameter (GLM half-life, L2 tau, friendly weight, window; Elo k_base, q, p, home advantage; the minimum
+number of matches to rate a team) and the Elo link and blend weight are selected by `scripts/fit_and_backtest.py` by
+walk-forward validation on competitive internationals (Jul 2016 – Dec 2022), strictly before every holdout
+tournament; the defaults below are only used before the first calibration.
 """
 
 from __future__ import annotations
@@ -177,6 +180,14 @@ def parse_international_results_csv(text: str) -> list[InternationalResult]:
     return out
 
 
+def elo_margin_multiplier(goal_diff: float, power: float = 1.0) -> float:
+    """eloratings.net goal-margin multiplier (1, 1.5, (11 + margin) / 8) raised to a fitted power: 0 ignores the
+    margin, 1 is the eloratings.net weighting."""
+    gd = abs(goal_diff)
+    g = 1.0 if gd <= 1 else (1.5 if gd == 2 else (11.0 + gd) / 8.0)
+    return g if power == 1.0 else g**power
+
+
 @dataclass(frozen=True)
 class InternationalPriorConfig:
     glm_half_life_days: float = 1095.0
@@ -184,6 +195,10 @@ class InternationalPriorConfig:
     glm_friendly_weight: float = 1.0
     glm_window_days: int = 3650
     elo_home_advantage: float = 60.0
+    elo_k_base: float = 30.0  # K of an "other tournament" match; the other match types scale from it
+    elo_k_importance_power: float = 1.0  # q: 0 = equal K for every match, 1 = eloratings.net K ratios
+    elo_margin_power: float = 1.0  # p: 0 = goal margin ignored, 1 = eloratings.net multiplier
+    min_matches: int = MIN_MATCHES_IN_WINDOW  # fewer matches in the window -> not rated (the app falls back)
     elo_lambda_coefs: tuple[float, ...] = (0.3007, 0.8853, 0.0492, -0.3350, -0.0901, -0.1457)
     blend_w_glm: float = 0.6
 
@@ -202,6 +217,10 @@ class InternationalPriorConfig:
             glm_friendly_weight=float(glm.get("friendly_weight", base.glm_friendly_weight)),
             glm_window_days=int(glm.get("window_days", base.glm_window_days)),
             elo_home_advantage=float(elo.get("home_advantage", base.elo_home_advantage)),
+            elo_k_base=float(elo.get("k_base", base.elo_k_base)),
+            elo_k_importance_power=float(elo.get("k_importance_power", base.elo_k_importance_power)),
+            elo_margin_power=float(elo.get("margin_power", base.elo_margin_power)),
+            min_matches=int(block.get("min_matches", base.min_matches)),
             elo_lambda_coefs=tuple(float(c) for c in coefs),
             blend_w_glm=float(block.get("blend_w_glm", base.blend_w_glm)),
         )
@@ -256,7 +275,11 @@ class InternationalRatingsIndex:
         self.neutral = np.fromiter((1.0 if r.neutral else 0.0 for r in rs), dtype=np.float64, count=n)
         self.friendly = np.fromiter((r.tournament == "Friendly" for r in rs), dtype=bool, count=n)
         self.major = np.fromiter((1.0 if r.tournament in MAJOR_TOURNAMENTS else 0.0 for r in rs), dtype=np.float64, count=n)
-        self.k = np.fromiter((elo_k_factor(r.tournament) for r in rs), dtype=np.float64, count=n)
+        cfg = self.config
+        k_elo = np.fromiter((elo_k_factor(r.tournament) for r in rs), dtype=np.float64, count=n)
+        q = float(cfg.elo_k_importance_power)
+        # k_base * (k_elo / 30)^q, written so the default (k_base 30, q 1) reproduces the eloratings.net K exactly
+        self.k = (float(cfg.elo_k_base) / 30.0) * np.power(k_elo, q) * 30.0 ** (1.0 - q)
         # Plain-list mirrors: the sequential Elo pass is ~20x faster on Python floats than on numpy scalars
         self._l_hi: list[int] = self.hi.tolist()
         self._l_ai: list[int] = self.ai.tolist()
@@ -282,14 +305,14 @@ class InternationalRatingsIndex:
     def _elo_run(self, r: list[float], start: int, stop: int) -> None:
         """Apply matches [start, stop) in chronological order to ratings list `r` (in place)."""
         hfa = float(self.config.elo_home_advantage)
+        p_m = float(self.config.elo_margin_power)
         l_hi, l_ai, l_yh, l_ya, l_neu, l_k = self._l_hi, self._l_ai, self._l_yh, self._l_ya, self._l_neu, self._l_k
         for k_idx in range(start, stop):
             h, a = l_hi[k_idx], l_ai[k_idx]
             gh, ga = l_yh[k_idx], l_ya[k_idx]
             dr = r[h] - r[a] + (0.0 if l_neu[k_idx] else hfa)
             we = 1.0 / (10.0 ** (-dr / 400.0) + 1.0)
-            gd = abs(gh - ga)
-            g = 1.0 if gd <= 1 else (1.5 if gd == 2 else (11.0 + gd) / 8.0)
+            g = elo_margin_multiplier(gh - ga, p_m)
             w = 1.0 if gh > ga else (0.5 if gh == ga else 0.0)
             delta = l_k[k_idx] * g * (w - we)
             r[h] += delta
@@ -460,7 +483,7 @@ class InternationalRatingsIndex:
             return None if swapped is None else (swapped[1], swapped[0])
         hi_i, ai_i = self.tidx[h], self.tidx[a]
         glm = self.glm_before(as_of)
-        if min(int(glm.n_in_window[hi_i]), int(glm.n_in_window[ai_i])) < MIN_MATCHES_IN_WINDOW:
+        if min(int(glm.n_in_window[hi_i]), int(glm.n_in_window[ai_i])) < int(self.config.min_matches):
             return None
         hm = 1.0 if host == "home" else 0.0
         lg_h = math.exp(glm.intercept + glm.att[hi_i] + glm.dfn[ai_i] + glm.home_h * hm)

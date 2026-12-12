@@ -5,12 +5,18 @@ import * as echarts from "echarts";
 import { motion } from "framer-motion";
 import { AnimatedNumber, SPRING_SNAPPY } from "@/components/motion/MotionPrimitives";
 import { fetchModelCalibration } from "@/lib/apiClient";
+import { formatCount, formatMetric } from "@/lib/probabilityFormatters";
 import { useMatchStore } from "@/store/useMatchStore";
 import type { ModelCalibrationReport } from "@/types/match";
 
 const FALLBACK_TIME_SHARES = [12.78, 13.99, 16.9, 16.86, 16.61, 22.86];
 const BAND_WINDOWS = ["0–15'", "15–30'", "30–45'", "45–60'", "60–75'", "75–90'+"];
 
+
+/** Animated metric from the fitted report, or "—" while it hasn't loaded. */
+function MetricNumber({ value, decimals, suffix }: { value: number | null | undefined; decimals: number; suffix?: string }) {
+  return value === null || value === undefined ? <>—</> : <AnimatedNumber value={value} decimals={decimals} suffix={suffix} />;
+}
 export function ModelMethodologyPanel() {
   const lang = useMatchStore((s) => s.lang);
   const [report, setReport] = useState<ModelCalibrationReport | null>(null);
@@ -105,13 +111,14 @@ export function ModelMethodologyPanel() {
   }, []);
 
   const vi = lang === "vi";
-  const totalMatches = report?.dataset_summary?.total_matches ?? 1940;
-  const trainMatches = report?.dataset_summary?.train_matches ?? 1802;
-  const testMatches = report?.dataset_summary?.test_matches ?? 138;
-  const totalShots = report?.dataset_summary?.total_shots_fitted ?? 47750;
-  const totalEvents = report?.dataset_summary?.total_pitch_events ?? 6821452;
-  const rhoVal = (report?.dixon_coles_rho ?? -0.071).toFixed(4);
-  const kappaVal = (report?.bayesian_prior_kappa ?? 0.45).toFixed(2);
+  // every figure comes from the fitted report; "—" until it has loaded (no stand-in numbers)
+  const totalMatches = formatCount(report?.dataset_summary?.total_matches);
+  const trainMatches = formatCount(report?.dataset_summary?.train_matches);
+  const testMatches = formatCount(report?.dataset_summary?.test_matches);
+  const totalShots = formatCount(report?.dataset_summary?.total_shots_fitted);
+  const totalEvents = formatCount(report?.dataset_summary?.total_pitch_events);
+  const rhoVal = formatMetric(report?.dixon_coles_rho, 4);
+  const kappaVal = formatMetric(report?.bayesian_prior_kappa, 2);
   const lateSharePct = (
     report?.time_intensity_15min_shares?.length === 6
       ? report.time_intensity_15min_shares[5] * 100
@@ -138,8 +145,8 @@ export function ModelMethodologyPanel() {
       num: "02",
       title: vi ? "Hàm cường độ theo thời gian, Thẻ đỏ Markov & Trạng thái tỉ số" : "Time-Inhomogeneous Intensity, Red-Card Markov & Game State",
       plain: vi
-        ? `Bàn thắng không phân bố đều suốt 90 phút — 15 phút cuối và bù giờ chiếm ${lateSharePct}% tổng số bàn trên ${totalMatches.toLocaleString()} trận StatsBomb. Ngoài ra, thẻ đỏ làm giảm sức tấn công của đội thiếu người và tăng tốc độ ghi bàn của đối thủ, còn đội đang dẫn bàn có xu hướng chơi thận trọng hơn.`
-        : `Goals are not uniform across 90 minutes — the final 15 minutes + stoppage time account for ${lateSharePct}% of all goals across ${totalMatches.toLocaleString()} StatsBomb matches. Red cards shift attack/defense multipliers via a Markov transition model, while leading/trailing teams adapt tactical tempo.`,
+        ? `Bàn thắng không phân bố đều suốt 90 phút — 15 phút cuối và bù giờ chiếm ${lateSharePct}% tổng số bàn trên ${totalMatches} trận StatsBomb. Ngoài ra, thẻ đỏ làm giảm sức tấn công của đội thiếu người và tăng tốc độ ghi bàn của đối thủ, còn đội đang dẫn bàn có xu hướng chơi thận trọng hơn.`
+        : `Goals are not uniform across 90 minutes — the final 15 minutes + stoppage time account for ${lateSharePct}% of all goals across ${totalMatches} StatsBomb matches. Red cards shift attack/defense multipliers via a Markov transition model, while leading/trailing teams adapt tactical tempo.`,
       formula: "Λ_k(t) = λ_k^post · γ_k^red(r_H, r_A) · ψ_k^score(g_H − g_A) · ∫_t^T φ(τ) dτ",
     },
     {
@@ -147,16 +154,16 @@ export function ModelMethodologyPanel() {
       title: vi ? "Phân phối tỉ số chính xác Dixon-Coles (Bivariate)" : "Dixon-Coles Bivariate Exact Scoreline Convolution",
       plain: vi
         ? `Thay vì giả định số bàn thắng còn lại của hai đội hoàn toàn độc lập, hệ số hiệu chỉnh Dixon-Coles (ρ = ${rhoVal}) hiệu chỉnh mối tương quan ở các tỉ số thấp (0–0, 1–0, 0–1, 1–1), sau đó cộng vào tỉ số hiện tại để tạo lưới xác suất 11×11 và 0–5+.`
-        : `Rather than treating remaining goals as strictly independent, the Dixon-Coles low-score correlation parameter (ρ = ${rhoVal}, fitted on ${trainMatches.toLocaleString()} training matches) adjusts 0–0, 1–0, 0–1, and 1–1 outcomes before convolving with the live score to produce the full 11×11 and 0–5+ distributions.`,
+        : `Rather than treating remaining goals as strictly independent, the Dixon-Coles low-score correlation parameter (ρ = ${rhoVal}, fitted on ${trainMatches} training matches) adjusts 0–0, 1–0, 0–1, and 1–1 outcomes before convolving with the live score to produce the full 11×11 and 0–5+ distributions.`,
       formula: "P(g_H + d_H, g_A + d_A) = τ_ρ(d_H, d_A; Λ_H, Λ_A) · Pois(d_H | Λ_H) · Pois(d_A | Λ_A)",
     },
     {
       num: "04",
       title: vi ? "xG Hình học, Thay người Thực tế & Luân lưu 5 Lượt Markov" : "Geometric Shot xG, Real Fatigue Swaps & 5-Taker Markov Shootout",
       plain: vi
-        ? `Mỗi cú sút trên sân được tính xG bằng hồi quy Logistic (${totalShots.toLocaleString()} cú sút StatsBomb) theo khoảng cách (m), góc mở (°), đánh đầu và áp lực hậu vệ. Thay người mô phỏng cầu thủ thực tế theo chỉ số /90 phút và suy giảm thể lực; luân lưu giải quy hoạch động chính xác 5 lượt sút + thủ môn + đột tử.`
-        : `Every shot's goal probability is computed via a calibrated logistic regression (${totalShots.toLocaleString()} StatsBomb shots) on distance (m), open goal angle (°), headers, and defender pressure. Substitutions model real starter-vs-bench per-90 rates with fatigue decay, and penalty shootouts solve exact 5-kick DP plus infinite sudden-death Markov chains.`,
-      formula: `xG(d, θ) = σ(β_0 + β_d · d + β_θ · θ + β_ctx)   ·   ROC-AUC ${(report?.shot_xg_roc_auc ?? 0.7411).toFixed(3)} · PR-AUC ${(report?.shot_xg_pr_auc ?? 0.2311).toFixed(3)}`,
+        ? `Mỗi cú sút trên sân được tính xG bằng hồi quy Logistic (${totalShots} cú sút StatsBomb) theo khoảng cách (m), góc mở (°), đánh đầu và áp lực hậu vệ. Thay người mô phỏng cầu thủ thực tế theo chỉ số /90 phút và suy giảm thể lực; luân lưu giải quy hoạch động chính xác 5 lượt sút + thủ môn + đột tử.`
+        : `Every shot's goal probability is computed via a calibrated logistic regression (${totalShots} StatsBomb shots) on distance (m), open goal angle (°), headers, and defender pressure. Substitutions model real starter-vs-bench per-90 rates with fatigue decay, and penalty shootouts solve exact 5-kick DP plus infinite sudden-death Markov chains.`,
+      formula: `xG(d, θ) = σ(β_0 + β_d · d + β_θ · θ + β_ctx)   ·   ROC-AUC ${formatMetric(report?.shot_xg_roc_auc, 3)} · PR-AUC ${formatMetric(report?.shot_xg_pr_auc, 3)}`,
     },
   ];
 
@@ -166,7 +173,7 @@ export function ModelMethodologyPanel() {
       <section className="surface-card rounded-2xl p-5 sm:p-6 space-y-6">
         <div>
           <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#646B78]">
-            Out-of-Sample Validation · Train: {trainMatches.toLocaleString()} (Big-5 + WC18/22 + Euro20) → Test: {testMatches} Unseen (Euro/Copa 2024 + AFCON 2023 + UCL Finals)
+            Out-of-Sample Validation · Train: {trainMatches} (Big-5 + WC18/22 + Euro20) → Test: {testMatches} Unseen (Euro/Copa 2024 + AFCON 2023 + UCL Finals)
           </p>
           <h2 className="text-base sm:text-lg font-semibold tracking-tight text-[#F5F6F8] mt-0.5">
             {vi
@@ -175,8 +182,8 @@ export function ModelMethodologyPanel() {
           </h2>
           <p className="text-xs text-[#9CA3AF] mt-1 leading-relaxed max-w-2xl">
             {vi
-              ? `Mọi tham số đều được huấn luyện trên ${totalMatches.toLocaleString()} trận đấu thực tế Hudl/StatsBomb Open Data (${totalShots.toLocaleString()} cú sút · ${totalEvents.toLocaleString()} sự kiện sân cỏ) và kiểm định độc lập ngoài mẫu.`
-              : `All parameters are fitted across ${totalMatches.toLocaleString()} real Hudl/StatsBomb Open Data matches (${totalShots.toLocaleString()} shots · ${totalEvents.toLocaleString()} pitch events) and validated strictly out-of-sample.`}
+              ? `Mọi tham số đều được huấn luyện trên ${totalMatches} trận đấu thực tế Hudl/StatsBomb Open Data (${totalShots} cú sút · ${totalEvents} sự kiện sân cỏ) và kiểm định độc lập ngoài mẫu.`
+              : `All parameters are fitted across ${totalMatches} real Hudl/StatsBomb Open Data matches (${totalShots} shots · ${totalEvents} pitch events) and validated strictly out-of-sample.`}
           </p>
         </div>
 
@@ -187,14 +194,14 @@ export function ModelMethodologyPanel() {
               {vi ? "Đúng tỉ số In-Play" : "In-Play Exact (1 / 3)"}
             </div>
             <div className="text-lg font-light text-[#F5F6F8] mt-1">
-              <AnimatedNumber value={report?.exact_score_top1_inplay_pct ?? 29.7} decimals={1} suffix="%" />
+              <MetricNumber value={report?.exact_score_top1_inplay_pct} decimals={1} suffix="%" />
               <span className="text-[#4B5260] mx-1">/</span>
               <span className="text-emerald-400">
-                <AnimatedNumber value={report?.exact_score_top3_inplay_pct ?? 64.6} decimals={1} suffix="%" />
+                <MetricNumber value={report?.exact_score_top3_inplay_pct} decimals={1} suffix="%" />
               </span>
             </div>
             <div className="text-[10px] text-[#646B78] mt-0.5">
-              MAE {(report?.goal_mae_inplay ?? 0.64).toFixed(2)}
+              MAE {formatMetric(report?.goal_mae_inplay, 2)}
             </div>
           </div>
 
@@ -203,14 +210,14 @@ export function ModelMethodologyPanel() {
               {vi ? "Trước trận (Top 1/3)" : "Pre-Match (1 / 3)"}
             </div>
             <div className="text-lg font-light text-[#F5F6F8] mt-1">
-              <AnimatedNumber value={report?.exact_score_top1_prematch_pct ?? 18.8} decimals={1} suffix="%" />
+              <MetricNumber value={report?.exact_score_top1_prematch_pct} decimals={1} suffix="%" />
               <span className="text-[#4B5260] mx-1">/</span>
               <span className="text-[#D1D5DB]">
-                <AnimatedNumber value={report?.exact_score_top3_prematch_pct ?? 41.3} decimals={1} suffix="%" />
+                <MetricNumber value={report?.exact_score_top3_prematch_pct} decimals={1} suffix="%" />
               </span>
             </div>
             <div className="text-[10px] text-[#646B78] mt-0.5">
-              MAE {(report?.goal_mae_prematch ?? 0.84).toFixed(2)}
+              MAE {formatMetric(report?.goal_mae_prematch, 2)}
             </div>
           </div>
 
@@ -219,10 +226,10 @@ export function ModelMethodologyPanel() {
               1X2 Macro ROC-AUC
             </div>
             <div className="text-lg font-light text-emerald-400 mt-1">
-              {(report?.macro_roc_auc_overall ?? 0.7662).toFixed(3)}
+              {formatMetric(report?.macro_roc_auc_overall, 3)}
             </div>
             <div className="text-[10px] text-[#646B78] mt-0.5">
-              In-Play {(report?.macro_roc_auc_inplay ?? 0.7899).toFixed(3)}
+              In-Play {formatMetric(report?.macro_roc_auc_inplay, 3)}
             </div>
           </div>
 
@@ -231,10 +238,10 @@ export function ModelMethodologyPanel() {
               1X2 Macro F1
             </div>
             <div className="text-lg font-light text-[#F5F6F8] mt-1">
-              {(report?.macro_f1_overall ?? 0.5557).toFixed(3)}
+              {formatMetric(report?.macro_f1_overall, 3)}
             </div>
             <div className="text-[10px] text-[#646B78] mt-0.5">
-              In-Play {(report?.macro_f1_inplay ?? 0.5889).toFixed(3)}
+              In-Play {formatMetric(report?.macro_f1_inplay, 3)}
             </div>
           </div>
 
@@ -243,11 +250,11 @@ export function ModelMethodologyPanel() {
               RPS · Brier · ECE
             </div>
             <div className="text-lg font-light text-amber-400 mt-1">
-              {(report?.rps_overall ?? 0.1571).toFixed(3)}
-              <span className="text-[#646B78] text-xs ml-1">· {(report?.multiclass_brier ?? 0.534).toFixed(3)}</span>
+              {formatMetric(report?.rps_overall, 3)}
+              <span className="text-[#646B78] text-xs ml-1">· {formatMetric(report?.multiclass_brier, 3)}</span>
             </div>
             <div className="text-[10px] text-[#646B78] mt-0.5">
-              ECE {((report?.calibration_ece ?? 0.0241) * 100).toFixed(2)}%
+              ECE {formatMetric(report?.calibration_ece, 2, 100, "%")}
             </div>
           </div>
 
@@ -256,12 +263,12 @@ export function ModelMethodologyPanel() {
               {vi ? "Shot xG ROC / PR" : "Shot xG ROC / PR"}
             </div>
             <div className="text-lg font-light text-emerald-400 mt-1">
-              {(report?.shot_xg_roc_auc ?? 0.7411).toFixed(3)}
+              {formatMetric(report?.shot_xg_roc_auc, 3)}
               <span className="text-[#4B5260] mx-1">/</span>
-              <span className="text-[#D1D5DB]">{(report?.shot_xg_pr_auc ?? 0.2311).toFixed(3)}</span>
+              <span className="text-[#D1D5DB]">{formatMetric(report?.shot_xg_pr_auc, 3)}</span>
             </div>
             <div className="text-[10px] text-[#646B78] mt-0.5">
-              F1-Max {(report?.shot_xg_f1_max ?? 0.2837).toFixed(3)}
+              F1-Max {formatMetric(report?.shot_xg_f1_max, 3)}
             </div>
           </div>
         </div>

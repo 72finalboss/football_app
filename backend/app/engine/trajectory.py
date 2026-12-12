@@ -53,8 +53,11 @@ class TrajectoryEngine:
     ) -> None:
         cal = get_calibrated_params()
         d_h, d_a = default_prematch_lambdas()
-        self.lambda_home_pre = max(0.05, float(d_h if lambda_home_pre is None else lambda_home_pre))
-        self.lambda_away_pre = max(0.05, float(d_a if lambda_away_pre is None else lambda_away_pre))
+        self.lambda_home_pre = float(d_h if lambda_home_pre is None else lambda_home_pre)
+        self.lambda_away_pre = float(d_a if lambda_away_pre is None else lambda_away_pre)
+        for lam in (self.lambda_home_pre, self.lambda_away_pre):
+            if not math.isfinite(lam) or lam < 0.0:  # a rate of 0 is valid (Poisson mass at 0 goals)
+                raise ValueError(f"pre-match goal rate must be finite and >= 0, got {lam}")
         self.rho = float(cal["dixon_coles_rho"]) if rho is None else float(rho)
         self.total_minutes = max(1, int(total_minutes))
         self.beta_self = float(cal["red_card_beta_self"]) if beta_self is None else float(beta_self)

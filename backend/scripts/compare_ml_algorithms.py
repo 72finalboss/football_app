@@ -54,7 +54,6 @@ import fit_and_backtest as fb  # noqa: E402
 
 from app.engine.club_ratings import (  # noqa: E402
     MAIN_DIVISIONS,
-    MIN_MATCHES_IN_WINDOW,
     ClubPriorConfig,
     ClubRatingsIndex,
     ClubResult,
@@ -270,7 +269,7 @@ def build_features(
     rows_a = np.array(rows, dtype=np.int64)
     # the app's own pre-match prior on the same rows (the predict_ids formula: shot form and short-term adjustments)
     log_lh, log_la, n_min = fb.club_prior_log_lambdas(idx, rows_a)
-    keep = n_min >= MIN_MATCHES_IN_WINDOW
+    keep = n_min >= idx.config.min_matches  # the app's rating threshold (fitted)
     return {
         "X": np.array(feats, dtype=np.float64)[keep],
         "stack": np.stack([log_lh, log_la], axis=1)[keep],
@@ -483,7 +482,7 @@ def load_or_build_features() -> tuple[dict[str, np.ndarray], dict[str, Any], str
     """Feature matrix for every candidate match, cached on disk under a key of the calibration + feature design."""
     cal_bytes = (ROOT_DIR / "app" / "engine" / "calibrated_params.json").read_bytes()
     design = [FEATURE_NAMES, TRAIN_START.isoformat(), TEST_END.isoformat(), MIN_HISTORY, SHORT_FORM, LONG_FORM, VENUE_FORM,
-              "app-prior=predict_ids-formula-v3"]  # bump when the app-prior column's formula changes
+              "app-prior=predict_ids-formula-v4"]  # bump when the app-prior column's formula changes
     key = hashlib.sha1(cal_bytes + json.dumps(design).encode("utf-8")).hexdigest()
     cal = json.loads(cal_bytes.decode("utf-8"))
     if FEATURE_CACHE.exists():
