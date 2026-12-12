@@ -1,8 +1,9 @@
-"""Comprehensive v3 unit & integration tests for Exact Scoreline Prediction, Real Telemetry, 20s Live Poller & Calibration."""
+"""Unit and integration tests for exact scoreline prediction, real telemetry, the 20s live poller and calibration."""
 
 from __future__ import annotations
 
 import asyncio
+import math
 import re
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
@@ -386,8 +387,6 @@ def test_calibration_shot_logger_swap_simulation_and_catalog_endpoints() -> None
 
 
 def test_team_name_canonicalization_and_cluster_se() -> None:
-    import numpy as np
-
     from app.engine.poisson_glm_priors import canonicalize_team_name, clustered_logloss_diff
 
     # 1. Canonical Big-5 club name normalization across ESPN, OpenFootball, and StatsBomb
@@ -447,8 +446,6 @@ def test_v32_stoppage_curve_and_late_counter_attack_game_state() -> None:
     assert phi_time(85.0, 90, 5) > phi_time(85.0, 90, 0)
 
     # 2. Game-state factors are exactly the fitted effects: exp(early) before 65', a linear blend to exp(late) at 90'
-    import math
-
     gs = get_calibrated_params()["game_state_params"]
     lead_early, trail_early = game_state_multiplier(1, 0, minute=40.0)
     assert lead_early == pytest.approx(math.exp(gs["lead1_early"]), rel=1e-9)
@@ -497,8 +494,6 @@ def test_v32_decayed_xg_box_shots_field_tilt_and_espn_fallback() -> None:
 
 
 def test_v32_time_bucketed_temperature_scaling_invariants() -> None:
-    import numpy as np
-
     from app.engine.poisson_dixon_coles import remaining_goals_distribution
     from app.engine.score_matrix import (
         aggregate_match_probabilities,
@@ -526,11 +521,6 @@ def test_v32_time_bucketed_temperature_scaling_invariants() -> None:
 
 
 def test_v32_var_state_rollback_api_and_espn_auto_detection() -> None:
-    from fastapi.testclient import TestClient
-
-    from app.main import app
-    from app.schemas.match_schema import MatchStateSnapshot
-    from app.services.external_feed_adapter import ExternalFixtureData
     from app.services.live_feed_ingestor import live_match_manager
 
     with TestClient(app) as client:

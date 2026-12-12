@@ -1,4 +1,4 @@
-"""Settings the fit script now chooses on validation data instead of taking typed-in values: the Dixon-Coles ρ used to
+"""Settings the fit script chooses on validation data rather than taking typed-in values: the Dixon-Coles ρ used to
 score candidates (maximum likelihood), the Elo goal-margin power and the international K rule, the rating threshold,
 and the vectorised club prior those choices are scored with (it must equal the app's own predict_ids)."""
 
