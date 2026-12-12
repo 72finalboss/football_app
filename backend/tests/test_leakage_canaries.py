@@ -47,6 +47,7 @@ START = date(2019, 8, 3)
 
 def _club_results(seasons: int = 4, seed: int = 11) -> list[ClubResult]:
     rng = np.random.default_rng(seed)
+    shot_rng = np.random.default_rng(seed + 100)  # separate stream: the goals are the same with or without shots
     out: list[ClubResult] = []
     d = START
     for _ in range(seasons):
@@ -55,9 +56,19 @@ def _club_results(seasons: int = 4, seed: int = 11) -> list[ClubResult]:
                 if h != a:
                     lh = math.exp(0.3 + _CLUBS[h] - _CLUBS[a])
                     la = math.exp(0.05 + _CLUBS[a] - _CLUBS[h])
-                    out.append(ClubResult(d, team_id("E0", h), team_id("E0", a), int(rng.poisson(lh)), int(rng.poisson(la)), "E0"))
+                    sh = int(shot_rng.poisson(4.5 * math.exp(_CLUBS[h] - _CLUBS[a])))
+                    sa = int(shot_rng.poisson(3.6 * math.exp(_CLUBS[a] - _CLUBS[h])))
+                    out.append(
+                        ClubResult(
+                            d, team_id("E0", h), team_id("E0", a), int(rng.poisson(lh)), int(rng.poisson(la)), "E0",
+                            home_sot=sh, away_sot=sa,
+                        )
+                    )
                     d += timedelta(days=4)
     return out
+
+
+_SHOTS_ON = {"shot_stat": "sot", "shot_l2_tau": 1.0, "shot_link": 0.9, "blend_with_shots": (0.3, 0.4, 0.3)}
 
 
 def _intl_results(rounds: int = 10, seed: int = 5) -> list[InternationalResult]:
@@ -79,7 +90,10 @@ def _intl_results(rounds: int = 10, seed: int = 5) -> list[InternationalResult]:
 
 
 def _club_poison(after: date) -> list[ClubResult]:
-    return [ClubResult(after + timedelta(days=k), team_id("E0", "Epsilon"), team_id("E0", "Alpha"), 9, 0, "E0") for k in range(2, 80, 5)]
+    return [
+        ClubResult(after + timedelta(days=k), team_id("E0", "Epsilon"), team_id("E0", "Alpha"), 9, 0, "E0", home_sot=25, away_sot=0)
+        for k in range(2, 80, 5)
+    ]
 
 
 def _intl_poison(after: date) -> list[InternationalResult]:
@@ -105,10 +119,11 @@ def _query_dates(results: list[Any], n: int, seed: int) -> list[date]:
     return [lo + timedelta(days=rng.randrange((hi - lo).days)) for _ in range(n)]
 
 
+@pytest.mark.parametrize("shots", [False, True])
 @pytest.mark.parametrize("refit_step", [1, 7])
-def test_club_index_truncation_and_query_order(refit_step: int) -> None:
+def test_club_index_truncation_and_query_order(refit_step: int, shots: bool) -> None:
     rows = _club_results()
-    cfg = ClubPriorConfig(glm_l2_tau=1.0, glm_refit_step_days=refit_step)
+    cfg = ClubPriorConfig(glm_l2_tau=1.0, glm_refit_step_days=refit_step, **(_SHOTS_ON if shots else {}))
     full = ClubRatingsIndex(rows, config=cfg)
     dates = sorted(_query_dates(rows, 8, seed=refit_step), reverse=True)  # latest first: caches hold later states
     pairs = [("Alpha", "Epsilon"), ("Delta", "Beta"), ("Gamma", "Alpha")]
@@ -118,9 +133,10 @@ def test_club_index_truncation_and_query_order(refit_step: int) -> None:
             assert full.predict_lambdas(h, a, d) == past_only.predict_lambdas(h, a, d), (d, h, a)
 
 
-def test_club_index_ignores_poisoned_future_results() -> None:
+@pytest.mark.parametrize("shots", [False, True])
+def test_club_index_ignores_poisoned_future_results(shots: bool) -> None:
     rows = _club_results()
-    cfg = ClubPriorConfig(glm_l2_tau=1.0)
+    cfg = ClubPriorConfig(glm_l2_tau=1.0, **(_SHOTS_ON if shots else {}))
     for d in _query_dates(rows, 5, seed=3):
         clean = ClubRatingsIndex(rows, config=cfg)
         poisoned = ClubRatingsIndex(rows + _club_poison(d), config=cfg)

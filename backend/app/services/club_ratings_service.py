@@ -9,6 +9,9 @@ and answers synchronous `(lambda_H^0, lambda_A^0)` lookups for the ESPN parsers.
 Every lookup only uses results dated strictly before kickoff (and before the dataset's own date for that fixture),
 so replaying a finished match never lets the match, or anything after it, into its own prior.
 
+The same files carry shot counts (HS / AS / HST / AST) for the main European divisions; when the calibration adopts
+shot-based form (`club_prior.shots.stat`), a second GLM on those counts feeds the prior wherever both clubs have them.
+
 When the calibration enables cup linking (`club_prior.elo.cup_k` / `club_prior.glm.country_tau`), the European cup
 results of the same seasons (openfootball/champions-league) are downloaded too, resolved to club ids with the learned
 aliases and added to the index so clubs from different leagues are compared on one scale.
@@ -155,6 +158,7 @@ def _build_index(results: list[ClubResult], cups: list[CupFixture] | None = None
     today = datetime.now(UTC).date()
     index.elo_before(today)  # warm the expensive caches off the event loop
     index.glm_before(today)
+    index.shots_before(today)  # None unless the calibration adopted shot-based form
     return index
 
 

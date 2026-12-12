@@ -56,23 +56,23 @@ const EMPIRICAL_5M_TOTAL = EMPIRICAL_5M_SHARES.reduce((a, b) => a + b, 0);
 const STOPPAGE_2H_WEIGHT_PER_MIN = 0.01373;
 const DEFAULT_ADDED_TIME = 4;
 const EXTRA_TIME_FACTOR = 0.2936;
-const CALIBRATED_RHO = -0.0772;
-const CALIBRATED_KAPPA = 0.0922;
-const POSSESSION_COEF = -1.962;
+const CALIBRATED_RHO = -0.0756;
+const CALIBRATED_KAPPA = 0.0596;
+const POSSESSION_COEF = -1.9487;
 const GS_PARAMS = {
-  lead1Early: -0.4257,
-  lead1CounterLate: -0.5109,
-  trail1Base: -0.0605,
-  trail1Late: 0.0612,
-  lead2Plus: -0.0642,
-  trail2Plus: 0.1979,
+  lead1Early: -0.3864,
+  lead1CounterLate: -0.3605,
+  trail1Base: -0.0528,
+  trail1Late: 0.0761,
+  lead2Plus: 0.0033,
+  trail2Plus: 0.2094,
 };
 const MOM_WEIGHTS = {
-  wShots10m: 0.2812,
-  wXg5mDecay: -0.7303,
-  wXg15mDecay: 0.9719,
-  wBoxShots15m: 0.4631,
-  wFieldTilt15m: 0.1226,
+  wShots10m: 0.2138,
+  wXg5mDecay: -0.5778,
+  wXg15mDecay: 1.1202,
+  wBoxShots15m: 0.7366,
+  wFieldTilt15m: -0.0868,
 };
 const MOM_SCALES = {
   shots10m: 1.941,
@@ -82,17 +82,17 @@ const MOM_SCALES = {
   fieldTilt15m: 0.1987,
 };
 const SHOT_PROXY: [number, number] = [0.1929, 0.0539];
-const RED_CARD_BETA_SELF = 0.4154;
-const RED_CARD_BETA_OPP = 0.5167;
+const RED_CARD_BETA_SELF = 0.4288;
+const RED_CARD_BETA_OPP = 0.5161;
 const FATIGUE_ONSET_MIN = 0;
 const FATIGUE_DECAY_PER_35M = 0.12;
 const FATIGUE_FLOOR = 0.6657;
 const POSTURE_MULTS: Partial<Record<PostureKey, [number, number]>> = {
-  low_block: [0.9877, 0.9956],
+  low_block: [0.986, 1.0032],
   balanced: [1.0, 1.0],
-  high_press: [1.0233, 1.0054],
+  high_press: [1.028, 1.0076],
 };
-const TIME_BUCKET_TEMPS: [number, number, number] = [0.9723, 0.952, 0.9664];
+const TIME_BUCKET_TEMPS: [number, number, number] = [0.9222, 0.9315, 0.9587];
 const SHOT_XG_WEIGHTS = [-1.32703, -0.14044, 1.18294, 0.11393, -1.27145, 0.99437, -0.24614];
 const PENALTY_CONVERSION = 0.751;
 const SHOOTOUT_CONVERSION = 0.6441;
@@ -1786,8 +1786,8 @@ export function getOfflineCalibrationReport(): ModelCalibrationReport {
       total_shots_fitted: 47750,
       total_pitch_events: 6821452,
     },
-    dixon_coles_rho: -0.0772,
-    bayesian_prior_kappa: 0.0922,
+    dixon_coles_rho: -0.0756,
+    bayesian_prior_kappa: 0.0596,
     extra_time_intensity_factor: 0.2288,
     time_intensity_15min_shares: [0.13344, 0.14848, 0.17924, 0.17738, 0.17623, 0.18525],
     shot_xg_brier: 0.0707,
@@ -1795,46 +1795,46 @@ export function getOfflineCalibrationReport(): ModelCalibrationReport {
     shot_xg_pr_auc: 0.2312,
     shot_xg_f1_max: 0.2837,
     penalty_conversion_rate: 0.7482,
-    multiclass_brier: 0.5159,
+    multiclass_brier: 0.5157,
     multiclass_log_loss: 0.8512,
-    rps_overall: 0.1492,
-    rps_inplay: 0.1412,
-    macro_f1_overall: 0.5639,
-    weighted_f1_overall: 0.5617,
-    macro_roc_auc_overall: 0.7849,
-    macro_f1_inplay: 0.5909,
-    macro_roc_auc_inplay: 0.8021,
-    calibration_ece: 0.034,
+    rps_overall: 0.1493,
+    rps_inplay: 0.1413,
+    macro_f1_overall: 0.5671,
+    weighted_f1_overall: 0.5652,
+    macro_roc_auc_overall: 0.7848,
+    macro_f1_inplay: 0.5954,
+    macro_roc_auc_inplay: 0.802,
+    calibration_ece: 0.0351,
     exact_score_top1_prematch_pct: 21.74,
-    exact_score_top3_prematch_pct: 45.65,
+    exact_score_top3_prematch_pct: 46.38,
     goal_mae_prematch: 0.799,
-    exact_score_top1_inplay_pct: 31.3,
+    exact_score_top1_inplay_pct: 31.59,
     exact_score_top3_inplay_pct: 67.54,
-    goal_mae_inplay: 0.6157,
+    goal_mae_inplay: 0.6168,
     checkpoint_accuracy: [
-      { minute: 0, top1_exact_pct: 21.74, top3_exact_pct: 45.65, goal_mae: 0.799, brier: 0.6143 },
-      { minute: 15, top1_exact_pct: 20.29, top3_exact_pct: 50.0, goal_mae: 0.76, brier: 0.5949 },
-      { minute: 30, top1_exact_pct: 20.29, top3_exact_pct: 55.8, goal_mae: 0.7215, brier: 0.5539 },
-      { minute: 45, top1_exact_pct: 26.09, top3_exact_pct: 63.04, goal_mae: 0.6512, brier: 0.515 },
-      { minute: 60, top1_exact_pct: 37.68, top3_exact_pct: 77.54, goal_mae: 0.5472, brier: 0.4275 },
-      { minute: 75, top1_exact_pct: 52.17, top3_exact_pct: 91.3, goal_mae: 0.3984, brier: 0.3896 },
+      { minute: 0, top1_exact_pct: 21.74, top3_exact_pct: 46.38, goal_mae: 0.799, brier: 0.6131 },
+      { minute: 15, top1_exact_pct: 21.01, top3_exact_pct: 50.72, goal_mae: 0.7605, brier: 0.5946 },
+      { minute: 30, top1_exact_pct: 20.29, top3_exact_pct: 55.07, goal_mae: 0.721, brier: 0.5534 },
+      { minute: 45, top1_exact_pct: 26.09, top3_exact_pct: 63.04, goal_mae: 0.6524, brier: 0.5153 },
+      { minute: 60, top1_exact_pct: 38.41, top3_exact_pct: 77.54, goal_mae: 0.549, brier: 0.4279 },
+      { minute: 75, top1_exact_pct: 52.17, top3_exact_pct: 91.3, goal_mae: 0.4013, brier: 0.3897 },
     ],
     reliability_bins: [
-      { bin_label: "0–10%", predicted_mean: 0.0372, observed_freq: 0.0376, count: 426 },
-      { bin_label: "10–20%", predicted_mean: 0.1489, observed_freq: 0.1618, count: 414 },
-      { bin_label: "20–30%", predicted_mean: 0.2541, observed_freq: 0.2479, count: 476 },
-      { bin_label: "30–40%", predicted_mean: 0.3414, observed_freq: 0.4146, count: 410 },
-      { bin_label: "40–50%", predicted_mean: 0.4444, observed_freq: 0.4762, count: 210 },
-      { bin_label: "50–60%", predicted_mean: 0.5422, observed_freq: 0.4406, count: 143 },
-      { bin_label: "60–70%", predicted_mean: 0.6482, observed_freq: 0.587, count: 138 },
-      { bin_label: "70–80%", predicted_mean: 0.7474, observed_freq: 0.7067, count: 75 },
-      { bin_label: "80–90%", predicted_mean: 0.8513, observed_freq: 0.7383, count: 107 },
-      { bin_label: "90–100%", predicted_mean: 0.9665, observed_freq: 0.9529, count: 85 },
+      { bin_label: "0–10%", predicted_mean: 0.0375, observed_freq: 0.0476, count: 441 },
+      { bin_label: "10–20%", predicted_mean: 0.1486, observed_freq: 0.1585, count: 410 },
+      { bin_label: "20–30%", predicted_mean: 0.254, observed_freq: 0.2484, count: 459 },
+      { bin_label: "30–40%", predicted_mean: 0.3429, observed_freq: 0.4071, count: 420 },
+      { bin_label: "40–50%", predicted_mean: 0.4453, observed_freq: 0.4853, count: 204 },
+      { bin_label: "50–60%", predicted_mean: 0.5429, observed_freq: 0.4406, count: 143 },
+      { bin_label: "60–70%", predicted_mean: 0.6487, observed_freq: 0.5852, count: 135 },
+      { bin_label: "70–80%", predicted_mean: 0.7479, observed_freq: 0.7013, count: 77 },
+      { bin_label: "80–90%", predicted_mean: 0.8517, observed_freq: 0.7212, count: 104 },
+      { bin_label: "90–100%", predicted_mean: 0.9639, observed_freq: 0.956, count: 91 },
     ],
     formation_postures: {
-      low_block: { attack_mult: 0.9877, defense_mult: 0.9956, sample_minutes: 28638.9 },
+      low_block: { attack_mult: 0.986, defense_mult: 1.0032, sample_minutes: 28638.9 },
       balanced: { attack_mult: 1.0, defense_mult: 1.0, sample_minutes: 173744.9 },
-      high_press: { attack_mult: 1.0233, defense_mult: 1.0054, sample_minutes: 109010.3 },
+      high_press: { attack_mult: 1.028, defense_mult: 1.0076, sample_minutes: 109010.3 },
     },
   };
 }

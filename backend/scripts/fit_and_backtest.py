@@ -110,6 +110,10 @@ CUP_DOMESTIC_GUARD = (date(2014, 7, 1), date(2015, 7, 1))
 CUP_LINK_GRID_K = (0.0, 20.0, 40.0, 60.0)
 CUP_LINK_GRID_TAU = (math.inf, 8.0, 2.0, 0.5)
 DOMESTIC_GUARD_TOL = 0.0005
+# Shot-based form: candidate statistics, half-lives (days) and L2 strengths for the shot-count GLM (validation only)
+SHOT_GRID_STATS = ("sot", "shots")
+SHOT_GRID_HALF_LIFE = (60.0, 90.0, 180.0, 365.0)
+SHOT_GRID_TAU = (8.0, 32.0, 128.0)
 BIG5_COUNTRIES = frozenset({"ENG", "ESP", "GER", "ITA", "FRA"})
 # Optimiser box for the in-play fit [6 game-state log-effects, kappa, 5 momentum weights, possession coef]: wide
 # enough not to bind on this data (the run reports any parameter that ends up on a bound)
@@ -498,6 +502,141 @@ def _club_glm_components(index: ClubRatingsIndex, rows: np.ndarray) -> tuple[np.
     return comp, n_min
 
 
+def _club_shot_components(index: ClubRatingsIndex, rows: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Walk-forward (weekly snapped refits) per-row shot-rating sums (satt_H + sdef_A, satt_A + sdef_H) and the
+    smaller of the two clubs' shot-recorded matches in the window."""
+    comp = np.zeros((len(rows), 2), dtype=np.float64)
+    n_min = np.zeros(len(rows), dtype=np.int64)
+    for j, k in enumerate(rows.tolist()):
+        g = index.shots_before(date.fromordinal(int(index.d[k])))
+        assert g is not None
+        h, a = int(index.hi[k]), int(index.ai[k])
+        comp[j] = (g.att[h] + g.dfn[a], g.att[a] + g.dfn[h])
+        n_min[j] = min(int(g.n_in_window[h]), int(g.n_in_window[a]))
+    return comp, n_min
+
+
+def club_prior_log_lambdas(index: ClubRatingsIndex, rows: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(log λ_H, log λ_A, min matches-in-window) of the app's club prior for DOMESTIC league rows of `index`, with the
+    index's own refit grid: the `ClubRatingsIndex.predict_ids` formula, vectorised (goals GLM × Elo blend, plus shot-based
+    form where the config uses it and both clubs have shot ratings)."""
+    comp, n_min = _club_glm_components(index, rows)
+    pre = index.pre_match_elo()
+    dr = (pre[rows, 0] - pre[rows, 1]) / 400.0
+    cfg = index.config
+    c1, c2 = cfg.elo_lambda_coefs[:2]
+    e_h, e_a = c1 * dr + c2 * dr * dr, -c1 * dr + c2 * dr * dr
+    w = cfg.blend_w_glm
+    log_lh = comp[:, 0] + w * comp[:, 2] + (1.0 - w) * e_h
+    log_la = comp[:, 1] + w * comp[:, 3] + (1.0 - w) * e_a
+    if cfg.uses_shots:
+        sc, sn = _club_shot_components(index, rows)
+        m = sn >= MIN_MATCHES_IN_WINDOW
+        w_g, w_s, w_e = cfg.blend_with_shots
+        sl = cfg.shot_link
+        log_lh[m] = comp[m, 0] + w_g * comp[m, 2] + w_s * sl * sc[m, 0] + w_e * e_h[m]
+        log_la[m] = comp[m, 1] + w_g * comp[m, 3] + w_s * sl * sc[m, 1] + w_e * e_a[m]
+    return log_lh, log_la, n_min
+
+
+def _fit_shot_link(base: np.ndarray, x: np.ndarray, y: np.ndarray) -> float:
+    """Poisson MLE of the single slope c in log E[goals] = base + c·x (home and away rows stacked)."""
+
+    def _nll(c: np.ndarray) -> tuple[float, np.ndarray]:
+        eta = base + c[0] * x
+        mu = np.exp(eta)
+        return float(np.sum(mu - y * eta)), np.array([float(np.sum(x * (mu - y)))])
+
+    return float(minimize(_nll, np.array([1.0]), jac=True, method="L-BFGS-B").x[0])
+
+
+def select_shot_prior(
+    results: list[ClubResult],
+    cfg: ClubPriorConfig,
+    rows: np.ndarray,
+    comp: np.ndarray,
+    dr: np.ndarray,
+) -> tuple[ClubPriorConfig, dict[str, Any]]:
+    """Shot-based form, chosen on the club validation matches whose two clubs both have shot ratings.
+
+    For every candidate (statistic, half-life, L2) the shot GLM is refitted weekly from earlier matches only, its
+    ratings are mapped to the goal scale by a Poisson-fitted slope, and the (goals GLM, shots GLM, Elo) log-blend
+    weights are searched on a 0.1 simplex grid by 1X2 log-loss. The goals-only blend already chosen is one point of
+    that grid (w_s = 0), so shots are adopted only if they improve validation log-loss."""
+    comps: dict[tuple[str, float, float], np.ndarray] = {}
+    keep = np.ones(len(rows), dtype=bool)
+    for stat in SHOT_GRID_STATS:
+        for hl in SHOT_GRID_HALF_LIFE:
+            for tau in SHOT_GRID_TAU:
+                idx = ClubRatingsIndex(
+                    results,
+                    config=replace(cfg, glm_refit_step_days=7, shot_stat=stat, shot_half_life_days=hl, shot_l2_tau=tau),
+                    cache_size=2,
+                )
+                comps[(stat, hl, tau)], n_min = _club_shot_components(idx, rows)
+                keep &= n_min >= MIN_MATCHES_IN_WINDOW
+                del idx
+    probe = ClubRatingsIndex(results, cache_size=2)
+    c, d = comp[keep], dr[keep]
+    yh, ya = probe.yh[rows[keep]], probe.ya[rows[keep]]
+    c1, c2 = cfg.elo_lambda_coefs[:2]
+    e_h, e_a = c1 * d + c2 * d * d, -c1 * d + c2 * d * d
+    base = np.concatenate([c[:, 0], c[:, 1]])
+    y = np.concatenate([yh, ya])
+    w0 = cfg.blend_w_glm
+    goals_only_ll = _ll_brier_1x2(
+        yh, ya, np.exp(c[:, 0] + w0 * c[:, 2] + (1.0 - w0) * e_h), np.exp(c[:, 1] + w0 * c[:, 3] + (1.0 - w0) * e_a)
+    )[0]
+    shot_only_ll: dict[str, float] = {}
+    links: dict[str, float] = {}
+    best_by_cfg: dict[str, tuple[float, tuple[float, float, float]]] = {}
+    weights = [(i / 10, j / 10, round(1.0 - i / 10 - j / 10, 1)) for i in range(11) for j in range(11 - i)]
+    for (stat, hl, tau), sc_all in comps.items():
+        label = f"{stat},hl={hl:.0f},tau={tau:g}"
+        sc = sc_all[keep]
+        link = _fit_shot_link(base, np.concatenate([sc[:, 0], sc[:, 1]]), y)
+        links[label] = link
+        s_h, s_a = link * sc[:, 0], link * sc[:, 1]
+        shot_only_ll[label] = _ll_brier_1x2(yh, ya, np.exp(c[:, 0] + s_h), np.exp(c[:, 1] + s_a))[0]
+        grid = {
+            wt: _ll_brier_1x2(
+                yh,
+                ya,
+                np.exp(c[:, 0] + wt[0] * c[:, 2] + wt[1] * s_h + wt[2] * e_h),
+                np.exp(c[:, 1] + wt[0] * c[:, 3] + wt[1] * s_a + wt[2] * e_a),
+            )[0]
+            for wt in weights
+        }
+        best_wt = min(grid, key=lambda wt: grid[wt])
+        best_by_cfg[label] = (grid[best_wt], best_wt)
+    best_label = min(best_by_cfg, key=lambda k: best_by_cfg[k][0])
+    best_ll, best_wt = best_by_cfg[best_label]
+    stat, hl_s, tau_s = best_label.split(",")
+    report: dict[str, Any] = {
+        "validation_matches_with_shot_ratings": int(keep.sum()),
+        "goals_only_blend_logloss": goals_only_ll,
+        "shot_only_logloss": shot_only_ll,
+        "link_by_candidate": {k: round(v, 4) for k, v in links.items()},
+        "best_blend_by_candidate": {k: {"logloss": v[0], "w_goals_shots_elo": list(v[1])} for k, v in best_by_cfg.items()},
+        "chosen": best_label,
+    }
+    if best_wt[1] <= 0.0 or best_ll >= goals_only_ll:
+        report["adopted"] = False
+        return cfg, report
+    report["adopted"] = True
+    return (
+        replace(
+            cfg,
+            shot_stat=stat,
+            shot_half_life_days=float(hl_s.split("=")[1]),
+            shot_l2_tau=float(tau_s.split("=")[1]),
+            shot_link=round(links[best_label], 4),
+            blend_with_shots=best_wt,
+        ),
+        report,
+    )
+
+
 def select_club_prior_config(results: list[ClubResult]) -> tuple[ClubPriorConfig, dict[str, Any]]:
     """Walk-forward selection of the club prior on league matches in [CLUB_VALIDATION_START, CLUB_VALIDATION_END).
 
@@ -555,12 +694,14 @@ def select_club_prior_config(results: list[ClubResult]) -> tuple[ClubPriorConfig
         elo_lambda_coefs=coefs,
         blend_w_glm=best_w,
     )
+    cfg, shot_report = select_shot_prior(results, cfg, rows_k, comp, dr)
     report = {
         "validation_window": [CLUB_VALIDATION_START.isoformat(), CLUB_VALIDATION_END.isoformat()],
         "validation_matches": int(len(rows_k)),
         "glm_logloss": glm_ll,
         "elo_logloss": elo_ll,
         "blend_logloss_by_w_glm": blend_ll,
+        "shots": shot_report,
     }
     return cfg, report
 
@@ -760,6 +901,16 @@ def club_fresh_test(index: ClubRatingsIndex, fallback: dict[str, Any]) -> dict[s
     w = idx7.config.blend_w_glm
     lh = np.exp(comp[:, 0] + w * comp[:, 2] + (1.0 - w) * (c1 * dr + c2 * dr * dr))
     la = np.exp(comp[:, 1] + w * comp[:, 3] + (1.0 - w) * (-c1 * dr + c2 * dr * dr))
+    lh_goals, la_goals = lh.copy(), la.copy()  # the goals-only (v3.6) prior, for a paired comparison
+    has_shots = np.zeros(len(rows), dtype=bool)
+    if idx7.config.uses_shots:
+        sc, sn = _club_shot_components(idx7, rows)
+        has_shots = sn >= MIN_MATCHES_IN_WINDOW
+        m = has_shots
+        w_g, w_s, w_e = idx7.config.blend_with_shots
+        sl = idx7.config.shot_link
+        lh[m] = np.exp(comp[m, 0] + w_g * comp[m, 2] + w_s * sl * sc[m, 0] + w_e * (c1 * dr[m] + c2 * dr[m] ** 2))
+        la[m] = np.exp(comp[m, 1] + w_g * comp[m, 3] + w_s * sl * sc[m, 1] + w_e * (-c1 * dr[m] + c2 * dr[m] ** 2))
     yh, ya = idx7.yh[rows], idx7.ya[rows]
     # in-season walk-forward fallback on the same rows
     pos = {int(k): j for j, k in enumerate(rows.tolist())}
@@ -779,13 +930,27 @@ def club_fresh_test(index: ClubRatingsIndex, fallback: dict[str, Any]) -> dict[s
             fb[pos[k]] = pair
     big5 = np.isin(np.array([idx7.divisions[int(d)] for d in idx7.di[rows]]), ["E0", "SP1", "I1", "D1", "F1"])
     out: dict[str, Any] = {"window": [CLUB_FRESH_TEST_START.isoformat(), CLUB_FRESH_TEST_END.isoformat()]}
-    for label, m in (("all_divisions", np.ones(len(rows), dtype=bool)), ("big5_top_flights", big5)):
+    cls = np.where(yh > ya, 0, np.where(yh == ya, 1, 2))
+    ll_final = -np.log(np.maximum(1e-9, dc_1x2_probs(lh, la, -0.07)[np.arange(len(cls)), cls]))
+    ll_goals = -np.log(np.maximum(1e-9, dc_1x2_probs(lh_goals, la_goals, -0.07)[np.arange(len(cls)), cls]))
+    groups = [("all_divisions", np.ones(len(rows), dtype=bool)), ("big5_top_flights", big5)]
+    if idx7.config.uses_shots:
+        groups.append(("with_shot_ratings", has_shots))
+    for label, m in groups:
+        if not m.any():
+            continue
         out[label] = {
             "n_matches": int(m.sum()),
             "club_prior": _ll_brier_1x2(yh[m], ya[m], lh[m], la[m]),
             "division_base_rates_only": _ll_brier_1x2(yh[m], ya[m], np.exp(comp[m, 0]), np.exp(comp[m, 1])),
             "in_season_walkforward_fallback": _ll_brier_1x2(yh[m], ya[m], fb[m, 0], fb[m, 1]),
         }
+        if idx7.config.uses_shots:
+            diff = ll_goals[m] - ll_final[m]
+            out[label]["n_with_shot_ratings"] = int(has_shots[m].sum())
+            out[label]["club_prior_goals_only"] = _ll_brier_1x2(yh[m], ya[m], lh_goals[m], la_goals[m])
+            out[label]["logloss_gain_vs_goals_only"] = round(float(diff.mean()), 5)
+            out[label]["gain_se"] = round(float(diff.std(ddof=1) / math.sqrt(len(diff))), 5) if len(diff) > 1 else None
     return out
 
 
@@ -1613,6 +1778,13 @@ def main() -> None:
         f"{club_val_report['blend_logloss_by_w_glm'][f'{club_cfg.blend_w_glm:.1f}']}) | aliases learned: "
         f"{len(sb_aliases)} StatsBomb + {len(of_aliases)} openfootball names"
     )
+    shot_rep = club_val_report["shots"]
+    print(
+        f"    Shot-based form: {shot_rep['chosen']} adopted={shot_rep['adopted']} | link={club_cfg.shot_link} "
+        f"blend (goals, shots, Elo)={club_cfg.blend_with_shots} | val log-loss "
+        f"{shot_rep['best_blend_by_candidate'][shot_rep['chosen']]['logloss']} vs goals-only "
+        f"{shot_rep['goals_only_blend_logloss']} on {shot_rep['validation_matches_with_shot_ratings']:,} matches"
+    )
     print(
         f"    In-season fallback: k_team={season_fb['k_team']:g}, k_base={season_fb['k_base']:g}, global means "
         f"{season_fb['global_home_goals']}/{season_fb['global_away_goals']}"
@@ -2370,8 +2542,8 @@ def main() -> None:
             "fallback_lambdas": intl_fallback,
         },
         "club_prior": {
-            "source": "football-data.co.uk domestic league results + openfootball European cup results (90' scores), "
-            "dates & scores only, strictly pre-kickoff",
+            "source": "football-data.co.uk domestic league results (scores and, where recorded, shot counts) + "
+            "openfootball European cup results (90' scores), strictly pre-kickoff",
             "divisions": sorted({r.division for r in club_results}),
             "history": [min(r.match_date for r in club_results).isoformat(), max(r.match_date for r in club_results).isoformat()],
             "glm": {
@@ -2388,6 +2560,16 @@ def main() -> None:
                 "lambda_link": "log lam_H = bH[div] + c1*d + c2*d^2; log lam_A = bA[div] - c1*d + c2*d^2; d = (Elo_H - Elo_A)/400",
             },
             "blend_w_glm": club_cfg.blend_w_glm,
+            "shots": {
+                "stat": club_cfg.shot_stat or None,
+                "half_life_days": club_cfg.shot_half_life_days,
+                "l2_tau": club_cfg.shot_l2_tau,
+                "link": club_cfg.shot_link,
+                "blend": list(club_cfg.blend_with_shots),
+                "formula": "same-country fixture with shot ratings for both clubs: log lam_H = bH + w_g*(att_H+def_A)"
+                " + w_s*link*(satt_H+sdef_A) + w_e*(c1*d + c2*d^2); cross-country fixtures (European cups) and clubs"
+                " without shot counts: the goals-only blend",
+            },
             "selection": club_val_report,
             "season_fallback": season_fb,
             "fallback_lambdas": [season_fb["global_home_goals"], season_fb["global_away_goals"]],

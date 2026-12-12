@@ -306,3 +306,112 @@ def test_cup_slugs_map_to_cup_competitions() -> None:
         crs.set_club_ratings_index(None)
     cfg = Cfg.from_calibrated_params({"club_prior": {"elo": {"cup_k": 40}, "glm": {"country_tau": None}}})
     assert cfg.elo_cup_k == 40.0 and math.isinf(cfg.glm_country_tau) and cfg.uses_cups
+
+
+# ------------------------------------------------------------------ shot-based form
+
+
+def _round_robin_with_sot(strength: dict[str, float], start: date, legs: int, seed: int) -> list[ClubResult]:
+    """Goals AND shots on target driven by the same true strengths (shots are the far less noisy signal)."""
+    rng = np.random.default_rng(seed)
+    rows: list[ClubResult] = []
+    d = start
+    for _ in range(legs):
+        for h in strength:
+            for a in strength:
+                if h == a:
+                    continue
+                gap = strength[h] - strength[a]
+                rows.append(
+                    ClubResult(
+                        d, team_id("E0", h), team_id("E0", a),
+                        int(rng.poisson(math.exp(0.3 + gap))), int(rng.poisson(math.exp(0.05 - gap))), "E0",
+                        home_sot=int(rng.poisson(4.5 * math.exp(gap))), away_sot=int(rng.poisson(3.6 * math.exp(-gap))),
+                    )
+                )
+                d += timedelta(days=3)
+    return rows
+
+
+def test_parser_reads_shot_counts_and_drops_inconsistent_on_target() -> None:
+    text = (
+        "Div,Date,HomeTeam,AwayTeam,FTHG,FTAG,HS,AS,HST,AST\n"
+        "E0,12/08/17,Arsenal,Leicester,4,3,27,6,10,3\n"
+        "E0,13/08/17,Brighton,Man City,0,2,6,14,9,4\n"
+        "E0,14/08/17,Burnley,Chelsea,3,2,,,,\n"
+    )
+    a, b, c = parse_football_data_csv(text, "E0")
+    assert (a.home_shots, a.away_shots, a.home_sot, a.away_sot) == (27, 6, 10, 3)
+    assert a.shot_pair("sot") == (10, 3) and a.shot_pair("shots") == (27, 6)
+    assert b.shot_pair("sot") is None and b.shot_pair("shots") == (6, 14)  # 9 on target from 6 shots: dropped
+    assert c.shot_pair("sot") is None and c.shot_pair("shots") is None
+
+
+def test_shot_config_round_trips_from_calibrated_params() -> None:
+    block = {"glm": {}, "elo": {}, "shots": {"stat": "sot", "half_life_days": 180, "l2_tau": 8, "link": 0.83, "blend": [0.2, 0.5, 0.3]}}
+    cfg = ClubPriorConfig.from_calibrated_params({"club_prior": block})
+    assert cfg.uses_shots and cfg.shot_stat == "sot"
+    assert (cfg.shot_half_life_days, cfg.shot_l2_tau, cfg.shot_link) == (180.0, 8.0, 0.83)
+    assert cfg.blend_with_shots == (0.2, 0.5, 0.3)
+    off = ClubPriorConfig.from_calibrated_params({"club_prior": {"glm": {}, "elo": {}, "shots": {"stat": None}}})
+    assert not off.uses_shots and off.blend_with_shots == ClubPriorConfig().blend_with_shots
+
+
+def test_clubs_without_shot_counts_keep_the_goals_only_prior() -> None:
+    rows = _league(date(2020, 8, 1))  # no shot counts recorded
+    base = ClubPriorConfig(glm_l2_tau=1.0)
+    goals_only = ClubRatingsIndex(rows, config=base)
+    shots_cfg = ClubRatingsIndex(rows, config=replace(base, shot_stat="sot", blend_with_shots=(0.2, 0.6, 0.2)))
+    for h, a in (("Alpha", "Delta"), ("Gamma", "Beta")):
+        assert goals_only.predict_lambdas(h, a, date(2023, 7, 1)) == shots_cfg.predict_lambdas(h, a, date(2023, 7, 1))
+
+
+def test_zero_shot_weight_reproduces_the_goals_only_blend() -> None:
+    rows = _round_robin_with_sot({"Alpha": 0.4, "Beta": 0.1, "Gamma": -0.1, "Delta": -0.4}, date(2020, 8, 1), 4, seed=2)
+    base = ClubPriorConfig(glm_l2_tau=1.0, blend_w_glm=0.6)
+    goals_only = ClubRatingsIndex(rows, config=base)
+    zero = ClubRatingsIndex(rows, config=replace(base, shot_stat="sot", shot_link=0.8, blend_with_shots=(0.6, 0.0, 0.4)))
+    on = rows[-1].match_date + timedelta(days=10)
+    for h, a in (("Alpha", "Delta"), ("Gamma", "Beta")):
+        assert zero.predict_lambdas(h, a, on) == pytest.approx(goals_only.predict_lambdas(h, a, on), rel=1e-12)
+
+
+def test_cross_country_fixtures_keep_the_goals_only_blend() -> None:
+    """Shot ratings only compare a club with its own league, so a cup tie between countries ignores them."""
+    eng = _round_robin_with_sot({"Alpha": 0.4, "Beta": 0.1, "Gamma": -0.1, "Delta": -0.4}, date(2020, 8, 1), 3, seed=4)
+    aut = [
+        replace(r, home=r.home.replace("ENG/", "AUT/"), away=r.away.replace("ENG/", "AUT/"), division="AUT")
+        for r in _round_robin_with_sot({"Rapid": 0.3, "Sturm": 0.0, "Ried": -0.3}, date(2020, 8, 2), 3, seed=5)
+    ]
+    rows = eng + aut
+    base = ClubPriorConfig(glm_l2_tau=1.0)
+    goals_only = ClubRatingsIndex(rows, config=base)
+    shots = ClubRatingsIndex(rows, config=replace(base, shot_stat="sot", shot_link=1.5, blend_with_shots=(0.2, 0.5, 0.3)))
+    on = max(r.match_date for r in rows) + timedelta(days=7)
+    cross = ("ENG/Alpha", "AUT/Rapid")
+    assert shots.predict_ids(*cross, on, division="UCL") == goals_only.predict_ids(*cross, on, division="UCL")
+    domestic = ("ENG/Alpha", "ENG/Delta")
+    assert shots.predict_ids(*domestic, on) != goals_only.predict_ids(*domestic, on)  # same league: shots are used
+
+
+def test_shot_ratings_recover_strength_faster_than_goals() -> None:
+    """One round of matches: shot-on-target ratings pin down how strong each club is better than goals do."""
+    strength = {"A": 0.45, "B": 0.25, "C": 0.05, "D": -0.1, "E": -0.25, "F": -0.4}
+    base = ClubPriorConfig(glm_l2_tau=1.0, elo_k=0.0)  # Elo off: compare the two GLM signals directly
+    err_goals, err_shots = [], []
+    for seed in range(6):
+        rows = _round_robin_with_sot(strength, date(2021, 8, 1), 1, seed=seed)
+        on = rows[-1].match_date + timedelta(days=7)
+        goals = ClubRatingsIndex(rows, config=replace(base, blend_w_glm=1.0))
+        shots = ClubRatingsIndex(
+            rows, config=replace(base, shot_stat="sot", shot_l2_tau=1.0, shot_link=1.0, blend_with_shots=(0.0, 1.0, 0.0))
+        )
+        for h in strength:
+            for a in strength:
+                if h != a:
+                    gap = strength[h] - strength[a]
+                    lg, ls = goals.predict_lambdas(h, a, on), shots.predict_lambdas(h, a, on)
+                    assert lg is not None and ls is not None
+                    err_goals.append((math.log(lg[0]) - 0.3 - gap) ** 2 + (math.log(lg[1]) - 0.05 + gap) ** 2)
+                    err_shots.append((math.log(ls[0]) - 0.3 - gap) ** 2 + (math.log(ls[1]) - 0.05 + gap) ** 2)
+    assert np.mean(err_shots) < 0.6 * np.mean(err_goals)

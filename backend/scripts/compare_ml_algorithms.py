@@ -268,13 +268,8 @@ def build_features(
         i = j
 
     rows_a = np.array(rows, dtype=np.int64)
-    # the app's own pre-match prior on the same rows (fit_and_backtest.club_fresh_test formula)
-    comp, n_min = fb._club_glm_components(idx, rows_a)
-    dr = (pre[rows_a, 0] - pre[rows_a, 1]) / 400.0
-    c1, c2 = idx.config.elo_lambda_coefs[:2]
-    w = idx.config.blend_w_glm
-    log_lh = comp[:, 0] + w * comp[:, 2] + (1.0 - w) * (c1 * dr + c2 * dr * dr)
-    log_la = comp[:, 1] + w * comp[:, 3] + (1.0 - w) * (-c1 * dr + c2 * dr * dr)
+    # the app's own pre-match prior on the same rows (the predict_ids formula, shot-based form included)
+    log_lh, log_la, n_min = fb.club_prior_log_lambdas(idx, rows_a)
     keep = n_min >= MIN_MATCHES_IN_WINDOW
     return {
         "X": np.array(feats, dtype=np.float64)[keep],
@@ -487,7 +482,8 @@ def model_grid(rho: float) -> dict[str, tuple[str, list[tuple[str, Any]]]]:
 def load_or_build_features() -> tuple[dict[str, np.ndarray], dict[str, Any], str]:
     """Feature matrix for every candidate match, cached on disk under a key of the calibration + feature design."""
     cal_bytes = (ROOT_DIR / "app" / "engine" / "calibrated_params.json").read_bytes()
-    design = [FEATURE_NAMES, TRAIN_START.isoformat(), TEST_END.isoformat(), MIN_HISTORY, SHORT_FORM, LONG_FORM, VENUE_FORM]
+    design = [FEATURE_NAMES, TRAIN_START.isoformat(), TEST_END.isoformat(), MIN_HISTORY, SHORT_FORM, LONG_FORM, VENUE_FORM,
+              "app-prior=predict_ids-formula-v2"]  # bump when the app-prior column's formula changes
     key = hashlib.sha1(cal_bytes + json.dumps(design).encode("utf-8")).hexdigest()
     cal = json.loads(cal_bytes.decode("utf-8"))
     if FEATURE_CACHE.exists():
@@ -545,8 +541,11 @@ def main() -> None:
     }
     base = np.array([np.mean(y[tr] == c) for c in range(3)])
     report["models"]["base_rates"] = {"family": "class frequencies of the training seasons", "test": score(np.tile(base, (te.sum(), 1)), y[te])}
+    shot_stat = ((cal.get("club_prior") or {}).get("shots") or {}).get("stat")
     report["models"]["app_prior"] = {
-        "family": "Elo x time-decayed Poisson GLM, Dixon-Coles (the app)",
+        "family": "Elo x time-decayed Poisson GLMs on goals"
+        + (f" and {'shots on target' if shot_stat == 'sot' else 'shots'}" if shot_stat else "")
+        + ", Dixon-Coles (the app)",
         "validation": score(app_p[va], y[va]),
         "test": score(app_p[te], y[te]),
     }

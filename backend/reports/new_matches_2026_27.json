@@ -8,12 +8,12 @@
   "not_rated": "clubs with fewer than 3 results in the GLM window (newcomers from leagues outside the data)",
   "all_rated_matches": {
     "app_prior": {
-      "log_loss": 1.01189,
-      "brier": 0.60502,
-      "rps": 0.20991,
-      "accuracy": 0.5039,
+      "log_loss": 1.01068,
+      "brier": 0.60418,
+      "rps": 0.20943,
+      "accuracy": 0.5062,
       "draws_called": 0.0021,
-      "mean_p_draw": 0.2593
+      "mean_p_draw": 0.2608
     },
     "division_base_rates": {
       "log_loss": 1.07392,
@@ -28,12 +28,12 @@
   "with_closing_odds": {
     "n": 4253,
     "app_prior": {
-      "log_loss": 1.01189,
-      "brier": 0.60502,
-      "rps": 0.20991,
-      "accuracy": 0.5039,
+      "log_loss": 1.01068,
+      "brier": 0.60418,
+      "rps": 0.20943,
+      "accuracy": 0.5062,
       "draws_called": 0.0021,
-      "mean_p_draw": 0.2593
+      "mean_p_draw": 0.2608
     },
     "closing_odds": {
       "log_loss": 0.99084,
@@ -45,210 +45,210 @@
     }
   },
   "paired_app_vs_base_rates": {
-    "log_loss_gain": 0.06203,
-    "se": 0.0054,
-    "z": 11.49
+    "log_loss_gain": 0.06325,
+    "se": 0.00501,
+    "z": 12.63
   },
   "per_division": {
     "ARG": {
       "n": 254,
-      "app_log_loss": 1.0421,
+      "app_log_loss": 1.04204,
       "base_rate_log_loss": 1.08102,
       "odds_log_loss": 1.02155,
       "app_accuracy": 0.4685
     },
     "AUT": {
       "n": 90,
-      "app_log_loss": 0.96926,
+      "app_log_loss": 0.96915,
       "base_rate_log_loss": 1.0487,
       "odds_log_loss": 0.90319,
       "app_accuracy": 0.5444
     },
     "B1": {
       "n": 111,
-      "app_log_loss": 0.92259,
+      "app_log_loss": 0.92635,
       "base_rate_log_loss": 1.05054,
       "odds_log_loss": 0.90515,
-      "app_accuracy": 0.5766
+      "app_accuracy": 0.5676
     },
     "BRA": {
       "n": 203,
-      "app_log_loss": 1.00021,
+      "app_log_loss": 1.00022,
       "base_rate_log_loss": 1.05162,
       "odds_log_loss": 0.95442,
       "app_accuracy": 0.5271
     },
     "D1": {
       "n": 108,
-      "app_log_loss": 0.97964,
+      "app_log_loss": 0.97409,
       "base_rate_log_loss": 1.04746,
       "odds_log_loss": 0.98032,
-      "app_accuracy": 0.5648
+      "app_accuracy": 0.5556
     },
     "D2": {
       "n": 123,
-      "app_log_loss": 1.02988,
+      "app_log_loss": 1.03005,
       "base_rate_log_loss": 1.05816,
       "odds_log_loss": 1.03642,
-      "app_accuracy": 0.5203
+      "app_accuracy": 0.5122
     },
     "DNK": {
       "n": 102,
-      "app_log_loss": 1.00304,
+      "app_log_loss": 1.00315,
       "base_rate_log_loss": 1.0899,
       "odds_log_loss": 0.99091,
       "app_accuracy": 0.5588
     },
     "E0": {
       "n": 140,
-      "app_log_loss": 1.04136,
+      "app_log_loss": 1.0461,
       "base_rate_log_loss": 1.08343,
       "odds_log_loss": 1.04261,
-      "app_accuracy": 0.4929
+      "app_accuracy": 0.4643
     },
     "E1": {
       "n": 240,
-      "app_log_loss": 1.07029,
+      "app_log_loss": 1.05991,
       "base_rate_log_loss": 1.07961,
       "odds_log_loss": 1.04721,
-      "app_accuracy": 0.4458
+      "app_accuracy": 0.4583
     },
     "E2": {
       "n": 198,
-      "app_log_loss": 1.0684,
+      "app_log_loss": 1.06189,
       "base_rate_log_loss": 1.10085,
       "odds_log_loss": 1.05863,
-      "app_accuracy": 0.4343
+      "app_accuracy": 0.4444
     },
     "F1": {
       "n": 117,
-      "app_log_loss": 0.98208,
+      "app_log_loss": 0.98826,
       "base_rate_log_loss": 1.0632,
       "odds_log_loss": 0.96033,
-      "app_accuracy": 0.5556
+      "app_accuracy": 0.5726
     },
     "F2": {
       "n": 126,
-      "app_log_loss": 1.06731,
+      "app_log_loss": 1.05925,
       "base_rate_log_loss": 1.08773,
       "odds_log_loss": 1.02142,
-      "app_accuracy": 0.4365
+      "app_accuracy": 0.4762
     },
     "G1": {
       "n": 83,
-      "app_log_loss": 0.8638,
+      "app_log_loss": 0.85882,
       "base_rate_log_loss": 1.04663,
       "odds_log_loss": 0.81424,
-      "app_accuracy": 0.6506
+      "app_accuracy": 0.6867
     },
     "I1": {
       "n": 140,
-      "app_log_loss": 0.92563,
+      "app_log_loss": 0.93179,
       "base_rate_log_loss": 1.05275,
       "odds_log_loss": 0.90573,
-      "app_accuracy": 0.6214
+      "app_accuracy": 0.6143
     },
     "I2": {
       "n": 154,
-      "app_log_loss": 1.07738,
+      "app_log_loss": 1.06946,
       "base_rate_log_loss": 1.09196,
       "odds_log_loss": 1.06223,
-      "app_accuracy": 0.3766
+      "app_accuracy": 0.3896
     },
     "JPN": {
       "n": 168,
-      "app_log_loss": 1.03764,
+      "app_log_loss": 1.03765,
       "base_rate_log_loss": 1.08317,
       "odds_log_loss": 1.02843,
       "app_accuracy": 0.494
     },
     "MEX": {
       "n": 163,
-      "app_log_loss": 1.08202,
+      "app_log_loss": 1.08203,
       "base_rate_log_loss": 1.10775,
       "odds_log_loss": 1.04875,
       "app_accuracy": 0.4233
     },
     "N1": {
       "n": 131,
-      "app_log_loss": 1.04577,
+      "app_log_loss": 1.03781,
       "base_rate_log_loss": 1.12063,
       "odds_log_loss": 1.03136,
-      "app_accuracy": 0.4962
+      "app_accuracy": 0.4809
     },
     "NOR": {
       "n": 143,
-      "app_log_loss": 0.94787,
+      "app_log_loss": 0.94783,
       "base_rate_log_loss": 1.0488,
       "odds_log_loss": 0.92616,
       "app_accuracy": 0.5455
     },
     "P1": {
       "n": 113,
-      "app_log_loss": 0.90765,
+      "app_log_loss": 0.91538,
       "base_rate_log_loss": 1.07318,
       "odds_log_loss": 0.90405,
-      "app_accuracy": 0.5841
+      "app_accuracy": 0.5664
     },
     "POL": {
       "n": 145,
-      "app_log_loss": 1.01668,
+      "app_log_loss": 1.0166,
       "base_rate_log_loss": 1.05756,
       "odds_log_loss": 1.01468,
       "app_accuracy": 0.5034
     },
     "SC0": {
       "n": 101,
-      "app_log_loss": 0.96548,
+      "app_log_loss": 0.96173,
       "base_rate_log_loss": 1.07444,
       "odds_log_loss": 0.94514,
-      "app_accuracy": 0.505
+      "app_accuracy": 0.5347
     },
     "SC1": {
       "n": 80,
-      "app_log_loss": 0.99247,
+      "app_log_loss": 0.9777,
       "base_rate_log_loss": 1.09408,
       "odds_log_loss": 0.94721,
-      "app_accuracy": 0.525
+      "app_accuracy": 0.5875
     },
     "SP1": {
       "n": 152,
-      "app_log_loss": 0.95521,
+      "app_log_loss": 0.95781,
       "base_rate_log_loss": 1.09205,
       "odds_log_loss": 0.92363,
-      "app_accuracy": 0.5263
+      "app_accuracy": 0.5329
     },
     "SP2": {
       "n": 181,
-      "app_log_loss": 1.00658,
+      "app_log_loss": 1.01024,
       "base_rate_log_loss": 1.05267,
       "odds_log_loss": 0.99078,
-      "app_accuracy": 0.5249
+      "app_accuracy": 0.5083
     },
     "SWE": {
       "n": 159,
-      "app_log_loss": 1.0283,
+      "app_log_loss": 1.02823,
       "base_rate_log_loss": 1.0653,
       "odds_log_loss": 1.00762,
       "app_accuracy": 0.4969
     },
     "SWZ": {
       "n": 93,
-      "app_log_loss": 1.0315,
+      "app_log_loss": 1.03157,
       "base_rate_log_loss": 1.0876,
       "odds_log_loss": 1.01777,
       "app_accuracy": 0.4516
     },
     "T1": {
       "n": 118,
-      "app_log_loss": 0.94347,
+      "app_log_loss": 0.94226,
       "base_rate_log_loss": 1.06596,
       "odds_log_loss": 0.89674,
-      "app_accuracy": 0.5593
+      "app_accuracy": 0.5508
     },
     "USA": {
       "n": 317,
-      "app_log_loss": 1.04846,
+      "app_log_loss": 1.04849,
       "base_rate_log_loss": 1.06771,
       "odds_log_loss": 1.02998,
       "app_accuracy": 0.4795
@@ -260,9 +260,9 @@
       "match": "Aston Villa v Everton",
       "result": "2-1",
       "app_p_home_draw_away": [
-        0.486,
-        0.27,
-        0.244
+        0.5,
+        0.259,
+        0.241
       ],
       "closing_odds_p": [
         0.501,
@@ -275,9 +275,9 @@
       "match": "Bournemouth v Brighton",
       "result": "0-0",
       "app_p_home_draw_away": [
-        0.413,
-        0.272,
-        0.315
+        0.407,
+        0.277,
+        0.317
       ],
       "closing_odds_p": [
         0.397,
@@ -290,9 +290,9 @@
       "match": "Brentford v Arsenal",
       "result": "1-1",
       "app_p_home_draw_away": [
-        0.232,
-        0.266,
-        0.502
+        0.245,
+        0.269,
+        0.487
       ],
       "closing_odds_p": [
         0.266,
@@ -305,9 +305,9 @@
       "match": "Chelsea v Crystal Palace",
       "result": "2-1",
       "app_p_home_draw_away": [
-        0.546,
-        0.242,
-        0.213
+        0.544,
+        0.249,
+        0.206
       ],
       "closing_odds_p": [
         0.578,
@@ -320,9 +320,9 @@
       "match": "Hull v Nott'm Forest",
       "result": "1-1",
       "app_p_home_draw_away": [
-        0.278,
-        0.277,
-        0.445
+        0.252,
+        0.272,
+        0.477
       ],
       "closing_odds_p": [
         0.219,
@@ -335,9 +335,9 @@
       "match": "Liverpool v Sunderland",
       "result": "2-1",
       "app_p_home_draw_away": [
-        0.665,
-        0.212,
-        0.123
+        0.662,
+        0.208,
+        0.13
       ],
       "closing_odds_p": [
         0.722,
@@ -350,9 +350,9 @@
       "match": "Man City v Leeds",
       "result": "2-0",
       "app_p_home_draw_away": [
-        0.558,
-        0.245,
-        0.197
+        0.554,
+        0.25,
+        0.196
       ],
       "closing_odds_p": [
         0.616,
@@ -365,9 +365,9 @@
       "match": "Newcastle v Man United",
       "result": "2-1",
       "app_p_home_draw_away": [
-        0.459,
-        0.257,
-        0.284
+        0.381,
+        0.263,
+        0.356
       ],
       "closing_odds_p": [
         0.403,
@@ -380,9 +380,9 @@
       "match": "Tottenham v Fulham",
       "result": "1-1",
       "app_p_home_draw_away": [
-        0.439,
-        0.276,
-        0.285
+        0.453,
+        0.278,
+        0.27
       ],
       "closing_odds_p": [
         0.502,
@@ -395,9 +395,9 @@
       "match": "Aston Villa v Crystal Palace",
       "result": "3-3",
       "app_p_home_draw_away": [
-        0.589,
-        0.232,
-        0.179
+        0.583,
+        0.233,
+        0.183
       ],
       "closing_odds_p": [
         0.603,
@@ -410,9 +410,9 @@
       "match": "Bournemouth v Hull",
       "result": "0-2",
       "app_p_home_draw_away": [
-        0.656,
-        0.21,
-        0.134
+        0.659,
+        0.211,
+        0.13
       ],
       "closing_odds_p": [
         0.701,
@@ -425,9 +425,9 @@
       "match": "Brentford v Man City",
       "result": "1-1",
       "app_p_home_draw_away": [
-        0.316,
-        0.267,
-        0.417
+        0.284,
+        0.27,
+        0.446
       ],
       "closing_odds_p": [
         0.281,
@@ -440,9 +440,9 @@
       "match": "Chelsea v Liverpool",
       "result": "3-0",
       "app_p_home_draw_away": [
-        0.309,
-        0.261,
-        0.43
+        0.311,
+        0.264,
+        0.425
       ],
       "closing_odds_p": [
         0.282,
@@ -455,9 +455,9 @@
       "match": "Leeds v Ipswich",
       "result": "2-1",
       "app_p_home_draw_away": [
-        0.607,
-        0.227,
-        0.166
+        0.601,
+        0.231,
+        0.168
       ],
       "closing_odds_p": [
         0.664,
@@ -470,9 +470,9 @@
       "match": "Man United v Coventry",
       "result": "3-1",
       "app_p_home_draw_away": [
-        0.531,
-        0.242,
-        0.227
+        0.578,
+        0.228,
+        0.193
       ],
       "closing_odds_p": [
         0.589,
@@ -485,9 +485,9 @@
       "match": "Nott'm Forest v Brighton",
       "result": "0-0",
       "app_p_home_draw_away": [
-        0.327,
-        0.281,
-        0.392
+        0.335,
+        0.279,
+        0.386
       ],
       "closing_odds_p": [
         0.308,
@@ -500,9 +500,9 @@
       "match": "Everton v Fulham",
       "result": "2-2",
       "app_p_home_draw_away": [
-        0.41,
-        0.293,
-        0.297
+        0.394,
+        0.287,
+        0.319
       ],
       "closing_odds_p": [
         0.421,
@@ -515,9 +515,9 @@
       "match": "Newcastle v Sunderland",
       "result": "0-1",
       "app_p_home_draw_away": [
-        0.574,
-        0.247,
-        0.18
+        0.528,
+        0.258,
+        0.214
       ],
       "closing_odds_p": [
         0.548,
@@ -530,9 +530,9 @@
       "match": "Tottenham v Arsenal",
       "result": "1-1",
       "app_p_home_draw_away": [
-        0.177,
-        0.243,
-        0.579
+        0.23,
+        0.268,
+        0.502
       ],
       "closing_odds_p": [
         0.247,
@@ -544,12 +544,12 @@
   "main_divisions_vs_ml_learners": {
     "n": 2399,
     "app_prior": {
-      "log_loss": 1.00169,
-      "brier": 0.59797,
-      "rps": 0.20758,
-      "accuracy": 0.5119,
+      "log_loss": 0.99926,
+      "brier": 0.59632,
+      "rps": 0.20666,
+      "accuracy": 0.5177,
       "draws_called": 0.0,
-      "mean_p_draw": 0.2591
+      "mean_p_draw": 0.2621
     },
     "closing_odds_on_rows_with_odds": {
       "n": 2399,
@@ -561,29 +561,29 @@
       "mean_p_draw": 0.2481
     },
     "multinomial_logistic+app_prior": {
-      "log_loss": 0.99664,
-      "brier": 0.59422,
-      "rps": 0.20574,
-      "accuracy": 0.5185,
+      "log_loss": 0.99562,
+      "brier": 0.59363,
+      "rps": 0.20544,
+      "accuracy": 0.5156,
       "draws_called": 0.0017,
-      "mean_p_draw": 0.262,
+      "mean_p_draw": 0.2626,
       "paired_vs_app_prior": {
-        "log_loss_gain": 0.00505,
-        "se": 0.00207,
-        "z": 2.44
+        "log_loss_gain": 0.00365,
+        "se": 0.00211,
+        "z": 1.73
       }
     },
     "poisson_regression_dc": {
-      "log_loss": 0.99855,
-      "brier": 0.59553,
+      "log_loss": 0.99853,
+      "brier": 0.59552,
       "rps": 0.20642,
       "accuracy": 0.5165,
       "draws_called": 0.0,
-      "mean_p_draw": 0.255,
+      "mean_p_draw": 0.2547,
       "paired_vs_app_prior": {
-        "log_loss_gain": 0.00315,
-        "se": 0.00183,
-        "z": 1.72
+        "log_loss_gain": 0.00074,
+        "se": 0.00218,
+        "z": 0.34
       }
     },
     "ordered_logit": {
@@ -594,11 +594,11 @@
       "draws_called": 0.0,
       "mean_p_draw": 0.2629,
       "paired_vs_app_prior": {
-        "log_loss_gain": 0.00339,
-        "se": 0.00208,
-        "z": 1.63
+        "log_loss_gain": 0.00096,
+        "se": 0.00251,
+        "z": 0.38
       }
     }
   },
-  "seconds": 947.3
+  "seconds": 1034.4
 }

@@ -11,6 +11,15 @@ tiers of the main European leagues since 1997/98, plus single-file leagues such 
      current mean rating. Mapped to goals around the same division bases:
         log λ_H = bH[div] + c1·Δ + c2·Δ²           log λ_A = bA[div] − c1·Δ + c2·Δ²       Δ = (Elo_H − Elo_A) / 400
   3. Log-linear blend:  log λ = w·log λ_GLM + (1 − w)·log λ_Elo
+  4. Shot-based form (when `shot_stat` is set, both clubs play in the same country's league system and both have
+     shot counts in the window): a second time-decayed
+     L2 Poisson GLM of the same shape on shots on target (or all shots), whose ratings are mapped to the goal scale
+     by a fitted link s. Shot counts are a far less noisy measure of how well a team plays than goals, so they carry
+     form the goals GLM only sees slowly. With shot ratings available the blend becomes
+        log λ_H = bH + w_g·(att_H + def_A) + w_s·s·(satt_H + sdef_A) + w_e·(c1·Δ + c2·Δ²)
+     (w_g + w_s + w_e = 1); otherwise it is exactly step 3. Shot ratings only compare a club with its own league:
+     a club that out-shoots a weak league looks too strong against foreign opposition (European cup log-loss got
+     worse with them on both the cup validation and test seasons), so cross-country fixtures keep the goals-only blend.
 
 Hyper-parameters are chosen by walk-forward validation on seasons that END before the 2015/16 training seasons of
 `scripts/fit_and_backtest.py`; 2016/17 onwards is kept as an untouched test period.
@@ -181,6 +190,24 @@ class ClubResult:
     away_score: int
     division: str
     neutral: bool = False
+    home_shots: int | None = None  # all shots (football-data.co.uk HS / AS); None where not recorded
+    away_shots: int | None = None
+    home_sot: int | None = None  # shots on target (HST / AST)
+    away_sot: int | None = None
+
+    def shot_pair(self, stat: str) -> tuple[int, int] | None:
+        """(home, away) counts of `stat` ('sot' or 'shots'), or None when either is missing."""
+        h, a = (self.home_sot, self.away_sot) if stat == "sot" else (self.home_shots, self.away_shots)
+        return None if h is None or a is None else (h, a)
+
+
+def _opt_count(raw: str | None) -> int | None:
+    """Non-negative integer count from a CSV cell, None when blank or malformed."""
+    try:
+        v = int(float(raw or ""))
+    except ValueError:
+        return None
+    return v if v >= 0 else None
 
 
 def parse_football_data_csv(text: str, division: str) -> list[ClubResult]:
@@ -199,7 +226,16 @@ def parse_football_data_csv(text: str, division: str) -> list[ClubResult]:
             hs, as_ = int(float(hs_raw or "")), int(float(as_raw or ""))
         except ValueError:
             continue  # postponed / unplayed rows
-        out.append(ClubResult(d, team_id(division, home), team_id(division, away), hs, as_, division))
+        sh, sa = _opt_count(r.get("HS")), _opt_count(r.get("AS"))
+        th, ta = _opt_count(r.get("HST")), _opt_count(r.get("AST"))
+        if sh is not None and sa is not None and th is not None and ta is not None and (th > sh or ta > sa):
+            th = ta = None  # inconsistent row (more on target than total): drop the on-target counts
+        out.append(
+            ClubResult(
+                d, team_id(division, home), team_id(division, away), hs, as_, division,
+                home_shots=sh, away_shots=sa, home_sot=th, away_sot=ta,
+            )
+        )
     return out
 
 
@@ -407,10 +443,19 @@ class ClubPriorConfig:
     blend_w_glm: float = 0.7
     elo_cup_k: float = 0.0  # 0: European cup results never touch Elo
     glm_country_tau: float = math.inf  # inf: no country offsets (leagues treated as equally strong)
+    shot_stat: str = ""  # "": goals-only prior; "sot": shots on target; "shots": all shots
+    shot_half_life_days: float = 365.0
+    shot_l2_tau: float = 4.0
+    shot_link: float = 1.0  # log shot-rate rating -> log goal-rate scale
+    blend_with_shots: tuple[float, float, float] = (1.0, 0.0, 0.0)  # (w_goals_glm, w_shots_glm, w_elo)
 
     @property
     def uses_cups(self) -> bool:
         return self.elo_cup_k > 0.0 or math.isfinite(self.glm_country_tau)
+
+    @property
+    def uses_shots(self) -> bool:
+        return self.shot_stat in ("sot", "shots")
 
     @classmethod
     def from_calibrated_params(cls, params: dict[str, Any] | None) -> ClubPriorConfig:
@@ -431,7 +476,80 @@ class ClubPriorConfig:
             blend_w_glm=float(block.get("blend_w_glm", base.blend_w_glm)),
             elo_cup_k=float(elo.get("cup_k", base.elo_cup_k)),
             glm_country_tau=float(glm["country_tau"]) if glm.get("country_tau") is not None else base.glm_country_tau,
+            **cls._shot_fields(block.get("shots") or {}, base),
         )
+
+    @staticmethod
+    def _shot_fields(shots: dict[str, Any], base: ClubPriorConfig) -> dict[str, Any]:
+        stat = str(shots.get("stat") or "")
+        if stat not in ("sot", "shots"):
+            return {}
+        blend = tuple(float(x) for x in shots.get("blend") or base.blend_with_shots)
+        return {
+            "shot_stat": stat,
+            "shot_half_life_days": float(shots.get("half_life_days", base.shot_half_life_days)),
+            "shot_l2_tau": float(shots.get("l2_tau", base.shot_l2_tau)),
+            "shot_link": float(shots.get("link", base.shot_link)),
+            "blend_with_shots": (blend[0], blend[1], blend[2]),
+        }
+
+
+def _fit_team_glm(
+    hi: np.ndarray,
+    ai: np.ndarray,
+    di: np.ndarray,
+    yh: np.ndarray,
+    ya: np.ndarray,
+    w: np.ndarray,
+    n_t: int,
+    n_d: int,
+    tau: float,
+    theta0: np.ndarray,
+    *,
+    cup_pos: np.ndarray | None = None,
+    ch: np.ndarray | None = None,
+    ca: np.ndarray | None = None,
+    n_c: int = 0,
+    tau_c: float = 0.0,
+    clip: tuple[float, float] = (-5.0, 3.0),
+) -> np.ndarray:
+    """Weighted L2 Poisson GLM  log E[y_H] = bH[div] + att_H + def_A,  log E[y_A] = bA[div] + att_A + def_H
+    (+ country offsets on cup rows when n_c > 0). θ = [att (n_t), def (n_t), bH (n_d), bA (n_d), δ (n_c)].
+    `clip` only guards exp() against overflow far outside the data's range (goals: e^3 ≈ 20 a match)."""
+    o_bh, o_ba, o_c = 2 * n_t, 2 * n_t + n_d, 2 * n_t + 2 * n_d
+    lo, hi_clip = clip
+
+    def _loss(th: np.ndarray) -> tuple[float, np.ndarray]:
+        att, dfn = th[:n_t], th[n_t : 2 * n_t]
+        bh, ba = th[o_bh : o_bh + n_d], th[o_ba : o_ba + n_d]
+        eh = bh[di] + att[hi] + dfn[ai]
+        ea = ba[di] + att[ai] + dfn[hi]
+        if n_c:
+            assert cup_pos is not None and ch is not None and ca is not None
+            delta = th[o_c : o_c + n_c]
+            gap = delta[ch] - delta[ca]
+            eh[cup_pos] += gap
+            ea[cup_pos] -= gap
+        eh = np.clip(eh, lo, hi_clip)
+        ea = np.clip(ea, lo, hi_clip)
+        lh, la = np.exp(eh), np.exp(ea)
+        loss = float(np.sum(w * (lh - yh * eh + la - ya * ea))) + 0.5 * tau * float(att @ att + dfn @ dfn)
+        rh, ra = w * (lh - yh), w * (la - ya)
+        g = np.empty_like(th)
+        g[:n_t] = np.bincount(hi, rh, n_t) + np.bincount(ai, ra, n_t) + tau * att
+        g[n_t : 2 * n_t] = np.bincount(ai, rh, n_t) + np.bincount(hi, ra, n_t) + tau * dfn
+        g[o_bh : o_bh + n_d] = np.bincount(di, rh, n_d)
+        g[o_ba : o_ba + n_d] = np.bincount(di, ra, n_d)
+        if n_c:
+            assert cup_pos is not None and ch is not None and ca is not None
+            diff = rh[cup_pos] - ra[cup_pos]
+            loss += 0.5 * tau_c * float(delta @ delta)
+            g[o_c : o_c + n_c] = np.bincount(ch, diff, n_c) - np.bincount(ca, diff, n_c) + tau_c * delta
+        return loss, g
+
+    return np.asarray(
+        minimize(_loss, theta0, jac=True, method="L-BFGS-B", options={"maxiter": 4000, "ftol": 1e-12, "gtol": 1e-8}).x
+    )
 
 
 @dataclass(frozen=True)
@@ -487,8 +605,15 @@ class ClubRatingsIndex:
         self.countries: list[str] = sorted({t.split("/", 1)[0] for t in self.teams})
         self.cidx: dict[str, int] = {c: i for i, c in enumerate(self.countries)}
         self.tcountry = np.fromiter((self.cidx[t.split("/", 1)[0]] for t in self.teams), dtype=np.int64, count=len(self.teams))
+        # shot counts of the configured statistic (domestic rows that record them; cup data has none)
+        stat = self.config.shot_stat if self.config.uses_shots else ""
+        pairs = [r.shot_pair(stat) if stat else None for r in rs]
+        self.shot_row = np.fromiter((sp is not None for sp in pairs), dtype=bool, count=n) & ~self.cup_row
+        self.sh = np.fromiter((sp[0] if sp else 0 for sp in pairs), dtype=np.float64, count=n)
+        self.sa = np.fromiter((sp[1] if sp else 0 for sp in pairs), dtype=np.float64, count=n)
         self._elo_cache: OrderedDict[int, tuple[list[float], list[float]]] = OrderedDict()
         self._glm_cache: OrderedDict[int, ClubGLM] = OrderedDict()
+        self._shot_cache: OrderedDict[int, ClubGLM] = OrderedDict()
         self._pre_match: np.ndarray | None = None
         # name lookup: normalized football-data name -> team ids (may span countries)
         self._key_to_ids: dict[str, list[str]] = defaultdict(list)
@@ -669,32 +794,6 @@ class ClubRatingsIndex:
         cup_pos = np.where(self.cup_row[sel])[0] if uses_cups else np.zeros(0, dtype=np.int64)
         ch, ca = self.tcountry[hi[cup_pos]], self.tcountry[ai[cup_pos]]
 
-        def _loss(th: np.ndarray) -> tuple[float, np.ndarray]:
-            att, dfn = th[:n_t], th[n_t : 2 * n_t]
-            bh, ba = th[o_bh : o_bh + n_d], th[o_ba : o_ba + n_d]
-            eh = bh[di] + att[hi] + dfn[ai]
-            ea = ba[di] + att[ai] + dfn[hi]
-            if n_c:
-                delta = th[o_c : o_c + n_c]
-                gap = delta[ch] - delta[ca]
-                eh[cup_pos] += gap
-                ea[cup_pos] -= gap
-            eh = np.clip(eh, -5.0, 3.0)
-            ea = np.clip(ea, -5.0, 3.0)
-            lh, la = np.exp(eh), np.exp(ea)
-            loss = float(np.sum(w * (lh - yh * eh + la - ya * ea))) + 0.5 * tau * float(att @ att + dfn @ dfn)
-            rh, ra = w * (lh - yh), w * (la - ya)
-            g = np.empty_like(th)
-            g[:n_t] = np.bincount(hi, rh, n_t) + np.bincount(ai, ra, n_t) + tau * att
-            g[n_t : 2 * n_t] = np.bincount(ai, rh, n_t) + np.bincount(hi, ra, n_t) + tau * dfn
-            g[o_bh : o_bh + n_d] = np.bincount(di, rh, n_d)
-            g[o_ba : o_ba + n_d] = np.bincount(di, ra, n_d)
-            if n_c:
-                diff = rh[cup_pos] - ra[cup_pos]
-                loss += 0.5 * tau_c * float(delta @ delta)
-                g[o_c : o_c + n_c] = np.bincount(ch, diff, n_c) - np.bincount(ca, diff, n_c) + tau_c * delta
-            return loss, g
-
         # Warm-start only from a fit on EARLIER data: a later fit's optimum would carry post-cutoff information into
         # this one through the optimiser's stopping point (caught by tests/test_leakage_canaries.py).
         theta0: np.ndarray | None = None
@@ -705,9 +804,9 @@ class ClubRatingsIndex:
             theta0 = np.zeros(2 * n_t + 2 * n_d + n_c)
             theta0[o_bh : o_bh + n_d] = math.log(1.5)
             theta0[o_ba : o_ba + n_d] = math.log(1.15)
-        th = minimize(
-            _loss, theta0, jac=True, method="L-BFGS-B", options={"maxiter": 4000, "ftol": 1e-12, "gtol": 1e-8}
-        ).x
+        th = _fit_team_glm(
+            hi, ai, di, yh, ya, w, n_t, n_d, tau, theta0, cup_pos=cup_pos, ch=ch, ca=ca, n_c=n_c, tau_c=tau_c
+        )
         fit = ClubGLM(
             att=th[:n_t],
             dfn=th[n_t : 2 * n_t],
@@ -722,6 +821,51 @@ class ClubRatingsIndex:
         self._glm_cache[end] = fit
         if len(self._glm_cache) > self.cache_size:
             self._glm_cache.popitem(last=False)
+        return fit
+
+    def shots_before(self, as_of: date | datetime | str) -> ClubGLM | None:
+        """Time-decayed L2 Poisson GLM on the configured shot counts of domestic matches dated strictly before
+        `as_of` (same window and refit grid as `glm_before`); None when the config does not use shots."""
+        if not self.config.uses_shots:
+            return None
+        end = self._snap(_to_date(as_of).toordinal())
+        hit = self._shot_cache.get(end)
+        if hit is not None:
+            self._shot_cache.move_to_end(end)
+            return hit
+        cfg = self.config
+        sel = np.where((self.d < end) & (self.d >= end - int(cfg.glm_window_days)) & self.shot_row)[0]
+        n_t, n_d = len(self.teams), len(self.divisions)
+        hi, ai, di = self.hi[sel], self.ai[sel], self.di[sel]
+        yh, ya = self.sh[sel], self.sa[sel]
+        o_bh, o_ba = 2 * n_t, 2 * n_t + n_d
+        theta0: np.ndarray | None = None
+        earlier = [k for k in self._shot_cache if k <= end]  # earlier-data warm start only (see glm_before)
+        if earlier:
+            theta0 = self._shot_cache[max(earlier)].theta.copy()
+        if theta0 is None:
+            theta0 = np.zeros(2 * n_t + 2 * n_d)
+            if len(sel):
+                theta0[o_bh : o_bh + n_d] = math.log(max(float(yh.mean()), 0.1))
+                theta0[o_ba : o_ba + n_d] = math.log(max(float(ya.mean()), 0.1))
+        if len(sel):
+            w = np.power(0.5, (end - self.d[sel]) / float(cfg.shot_half_life_days))
+            th = _fit_team_glm(hi, ai, di, yh, ya, w, n_t, n_d, float(cfg.shot_l2_tau), theta0, clip=(-3.0, 5.0))
+        else:
+            th = theta0
+        fit = ClubGLM(
+            att=th[:n_t],
+            dfn=th[n_t : 2 * n_t],
+            base_h=th[o_bh : o_bh + n_d],
+            base_a=th[o_ba : o_ba + n_d],
+            theta=th,
+            n_in_window=np.bincount(hi, minlength=n_t) + np.bincount(ai, minlength=n_t),
+            fitted_through=end,
+            country_delta=np.zeros(len(self.countries)),
+        )
+        self._shot_cache[end] = fit
+        if len(self._shot_cache) > self.cache_size:
+            self._shot_cache.popitem(last=False)
         return fit
 
     # ------------------------------------------------------------------ fixtures & prediction
@@ -798,6 +942,17 @@ class ClubRatingsIndex:
         w = float(self.config.blend_w_glm)
         c_h, c_a = int(self.tcountry[hi_i]), int(self.tcountry[ai_i])
         league = float(glm.country_delta[c_h] - glm.country_delta[c_a]) if c_h != c_a else 0.0
+        shots = self.shots_before(cutoff) if c_h == c_a else None  # shot ratings live on one country's scale
+        if shots is not None and min(int(shots.n_in_window[hi_i]), int(shots.n_in_window[ai_i])) >= MIN_MATCHES_IN_WINDOW:
+            w_g, w_s, w_e = (float(x) for x in self.config.blend_with_shots)
+            s = float(self.config.shot_link)
+            s_h = s * (float(shots.att[hi_i]) + float(shots.dfn[ai_i]))
+            s_a = s * (float(shots.att[ai_i]) + float(shots.dfn[hi_i]))
+            g_h = float(glm.att[hi_i]) + float(glm.dfn[ai_i])
+            g_a = float(glm.att[ai_i]) + float(glm.dfn[hi_i])
+            log_h = bh + w_g * g_h + w_s * s_h + w_e * (c1 * delta + c2 * delta * delta)
+            log_a = ba + w_g * g_a + w_s * s_a + w_e * (-c1 * delta + c2 * delta * delta)
+            return math.exp(log_h), math.exp(log_a)
         log_h = bh + w * (float(glm.att[hi_i]) + float(glm.dfn[ai_i]) + league) + (1.0 - w) * (c1 * delta + c2 * delta * delta)
         log_a = ba + w * (float(glm.att[ai_i]) + float(glm.dfn[hi_i]) - league) + (1.0 - w) * (-c1 * delta + c2 * delta * delta)
         return (
