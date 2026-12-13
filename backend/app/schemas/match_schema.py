@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, PrivateAttr
 
 from app.engine.fitted_params import default_added_time
 from app.schemas.base import ApiModel
@@ -135,6 +135,16 @@ class TrajectoryQueryResult(ApiModel):
     score_matrix_11x11: list[list[float]]
     top_exact_scores: list[ExactScoreProbability]
     scoreline_prediction: ScorelinePredictionSummary | None = None
+    # the engine's unrounded remaining rates (`remaining_xg` is rounded for display); not part of the response
+    _exact_remaining_xg: tuple[float, float] | None = PrivateAttr(default=None)
+
+    @property
+    def exact_remaining_xg(self) -> tuple[float, float]:
+        """(home, away) remaining expected goals as the engine computed them, so a recomputation from this result
+        (Coach Lab baseline, swaps) reproduces its probabilities; the rounded values for a result read from JSON."""
+        if self._exact_remaining_xg is not None:
+            return self._exact_remaining_xg
+        return self.remaining_xg.home, self.remaining_xg.away
 
 
 class RibbonPoint(ApiModel):

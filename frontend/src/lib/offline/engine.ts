@@ -444,6 +444,14 @@ function remainingExpectedGoals(
   };
 }
 
+// TrajectoryQueryResult.exact_remaining_xg: the unrounded remaining rates of each query result this engine built
+const EXACT_REMAINING_XG = new WeakMap<TrajectoryQueryResult, [number, number]>();
+
+/** (home, away) remaining expected goals as computed (the result's `remaining_xg` is rounded for display). */
+export function exactRemainingXg(q: TrajectoryQueryResult): [number, number] {
+  return EXACT_REMAINING_XG.get(q) ?? [q.remaining_xg.home, q.remaining_xg.away];
+}
+
 /** backend TrajectoryEngine.query with an explicit match state. */
 export function trQuery(eng: EngineInputs, minute: number, state: MatchStateSnapshot, addedTime = 0): TrajectoryQueryResult {
   const t = Math.max(0, minute);
@@ -463,7 +471,7 @@ export function trQuery(eng: EngineInputs, minute: number, state: MatchStateSnap
   const elapsedH = useStats ? stats.home_xg : (1 - phi) * eng.lambdaHomePre;
   const elapsedA = useStats ? stats.away_xg : (1 - phi) * eng.lambdaAwayPre;
 
-  return {
+  const result: TrajectoryQueryResult = {
     minute: pyRound(t, 2),
     added_time: Math.max(0, Math.trunc(addedTime)),
     total_minutes: Math.trunc(eng.totalMinutes),
@@ -477,6 +485,8 @@ export function trQuery(eng: EngineInputs, minute: number, state: MatchStateSnap
     top_exact_scores: top,
     scoreline_prediction: scorelinePrediction(matrix, st.home_goals, st.away_goals, lamH, lamA, elapsedH, elapsedA),
   };
+  EXACT_REMAINING_XG.set(result, [lamH, lamA]);
+  return result;
 }
 
 /** backend TrajectoryEngine.hold_score_survival_probability: P(no goal by either side in [start, end]). */

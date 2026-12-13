@@ -256,12 +256,13 @@ def _evaluate_modified_rates(
     roster_override: list[PlayerProfile] | None = None,
 ) -> tuple[float, float, float, float, float, float | None]:
     """Evaluate modified (lam_h, lam_a) returning (win, draw, loss, clean_sheet, concede_10m, qualify)."""
+    rem_h, rem_a = base_q.exact_remaining_xg
     if focus_side == "home":
-        lh = base_q.remaining_xg.home * attack_mult
-        la = base_q.remaining_xg.away * defense_mult
+        lh = rem_h * attack_mult
+        la = rem_a * defense_mult
     else:
-        lh = base_q.remaining_xg.home * defense_mult
-        la = base_q.remaining_xg.away * attack_mult
+        lh = rem_h * defense_mult
+        la = rem_a * attack_mult
 
     st = base_q.state
     matrix = inplay_model.scenario_matrix(

@@ -91,45 +91,35 @@ function definedOnly(state: Partial<MatchStateSnapshot>): Partial<MatchStateSnap
   return Object.fromEntries(Object.entries(state).filter(([, v]) => v !== undefined && v !== null));
 }
 
-function currentStateSnapshot(seed: OfflineMatchSeed): MatchStateSnapshot {
-  const inferred = inferStateAtMinute(buildEngine(seed).events, seed.summary.current_minute);
+/** Mirror of ManagedMatch.state_at: the one place that decides between logged events and the manual / feed state
+ * (the state now: from the current minute on it wins wherever it is ahead of the events; all there is without events). */
+function stateAt(seed: OfflineMatchSeed, minute: number): MatchStateSnapshot {
   const ov = seed.manualStateOverride;
   if (ov && seed.allEvents.length === 0) return ov;
-  if (ov) {
-    return {
-      home_goals: Math.max(inferred.home_goals, ov.home_goals),
-      away_goals: Math.max(inferred.away_goals, ov.away_goals),
-      home_reds: Math.max(inferred.home_reds, ov.home_reds),
-      away_reds: Math.max(inferred.away_reds, ov.away_reds),
-    };
-  }
-  return inferred;
+  const inferred = inferStateAtMinute(buildEngine(seed).events, minute);
+  if (!ov || minute < seed.summary.current_minute) return inferred;
+  return {
+    home_goals: Math.max(inferred.home_goals, ov.home_goals),
+    away_goals: Math.max(inferred.away_goals, ov.away_goals),
+    home_reds: Math.max(inferred.home_reds, ov.home_reds),
+    away_reds: Math.max(inferred.away_reds, ov.away_reds),
+  };
 }
 
-/** Mirror of LiveMatchManager.query_match_minute (the ribbon scrubber). */
+function currentStateSnapshot(seed: OfflineMatchSeed): MatchStateSnapshot {
+  return stateAt(seed, seed.summary.current_minute);
+}
+
+/** Mirror of LiveMatchManager.query_match_minute (the ribbon scrubber): given fields replace the state at `minute`. */
 export function queryAtMinute(seed: OfflineMatchSeed, p: TrajectoryQueryParams): TrajectoryQueryResult {
   const added = p.added_time ?? seed.summary.added_time;
-  const eng = buildEngine(seed);
-  const ov = seed.manualStateOverride;
-  if (p.home_goals === undefined && p.away_goals === undefined && ov && activeEvents(seed).length === 0) {
-    return queryEngine(
-      eng,
-      p.minute,
-      {
-        home_goals: ov.home_goals,
-        away_goals: ov.away_goals,
-        home_reds: p.home_reds ?? ov.home_reds,
-        away_reds: p.away_reds ?? ov.away_reds,
-      },
-      added
-    );
-  }
-  return queryEngine(
-    eng,
-    p.minute,
-    { home_goals: p.home_goals, away_goals: p.away_goals, home_reds: p.home_reds, away_reds: p.away_reds },
-    added
-  );
+  const given = definedOnly({
+    home_goals: p.home_goals,
+    away_goals: p.away_goals,
+    home_reds: p.home_reds,
+    away_reds: p.away_reds,
+  });
+  return queryEngine(buildEngine(seed), p.minute, { ...stateAt(seed, p.minute), ...given }, added);
 }
 
 function ribbonPoint(

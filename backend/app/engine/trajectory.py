@@ -142,7 +142,7 @@ class TrajectoryEngine:
 
         rounded_matrix = [[round(float(val), 6) for val in row] for row in matrix_11x11]
 
-        return TrajectoryQueryResult(
+        result = TrajectoryQueryResult(
             minute=round(t, 2),
             added_time=max(0, int(added_time)),
             total_minutes=self.total_minutes,
@@ -164,3 +164,5 @@ class TrajectoryEngine:
             top_exact_scores=top_scores[:top_k_scores],
             scoreline_prediction=scoreline_pred,
         )
+        result._exact_remaining_xg = (float(lam_h), float(lam_a))
+        return result

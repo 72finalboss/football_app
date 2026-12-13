@@ -31,6 +31,7 @@ import {
   POSTURE_SAMPLE_MINUTES,
   XG_FAST_DECAY_MIN,
   bayesianMultipliers,
+  exactRemainingXg,
   knockoutQualification,
   phiTime,
   pyRound,
@@ -351,8 +352,9 @@ export function buildCoachLab(
   const eng = engineOf(match);
 
   const evalAt = (qBase: TrajectoryQueryResult, attM: number, defM: number) => {
-    const lh = qBase.remaining_xg.home * (focusSide === "home" ? attM : defM);
-    const la = qBase.remaining_xg.away * (focusSide === "home" ? defM : attM);
+    const [remH, remA] = exactRemainingXg(qBase);
+    const lh = remH * (focusSide === "home" ? attM : defM);
+    const la = remA * (focusSide === "home" ? defM : attM);
     const st = qBase.state;
     const { matrix: mat, probabilities: p } = scoreMatrixFromRates(
       lh,

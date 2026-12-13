@@ -11,6 +11,7 @@ import math
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Any
 
 from app.config import get_settings
@@ -51,6 +52,7 @@ from app.schemas.analytics_schema import (
 )
 from app.schemas.match_schema import (
     CustomMatchCreateRequest,
+    EventTimelineMarker,
     ExternalSyncRequest,
     KnockoutConfig,
     LiveTacticalStats,
@@ -64,6 +66,7 @@ from app.schemas.match_schema import (
     MatchStatus,
     MatchSummary,
     PlayerProfile,
+    RibbonPoint,
     StatsBombImportRequest,
     TeamSide,
     TrajectoryQueryResult,
@@ -77,6 +80,8 @@ from app.services.statsbomb_ingestor import (
 )
 
 logger = logging.getLogger(__name__)
+# per-process part of the full-state cache key: match versions restart at 0 with the process
+_BOOT_ID = uuid.uuid4().hex[:8]
 
 SubscriberCallback = Callable[[MatchFullStateResponse], Awaitable[None]]
 ESPN_LIVE_POLL_INTERVAL_SECONDS: float = 20.0
@@ -229,6 +234,26 @@ class ManagedMatch:
     var_rollback_count: int = 0
     last_var_notice_vi: str = ""
     last_var_notice_en: str = ""
+    # bumped by every change to the match (see __setattr__ / touch); the evaluated snapshot is cached per version
+    version: int = field(default=0, init=False, repr=False, compare=False)
+    _snapshot: EvaluatedSnapshot | None = field(default=None, init=False, repr=False, compare=False)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        object.__setattr__(self, name, value)
+        if name not in ("version", "_snapshot"):
+            object.__setattr__(self, "version", getattr(self, "version", 0) + 1)
+
+    def touch(self) -> None:
+        """Mark an in-place change (a list or model mutated without reassigning the attribute)."""
+        self.version += 1
+
+    def snapshot(self) -> EvaluatedSnapshot:
+        """The match evaluated at its current minute, built once per (minute, version)."""
+        snap = self._snapshot
+        if snap is None or snap.minute != self.current_minute or snap.version != self.version:
+            snap = EvaluatedSnapshot(self)
+            self._snapshot = snap
+        return snap
 
     def push_var_snapshot(
         self,
@@ -262,6 +287,7 @@ class ManagedMatch:
             ),
         )
         self.var_snapshots.append(snap)
+        self.touch()
         if len(self.var_snapshots) > 20:
             self.var_snapshots = self.var_snapshots[-20:]
         return snap
@@ -374,12 +400,18 @@ class ManagedMatch:
         include_future_scripted: bool = False,
         include_live_stats: bool = True,
         stats_minute: float | None = None,
+        live_stats: LiveTacticalStats | None = None,
+        events: list[MatchEvent] | None = None,
     ) -> TrajectoryEngine:
-        """The match's engine; its live statistics are those at `stats_minute` (default: the current minute)."""
-        raw_evs = self.all_scripted_events if include_future_scripted else self.active_events_monotonic()
+        """The match's engine; its live statistics are `live_stats` when given, else those at `stats_minute`
+        (default: the current minute); its events are `events` when given (the active ones, in clock order)."""
+        if events is not None:
+            raw_evs = events
+        else:
+            raw_evs = self.all_scripted_events if include_future_scripted else self.active_events_monotonic()
         evs = on_clock(raw_evs, self.total_minutes)
         t_stats = self.current_minute if stats_minute is None else stats_minute
-        stats = self.live_stats_at(t_stats) if include_live_stats else None
+        stats = live_stats if live_stats is not None else (self.live_stats_at(t_stats) if include_live_stats else None)
         return TrajectoryEngine(
             lambda_home_pre=self.lambda_home_pre * self.manual_rate_mult_home,
             lambda_away_pre=self.lambda_away_pre * self.manual_rate_mult_away,
@@ -388,19 +420,26 @@ class ManagedMatch:
             live_stats=stats,
         )
 
-    def current_state_snapshot(self, use_stats: bool = True) -> MatchStateSnapshot:
-        eng = self.build_engine(include_future_scripted=False, include_live_stats=use_stats)
-        inferred = eng.infer_state_at_minute(self.current_minute, inclusive=True)
-        if self.manual_state_override is not None and not self.all_scripted_events:
-            return self.manual_state_override
-        if self.manual_state_override is not None:
-            return MatchStateSnapshot(
-                home_goals=max(inferred.home_goals, self.manual_state_override.home_goals),
-                away_goals=max(inferred.away_goals, self.manual_state_override.away_goals),
-                home_reds=max(inferred.home_reds, self.manual_state_override.home_reds),
-                away_reds=max(inferred.away_reds, self.manual_state_override.away_reds),
-            )
-        return inferred
+    def state_at(self, minute: float, engine: TrajectoryEngine | None = None) -> MatchStateSnapshot:
+        """Score and red cards at `minute` — the one place that decides between logged events and a manual / feed
+        state: the logged events up to `minute`; a manual / feed state is the state NOW, so from the current minute
+        on it wins wherever it is ahead of the events, and it is all there is for a match without logged events."""
+        ov = self.manual_state_override
+        if ov is not None and not self.all_scripted_events:
+            return ov
+        eng = engine or self.build_engine(include_live_stats=False)
+        inferred = eng.infer_state_at_minute(minute, inclusive=True)
+        if ov is None or minute < self.current_minute:
+            return inferred
+        return MatchStateSnapshot(
+            home_goals=max(inferred.home_goals, ov.home_goals),
+            away_goals=max(inferred.away_goals, ov.away_goals),
+            home_reds=max(inferred.home_reds, ov.home_reds),
+            away_reds=max(inferred.away_reds, ov.away_reds),
+        )
+
+    def current_state_snapshot(self) -> MatchStateSnapshot:
+        return self.snapshot().state
 
     def _compute_radar(
         self,
@@ -453,12 +492,8 @@ class ManagedMatch:
             tags=tags,
         )
 
-    def _build_summary_from_query(
-        self,
-        eng: TrajectoryEngine,
-        st: MatchStateSnapshot,
-        q: TrajectoryQueryResult,
-    ) -> MatchSummary:
+    def _build_summary(self, snap: EvaluatedSnapshot) -> MatchSummary:
+        eng, st, q = snap.engine, snap.state, snap.query
         radar = self._compute_radar(eng, q, self.knockout_config.enabled)
         sp = q.scoreline_prediction
         auto_poll = int(ESPN_LIVE_POLL_INTERVAL_SECONDS) if (self.mode == "external" and self.status == "live") else None
@@ -488,7 +523,7 @@ class ManagedMatch:
             auto_polling_seconds=auto_poll,
             headline_vi=self.headline_vi,
             headline_en=self.headline_en,
-            live_stats=self.current_live_stats(),
+            live_stats=snap.live_stats,
             knockout=self.knockout_config,
             radar=radar,
             var_rollback_depth=len(self.var_snapshots),
@@ -498,107 +533,134 @@ class ManagedMatch:
         )
 
     def to_summary(self) -> MatchSummary:
-        eng = self.build_engine(include_future_scripted=False, include_live_stats=True)
-        st = self.current_state_snapshot()
-        q = eng.query(
-            minute=self.current_minute,
-            home_goals=st.home_goals,
-            away_goals=st.away_goals,
-            home_reds=st.home_reds,
-            away_reds=st.away_reds,
-            added_time=self.added_time,
-        )
-        return self._build_summary_from_query(eng, st, q)
+        return self._build_summary(self.snapshot())
 
     def to_full_state(self) -> MatchFullStateResponse:
-        eng = self.build_engine(include_future_scripted=False, include_live_stats=True)
-        st = self.current_state_snapshot()
-        q = eng.query(
-            minute=self.current_minute,
-            home_goals=st.home_goals,
-            away_goals=st.away_goals,
-            home_reds=st.home_reds,
-            away_reds=st.away_reds,
-            added_time=self.added_time,
-        )
-        active_evs = self.active_events_monotonic()
-        ribbon, markers = build_ribbon_and_markers(
-            engine=eng,
-            current_minute=self.current_minute,
-            home_team=self.home_team,
-            away_team=self.away_team,
-            added_time=self.added_time,
-            current_override=st if not active_evs else None,
-        )
-        summary = self._build_summary_from_query(eng, st, q)
+        snap = self.snapshot()
+        ribbon, markers = snap.ribbon_and_markers
         return MatchFullStateResponse(
-            match=summary,
-            events=active_evs,
+            match=self._build_summary(snap),
+            events=snap.events,
             markers=markers,
             ribbon=ribbon,
-            current_query=q,
+            current_query=snap.query,
         )
 
     def to_analytics(self) -> MatchAnalyticsResponse:
-        eng = self.build_engine(include_future_scripted=False, include_live_stats=True)
-        st = self.current_state_snapshot()
-        stats = self.current_live_stats()
-        q = eng.query(
-            minute=self.current_minute,
+        return self.snapshot().analytics
+
+    def to_coach_lab(self, focus_side: TeamSide = "home") -> CoachDecisionLabResponse:
+        return self.snapshot().coach_lab(focus_side)
+
+    def to_broadcast_desk(self) -> BroadcastCasterDeskResponse:
+        snap = self.snapshot()
+        analytics = snap.analytics
+        return build_caster_desk(
+            match_id=self.match_id,
+            home_team=self.home_team,
+            away_team=self.away_team,
+            home_short=self.home_short,
+            away_short=self.away_short,
+            engine=snap.engine,
+            query_result=snap.query,
+            live_stats=snap.live_stats,
+            bayesian=analytics.bayesian,
+            markers=snap.ribbon_and_markers[1],
+            pitch_zones=analytics.pitch_zones,
+            home_finishing=analytics.home_finishing,
+            away_finishing=analytics.away_finishing,
+            mvp=analytics.mvp,
+            knockout=analytics.knockout,
+            knockout_config=self.knockout_config,
+            goal_threat=analytics.goal_threat,
+            coach_lab=snap.coach_lab("home"),
+        )
+
+
+class EvaluatedSnapshot:
+    """One evaluation of a match at one minute: its engine, state, live statistics and current query, built once;
+    the views derived from them (ribbon and markers, analytics, coach lab) are built on first use. `ManagedMatch.
+    snapshot()` keeps one per (minute, version), so every response at that minute agrees and reuses the work."""
+
+    def __init__(self, match: ManagedMatch) -> None:
+        self.match = match
+        self.minute = match.current_minute
+        self.version = match.version
+        self.events = match.active_events_monotonic()
+        self.live_stats = match.live_stats_at(self.minute)
+        self.engine = match.build_engine(live_stats=self.live_stats, events=self.events)
+        self.state = match.state_at(self.minute, self.engine)
+        st = self.state
+        self.query = self.engine.query(
+            minute=self.minute,
             home_goals=st.home_goals,
             away_goals=st.away_goals,
             home_reds=st.home_reds,
             away_reds=st.away_reds,
-            added_time=self.added_time,
+            added_time=match.added_time,
         )
-        active_evs = self.active_events_monotonic()
-        _, markers = build_ribbon_and_markers(
-            engine=eng,
-            current_minute=self.current_minute,
-            home_team=self.home_team,
-            away_team=self.away_team,
-            added_time=self.added_time,
-            current_override=st if not active_evs else None,
+        self._coach: dict[str, CoachDecisionLabResponse] = {}
+
+    @cached_property
+    def ribbon_and_markers(self) -> tuple[list[RibbonPoint], list[EventTimelineMarker]]:
+        m = self.match
+        return build_ribbon_and_markers(
+            engine=self.engine,
+            current_minute=self.minute,
+            home_team=m.home_team,
+            away_team=m.away_team,
+            added_time=m.added_time,
+            current_override=self.state if not self.events else None,
         )
-        shots = [s.model_copy() for s in self.active_shots()]
-        roster_now = self.active_roster_at_minute()
+
+    @cached_property
+    def roster(self) -> list[PlayerProfile]:
+        return self.match.active_roster_at_minute()
+
+    @cached_property
+    def analytics(self) -> MatchAnalyticsResponse:
+        m, eng, st, q, stats = self.match, self.engine, self.state, self.query, self.live_stats
+        markers = self.ribbon_and_markers[1]
+        shots = [s.model_copy() for s in m.active_shots()]
+        lam_h_pre = m.lambda_home_pre * m.manual_rate_mult_home
+        lam_a_pre = m.lambda_away_pre * m.manual_rate_mult_away
         bayes = summarize_bayesian_adjustment(
-            lambda_home_pre=self.lambda_home_pre * self.manual_rate_mult_home,
-            lambda_away_pre=self.lambda_away_pre * self.manual_rate_mult_away,
-            minute=self.current_minute,
+            lambda_home_pre=lam_h_pre,
+            lambda_away_pre=lam_a_pre,
+            minute=self.minute,
             live_stats=stats,
-            home_team=self.home_team,
-            away_team=self.away_team,
-            total_minutes=self.total_minutes,
-            added_time=self.added_time,
+            home_team=m.home_team,
+            away_team=m.away_team,
+            total_minutes=m.total_minutes,
+            added_time=m.added_time,
         )
         goal_threat = compute_goal_timing_threat(eng, q)
         zones, home_fin, away_fin = compute_zone_and_finishing_diagnostics(shots, stats, st)
         wave = build_attack_momentum_wave(
-            current_minute=self.current_minute,
+            current_minute=self.minute,
             shots=shots,
-            events=active_evs,
+            events=self.events,
             live_stats=stats,
-            minute_telemetry=self.minute_telemetry,
+            minute_telemetry=m.minute_telemetry,
         )
         board, mvp = compute_player_wpa_leaderboard(
             markers=markers,
             shots=shots,
-            regular_minutes=self.total_minutes,
+            regular_minutes=m.total_minutes,
             engine=eng,
-            added_time=self.added_time,
+            added_time=m.added_time,
         )
         ko = evaluate_knockout_qualification(
             q,
-            self.lambda_home_pre * self.manual_rate_mult_home,
-            self.lambda_away_pre * self.manual_rate_mult_away,
-            self.knockout_config,
-            roster=roster_now,
-            shootout_takers_override=self.shootout_takers or None,
+            lam_h_pre,
+            lam_a_pre,
+            m.knockout_config,
+            roster=self.roster,
+            shootout_takers_override=m.shootout_takers or None,
         )
         return MatchAnalyticsResponse(
-            match_id=self.match_id,
-            minute=round(self.current_minute, 1),
+            match_id=m.match_id,
+            minute=round(self.minute, 1),
             live_stats=stats,
             bayesian=bayes,
             goal_threat=goal_threat,
@@ -610,75 +672,25 @@ class ManagedMatch:
             wpa_leaderboard=board,
             mvp=mvp,
             knockout=ko,
-            roster=roster_now,
+            roster=self.roster,
         )
 
-    def to_coach_lab(self, focus_side: TeamSide = "home") -> CoachDecisionLabResponse:
-        eng = self.build_engine(include_future_scripted=False, include_live_stats=True)
-        st = self.current_state_snapshot()
-        q = eng.query(
-            minute=self.current_minute,
-            home_goals=st.home_goals,
-            away_goals=st.away_goals,
-            home_reds=st.home_reds,
-            away_reds=st.away_reds,
-            added_time=self.added_time,
-        )
-        roster_now = self.active_roster_at_minute()
-        return evaluate_coach_decision_lab(
-            match_id=self.match_id,
-            engine=eng,
-            query_result=q,
-            home_team=self.home_team,
-            away_team=self.away_team,
-            focus_side=focus_side,
-            knockout_config=self.knockout_config,
-            roster=roster_now,
-        )
-
-    def to_broadcast_desk(self) -> BroadcastCasterDeskResponse:
-        eng = self.build_engine(include_future_scripted=False, include_live_stats=True)
-        st = self.current_state_snapshot()
-        stats = self.current_live_stats()
-        q = eng.query(
-            minute=self.current_minute,
-            home_goals=st.home_goals,
-            away_goals=st.away_goals,
-            home_reds=st.home_reds,
-            away_reds=st.away_reds,
-            added_time=self.added_time,
-        )
-        active_evs = self.active_events_monotonic()
-        _, markers = build_ribbon_and_markers(
-            engine=eng,
-            current_minute=self.current_minute,
-            home_team=self.home_team,
-            away_team=self.away_team,
-            added_time=self.added_time,
-            current_override=st if not active_evs else None,
-        )
-        analytics = self.to_analytics()
-        coach_lab = self.to_coach_lab(focus_side="home")
-        return build_caster_desk(
-            match_id=self.match_id,
-            home_team=self.home_team,
-            away_team=self.away_team,
-            home_short=self.home_short,
-            away_short=self.away_short,
-            engine=eng,
-            query_result=q,
-            live_stats=stats,
-            bayesian=analytics.bayesian,
-            markers=markers,
-            pitch_zones=analytics.pitch_zones,
-            home_finishing=analytics.home_finishing,
-            away_finishing=analytics.away_finishing,
-            mvp=analytics.mvp,
-            knockout=analytics.knockout,
-            knockout_config=self.knockout_config,
-            goal_threat=analytics.goal_threat,
-            coach_lab=coach_lab,
-        )
+    def coach_lab(self, focus_side: TeamSide = "home") -> CoachDecisionLabResponse:
+        hit = self._coach.get(focus_side)
+        if hit is None:
+            m = self.match
+            hit = evaluate_coach_decision_lab(
+                match_id=m.match_id,
+                engine=self.engine,
+                query_result=self.query,
+                home_team=m.home_team,
+                away_team=m.away_team,
+                focus_side=focus_side,
+                knockout_config=m.knockout_config,
+                roster=self.roster,
+            )
+            self._coach[focus_side] = hit
+        return hit
 
 
 def _managed_from_statsbomb_bundle(bundle: dict[str, Any], as_live: bool = False) -> ManagedMatch:
@@ -814,13 +826,7 @@ class LiveMatchManager:
         if match.mode == "external" and match.status == "live":
             return match.to_full_state()
 
-        stats_sig = hash(match.manual_stats_override.model_dump_json()) if match.manual_stats_override else 0
-        ko_sig = hash(match.knockout_config.model_dump_json())
-        cache_key = (
-            f"match_state_v3:{match_id}:{match.current_minute:.2f}:"
-            f"{len(match.active_events_monotonic())}:{len(match.active_shots())}:{stats_sig}:{ko_sig}:"
-            f"{match.manual_rate_mult_home:.3f}:{match.manual_rate_mult_away:.3f}"
-        )
+        cache_key = f"match_state_v3:{match_id}:{_BOOT_ID}:{match.version}"
         cached = await cache_service.get(cache_key)
         if cached:
             try:
@@ -846,27 +852,13 @@ class LiveMatchManager:
             return None
         eff_added = added_time if added_time is not None else match.added_time
         eng = match.build_engine(stats_minute=min(float(minute), match.current_minute))
-        if (
-            home_goals is None
-            and away_goals is None
-            and match.manual_state_override is not None
-            and not match.active_events_monotonic()
-        ):
-            ov = match.manual_state_override
-            return eng.query(
-                minute=minute,
-                home_goals=ov.home_goals,
-                away_goals=ov.away_goals,
-                home_reds=ov.home_reds if home_reds is None else home_reds,
-                away_reds=ov.away_reds if away_reds is None else away_reds,
-                added_time=eff_added,
-            )
+        st = match.state_at(float(minute), eng)
         return eng.query(
             minute=minute,
-            home_goals=home_goals,
-            away_goals=away_goals,
-            home_reds=home_reds,
-            away_reds=away_reds,
+            home_goals=st.home_goals if home_goals is None else home_goals,
+            away_goals=st.away_goals if away_goals is None else away_goals,
+            home_reds=st.home_reds if home_reds is None else home_reds,
+            away_reds=st.away_reds if away_reds is None else away_reds,
             added_time=eff_added,
         )
 
@@ -906,8 +898,9 @@ class LiveMatchManager:
             match = self._matches.get(rec.match_id)
             cur_val: float | None = None
             if match is not None:
-                analytics = match.to_analytics()
-                probs = match.to_summary().probabilities
+                snap = match.snapshot()
+                analytics = snap.analytics
+                probs = snap.query.probabilities
                 metric_map: dict[str, float] = {
                     "home_win_prob": probs.home_win,
                     "draw_prob": probs.draw,
@@ -1237,25 +1230,16 @@ class LiveMatchManager:
         match = self._matches.get(match_id)
         if match is None:
             return None
-        roster_now = match.active_roster_at_minute()
+        snap = match.snapshot()
+        roster_now = snap.roster
         st_out = next((p for p in roster_now if p.player_id == req.player_out_id), None)
         sb_in = next((p for p in roster_now if p.player_id == req.player_in_id), None)
         if st_out is None or sb_in is None:
             return None
 
-        eng = match.build_engine(include_future_scripted=False, include_live_stats=True)
-        st = match.current_state_snapshot()
-        q = eng.query(
-            minute=match.current_minute,
-            home_goals=st.home_goals,
-            away_goals=st.away_goals,
-            home_reds=st.home_reds,
-            away_reds=st.away_reds,
-            added_time=match.added_time,
-        )
         rec = simulate_single_player_swap(
-            engine=eng,
-            base_q=q,
+            engine=snap.engine,
+            base_q=snap.query,
             focus_side=req.side,
             starter_out=st_out,
             sub_in=sb_in,
@@ -1273,6 +1257,7 @@ class LiveMatchManager:
                     "player_in": sb_in.name,
                 }
             )
+            match.touch()
             if req.side == "home":
                 match.manual_rate_mult_home = round(match.manual_rate_mult_home * rec.attack_mult, 4)
                 match.manual_rate_mult_away = round(match.manual_rate_mult_away * rec.defense_mult, 4)
@@ -1332,7 +1317,7 @@ class LiveMatchManager:
         var_en = existing.last_var_notice_en if existing else ""
 
         if existing is not None:
-            prev_st = existing.current_state_snapshot(use_stats=False)
+            prev_st = existing.state_at(existing.current_minute)
             goal_reverted = (
                 ext.state.home_goals < prev_st.home_goals or ext.state.away_goals < prev_st.away_goals
             )
