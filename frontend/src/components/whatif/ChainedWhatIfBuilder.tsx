@@ -58,6 +58,8 @@ export function ChainedWhatIfBuilder({
     try {
       const res = await postChainedWhatIf(match, steps, lang);
       applyChainedWhatIfToCharts(res);
+    } catch (err) {
+      console.warn("Chained What-If simulation failed.", err);
     } finally {
       setLoading(false);
     }

@@ -1,12 +1,13 @@
 name: Backend tests (incl. leakage canaries)
 
 on:
+  # the offline engine's copy of the fitted parameters and its golden fixtures are checked by tests/test_offline_fixtures.py
   push:
-    branches: [main, "feat/**"]
-    paths: ["backend/**", ".github/workflows/backend-tests.yml"]
+    branches: [main, "feat/**", "refactor/**"]
+    paths: ["backend/**", "frontend/src/lib/offline/calibrated_params.json", "frontend/src/lib/offline/__fixtures__/**", ".github/workflows/backend-tests.yml"]
   pull_request:
     branches: [main]
-    paths: ["backend/**", ".github/workflows/backend-tests.yml"]
+    paths: ["backend/**", "frontend/src/lib/offline/calibrated_params.json", "frontend/src/lib/offline/__fixtures__/**", ".github/workflows/backend-tests.yml"]
   workflow_dispatch:
 
 permissions:

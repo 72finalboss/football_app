@@ -26,14 +26,15 @@ import {
   fetchMatchAnalytics,
   fetchMatchFullState,
   fetchMatches,
+  fetchTrajectoryQuery,
 } from "@/lib/apiClient";
-import { localTrQuery } from "@/lib/localEngineFallback";
 import { formatMinuteDisplay, formatPct } from "@/lib/probabilityFormatters";
 import { useMatchStore } from "@/store/useMatchStore";
 import type {
   BroadcastCasterDeskResponse,
   MatchAnalyticsResponse,
   MatchFullStateResponse,
+  MatchProbabilities,
   MatchSummary,
 } from "@/types/match";
 
@@ -69,21 +70,62 @@ function BroadcastStudioContent() {
   const [demoBoost, setDemoBoost] = useState<DemoBoost>("none");
 
   const loadAll = useCallback(async (matchId: string) => {
-    const [list, state] = await Promise.all([
+    // a panel whose request fails keeps showing its previous data
+    const [list, state] = await Promise.allSettled([
       fetchMatches(),
       fetchMatchFullState(matchId),
     ]);
-    setMatches(list);
-    if (state) {
-      setFullState(state);
-      const [an, bd] = await Promise.all([
-        fetchMatchAnalytics(state),
-        fetchBroadcastCasterDesk(state),
+    if (list.status === "fulfilled") setMatches(list.value);
+    else console.warn("Match list refresh failed.", list.reason);
+    if (state.status === "rejected") {
+      console.warn("Match state refresh failed.", state.reason);
+      return;
+    }
+    if (state.value) {
+      setFullState(state.value);
+      const [an, bd] = await Promise.allSettled([
+        fetchMatchAnalytics(state.value),
+        fetchBroadcastCasterDesk(state.value),
       ]);
-      setAnalytics(an);
-      setDesk(bd);
+      if (an.status === "fulfilled") setAnalytics(an.value);
+      else console.warn("Analytics refresh failed.", an.reason);
+      if (bd.status === "fulfilled") setDesk(bd.value);
+      else console.warn("Broadcast desk refresh failed.", bd.reason);
     }
   }, []);
+
+  // Studio preview of the ScoreDigit flip & probability wipe: the model re-queried with one more goal now
+  const activeDemo: DemoBoost = !cleanMode ? demoBoost : "none";
+  const demoMatchId = fullState?.match.match_id;
+  const demoMinute = fullState?.current_query.minute;
+  const demoHomeGoals = fullState ? fullState.match.state.home_goals + (activeDemo === "home_goal" ? 1 : 0) : 0;
+  const demoAwayGoals = fullState ? fullState.match.state.away_goals + (activeDemo === "away_goal" ? 1 : 0) : 0;
+  const demoHomeReds = fullState?.match.state.home_reds ?? 0;
+  const demoAwayReds = fullState?.match.state.away_reds ?? 0;
+  const demoKey = `${demoMatchId}|${demoMinute}|${demoHomeGoals}-${demoAwayGoals}|${demoHomeReds}-${demoAwayReds}`;
+  const [demoPreview, setDemoPreview] = useState<{ key: string; probabilities: MatchProbabilities } | null>(null);
+
+  useEffect(() => {
+    if (activeDemo === "none" || !fullState || demoMinute === undefined) return;
+    const ctrl = new AbortController();
+    fetchTrajectoryQuery(
+      fullState,
+      {
+        minute: demoMinute,
+        home_goals: demoHomeGoals,
+        away_goals: demoAwayGoals,
+        home_reds: demoHomeReds,
+        away_reds: demoAwayReds,
+      },
+      ctrl.signal
+    )
+      .then((q) => setDemoPreview({ key: demoKey, probabilities: q.probabilities }))
+      .catch((err: unknown) => {
+        if (!ctrl.signal.aborted) console.warn("Demo goal preview failed.", err);
+      });
+    return () => ctrl.abort();
+    // fullState changes every poll; the preview only depends on the match, minute and demo score
+  }, [activeDemo, demoKey]);
 
   useEffect(() => {
     setDemoBoost("none");
@@ -140,31 +182,14 @@ function BroadcastStudioContent() {
     const ko = analytics.knockout;
     const topPoint = desk.talking_points[0];
 
-    // Studio preview of the ScoreDigit flip & probability wipe: the model re-queried with one more goal now
-    const activeDemo = !cleanMode ? demoBoost : "none";
-    const dispHomeGoals = m.state.home_goals + (activeDemo === "home_goal" ? 1 : 0);
-    const dispAwayGoals = m.state.away_goals + (activeDemo === "away_goal" ? 1 : 0);
+    const dispHomeGoals = demoHomeGoals;
+    const dispAwayGoals = demoAwayGoals;
 
-    let dispHomeWin = baseP.home_win;
-    let dispDraw = baseP.draw;
-    let dispAwayWin = baseP.away_win;
-    if (activeDemo !== "none") {
-      const preview = localTrQuery({
-        minute: fullState.current_query.minute,
-        lambdaHomePre: m.lambda_home_pre,
-        lambdaAwayPre: m.lambda_away_pre,
-        homeGoals: dispHomeGoals,
-        awayGoals: dispAwayGoals,
-        homeReds: m.state.home_reds,
-        awayReds: m.state.away_reds,
-        totalMinutes: m.total_minutes,
-        addedTime: m.added_time,
-        liveStats: m.live_stats,
-      }).probabilities;
-      dispHomeWin = preview.home_win;
-      dispDraw = preview.draw;
-      dispAwayWin = preview.away_win;
-    }
+    // until the preview query answers, the bar keeps the live probabilities
+    const preview = activeDemo !== "none" && demoPreview?.key === demoKey ? demoPreview.probabilities : baseP;
+    const dispHomeWin = preview.home_win;
+    const dispDraw = preview.draw;
+    const dispAwayWin = preview.away_win;
 
     const pulseTone: "emerald" | "amber" | "rose" =
       activeDemo === "away_goal"

@@ -10,6 +10,7 @@ import {
   SPRING_SNAPPY,
 } from "@/components/motion/MotionPrimitives";
 import {
+  bundledStatsBombSeasons,
   fetchLiveFeedStatus,
   fetchStatsBombCatalog,
   fetchStatsBombCompetitions,
@@ -17,7 +18,6 @@ import {
   importStatsBombMatch,
   syncExternalMatches,
 } from "@/lib/apiClient";
-import { getOfflineStatsBombSeasons } from "@/lib/localEngineFallback";
 import { useMatchStore } from "@/store/useMatchStore";
 import type { StatsBombCatalogEntry, StatsBombSeasonEntry } from "@/types/match";
 
@@ -83,7 +83,7 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
   const [matchDate, setMatchDate] = useState("");
 
   const [sbSeasons, setSbSeasons] = useState<StatsBombSeasonEntry[]>(() =>
-    getOfflineStatsBombSeasons()
+    bundledStatsBombSeasons()
   );
   const [sbSeasonKey, setSbSeasonKey] = useState("55:282");
   const [sbSeasonSearch, setSbSeasonSearch] = useState("");
@@ -95,11 +95,13 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
   useEffect(() => {
     if (!open || tab !== "statsbomb") return;
     let active = true;
-    void fetchStatsBombCompetitions().then((items) => {
-      if (active && items.length > 0) {
-        setSbSeasons(items);
-      }
-    });
+    void fetchStatsBombCompetitions()
+      .then((items) => {
+        if (active && items.length > 0) {
+          setSbSeasons(items);
+        }
+      })
+      .catch((err: unknown) => console.warn("StatsBomb season list failed to load.", err));
     return () => {
       active = false;
     };
@@ -127,6 +129,7 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
       .then((items) => {
         if (active) setSbCatalog(items);
       })
+      .catch((err: unknown) => console.warn("StatsBomb match catalog failed to load.", err))
       .finally(() => {
         if (active) setBusy(false);
       });

@@ -86,16 +86,21 @@ export function MatchDashboardClient({
 
   const refreshSupplementalData = useCallback(async () => {
     if (!fullState) return;
-    const [aData, cData, bData, alData] = await Promise.all([
+    // a panel whose request fails keeps showing its previous data
+    const [aData, cData, bData, alData] = await Promise.allSettled([
       fetchMatchAnalytics(fullState),
       fetchCoachDecisionLab(fullState, coachFocusSide),
       fetchBroadcastCasterDesk(fullState),
       fetchAlerts(fullState.match.match_id),
     ]);
-    setAnalytics(aData);
-    setCoachLab(cData);
-    setBroadcastDesk(bData);
-    setAlerts(alData);
+    if (aData.status === "fulfilled") setAnalytics(aData.value);
+    else console.warn("Analytics refresh failed.", aData.reason);
+    if (cData.status === "fulfilled") setCoachLab(cData.value);
+    else console.warn("Coach lab refresh failed.", cData.reason);
+    if (bData.status === "fulfilled") setBroadcastDesk(bData.value);
+    else console.warn("Broadcast desk refresh failed.", bData.reason);
+    if (alData.status === "fulfilled") setAlerts(alData.value);
+    else console.warn("Alerts refresh failed.", alData.reason);
   }, [
     fullState,
     coachFocusSide,

@@ -1,6 +1,6 @@
 """The in-play goal-rate model, written once and used by the fit (`scripts/fit_and_backtest.py`), its holdout
 evaluation and the live engine, so what is served is exactly what was fitted. (The offline frontend engine mirrors it;
-`scripts/sync_mirrors.py` copies the fitted numbers.)
+`scripts/sync_offline_engine.py` copies the fitted numbers and the golden fixtures its parity test replays.)
 
 Remaining-goal rate for a side = pre-match rate x time share left x red-card factor x game-state factor x live factor.
 

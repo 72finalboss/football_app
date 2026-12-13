@@ -136,6 +136,7 @@ export interface ScorelinePredictionSummary {
 export interface TrajectoryQueryResult {
   minute: number;
   added_time: number;
+  total_minutes: number;
   phi_time: number;
   bayesian_multiplier_home: number;
   bayesian_multiplier_away: number;
@@ -642,19 +643,19 @@ export interface ScenarioSpec {
   target_home_reds: number;
   target_away_reds: number;
   target_team?: TeamSide | null;
-  target_prob_threshold?: number | null;
+  target_win_prob_threshold?: number | null;
   parser_source: string;
   description_vi: string;
   description_en: string;
 }
 
 export interface InverseThresholdSolution {
-  target_team: TeamSide;
-  target_prob: number;
+  achievable: boolean;
+  threshold: number;
+  team: TeamSide;
   required_additional_goals?: number | null;
   required_minute?: number | null;
-  achievable: boolean;
-  achieved_prob: number;
+  achieved_probability: number;
 }
 
 export interface WhatIfQueryRequest {

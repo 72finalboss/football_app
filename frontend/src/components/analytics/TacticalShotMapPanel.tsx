@@ -8,8 +8,7 @@ import {
   EASE_EDITORIAL,
   SPRING_SNAPPY,
 } from "@/components/motion/MotionPrimitives";
-import { postLiveTacticalStats, postPitchShot } from "@/lib/apiClient";
-import { localComputeShotGeometryXg } from "@/lib/localEngineFallback";
+import { postLiveTacticalStats, postPitchShot, previewShotXg } from "@/lib/apiClient";
 import { formatMinuteDisplay, formatSignedDelta } from "@/lib/probabilityFormatters";
 import { useMatchStore } from "@/store/useMatchStore";
 import type {
@@ -58,13 +57,14 @@ export function TacticalShotMapPanel({
     (p) => p.team === shotSide && p.is_on_pitch && p.position !== "GK"
   );
 
-  useEffect(() => {
-    if (sideRoster.length > 0 && !shooterName) {
-      setShooterName(sideRoster[0].name);
-    }
-  }, [shotSide, sideRoster.length]);
+  const sideRosterKey = sideRoster.map((p) => p.name).join("|");
 
-  const liveGeo = localComputeShotGeometryXg(tapCoord.x, tapCoord.y, shotSide, {
+  // a shooter picked for the other side (or substituted off) must not be logged for this side
+  useEffect(() => {
+    setShooterName((prev) => (sideRoster.some((p) => p.name === prev) ? prev : sideRoster[0]?.name ?? ""));
+  }, [shotSide, sideRosterKey]);
+
+  const liveGeo = previewShotXg(tapCoord.x, tapCoord.y, shotSide, {
     isHeader,
     isSetPiece,
     isPenalty,
@@ -282,8 +282,8 @@ export function TacticalShotMapPanel({
               <div className="py-4 hairline-t hairline-b space-y-3 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2 font-mono">
                   <span className="text-[#9CA3AF]">
-                    ({tapCoord.x.toFixed(1)}, {tapCoord.y.toFixed(1)}) · {liveGeo.distanceM}m ·{" "}
-                    {liveGeo.angleDeg}°
+                    ({tapCoord.x.toFixed(1)}, {tapCoord.y.toFixed(1)}) · {Number(liveGeo.distance_m.toFixed(1))}m ·{" "}
+                    {liveGeo.goal_angle_deg}°
                   </span>
                   <span className="text-emerald-400 font-medium">
                     Geometric xG = <AnimatedNumber value={liveGeo.xg} decimals={3} />

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   fetchMatchFullState,
   fetchMatchFullStateResult,
+  isOfflineMatchId,
   postMatchControl,
   resolveWebSocketUrl,
 } from "@/lib/apiClient";
@@ -71,8 +72,8 @@ export function useLiveMatchSocket(matchId: string) {
       } catch {
         setConnected(false);
       }
-    } else {
-      // No socket URL (remote port-proxied web or Capacitor build): poll /api/v1
+    } else if (!isOfflineMatchId(matchId)) {
+      // No socket URL (remote port-proxied web or Capacitor build): poll /api/v1; an offline match never changes
       pollInterval = setInterval(async () => {
         const latest = await fetchMatchFullState(matchId);
         if (active && latest) setFullState(latest);

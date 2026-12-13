@@ -23,9 +23,11 @@ export function ModelCalibrationModal({ open, onClose }: ModelCalibrationModalPr
   useEffect(() => {
     if (!open) return;
     let active = true;
-    void fetchModelCalibration().then((res) => {
-      if (active) setReport(res);
-    });
+    void fetchModelCalibration()
+      .then((res) => {
+        if (active) setReport(res);
+      })
+      .catch((err: unknown) => console.warn("Model calibration report failed to load.", err));
     return () => {
       active = false;
     };

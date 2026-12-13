@@ -27,6 +27,9 @@ export function useWhatIfSimulator() {
         });
         pushWhatIfResult(res);
         return res;
+      } catch (err) {
+        console.warn("What-If simulation failed.", err);
+        return null;
       } finally {
         setLoading(false);
       }
@@ -46,6 +49,9 @@ export function useWhatIfSimulator() {
         });
         pushWhatIfResult(res);
         return res;
+      } catch (err) {
+        console.warn("What-If simulation failed.", err);
+        return null;
       } finally {
         setLoading(false);
       }
