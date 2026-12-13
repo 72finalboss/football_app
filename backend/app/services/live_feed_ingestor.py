@@ -87,7 +87,6 @@ logger = logging.getLogger(__name__)
 
 SubscriberCallback = Callable[[MatchFullStateResponse], Awaitable[None]]
 ESPN_LIVE_POLL_INTERVAL_SECONDS: float = 20.0
-# StatsBomb penalty box (x >= 102 of 120, 18 <= y <= 62 of 80) on the app's 0..100 pitch
 
 
 def _make_short(name: str) -> str:
