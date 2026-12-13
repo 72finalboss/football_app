@@ -21,7 +21,7 @@ from app.engine.international_ratings import (
     parse_international_results_csv,
 )
 from app.schemas.match_schema import TeamSeasonStatsInput
-from app.services.external_feed_adapter import parse_espn_summary_payload
+from app.services.live_feed.espn import parse_espn_summary_payload
 from app.services.prematch_prior import PreMatchPrior, TeamRef
 
 # Latent attack strengths of a synthetic federation (log-goal scale)

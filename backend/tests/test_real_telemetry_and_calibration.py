@@ -7,7 +7,6 @@ import math
 import re
 import sys
 from pathlib import Path
-from unittest.mock import AsyncMock, patch
 
 import numpy as np
 import pytest
@@ -30,12 +29,8 @@ from app.schemas.match_schema import (
     PlayerProfile,
     TeamSeasonStatsInput,
 )
-from app.services.external_feed_adapter import (
-    ExternalFixtureData,
-    _espn_went_to_extra_time,
-    extract_espn_event_id,
-    parse_espn_summary_payload,
-)
+from app.services.live_feed import ExternalFixtureData, LiveFeed, ProviderCapabilities
+from app.services.live_feed.espn import _espn_went_to_extra_time, extract_espn_event_id, parse_espn_summary_payload
 from app.services.live_feed_ingestor import LiveMatchManager
 from app.services.prematch_prior import PreMatchPrior
 
@@ -287,13 +282,25 @@ def test_espn_id_extractor_summary_parser_and_20s_live_poller() -> None:
         roster=ext_initial.roster,
     )
 
-    with patch(
-        "app.services.live_feed_ingestor.fetch_espn_match_by_id_or_url",
-        new=AsyncMock(return_value=ext_polled),
-    ) as mocked_poll:
-        polled_n = asyncio.run(mgr.poll_live_external_matches_once())
-        assert polled_n == 1
-        mocked_poll.assert_awaited_once_with("704999", force_fresh=True)
+    class _FakeEspn:
+        name = "espn"
+        capabilities = ProviderCapabilities(label="ESPN", full_detail=True)
+        asked: list[list[str]] = []
+
+        def configured(self) -> bool:
+            return True
+
+        async def list_fixtures(self, competitions: object, on: object) -> list[ExternalFixtureData]:
+            return []
+
+        async def refresh(self, ids: list[str]) -> list[ExternalFixtureData]:
+            self.asked.append(list(ids))
+            return [ext_polled]
+
+    fake = _FakeEspn()
+    mgr.feed = LiveFeed([fake])
+    polled_n = asyncio.run(mgr.poll_live_external_matches_once())
+    assert polled_n == 1 and fake.asked == [["704999"]]
 
     after_summary = mgr.get_match("espn-704999").to_summary()  # type: ignore[union-attr]
     assert after_summary.current_minute == 83.0

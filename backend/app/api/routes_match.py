@@ -23,7 +23,7 @@ from app.schemas.match_schema import (
     TrajectoryQueryResult,
     VarRollbackRequest,
 )
-from app.services.external_feed_adapter import FeedUnavailableError
+from app.services.live_feed import FeedUnavailableError
 from app.services.live_feed_ingestor import live_match_manager
 from app.services.live_feed_status import live_feed_status
 from app.services.openfootball_service import list_team_presets

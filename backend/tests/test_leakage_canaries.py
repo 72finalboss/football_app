@@ -31,7 +31,7 @@ from app.engine.club_ratings import (
     team_id,
 )
 from app.engine.international_ratings import InternationalRatingsIndex, InternationalResult
-from app.services.external_feed_adapter import parse_espn_summary_payload
+from app.services.live_feed.espn import parse_espn_summary_payload
 from app.services.prematch_prior import PreMatchPrior, fallback_lambdas
 
 _CLUBS = {"Alpha": 0.5, "Beta": 0.2, "Gamma": 0.0, "Delta": -0.2, "Epsilon": -0.45}
