@@ -56,8 +56,8 @@ import numpy as np
 from scipy.optimize import minimize
 
 from app.engine.fitted_params import ClubAdjustmentsFit, ClubPriorFit, ClubShotsFit, SeasonFallbackFit
-from app.engine.international_ratings import _norm_key, _to_date, elo_margin_multiplier
-from app.engine.poisson_glm_priors import canonicalize_team_name
+from app.engine.international_ratings import _to_date, elo_margin_multiplier
+from app.engine.team_names import canonical_club_name, club_name_tokens, norm_key, strip_affixes
 
 FOOTBALL_DATA_BASE = "https://www.football-data.co.uk"
 
@@ -108,57 +108,13 @@ CUP_COMPETITIONS: dict[str, str] = {
 OPENFOOTBALL_CUPS_BASE = "https://raw.githubusercontent.com/openfootball/champions-league/master"
 OPENFOOTBALL_CUP_FILES: dict[str, str] = {"cl": "UCL", "clq": "UCL", "el": "UEL", "elq": "UEL", "conf": "UECL", "confq": "UECL"}
 CUP_FIRST_SEASON = 2011
-ESPN_SLUG_TO_CUP: dict[str, str] = {"uefa.champions": "UCL", "uefa.europa": "UEL", "uefa.europa.conf": "UECL"}
 
 
 def is_cup(division: str | None) -> bool:
     return division in CUP_COMPETITIONS
 
 
-ESPN_SLUG_TO_DIVISION: dict[str, str] = {
-    "eng.1": "E0",
-    "eng.2": "E1",
-    "eng.3": "E2",
-    "esp.1": "SP1",
-    "esp.2": "SP2",
-    "ita.1": "I1",
-    "ita.2": "I2",
-    "ger.1": "D1",
-    "ger.2": "D2",
-    "fra.1": "F1",
-    "fra.2": "F2",
-    "ned.1": "N1",
-    "por.1": "P1",
-    "sco.1": "SC0",
-    "bel.1": "B1",
-    "tur.1": "T1",
-    "gre.1": "G1",
-    "usa.1": "USA",
-    "mex.1": "MEX",
-    "bra.1": "BRA",
-    "arg.1": "ARG",
-    "jpn.1": "JPN",
-    "aut.1": "AUT",
-    "den.1": "DNK",
-    "sui.1": "SWZ",
-    "nor.1": "NOR",
-    "swe.1": "SWE",
-    "pol.1": "POL",
-}
-# Club competitions whose fixtures pair clubs from different leagues (no single division)
-CROSS_LEAGUE_ESPN_SLUGS = frozenset(
-    {"uefa.champions", "uefa.europa", "uefa.europa.conf", "uefa.super_cup", "fifa.cwc", "club.friendly"}
-)
-
-# StatsBomb competition_id -> football-data division (domestic leagues); 16 = Champions League (cross-league)
-STATSBOMB_CID_TO_DIVISION: dict[int, str] = {2: "E0", 11: "SP1", 12: "I1", 9: "D1", 7: "F1", 44: "USA"}
-STATSBOMB_CROSS_LEAGUE_CIDS = frozenset({16, 35})
-
 MIN_MATCHES_IN_WINDOW = 3
-
-# Club-name affixes dropped by the last-resort matcher ("FC Porto" -> "porto", "AC Milan" -> "milan")
-_AFFIXES = frozenset({"fc", "cf", "afc", "sc", "ac", "as", "ss", "ssc", "cd", "ud", "sd", "rc", "rcd", "club", "calcio", "1."})
-
 
 def season_code(start_year: int) -> str:
     """football-data.co.uk season folder, e.g. 2015 -> '1516'."""
@@ -350,24 +306,6 @@ def parse_openfootball_cup_txt(text: str, competition: str, season_start_year: i
     return out
 
 
-_TRANSLIT = str.maketrans({"ø": "o", "Ø": "o", "ł": "l", "Ł": "l", "æ": "ae", "Æ": "ae", "ß": "ss", "đ": "d", "ı": "i"})
-_NAME_STOPWORDS = _AFFIXES | frozenset(
-    {"fk", "if", "bk", "sk", "ik", "ff", "bsc", "sv", "de", "e", "di", "la", "le", "du", "del", "do", "da"}
-)
-
-
-def club_name_tokens(name: str) -> frozenset[str]:
-    """Distinctive words of a club name: transliterated, without affixes / numbers / genitive -s ('FC Basel 1893'
-    -> {basel}, 'Djurgårdens IF' -> {djurgarden})."""
-    key = re.sub(r"[^a-z0-9]+", " ", _norm_key(str(name or "").translate(_TRANSLIT)))
-    out = set()
-    for tok in key.split():
-        if tok in _NAME_STOPWORDS or tok.isdigit():
-            continue
-        out.add(tok[:-1] if len(tok) >= 6 and tok.endswith("s") else tok)
-    return frozenset(out)
-
-
 class _TopFlightNameMatcher:
     """Last-resort resolver for cup names: within the club's country, the UNIQUE club that played the top division in
     the cup season or the one before and whose name words are a subset (or superset) of the cup name's words."""
@@ -433,11 +371,6 @@ def resolve_cup_fixtures(
     stats["top_unresolved"] = dict(missing.most_common(25))
     stats["name_word_matches"] = dict(sorted(token_matches.items()))
     return out, stats
-
-
-def _strip_affixes(key: str) -> str:
-    toks = [t for t in key.replace("-", " ").split() if t not in _AFFIXES]
-    return " ".join(toks)
 
 
 ADJUST_GROUPS = ("form", "promotion")  # coefficient pairs (own side, opponent side) are stored in this order
@@ -682,18 +615,18 @@ class ClubRatingsIndex:
         self._stripped_to_ids: dict[str, list[str]] = defaultdict(list)
         for t in self.teams:
             raw = t.split("/", 1)[1]
-            self._key_to_ids[_norm_key(raw)].append(t)
-            self._stripped_to_ids[_strip_affixes(_norm_key(raw))].append(t)
-        self._alias_keys: dict[str, str] = {_norm_key(k): v for k, v in self.aliases.items() if v in self.tidx}
+            self._key_to_ids[norm_key(raw)].append(t)
+            self._stripped_to_ids[strip_affixes(norm_key(raw))].append(t)
+        self._alias_keys: dict[str, str] = {norm_key(k): v for k, v in self.aliases.items() if v in self.tidx}
         for k, v in self._alias_keys.items():
-            sk = _strip_affixes(k)
+            sk = strip_affixes(k)
             if sk and v not in self._stripped_to_ids[sk]:
                 self._stripped_to_ids[sk].append(v)
 
     # ------------------------------------------------------------------ names
     def resolve(self, name: str, country: str | None = None) -> str | None:
         """Map an external club name (ESPN / StatsBomb / openfootball) to a team id; None if absent or ambiguous."""
-        key = _norm_key(name)
+        key = norm_key(name)
         if not key:
             return None
         if key in self._alias_keys:
@@ -705,13 +638,13 @@ class ClubRatingsIndex:
             cands = [i for i in ids if country is None or i.startswith(country + "/")]
             return cands[0] if len(cands) == 1 else None
 
-        canon = _norm_key(canonicalize_team_name(name))
+        canon = norm_key(canonical_club_name(name))
         for k in (key, canon):
             if k in self._key_to_ids:
                 got = _pick(self._key_to_ids[k])
                 if got is not None:
                     return got
-        for k in (_strip_affixes(key), _strip_affixes(canon)):
+        for k in (strip_affixes(key), strip_affixes(canon)):
             if k and k in self._stripped_to_ids:
                 got = _pick(self._stripped_to_ids[k])
                 if got is not None:

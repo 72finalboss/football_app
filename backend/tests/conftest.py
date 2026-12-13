@@ -18,8 +18,20 @@ os.environ.setdefault("ENABLE_PROSPECTIVE_LEDGER", "false")
 os.environ.setdefault("ENABLE_LIVE_AUTO_SYNC", "false")
 os.environ.pop("FOOTBALL_DATA_API_TOKEN", None)
 os.environ.pop("FOOTBALL_API_KEY", None)
-
-
+
+
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _no_rating_downloads() -> Any:
+    """Code that falls back on the process-wide pre-match prior gets one without ratings instead of downloading."""
+    from app.services.prematch_prior import PreMatchPrior, set_prematch_prior
+
+    set_prematch_prior(PreMatchPrior.offline())
+    yield
+    set_prematch_prior(None)
+
+
 @pytest.fixture
 def fitted_block() -> Callable[[str, dict[str, Any]], Any]:
     """`fitted_block("club_prior", {"elo": {"cup_k": 40.0}})`: that block of the committed fit with the given fields

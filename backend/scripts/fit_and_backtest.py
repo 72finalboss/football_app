@@ -25,6 +25,7 @@ import json
 import math
 import sys
 from collections import defaultdict
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import replace
 from datetime import date
@@ -49,8 +50,6 @@ from app.engine.club_ratings import (  # noqa: E402
     MAIN_DIVISIONS,
     OPENFOOTBALL_CUP_FILES,
     OPENFOOTBALL_TO_DIVISION,
-    STATSBOMB_CID_TO_DIVISION,
-    STATSBOMB_CROSS_LEAGUE_CIDS,
     ClubInputs,
     ClubPriorConfig,
     ClubRatingsIndex,
@@ -70,6 +69,7 @@ from app.engine.club_ratings import (  # noqa: E402
     shot_threshold,
 )
 from app.engine.club_ratings import fit_elo_link as fit_club_elo_link  # noqa: E402
+from app.engine.competitions import COMPETITIONS, by_statsbomb, is_national_team_competition  # noqa: E402
 from app.engine.fitted_params import FittedParams  # noqa: E402
 from app.engine.international_ratings import (  # noqa: E402
     InternationalPriorConfig,
@@ -79,7 +79,6 @@ from app.engine.international_ratings import (  # noqa: E402
     parse_international_results_csv,
 )
 from app.engine.match_timeline import MatchTimeline, parse_statsbomb_events  # noqa: E402
-from app.engine.poisson_glm_priors import clustered_logloss_diff  # noqa: E402
 from app.engine.shot_xg_model import PITCH_LENGTH_M, PITCH_WIDTH_M, shot_distance_angle  # noqa: E402
 
 CACHE_DIR = ROOT_DIR / ".statsbomb_cache"
@@ -146,7 +145,11 @@ BIG5_COUNTRIES = frozenset({"ENG", "ESP", "GER", "ITA", "FRA"})
 INPLAY_BOUNDS: list[tuple[float, float]] = [(-1.5, 1.5)] * 6 + [(1e-3, 20.0)] + [(-1.5, 1.5)] * 5 + [(-3.0, 3.0)]
 INTL_RESULTS_CACHE = CACHE_DIR / "international_results" / f"results-{INTL_RESULTS_SHA[:12]}.csv"
 # StatsBomb competitions contested by national teams (World Cup, Euro, Copa América, AFCON)
-NATIONAL_TEAM_CIDS = frozenset({43, 55, 223, 1267})
+NATIONAL_TEAM_CIDS = frozenset(
+    c.statsbomb for c in COMPETITIONS if c.statsbomb is not None and is_national_team_competition(c.slug)
+)
+# StatsBomb competition id -> football-data.co.uk division of its domestic league
+SB_LEAGUE_DIVISION = {c.statsbomb: c.league_division for c in COMPETITIONS if c.statsbomb is not None and c.league_division}
 # Walk-forward validation window for the Elo->goals link & GLM/Elo blend weight: strictly before every holdout
 # national-team tournament (AFCON 2023 kicked off 2024-01-13).
 INTL_VALIDATION_START = "2016-07-01"
@@ -1930,6 +1933,62 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
     }
 
 
+def clustered_logloss_diff(
+    match_ids: Sequence[Any],
+    y_true: Sequence[int],
+    probs_model: np.ndarray,
+    probs_baseline: np.ndarray,
+) -> dict[str, float | int]:
+    """
+    Paired Log-Loss difference with match-level Cluster-Robust Standard Error (SE).
+
+    Eliminates pseudo-replication across correlated in-play minute checkpoints within
+    the same match by averaging log-loss deltas per match ID before computing SE.
+    Positive `diff` and `n_sd > 2.0` indicate statistically significant improvement.
+    """
+    n_rows = len(y_true)
+    if n_rows == 0:
+        return {
+            "n_rows": 0,
+            "n_matches": 0,
+            "ll_model": 0.0,
+            "ll_baseline": 0.0,
+            "diff": 0.0,
+            "se_cluster": 0.0,
+            "n_sd": 0.0,
+        }
+    yi = np.asarray(y_true, dtype=np.int64)
+    idx = np.arange(n_rows)
+    pm = np.clip(np.asarray(probs_model, dtype=np.float64)[idx, yi], 1e-12, 1.0)
+    pb = np.clip(np.asarray(probs_baseline, dtype=np.float64)[idx, yi], 1e-12, 1.0)
+    ll_m = -np.log(pm)
+    ll_b = -np.log(pb)
+    point_diff = ll_b - ll_m  # positive => probs_model beats probs_baseline
+
+    grouped: dict[Any, list[float]] = {}
+    for mid, d_val in zip(match_ids, point_diff, strict=True):
+        grouped.setdefault(mid, []).append(float(d_val))
+
+    cluster_means = np.array([float(np.mean(vs)) for vs in grouped.values()], dtype=np.float64)
+    n_clusters = len(cluster_means)
+    mean_diff = float(np.mean(cluster_means))
+    se_cluster = (
+        float(np.std(cluster_means, ddof=1) / math.sqrt(n_clusters))
+        if n_clusters > 1
+        else 0.0
+    )
+    n_sd = (mean_diff / se_cluster) if se_cluster > 1e-12 else 0.0
+    return {
+        "n_rows": n_rows,
+        "n_matches": n_clusters,
+        "ll_model": round(float(np.mean(ll_m)), 5),
+        "ll_baseline": round(float(np.mean(ll_b)), 5),
+        "diff": round(mean_diff, 5),
+        "se_cluster": round(se_cluster, 5),
+        "n_sd": round(n_sd, 3),
+    }
+
+
 def checkpoint_row(timeline: MatchTimeline, minute: float) -> dict[str, Any]:
     """The in-play model's inputs at `minute`, exactly as the app computes them: the state and live statistics from
     the match timeline, made into evidence by the served `live_evidence` (no live update until a shot is recorded)."""
@@ -2169,9 +2228,9 @@ def main() -> None:
     )
     alias_probe = ClubRatingsIndex(club_results, config=club_cfg)
     sb_alias_fixtures = [
-        (m["date"], m["home"], m["away"], m["hs"], m["as"], STATSBOMB_CID_TO_DIVISION[m["cid"]])
+        (m["date"], m["home"], m["away"], m["hs"], m["as"], SB_LEAGUE_DIVISION[m["cid"]])
         for m in sb_club_catalog
-        if m["cid"] in STATSBOMB_CID_TO_DIVISION
+        if m["cid"] in SB_LEAGUE_DIVISION
     ]
     sb_aliases = learn_aliases_from_fixtures(alias_probe, sb_alias_fixtures)
     of_aliases = learn_aliases_from_fixtures(alias_probe, of_fixtures)
@@ -2227,16 +2286,16 @@ def main() -> None:
     catalog_by_comp: dict[tuple[int, int], list[dict[str, Any]]] = defaultdict(list)
     for m in sb_club_catalog:
         catalog_by_comp[(m["cid"], m["sid"])].append(m)
-    sb_cup_codes = {16: "UCL", 35: "UEL"}
     for m in sorted(sb_club_catalog, key=lambda r: r["date"]):
-        div = STATSBOMB_CID_TO_DIVISION.get(m["cid"])
-        cross = m["cid"] in STATSBOMB_CROSS_LEAGUE_CIDS
+        comp = by_statsbomb(m["cid"])
+        div = comp.league_division if comp else None
+        cross = bool(comp and comp.cross_league)
         pr_c: tuple[float, float] | None = None
-        if div is not None or cross:
+        if comp is not None and (div is not None or cross):
             country = ALL_DIVISIONS[div][0] if div is not None else None
             h_id, a_id = club_index.resolve(m["home"], country), club_index.resolve(m["away"], country)
             if h_id is not None and a_id is not None:
-                pr_c = club_index.predict_ids(h_id, a_id, m["date"], neutral=cross, division=div or sb_cup_codes.get(m["cid"]))
+                pr_c = club_index.predict_ids(h_id, a_id, m["date"], neutral=cross, division=comp.division)
         if pr_c is None:
             sb_club_cov["not_covered"] += 1
             continue

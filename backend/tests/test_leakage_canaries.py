@@ -1,7 +1,7 @@
 """Leakage canaries: every pre-match prior must be a function of results dated BEFORE kick-off only.
 
-Two complementary checks, run through each entry point the app uses (rating indexes, ESPN adapter, StatsBomb
-ingestor, in-season fallback):
+Two complementary checks, run through each entry point the app uses (rating indexes, `PreMatchPrior.resolve` behind
+the ESPN adapter, `PreMatchPrior.resolve_statsbomb`, in-season fallback):
   * truncation: an index holding ALL results must predict exactly what an index holding only earlier results does,
     with queries issued in shuffled order (later dates first) so any cache, Elo snapshot or refit grid that carried
     later information into an earlier query would show up;
@@ -31,14 +31,8 @@ from app.engine.club_ratings import (
     team_id,
 )
 from app.engine.international_ratings import InternationalRatingsIndex, InternationalResult
-from app.services import club_ratings_service as crs
-from app.services import international_ratings_service as irs
-from app.services.external_feed_adapter import (
-    fallback_prior_lambdas,
-    parse_espn_summary_payload,
-    resolve_team_lambdas_with_source,
-)
-from app.services.statsbomb_ingestor import resolve_statsbomb_prematch_priors
+from app.services.external_feed_adapter import parse_espn_summary_payload
+from app.services.prematch_prior import PreMatchPrior, fallback_lambdas
 
 _CLUBS = {"Alpha": 0.5, "Beta": 0.2, "Gamma": 0.0, "Delta": -0.2, "Epsilon": -0.45}
 _NATIONS = {"Spain": 0.65, "Turkey": 0.2, "Nigeria": 0.15, "Niger": -0.35, "San Marino": -1.1}
@@ -204,52 +198,41 @@ def test_espn_entry_point_is_blind_to_the_future() -> None:
         ("eng.1", "Alpha", "Epsilon", d, clubs, _club_poison(d)),
         ("fifa.worldq.uefa", "Spain", "San Marino", di, nations, _intl_poison(di)),
     ]
-    try:
-        for slug, home, away, day, rows, poison in cases:
-            seen: set[tuple[float, float]] = set()
-            for state in ("pre", "post"):
-                for data in ([r for r in rows if r.match_date < day], rows + poison):
-                    if slug == "eng.1":
-                        crs.set_club_ratings_index(ClubRatingsIndex(data, config=cfg))
-                    else:
-                        irs.set_international_ratings_index(InternationalRatingsIndex(data))
-                    ext = parse_espn_summary_payload("1", _espn_summary(slug, home, away, f"{day.isoformat()}T19:00Z", state, (0, 9)), {})
-                    assert ext is not None
-                    seen.add((ext.lambda_home_pre, ext.lambda_away_pre))
-            assert len(seen) == 1, (slug, seen)
-            assert seen != {fallback_prior_lambdas(slug)}  # the ratings were really used
-    finally:
-        crs.set_club_ratings_index(None)
-        irs.set_international_ratings_index(None)
+    for slug, home, away, day, rows, poison in cases:
+        seen: set[tuple[float, float]] = set()
+        for state in ("pre", "post"):
+            for data in ([r for r in rows if r.match_date < day], rows + poison):
+                if slug == "eng.1":
+                    prior = PreMatchPrior.with_indexes(club=ClubRatingsIndex(data, config=cfg))
+                else:
+                    prior = PreMatchPrior.with_indexes(intl=InternationalRatingsIndex(data))
+                summary = _espn_summary(slug, home, away, f"{day.isoformat()}T19:00Z", state, (0, 9))
+                ext = asyncio.run(parse_espn_summary_payload("1", summary, {}, prior))
+                assert ext is not None
+                seen.add((ext.lambda_home_pre, ext.lambda_away_pre))
+        assert len(seen) == 1, (slug, seen)
+        assert seen != {fallback_lambdas(slug)}  # the ratings were really used
 
 
 def test_finished_match_without_a_date_never_reads_ratings() -> None:
     rows = _club_results()
-    crs.set_club_ratings_index(ClubRatingsIndex(rows, config=ClubPriorConfig(glm_l2_tau=1.0)))
-    try:
-        # undated + finished: the services would rate it as of TODAY, after the match -> calibrated fallback instead
-        lh, la, src = resolve_team_lambdas_with_source({}, "1", "Alpha", "2", "Epsilon", league_slug="eng.1", completed=True)
-        assert src == "fallback" and (lh, la) == fallback_prior_lambdas("eng.1")
-        day = _quiet_day(rows, "Alpha", "Epsilon", 2 / 3).isoformat()
-        _, _, dated_src = resolve_team_lambdas_with_source(
-            {}, "1", "Alpha", "2", "Epsilon", league_slug="eng.1", match_date=day, completed=True
-        )
-        assert dated_src == "club_elo_glm"
-    finally:
-        crs.set_club_ratings_index(None)
+    prior = PreMatchPrior.with_indexes(club=ClubRatingsIndex(rows, config=ClubPriorConfig(glm_l2_tau=1.0)))
+    # undated + finished: the indexes would rate it as of TODAY, after the match -> calibrated fallback instead
+    undated = asyncio.run(prior.resolve("eng.1", "Alpha", "Epsilon", completed=True))
+    assert undated.source == "fallback" and undated.lambdas == fallback_lambdas("eng.1")
+    day = _quiet_day(rows, "Alpha", "Epsilon", 2 / 3).isoformat()
+    dated = asyncio.run(prior.resolve("eng.1", "Alpha", "Epsilon", day, completed=True))
+    assert dated.source == "club_elo_glm"
 
 
 def test_statsbomb_entry_point_is_blind_to_the_future() -> None:
     nations = _intl_results()
     day = _quiet_day(nations, "Spain", "San Marino", 2 / 3)
-    seen: set[tuple[float, float]] = set()
-    try:
-        for data in ([r for r in nations if r.match_date < day], nations + _intl_poison(day)):
-            irs.set_international_ratings_index(InternationalRatingsIndex(data))
-            seen.add(asyncio.run(resolve_statsbomb_prematch_priors(900001, 43, [], "Spain", "San Marino", day.isoformat())))
-    finally:
-        irs.set_international_ratings_index(None)
-    assert len(seen) == 1
+    seen = set()
+    for data in ([r for r in nations if r.match_date < day], nations + _intl_poison(day)):
+        prior = PreMatchPrior.with_indexes(intl=InternationalRatingsIndex(data))
+        seen.add(asyncio.run(prior.resolve_statsbomb(900001, 43, [], "Spain", "San Marino", day.isoformat())))
+    assert len(seen) == 1 and next(iter(seen)).source == "intl_elo_glm"
 
 
 def _linked_world(seed: int = 21) -> list[ClubResult]:

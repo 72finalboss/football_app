@@ -19,6 +19,7 @@ from app.engine.bayesian_live_stats import (
     summarize_bayesian_adjustment,
 )
 from app.engine.broadcast_caster import build_caster_desk
+from app.engine.competitions import DEFAULT_SYNC_SLUGS
 from app.engine.fitted_params import default_added_time, default_prematch_lambdas
 from app.engine.knockout_engine import evaluate_knockout_qualification
 from app.engine.match_timeline import MatchTimeline, effective_minute, on_clock
@@ -70,14 +71,13 @@ from app.schemas.match_schema import (
 from app.services.cache_service import cache_service
 from app.services.db_service import _alert_to_schema, db_service
 from app.services.external_feed_adapter import (
-    DEFAULT_SYNC_SLUGS,
     ExternalFixtureData,
     FeedUnavailableError,
-    _warm_prior_indexes,
     fetch_espn_match_by_id_or_url,
     fetch_external_live_fixtures,
     fetch_football_data_fixtures,
 )
+from app.services.prematch_prior import prematch_prior
 from app.services.statsbomb_ingestor import (
     fetch_or_build_statsbomb_bundle,
     load_bundled_statsbomb_dicts,
@@ -1502,7 +1502,7 @@ class LiveMatchManager:
         live matches appear without a manual sync."""
         settings = get_settings()
         try:
-            await _warm_prior_indexes(list(DEFAULT_SYNC_SLUGS))
+            await prematch_prior().warm(DEFAULT_SYNC_SLUGS)
         except Exception:
             logger.exception("prior index warm-up failed")
         while self._running:

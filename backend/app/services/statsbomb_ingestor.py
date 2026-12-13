@@ -3,24 +3,16 @@
 from __future__ import annotations
 
 import json
-from datetime import date
 from pathlib import Path
 from typing import Any
 
 import httpx
 
-from app.engine.club_ratings import SeasonFallbackConfig, season_walkforward_lambdas
-from app.engine.fitted_params import get_fitted_params
 from app.engine.match_timeline import parse_statsbomb_events
 from app.engine.player_profiles import default_profile_fields
 from app.schemas.match_schema import StatsBombCatalogEntry, StatsBombSeasonEntry
 from app.services.cache_service import cache_service
-from app.services.club_ratings_service import get_statsbomb_club_prior
-from app.services.international_ratings_service import (
-    STATSBOMB_NATIONAL_TEAM_SLUGS,
-    get_cached_international_priors_sync,
-    get_international_ratings_index,
-)
+from app.services.prematch_prior import PreMatchPrior, prematch_prior
 
 BUNDLED_DIR = Path(__file__).resolve().parents[1] / "data" / "statsbomb_bundled"
 LOCAL_SB_CACHE = Path(__file__).resolve().parents[2] / ".statsbomb_cache"
@@ -223,62 +215,12 @@ async def list_statsbomb_catalog(
     return entries
 
 
-def _sb_date(raw: Any) -> date | None:
-    try:
-        return date.fromisoformat(str(raw or "")[:10])
-    except ValueError:
-        return None
-
-
-async def resolve_statsbomb_prematch_priors(
-    statsbomb_match_id: int,
-    competition_id: int,
-    matches_list: list[dict[str, Any]],
-    h_name: str,
-    a_name: str,
-    m_date: str,
-) -> tuple[float, float]:
-    """Leak-free pre-match (lambda_H^0, lambda_A^0) for a StatsBomb match — never uses the match or anything after it:
-      1. men's national teams: Elo x GLM over full-international results before kickoff;
-      2. men's club matches covered by football-data.co.uk: the precomputed club Elo x GLM table;
-      3. otherwise the in-competition walk-forward fallback over this competition-season's EARLIER fixtures.
-    """
-    intl_slug = STATSBOMB_NATIONAL_TEAM_SLUGS.get(int(competition_id))
-    if intl_slug and m_date:
-        await get_international_ratings_index()
-        intl_pair = get_cached_international_priors_sync(h_name, a_name, match_date=m_date, league_slug=intl_slug)
-        if intl_pair is not None:
-            return intl_pair
-    club_pair = get_statsbomb_club_prior(statsbomb_match_id)
-    if club_pair is not None:
-        return club_pair
-    cfg = SeasonFallbackConfig.from_fitted(get_fitted_params().club_prior.season_fallback)
-    kickoff = _sb_date(m_date)
-    if kickoff is None:
-        return round(cfg.global_home_goals, 2), round(cfg.global_away_goals, 2)
-    history = []
-    for row in matches_list:
-        d_row = _sb_date(row.get("match_date"))
-        if d_row is None or row.get("home_score") is None or row.get("away_score") is None:
-            continue
-        history.append(
-            (
-                d_row,
-                (row.get("home_team") or {}).get("home_team_name"),
-                (row.get("away_team") or {}).get("away_team_name"),
-                int(row["home_score"]),
-                int(row["away_score"]),
-            )
-        )
-    lh, la = season_walkforward_lambdas(history, h_name, a_name, kickoff, cfg)
-    return round(lh, 2), round(la, 2)
-
-
 async def fetch_or_build_statsbomb_bundle(
     statsbomb_match_id: int,
     competition_id: int = 55,
     season_id: int = 282,
     initial_minute: float | None = None,
+    prior: PreMatchPrior | None = None,
 ) -> dict[str, Any]:
     """Load bundled StatsBomb match JSON if present, or fetch & parse live from Hudl/StatsBomb Open Data."""
     bundled_path = BUNDLED_DIR / f"sb-{statsbomb_match_id}.json"
@@ -306,9 +248,11 @@ async def fetch_or_build_statsbomb_bundle(
         stage = ""
 
     comp_label = await _resolve_sb_comp_label(competition_id, season_id)
-    lam_h_pre, lam_a_pre = await resolve_statsbomb_prematch_priors(
-        statsbomb_match_id, competition_id, matches_list, h_name, a_name, m_date
-    )
+    lam_h_pre, lam_a_pre = (
+        await (prior or prematch_prior()).resolve_statsbomb(
+            statsbomb_match_id, competition_id, matches_list, h_name, a_name, m_date
+        )
+    ).lambdas
 
     starters_set: dict[str, set[str]] = {h_name: set(), a_name: set()}
     for e in evs:

@@ -24,10 +24,9 @@ from app.engine.club_ratings import (
     season_walkforward_lambdas_series,
     team_id,
 )
+from app.engine.competitions import club_division, is_club_rating_competition
 from app.schemas.match_schema import TeamSeasonStatsInput
-from app.services import club_ratings_service as crs
-from app.services.external_feed_adapter import _resolve_team_lambdas, fallback_prior_lambdas
-from app.services.statsbomb_ingestor import resolve_statsbomb_prematch_priors
+from app.services.prematch_prior import PreMatchPrior, TeamRef, fallback_lambdas
 
 
 def _league(start: date, seasons: int = 3, seed: int = 3) -> list[ClubResult]:
@@ -145,20 +144,21 @@ def test_finished_espn_matches_never_use_standings(index: ClubRatingsIndex) -> N
         "1": TeamSeasonStatsInput(matches_played=10, goals_for=30, goals_against=5),
         "2": TeamSeasonStatsInput(matches_played=10, goals_for=5, goals_against=30),
     }
-    crs.set_club_ratings_index(None)
-    try:
-        upcoming = _resolve_team_lambdas(standings, "1", "Strong", "2", "Weak", league_slug="ksa.1")
-        finished = _resolve_team_lambdas(standings, "1", "Strong", "2", "Weak", league_slug="ksa.1", completed=True)
-        assert upcoming[0] > upcoming[1]
-        assert finished == fallback_prior_lambdas("ksa.1")
+    strong, weak = TeamRef("Strong", feed_id="1"), TeamRef("Weak", feed_id="2")
+    no_ratings = PreMatchPrior.offline()
+    upcoming = asyncio.run(no_ratings.resolve("ksa.1", strong, weak, standings=standings))
+    finished = asyncio.run(no_ratings.resolve("ksa.1", strong, weak, completed=True, standings=standings))
+    assert upcoming.source == "standings" and upcoming.lambda_home > upcoming.lambda_away
+    assert finished.source == "fallback" and finished.lambdas == fallback_lambdas("ksa.1")
 
-        crs.set_club_ratings_index(index)
-        club = _resolve_team_lambdas(
-            standings, "1", "Delta", "2", "Alpha", league_slug="eng.1", match_date="2023-07-01", completed=True
+    club = asyncio.run(
+        PreMatchPrior.with_indexes(club=index).resolve(
+            "eng.1", TeamRef("Delta", feed_id="1"), TeamRef("Alpha", feed_id="2"), "2023-07-01",
+            completed=True, standings=standings,
         )
-        assert club[1] > club[0]  # club ratings, not the (contradicting) standings or the flat fallback
-    finally:
-        crs.set_club_ratings_index(None)
+    )
+    # club ratings, not the (contradicting) standings or the flat fallback
+    assert club.source == "club_elo_glm" and club.lambda_away > club.lambda_home
 
 
 def test_statsbomb_fallback_uses_only_earlier_fixtures_of_the_competition() -> None:
@@ -176,9 +176,10 @@ def test_statsbomb_fallback_uses_only_earlier_fixtures_of_the_competition() -> N
     later = [_m(9, "2019-02-02", "Blues", "Reds", 7, 0)]
     target = _m(5, "2019-01-19", "Reds", "Blues", 0, 6)
     # competition 37 (FA WSL) has no rating coverage -> walk-forward fallback
-    a = asyncio.run(resolve_statsbomb_prematch_priors(5, 37, earlier + [target], "Reds", "Blues", "2019-01-19"))
-    b = asyncio.run(resolve_statsbomb_prematch_priors(5, 37, earlier + [target] + later, "Reds", "Blues", "2019-01-19"))
-    assert a == b and a[0] > a[1]
+    prior = PreMatchPrior.offline()
+    a = asyncio.run(prior.resolve_statsbomb(5, 37, earlier + [target], "Reds", "Blues", "2019-01-19"))
+    b = asyncio.run(prior.resolve_statsbomb(5, 37, earlier + [target] + later, "Reds", "Blues", "2019-01-19"))
+    assert a == b and a.source == "season_history" and a.lambda_home > a.lambda_away
 
 
 # ----------------------------------------------------------------------------------------------- European cups
@@ -294,19 +295,17 @@ def test_cup_results_link_league_strength_and_default_ignores_them() -> None:
 
 
 def test_cup_slugs_map_to_cup_competitions(fitted_block: Callable[..., Any]) -> None:
-    from app.engine.club_ratings import ESPN_SLUG_TO_CUP
     from app.engine.club_ratings import ClubPriorConfig as Cfg
 
-    assert ESPN_SLUG_TO_CUP["uefa.champions"] == "UCL" and crs.is_club_rating_competition("uefa.europa.conf")
+    assert club_division("uefa.champions") == "UCL" and is_club_rating_competition("uefa.europa.conf")
     dom, cups = _two_country_world()
-    crs.set_club_ratings_index(ClubRatingsIndex(dom + cups, config=Cfg(glm_l2_tau=1.0, elo_cup_k=30.0, glm_country_tau=0.5)))
-    try:
-        pair = crs.get_cached_club_priors_sync("B", "B", match_date="2022-03-01", league_slug="uefa.champions", neutral_site=True)
-        assert pair is None  # 'B' exists in both countries: ambiguous without a country -> no guess
-        pair = crs.get_cached_club_priors_sync("ENG/B", "AUT/B", match_date="2022-03-01", league_slug="uefa.champions")
-        assert pair is None or pair[0] > 0  # ids are not display names; never raises for cup slugs
-    finally:
-        crs.set_club_ratings_index(None)
+    prior = PreMatchPrior.with_indexes(
+        club=ClubRatingsIndex(dom + cups, config=Cfg(glm_l2_tau=1.0, elo_cup_k=30.0, glm_country_tau=0.5))
+    )
+    est = asyncio.run(prior.resolve("uefa.champions", "B", "B", "2022-03-01", neutral=True))
+    assert est.source == "fallback"  # 'B' exists in both countries: ambiguous without a country -> no guess
+    est = asyncio.run(prior.resolve("uefa.champions", "ENG/B", "AUT/B", "2022-03-01"))
+    assert est.lambda_home > 0  # ids are not display names; never raises for cup slugs
     cfg = Cfg.from_fitted(fitted_block("club_prior", {"elo": {"cup_k": 40}, "glm": {"country_tau": None}}))
     assert cfg.elo_cup_k == 40.0 and math.isinf(cfg.glm_country_tau) and cfg.uses_cups
 

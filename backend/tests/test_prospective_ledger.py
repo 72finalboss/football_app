@@ -13,8 +13,10 @@ import pytest
 
 from app.services import prospective_ledger as pl
 from app.services.db_service import DatabaseService, ProspectivePredictionRecord
+from app.services.prematch_prior import PreMatchPrior
 
 KICKOFF = datetime(2026, 12, 12, 15, 0, tzinfo=UTC)
+FALLBACK = PreMatchPrior.offline().fallback("ksa.1")
 
 
 def _event(
@@ -73,13 +75,13 @@ def test_regulation_result_handles_extra_time_and_non_final_states() -> None:
 
 def test_prediction_rows_only_before_kickoff() -> None:
     fx = _fx()
-    row = pl.build_prediction_row(fx, KICKOFF - timedelta(minutes=1))
+    row = pl.build_prediction_row(fx, KICKOFF - timedelta(minutes=1), FALLBACK)
     assert row is not None
     assert sum((row["p_home"], row["p_draw"], row["p_away"])) == pytest.approx(1.0, abs=1e-3)
     assert row["prior_source"] == "fallback" and row["predicted_at"] < row["kickoff_utc"]
-    assert pl.build_prediction_row(fx, KICKOFF) is None
-    assert pl.build_prediction_row(fx, KICKOFF + timedelta(minutes=5)) is None
-    assert pl.build_prediction_row(_fx(state="in"), KICKOFF - timedelta(hours=1)) is None
+    assert pl.build_prediction_row(fx, KICKOFF, FALLBACK) is None
+    assert pl.build_prediction_row(fx, KICKOFF + timedelta(minutes=5), FALLBACK) is None
+    assert pl.build_prediction_row(_fx(state="in"), KICKOFF - timedelta(hours=1), FALLBACK) is None
 
 
 def _db(tmp_path: Path) -> DatabaseService:
@@ -94,7 +96,7 @@ def test_ledger_storage_is_append_only_and_rejects_late_predictions(tmp_path: Pa
 
     async def scenario() -> list[dict[str, Any]]:
         fx = _fx()
-        early = pl.build_prediction_row(fx, KICKOFF - timedelta(days=1))
+        early = pl.build_prediction_row(fx, KICKOFF - timedelta(days=1), FALLBACK)
         assert early is not None
         assert await db.add_prospective_prediction(early)
         assert not await db.add_prospective_prediction({**early, "predicted_at": KICKOFF - timedelta(hours=5)})  # unchanged
@@ -147,7 +149,7 @@ def test_sweep_logs_upcoming_fixtures_then_their_results(tmp_path: Path, monkeyp
 
     async def scenario() -> tuple[dict[str, int], dict[str, int], list[dict[str, Any]]]:
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-            ledger = pl.ProspectiveLedger()
+            ledger = pl.ProspectiveLedger(prior=PreMatchPrior.offline())
             first = await ledger.sweep_once(client=client, now=KICKOFF - timedelta(hours=2), slugs=["ksa.1"])
             phase["events"] = [_event(state="post", name="STATUS_FULL_TIME", score=("1", "1"))]
             second = await ledger.sweep_once(client=client, now=KICKOFF + timedelta(hours=3), slugs=["ksa.1"])

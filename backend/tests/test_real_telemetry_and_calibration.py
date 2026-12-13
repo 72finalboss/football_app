@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import math
 import re
+import sys
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -36,6 +37,7 @@ from app.services.external_feed_adapter import (
     parse_espn_summary_payload,
 )
 from app.services.live_feed_ingestor import LiveMatchManager
+from app.services.prematch_prior import PreMatchPrior
 
 
 def test_explicit_exact_scoreline_prediction_invariants() -> None:
@@ -245,7 +247,7 @@ def test_espn_id_extractor_summary_parser_and_20s_live_poller() -> None:
         "86": TeamSeasonStatsInput(matches_played=10, goals_for=24, goals_against=11),
         "160": TeamSeasonStatsInput(matches_played=10, goals_for=19, goals_against=14),
     }
-    ext_initial = parse_espn_summary_payload("704999", sample_summary, standings)
+    ext_initial = asyncio.run(parse_espn_summary_payload("704999", sample_summary, standings, PreMatchPrior.offline()))
     assert ext_initial is not None
     assert ext_initial.status == "live"
     assert ext_initial.current_minute == 67.0
@@ -301,9 +303,9 @@ def test_espn_id_extractor_summary_parser_and_20s_live_poller() -> None:
 
 
 def test_calibration_shot_logger_swap_simulation_and_catalog_endpoints() -> None:
-    from app.services.external_feed_adapter import SUPPORTED_ESPN_COMPETITIONS
+    from app.engine.competitions import ESPN_SYNC_COMPETITIONS
 
-    assert len(SUPPORTED_ESPN_COMPETITIONS) >= 30
+    assert len(ESPN_SYNC_COMPETITIONS) >= 30
 
     with TestClient(app) as client:
         # 1. Calibration & Backtest report endpoint (1,940 StatsBomb matches + F1 / ROC-AUC / RPS / ECE)
@@ -387,14 +389,16 @@ def test_calibration_shot_logger_swap_simulation_and_catalog_endpoints() -> None
 
 
 def test_team_name_canonicalization_and_cluster_se() -> None:
-    from app.engine.poisson_glm_priors import canonicalize_team_name, clustered_logloss_diff
+    from app.engine.team_names import canonical_club_name
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    from fit_and_backtest import clustered_logloss_diff
 
     # 1. Canonical Big-5 club name normalization across ESPN, OpenFootball, and StatsBomb
-    assert canonicalize_team_name("FC Bayern München") == "Bayern Munich"
-    assert canonicalize_team_name("Manchester United FC") == "Man United"
-    assert canonicalize_team_name("FC Internazionale Milano") == "Inter"
-    assert canonicalize_team_name("Club Atlético de Madrid") == "Ath Madrid"
-    assert canonicalize_team_name("Paris Saint-Germain FC") == "Paris SG"
+    assert canonical_club_name("FC Bayern München") == "Bayern Munich"
+    assert canonical_club_name("Manchester United FC") == "Man United"
+    assert canonical_club_name("FC Internazionale Milano") == "Inter"
+    assert canonical_club_name("Club Atlético de Madrid") == "Ath Madrid"
+    assert canonical_club_name("Paris Saint-Germain FC") == "Paris SG"
 
     # 2. Cluster-Robust SE paired Log-Loss difference
     mids = [m for m in range(30) for _ in range(4)]

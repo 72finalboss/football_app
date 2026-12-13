@@ -9,27 +9,13 @@ from typing import Any
 
 import httpx
 
+from app.engine.competitions import COMPETITIONS
 from app.schemas.match_schema import TeamPresetEntry
 from app.services.cache_service import cache_service
 
 OPENFOOTBALL_BASE = "https://raw.githubusercontent.com/openfootball/football.json/master"
 
-OPENFOOTBALL_LEAGUES: tuple[tuple[str, str], ...] = (
-    ("en.1", "Premier League"),
-    ("es.1", "La Liga"),
-    ("de.1", "1. Bundesliga"),
-    ("it.1", "Serie A"),
-    ("fr.1", "Ligue 1"),
-)
-
-ESPN_TO_OPENFOOTBALL_LEAGUE: dict[str, str] = {
-    "eng.1": "en.1",
-    "esp.1": "es.1",
-    "de.1": "de.1",
-    "ger.1": "de.1",
-    "ita.1": "it.1",
-    "fra.1": "fr.1",
-}
+OPENFOOTBALL_LEAGUES: tuple[tuple[str, str], ...] = tuple(c.openfootball for c in COMPETITIONS if c.openfootball)
 
 
 def _extract_completed_matches(

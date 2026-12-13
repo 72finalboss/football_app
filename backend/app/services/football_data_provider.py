@@ -15,6 +15,7 @@ from typing import Any
 import httpx
 
 from app.config import get_settings
+from app.engine.competitions import slug_for_football_data_org
 from app.engine.fitted_params import default_added_time, get_fitted_params
 from app.schemas.match_schema import MatchStateSnapshot, MatchStatus
 from app.services.live_feed_status import live_feed_status
@@ -23,23 +24,6 @@ logger = logging.getLogger(__name__)
 
 PROVIDER = "football-data.org"
 
-# football-data.org competition code -> ESPN-style slug used by the pre-match prior resolvers
-FD_CODE_TO_SLUG: dict[str, str] = {
-    "PL": "eng.1",
-    "ELC": "eng.2",
-    "PD": "esp.1",
-    "BL1": "ger.1",
-    "SA": "ita.1",
-    "FL1": "fra.1",
-    "DED": "ned.1",
-    "PPL": "por.1",
-    "BSA": "bra.1",
-    "CL": "uefa.champions",
-    "EC": "uefa.euro",
-    "WC": "fifa.world",
-    "CLI": "conmebol.libertadores",
-}
-SLUG_TO_FD_CODE = {slug: code for code, slug in FD_CODE_TO_SLUG.items()}
 
 _STATUS_MAP: dict[str, MatchStatus] = {
     "SCHEDULED": "pre_match",
@@ -119,7 +103,7 @@ def parse_football_data_match(m: dict[str, Any], now: datetime | None = None) ->
         "id": str(m["id"]),
         "competition_code": code,
         "competition_name": str(comp.get("name") or code or "Football"),
-        "league_slug": FD_CODE_TO_SLUG.get(code, ""),
+        "league_slug": slug_for_football_data_org(code) or "",
         "kickoff": kickoff,
         "status": status,
         "minute": minute,

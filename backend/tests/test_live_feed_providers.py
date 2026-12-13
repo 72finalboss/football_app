@@ -3,19 +3,22 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import httpx
 import pytest
 
 from app.config import get_settings
+from app.engine.club_ratings import ClubPriorConfig, ClubRatingsIndex, ClubResult, team_id
 from app.services import external_feed_adapter as efa
 from app.services import football_data_provider as fdp
 from app.services.live_feed_ingestor import LiveMatchManager
 from app.services.live_feed_status import live_feed_status
+from app.services.prematch_prior import PreMatchPrior, RefreshingIndex, fallback_lambdas
 
 KICKOFF = datetime(2026, 12, 12, 15, 0, tzinfo=UTC)
+OFFLINE = PreMatchPrior.offline()  # no rating indexes: nothing is downloaded
 
 
 def _fd_match(**over: Any) -> dict[str, Any]:
@@ -97,18 +100,13 @@ def _mock_async_client(monkeypatch: pytest.MonkeyPatch, handler: Any) -> list[ht
     return seen
 
 
-async def _no_warm(_slugs: list[str]) -> None:
-    return None
-
-
 def test_espn_403_is_recorded_and_import_reports_it(monkeypatch: pytest.MonkeyPatch) -> None:
     _mock_async_client(monkeypatch, lambda req: httpx.Response(403, text="<H1>Access Denied</H1>"))
-    monkeypatch.setattr(efa, "_warm_prior_indexes", _no_warm)
-    fixtures = asyncio.run(efa.fetch_external_live_fixtures(leagues=["eng.1", "esp.1"]))
+    fixtures = asyncio.run(efa.fetch_external_live_fixtures(leagues=["eng.1", "esp.1"], prior=OFFLINE))
     assert fixtures == []
     assert "403" in (live_feed_status.last_error("espn") or "")
     with pytest.raises(efa.FeedUnavailableError, match="403"):
-        asyncio.run(efa.fetch_espn_match_by_id_or_url("704513", force_fresh=True))
+        asyncio.run(efa.fetch_espn_match_by_id_or_url("704513", force_fresh=True, prior=OFFLINE))
     snap = live_feed_status.snapshot(live_matches=0)
     assert not snap.live_available and snap.hint_en and "FOOTBALL_DATA_API_TOKEN" in snap.hint_en
 
@@ -121,11 +119,10 @@ def test_football_data_sync_sends_token_and_covers_its_leagues(monkeypatch: pyte
         return httpx.Response(200, json={"events": []})  # ESPN scoreboards for the leagues football-data lacks
 
     seen = _mock_async_client(monkeypatch, handler)
-    monkeypatch.setattr(efa, "_warm_prior_indexes", _no_warm)
     monkeypatch.setenv("FOOTBALL_DATA_API_TOKEN", "test-token")
     get_settings.cache_clear()
     try:
-        fixtures = asyncio.run(efa.fetch_external_live_fixtures(leagues=["eng.1", "tur.1"]))
+        fixtures = asyncio.run(efa.fetch_external_live_fixtures(leagues=["eng.1", "tur.1"], prior=OFFLINE))
     finally:
         get_settings.cache_clear()
     assert [f.match_id for f in fixtures] == ["fd-555001"]
@@ -141,3 +138,31 @@ def test_seeded_statsbomb_matches_are_replays_not_live() -> None:
     mgr = LiveMatchManager()
     assert mgr.list_summaries() and all(m.mode == "replay" for m in mgr.list_summaries())
     assert mgr.live_match_count() == 0
+
+
+def test_a_feed_fixture_loads_the_ratings_it_needs_without_a_warm_up() -> None:
+    clubs = ("Arsenal", "Chelsea", "Everton", "Fulham")
+    rows = []
+    d = date(2025, 8, 9)
+    for rnd in range(6):
+        for i, h in enumerate(clubs):
+            for a in clubs[i + 1 :]:
+                home, away = (h, a) if rnd % 2 == 0 else (a, h)
+                goals = {"Arsenal": 3, "Chelsea": 0}
+                rows.append(
+                    ClubResult(d, team_id("E0", home), team_id("E0", away), goals.get(home, 1), goals.get(away, 1), "E0")
+                )
+                d += timedelta(days=3)
+    loads: list[int] = []
+
+    async def load() -> ClubRatingsIndex:
+        loads.append(1)
+        return ClubRatingsIndex(rows, config=ClubPriorConfig(glm_l2_tau=1.0))
+
+    prior = PreMatchPrior(club=RefreshingIndex(load), intl=RefreshingIndex.fixed(None))
+    parsed = fdp.parse_football_data_match(_fd_match(), now=KICKOFF)
+    assert parsed is not None and parsed["league_slug"] == "eng.1"
+    fx = asyncio.run(efa.football_data_fixture(parsed, prior))
+    assert loads == [1]  # loaded on demand, once
+    assert (fx.lambda_home_pre, fx.lambda_away_pre) != fallback_lambdas("eng.1")
+    assert fx.lambda_home_pre > fx.lambda_away_pre  # Arsenal (strong) at home to Chelsea (weak)
