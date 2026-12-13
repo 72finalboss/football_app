@@ -26,7 +26,6 @@ import type {
   TrajectoryQueryResult,
 } from "@/types/match";
 import {
-  CALIBRATED_RHO,
   MOMENTUM_SCALES,
   POSTURE_MULTS,
   POSTURE_SAMPLE_MINUTES,
@@ -355,7 +354,15 @@ export function buildCoachLab(
     const lh = qBase.remaining_xg.home * (focusSide === "home" ? attM : defM);
     const la = qBase.remaining_xg.away * (focusSide === "home" ? defM : attM);
     const st = qBase.state;
-    const { matrix: mat, probabilities: p } = scoreMatrixFromRates(lh, la, st.home_goals, st.away_goals, CALIBRATED_RHO * qBase.phi_time);
+    const { matrix: mat, probabilities: p } = scoreMatrixFromRates(
+      lh,
+      la,
+      st.home_goals,
+      st.away_goals,
+      qBase.phi_time,
+      qBase.minute,
+      match.total_minutes
+    );
     const phiNow = phiTime(qBase.minute, match.total_minutes, match.added_time);
     const phiNext = phiTime(Math.min(match.total_minutes + match.added_time, qBase.minute + 10), match.total_minutes, match.added_time);
     const frac = phiNow > 1e-9 ? Math.max(0, Math.min(1, (phiNow - phiNext) / phiNow)) : 0;

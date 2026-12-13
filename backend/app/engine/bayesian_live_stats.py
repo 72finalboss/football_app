@@ -1,4 +1,4 @@
-"""In-play update of the pre-match goal rates from live statistics, and the xG momentum chart.
+"""The app's live statistics as the in-play model's evidence, the live-update summary, and the xG momentum chart.
 
 The update itself lives in `inplay_model.py` (shared with the fit script); this module only turns the app's live
 statistics into that model's inputs.
@@ -11,7 +11,6 @@ from typing import Any
 
 from app.engine import inplay_model
 from app.engine.fitted_params import get_fitted_params
-from app.engine.markov_red_card import phi_time
 from app.schemas.analytics_schema import (
     BayesianAdjustmentSummary,
     MomentumBarPoint,
@@ -42,6 +41,27 @@ def live_xg_signal(stats: LiveTacticalStats) -> tuple[float, float]:
     )
 
 
+def live_evidence(stats: LiveTacticalStats | None) -> inplay_model.LiveEvidence | None:
+    """The live statistics as the in-play model's evidence; None (no live update) until the feed has any xG or
+    shots."""
+    if not _has_meaningful_stats(stats):
+        return None
+    assert stats is not None
+    xg_h, xg_a = live_xg_signal(stats)
+    return inplay_model.LiveEvidence(
+        xg_home=xg_h,
+        xg_away=xg_a,
+        possession_home=float(stats.home_possession),
+        momentum_diffs=[
+            float(stats.home_shots_10m - stats.away_shots_10m),
+            float(stats.home_xg_5m_decay - stats.away_xg_5m_decay),
+            float(stats.home_xg_15m_decay - stats.away_xg_15m_decay),
+            float(stats.home_box_shots_15m - stats.away_box_shots_15m),
+            float(stats.home_field_tilt_15m) - 0.5 if stats.home_field_tilt_15m is not None else 0.0,
+        ],
+    )
+
+
 def compute_bayesian_lambda_multipliers(
     lambda_home_pre: float,
     lambda_away_pre: float,
@@ -50,30 +70,19 @@ def compute_bayesian_lambda_multipliers(
     total_minutes: int = 90,
     added_time: int = 0,
 ) -> tuple[float, float, float]:
-    """(home multiplier, away multiplier, weight of the live evidence) for the full-match scoring rates; see
-    `inplay_model.live_factor`. No live statistics -> (1, 1, 0)."""
-    if not _has_meaningful_stats(live_stats):
+    """(home multiplier, away multiplier, weight of the live evidence) for the full-match scoring rates, rounded
+    for display; see `inplay_model.LiveEvidence`. No live statistics -> (1, 1, 0)."""
+    evidence = live_evidence(live_stats)
+    if evidence is None:
         return 1.0, 1.0, 0.0
-    assert live_stats is not None
-    prm = inplay_model.params_from_fitted(get_fitted_params())
-    elapsed = 1.0 - phi_time(minute, total_minutes=total_minutes, added_time=added_time)
-    xg_h, xg_a = live_xg_signal(live_stats)
-
-    diffs = [
-        float(live_stats.home_shots_10m - live_stats.away_shots_10m),
-        float(live_stats.home_xg_5m_decay - live_stats.away_xg_5m_decay),
-        float(live_stats.home_xg_15m_decay - live_stats.away_xg_15m_decay),
-        float(live_stats.home_box_shots_15m - live_stats.away_box_shots_15m),
-        float(live_stats.home_field_tilt_15m) - 0.5 if live_stats.home_field_tilt_15m is not None else 0.0,
-    ]
-    log_m = prm["possession_coef"] * (live_stats.home_possession - 50.0) / 100.0 + float(
-        inplay_model.momentum_tilt(diffs, prm["momentum_weights"], prm["momentum_scales"])
+    prm = inplay_model.fitted()
+    r = inplay_model.rates(
+        prm, lambda_home_pre, lambda_away_pre, minute, 0, 0, 0, 0,
+        total_minutes=total_minutes, added_time=added_time, live=evidence,
     )
-    kappa = prm["kappa"]
-    mult_h = float(inplay_model.live_factor(max(1e-6, lambda_home_pre), xg_h, elapsed, kappa, log_m))
-    mult_a = float(inplay_model.live_factor(max(1e-6, lambda_away_pre), xg_a, elapsed, kappa, -log_m))
-    w_live = kappa * elapsed / (1.0 + kappa * elapsed)
-    return round(mult_h, 4), round(mult_a, 4), round(w_live, 4)
+    elapsed = 1.0 - float(r.phi)
+    w_live = prm.kappa * elapsed / (1.0 + prm.kappa * elapsed)
+    return round(float(r.live_home), 4), round(float(r.live_away), 4), round(w_live, 4)
 
 
 def summarize_bayesian_adjustment(

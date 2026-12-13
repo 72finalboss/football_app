@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import numpy as np
 
-from app.engine.fitted_params import get_fitted_params
 from app.schemas.match_schema import (
     ExactScoreProbability,
     MatchProbabilities,
@@ -15,92 +14,6 @@ from app.schemas.match_schema import (
 MATRIX_DIM: int = 11  # Exact scores 0..10 x 0..10 (121 cells)
 MAX_SCORE_INDEX: int = MATRIX_DIM - 1  # 10 represents 10+
 COMPACT_GRID_DIM: int = 6  # Folded 0, 1, 2, 3, 4, 5+
-
-
-def build_score_matrix_11x11(
-    delta_grid: np.ndarray,
-    home_goals: int,
-    away_goals: int,
-) -> np.ndarray:
-    """
-    Shift remaining-goals distribution by current score (g_H, g_A) into the 11x11 final score grid.
-
-    Guarantees:
-    1. Feasibility Mask: M[i, j] == 0.0 for all i < min(10, g_H) or j < min(10, g_A).
-    2. Tail Capping: All probability mass for final goals >= 10 is folded into index 10.
-    3. Exact Normalization: sum_{i=0..10, j=0..10} M[i, j] == 1.0.
-    """
-    g_h = max(0, home_goals)
-    g_a = max(0, away_goals)
-
-    matrix = np.zeros((MATRIX_DIM, MATRIX_DIM), dtype=np.float64)
-
-    n_rows, n_cols = delta_grid.shape
-    final_i = np.minimum(MAX_SCORE_INDEX, g_h + np.arange(n_rows, dtype=np.int64))
-    final_j = np.minimum(MAX_SCORE_INDEX, g_a + np.arange(n_cols, dtype=np.int64))
-
-    i_mesh, j_mesh = np.meshgrid(final_i, final_j, indexing="ij")
-    np.add.at(matrix, (i_mesh, j_mesh), delta_grid)
-
-    # Enforce strict zero on impossible scorelines below current goals (when g_H, g_A <= 10)
-    if g_h > 0:
-        matrix[: min(g_h, MATRIX_DIM), :] = 0.0
-    if g_a > 0:
-        matrix[:, : min(g_a, MATRIX_DIM)] = 0.0
-
-    total = float(matrix.sum())
-    if total > 0.0:
-        matrix /= total
-    else:
-        clamped_h = min(MAX_SCORE_INDEX, g_h)
-        clamped_a = min(MAX_SCORE_INDEX, g_a)
-        matrix[clamped_h, clamped_a] = 1.0
-
-    return matrix
-
-
-def get_time_bucket_temperature(minute: float, total_minutes: int = 90) -> float:
-    """
-    Time-bucketed temperature T(t) for 0'-30', 30'-60', 60'-90'+ (fitted in `calibrated_params.json`), linearly
-    interpolated between the bucket mid-points (15', 45', 75').
-    """
-    tb = get_fitted_params().time_bucket_temperatures
-    t0, t1, t2 = tb.t_0_30, tb.t_30_60, tb.t_60_90p
-
-    scale = max(1.0, total_minutes) / 90.0
-    m = minute / scale
-    if m <= 15.0:
-        temp = t0
-    elif m <= 45.0:
-        temp = t0 + ((m - 15.0) / 30.0) * (t1 - t0)
-    elif m <= 75.0:
-        temp = t1 + ((m - 45.0) / 30.0) * (t2 - t1)
-    else:
-        temp = t2
-    return temp
-
-
-def apply_temperature_scaling_11x11(
-    matrix_11x11: np.ndarray,
-    temperature: float,
-) -> np.ndarray:
-    """
-    Apply scalar temperature scaling P'[i,j] proportional to P[i,j]^(1/T) on feasible cells only.
-    Preserves strict zero on impossible scorelines, exact normalization, score ordering, and
-    100% consistency between the 11x11 score matrix and Win/Draw/Loss probabilities.
-    """
-    if abs(temperature - 1.0) < 1e-4:
-        return matrix_11x11
-    mask = matrix_11x11 > 0.0
-    if mask.sum() <= 1:
-        return matrix_11x11
-    scaled = np.zeros_like(matrix_11x11)
-    scaled[mask] = np.power(matrix_11x11[mask], 1.0 / temperature)
-    total = float(scaled.sum())
-    if total > 0.0:
-        scaled /= total
-        return scaled
-    return matrix_11x11
 
 
 def build_folded_score_grid_6x6(matrix_11x11: np.ndarray) -> list[list[float]]:

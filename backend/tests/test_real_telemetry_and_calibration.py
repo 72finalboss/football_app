@@ -435,27 +435,31 @@ def test_rolling_10m_shots_momentum_monotonicity() -> None:
 
 
 def test_v32_stoppage_curve_and_late_counter_attack_game_state() -> None:
-    from app.engine.markov_red_card import game_state_multiplier, phi_time
+    from app.engine import inplay_model
 
     # 1. At 85' with 4' stoppage time, empirical remaining fraction should sit cleanly near ~10.8% (matching 85'-90'+)
-    rem_85_4 = phi_time(85.0, total_minutes=90, added_time=4)
+    rem_85_4 = inplay_model.remaining_share(85.0, total_minutes=90, added_time=4)
     assert 0.095 <= rem_85_4 <= 0.125
     # Zero added_time still collapses strictly to 0.0 at 90'
-    assert phi_time(90.0, total_minutes=90, added_time=0) == pytest.approx(0.0, abs=1e-9)
+    assert inplay_model.remaining_share(90.0, total_minutes=90, added_time=0) == pytest.approx(0.0, abs=1e-9)
     # Stoppage time strictly increases remaining mass at 85'
-    assert phi_time(85.0, 90, 5) > phi_time(85.0, 90, 0)
+    assert inplay_model.remaining_share(85.0, 90, 5) > inplay_model.remaining_share(85.0, 90, 0)
 
     # 2. Game-state factors are exactly the fitted effects: exp(early) before 65', a linear blend to exp(late) at 90'
+    def game_state(home_goals: int, away_goals: int, minute: float) -> tuple[float, float]:
+        r = inplay_model.rates(inplay_model.fitted(), 1.0, 1.0, minute, home_goals, away_goals, 0, 0)
+        return float(r.home / r.phi), float(r.away / r.phi)
+
     gs = get_fitted_params().game_state_params
-    lead_early, trail_early = game_state_multiplier(1, 0, minute=40.0)
+    lead_early, trail_early = game_state(1, 0, minute=40.0)
     assert lead_early == pytest.approx(math.exp(gs.lead1_early), rel=1e-9)
     assert trail_early == pytest.approx(math.exp(gs.trail1_base), rel=1e-9)
-    lead_85, trail_85 = game_state_multiplier(1, 0, minute=85.0)
+    lead_85, trail_85 = game_state(1, 0, minute=85.0)
     share = (85.0 - 65.0) / 25.0
     assert lead_85 == pytest.approx(math.exp(gs.lead1_early * (1 - share) + gs.lead1_counter_late * share), rel=1e-9)
     assert trail_85 == pytest.approx(math.exp(gs.trail1_base + gs.trail1_late * share), rel=1e-9)
-    assert game_state_multiplier(0, 1, minute=85.0) == pytest.approx((trail_85, lead_85), rel=1e-12)  # side-symmetric
-    assert game_state_multiplier(2, 2, minute=85.0) == (1.0, 1.0)
+    assert game_state(0, 1, minute=85.0) == pytest.approx((trail_85, lead_85), rel=1e-12)  # side-symmetric
+    assert game_state(2, 2, minute=85.0) == pytest.approx((1.0, 1.0), rel=1e-12)
 
 
 def test_v32_decayed_xg_box_shots_field_tilt_and_espn_fallback() -> None:
@@ -494,18 +498,15 @@ def test_v32_decayed_xg_box_shots_field_tilt_and_espn_fallback() -> None:
 
 
 def test_v32_time_bucketed_temperature_scaling_invariants() -> None:
-    from app.engine.poisson_dixon_coles import remaining_goals_distribution
-    from app.engine.score_matrix import (
-        aggregate_match_probabilities,
-        apply_temperature_scaling_11x11,
-        build_score_matrix_11x11,
-        get_time_bucket_temperature,
-    )
+    import dataclasses
 
-    delta = remaining_goals_distribution(1.1, 0.85, rho_effective=-0.05)
-    raw = build_score_matrix_11x11(delta, home_goals=2, away_goals=1)
-    t_early = get_time_bucket_temperature(15.0)
-    scaled = apply_temperature_scaling_11x11(raw, t_early)
+    from app.engine import inplay_model
+    from app.engine.score_matrix import aggregate_match_probabilities
+
+    params = dataclasses.replace(inplay_model.fitted(), rho=-0.05)
+    raw = inplay_model.scenario_matrix(dataclasses.replace(params, temperatures=(1.0, 1.0, 1.0)), 1.1, 0.85, 2, 1, 1.0, 15.0)
+    scaled = inplay_model.scenario_matrix(params, 1.1, 0.85, 2, 1, 1.0, 15.0)
+    assert abs(inplay_model.temperature_at(15.0) - 1.0) > 1e-4  # the fitted 0'-30' temperature actually rescales
 
     # Feasibility mask & exact normalization preserved
     assert np.all(scaled[:2, :] == 0.0)

@@ -23,7 +23,7 @@ export const CALIBRATED: CalibratedParams = CAL;
 
 const SHARES_5M: number[] = CAL.time_intensity_5min_shares;
 const SHARES_5M_TOTAL = SHARES_5M.reduce((a, b) => a + b, 0);
-export const CALIBRATED_RHO: number = CAL.dixon_coles_rho;
+const CALIBRATED_RHO: number = CAL.dixon_coles_rho;
 export const DEFAULT_ADDED_TIME = pyRound(CAL.mean_stoppage_2h_min);
 export const GLOBAL_GOALS: [number, number] = [
   CAL.club_prior.season_fallback.global_home_goals,
@@ -114,7 +114,7 @@ function regulation(eng: EngineInputs): number {
   return Math.max(1, Math.trunc(eng.totalMinutes));
 }
 
-// backend markov_red_card.phi_time
+// backend inplay_model.remaining_share
 export function phiTime(minute: number, totalMinutes = 90, addedTime = 0): number {
   const regEnd = Math.max(1, totalMinutes);
   const extra = Math.max(0, addedTime);
@@ -161,8 +161,8 @@ function liveXgSignal(stats: LiveTacticalStats): [number, number] {
   ];
 }
 
-// backend bayesian_live_stats.compute_bayesian_lambda_multipliers + inplay_model.live_factor
-export function bayesianMultipliers(
+// backend inplay_model._live_factors (unrounded, as the model uses them)
+function liveFactors(
   lambdaHomePre: number,
   lambdaAwayPre: number,
   minute: number,
@@ -188,11 +188,23 @@ export function bayesianMultipliers(
   const la = Math.max(1e-6, lambdaAwayPre);
   const multH = (lh + k * xgH * Math.exp(logM)) / (1 + k * elapsed) / lh;
   const multA = (la + k * xgA * Math.exp(-logM)) / (1 + k * elapsed) / la;
-  const w = (k * elapsed) / (1 + k * elapsed);
-  return { multH: pyRound(multH, 4), multA: pyRound(multA, 4), liveWeight: pyRound(w, 4) };
+  return { multH, multA, liveWeight: (k * elapsed) / (1 + k * elapsed) };
 }
 
-// backend markov_red_card.red_card_multiplier
+// backend bayesian_live_stats.compute_bayesian_lambda_multipliers (rounded for display)
+export function bayesianMultipliers(
+  lambdaHomePre: number,
+  lambdaAwayPre: number,
+  minute: number,
+  stats: LiveTacticalStats | null | undefined,
+  totalMinutes = 90,
+  addedTime = 0
+): { multH: number; multA: number; liveWeight: number } {
+  const f = liveFactors(lambdaHomePre, lambdaAwayPre, minute, stats, totalMinutes, addedTime);
+  return { multH: pyRound(f.multH, 4), multA: pyRound(f.multA, 4), liveWeight: pyRound(f.liveWeight, 4) };
+}
+
+// backend inplay_model._red_card_factors
 function redCardFactors(homeReds: number, awayReds: number): [number, number] {
   const rH = Math.max(0, homeReds);
   const rA = Math.max(0, awayReds);
@@ -202,7 +214,7 @@ function redCardFactors(homeReds: number, awayReds: number): [number, number] {
   ];
 }
 
-// backend inplay_model.game_state_factors: exp(effect), late share 0 -> 1 from 65' to 90'
+// backend inplay_model._game_state_factors: exp(effect), late share 0 -> 1 from 65' to 90'
 function gameStateFactors(homeGoals: number, awayGoals: number, minute: number): [number, number] {
   const diff = homeGoals - awayGoals;
   if (diff === 0) return [1, 1];
@@ -229,7 +241,7 @@ function poissonPmfVector(lam: number, maxGoals: number): number[] {
   return out;
 }
 
-// backend poisson_dixon_coles.remaining_goals_distribution
+// backend inplay_model._remaining_goal_grids
 function remainingGoalsGrid(lamHome: number, lamAway: number, rhoEffective: number, maxDelta = 22): number[][] {
   const lamH = Math.max(0, lamHome);
   const lamA = Math.max(0, lamAway);
@@ -261,7 +273,7 @@ function zeros(n: number): number[][] {
   return Array.from({ length: n }, () => Array<number>(n).fill(0));
 }
 
-// backend score_matrix.build_score_matrix_11x11
+// backend inplay_model._fold (remaining goals shifted by the current score, 10+ folded into 10)
 function buildScoreMatrix(grid: number[][], homeGoals: number, awayGoals: number): number[][] {
   const gH = Math.max(0, homeGoals);
   const gA = Math.max(0, awayGoals);
@@ -283,7 +295,7 @@ function buildScoreMatrix(grid: number[][], homeGoals: number, awayGoals: number
   return matrix;
 }
 
-// backend score_matrix.get_time_bucket_temperature
+// backend inplay_model.temperature_at
 function timeBucketTemperature(minute: number, totalMinutes = 90): number {
   const tb = CAL.time_bucket_temperatures;
   const [t0, t1, t2] = [tb.t_0_30, tb.t_30_60, tb.t_60_90p];
@@ -294,7 +306,7 @@ function timeBucketTemperature(minute: number, totalMinutes = 90): number {
   return t2;
 }
 
-// backend score_matrix.apply_temperature_scaling_11x11
+// backend inplay_model._scaled
 function applyTemperature(matrix: number[][], temperature: number): number[][] {
   if (Math.abs(temperature - 1) < 1e-4) return matrix;
   let feasible = 0;
@@ -395,7 +407,22 @@ function scorelinePrediction(
   };
 }
 
-// backend trajectory.TrajectoryEngine.remaining_expected_goals
+/** backend inplay_model.scenario_matrix: Dixon-Coles on the remaining goals with rho x `intensityShare`, shifted
+ * by the current score, temperature-scaled for `minute`. Every final-score matrix the engine serves is built here. */
+export function scenarioMatrix(
+  lamH: number,
+  lamA: number,
+  homeGoals: number,
+  awayGoals: number,
+  intensityShare: number,
+  minute: number,
+  totalMinutes = 90
+): number[][] {
+  const grid = remainingGoalsGrid(lamH, lamA, CALIBRATED_RHO * intensityShare);
+  return applyTemperature(buildScoreMatrix(grid, homeGoals, awayGoals), timeBucketTemperature(minute, totalMinutes));
+}
+
+// backend inplay_model.rates
 function remainingExpectedGoals(
   eng: EngineInputs,
   minute: number,
@@ -404,7 +431,7 @@ function remainingExpectedGoals(
 ): { phi: number; lamH: number; lamA: number; multH: number; multA: number } {
   const total = regulation(eng);
   const phi = phiTime(minute, total, addedTime);
-  const { multH, multA } = bayesianMultipliers(eng.lambdaHomePre, eng.lambdaAwayPre, minute, eng.liveStats, total, addedTime);
+  const { multH, multA } = liveFactors(eng.lambdaHomePre, eng.lambdaAwayPre, minute, eng.liveStats, total, addedTime);
   if (phi <= 0) return { phi: 0, lamH: 0, lamA: 0, multH, multA };
   const [gammaH, gammaA] = redCardFactors(st.home_reds, st.away_reds);
   const [psiH, psiA] = gameStateFactors(st.home_goals, st.away_goals, minute);
@@ -427,11 +454,7 @@ export function trQuery(eng: EngineInputs, minute: number, state: MatchStateSnap
     away_reds: Math.max(0, Math.trunc(state.away_reds)),
   };
   const { phi, lamH, lamA, multH, multA } = remainingExpectedGoals(eng, t, st, addedTime);
-  const grid = remainingGoalsGrid(lamH, lamA, CALIBRATED_RHO * phi);
-  const matrix = applyTemperature(
-    buildScoreMatrix(grid, st.home_goals, st.away_goals),
-    timeBucketTemperature(t, regulation(eng))
-  );
+  const matrix = scenarioMatrix(lamH, lamA, st.home_goals, st.away_goals, phi, t, regulation(eng));
   const probabilities = aggregateProbabilities(matrix);
   const top = topExactScores(matrix, 5);
 
@@ -445,8 +468,8 @@ export function trQuery(eng: EngineInputs, minute: number, state: MatchStateSnap
     added_time: Math.max(0, Math.trunc(addedTime)),
     total_minutes: Math.trunc(eng.totalMinutes),
     phi_time: pyRound(phi, 6),
-    bayesian_multiplier_home: multH,
-    bayesian_multiplier_away: multA,
+    bayesian_multiplier_home: pyRound(multH, 4),
+    bayesian_multiplier_away: pyRound(multA, 4),
     state: st,
     remaining_xg: { home: pyRound(lamH, 4), away: pyRound(lamA, 4) },
     probabilities,
@@ -468,7 +491,7 @@ export function holdScoreSurvival(
   const total = regulation(eng);
   const deltaPhi = phiTimeInterval(minuteStart, minuteEnd, total, addedTime);
   const mid = 0.5 * (minuteStart + minuteEnd);
-  const { multH, multA } = bayesianMultipliers(eng.lambdaHomePre, eng.lambdaAwayPre, minuteStart, eng.liveStats, total, addedTime);
+  const { multH, multA } = liveFactors(eng.lambdaHomePre, eng.lambdaAwayPre, minuteStart, eng.liveStats, total, addedTime);
   const [gammaH, gammaA] = redCardFactors(st.home_reds, st.away_reds);
   const [psiH, psiA] = gameStateFactors(st.home_goals, st.away_goals, mid);
   const dH = eng.lambdaHomePre * multH * deltaPhi * gammaH * psiH;
@@ -554,7 +577,8 @@ export function convertSeasonStats(home: TeamSeasonStatsInput, away: TeamSeasonS
   const lamH = pyRound(mh * att(h) * def(a), 2);
   const lamA = pyRound(ma * att(a) * def(h), 2);
 
-  const matrix = buildScoreMatrix(remainingGoalsGrid(lamH, lamA, CALIBRATED_RHO), 0, 0);
+  // the kick-off matrix, exactly as trQuery(0') builds it for these rates
+  const matrix = scenarioMatrix(lamH, lamA, 0, 0, 1, 0);
   const top = topExactScores(matrix, 3);
   const best = top[0] ?? null;
   const scVi = best ? ` · Tỉ số dễ xảy ra nhất: ${best.score} (${pyFixed(best.probability * 100, 1)}%)` : "";
@@ -657,21 +681,25 @@ export function knockoutQualification(
   let awayEt = 0;
   let pens = tie90;
   if (!alreadyInEt) {
+    // backend inplay_model.extra_time_matrix: extra-time goals alone, temperature-scaled as at the end of regulation
     const [gammaH, gammaA] = redCardFactors(q.state.home_reds, q.state.away_reds);
-    const etGrid = remainingGoalsGrid(
+    const etMat = scenarioMatrix(
       lambdaHomePre * etFactor * gammaH * q.bayesian_multiplier_home,
       lambdaAwayPre * etFactor * gammaA * q.bayesian_multiplier_away,
-      CALIBRATED_RHO * etFactor,
-      12
+      0,
+      0,
+      etFactor,
+      90,
+      90
     );
     let pHomeEt = 0;
     let pDrawEt = 0;
     let pAwayEt = 0;
-    for (let r = 0; r < etGrid.length; r++) {
-      for (let c = 0; c < etGrid.length; c++) {
-        if (r > c) pHomeEt += etGrid[r][c];
-        else if (r === c) pDrawEt += etGrid[r][c];
-        else pAwayEt += etGrid[r][c];
+    for (let r = 0; r < etMat.length; r++) {
+      for (let c = 0; c < etMat.length; c++) {
+        if (r > c) pHomeEt += etMat[r][c];
+        else if (r === c) pDrawEt += etMat[r][c];
+        else pAwayEt += etMat[r][c];
       }
     }
     homeEt = tie90 * pHomeEt;
@@ -705,8 +733,10 @@ export function scoreMatrixFromRates(
   lamA: number,
   homeGoals: number,
   awayGoals: number,
-  rho: number
+  intensityShare: number,
+  minute: number,
+  totalMinutes = 90
 ): { matrix: number[][]; probabilities: MatchProbabilities } {
-  const matrix = buildScoreMatrix(remainingGoalsGrid(lamH, lamA, rho), homeGoals, awayGoals);
+  const matrix = scenarioMatrix(lamH, lamA, homeGoals, awayGoals, intensityShare, minute, totalMinutes);
   return { matrix, probabilities: aggregateProbabilities(matrix) };
 }

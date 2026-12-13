@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import math
 
+from app.engine import inplay_model
 from app.engine.fitted_params import get_fitted_params
 from app.engine.knockout_engine import evaluate_knockout_qualification
-from app.engine.markov_red_card import phi_time
-from app.engine.poisson_dixon_coles import remaining_goals_distribution
-from app.engine.score_matrix import aggregate_match_probabilities, build_score_matrix_11x11
+from app.engine.score_matrix import aggregate_match_probabilities
 from app.engine.trajectory import TrajectoryEngine
 from app.schemas.analytics_schema import (
     CoachDecisionLabResponse,
@@ -83,11 +82,11 @@ def _window_goal_probs(
     full_end = float(engine.total_minutes + added_time)
     if minute >= full_end - 1e-9 or (lam_h_rem + lam_a_rem) <= 1e-9:
         return 0.0, 0.0, 0.0
-    phi_now = phi_time(minute, total_minutes=engine.total_minutes, added_time=added_time)
+    phi_now = inplay_model.remaining_share(minute, engine.total_minutes, added_time, engine.params)
     if phi_now <= 1e-9:
         return 0.0, 0.0, 0.0
     t_next = min(full_end, minute + window_minutes)
-    phi_next = phi_time(t_next, total_minutes=engine.total_minutes, added_time=added_time)
+    phi_next = inplay_model.remaining_share(t_next, engine.total_minutes, added_time, engine.params)
     frac = max(0.0, min(1.0, (phi_now - phi_next) / phi_now))
     lh_w = lam_h_rem * frac
     la_w = lam_a_rem * frac
@@ -264,10 +263,10 @@ def _evaluate_modified_rates(
         lh = base_q.remaining_xg.home * defense_mult
         la = base_q.remaining_xg.away * attack_mult
 
-    rho = engine.rho * base_q.phi_time
     st = base_q.state
-    delta_grid = remaining_goals_distribution(lh, la, rho_effective=rho)
-    matrix = build_score_matrix_11x11(delta_grid, home_goals=st.home_goals, away_goals=st.away_goals)
+    matrix = inplay_model.scenario_matrix(
+        engine.params, lh, la, st.home_goals, st.away_goals, base_q.phi_time, base_q.minute, engine.total_minutes
+    )
     probs = aggregate_match_probabilities(matrix)
     p_h, p_d, p_a = probs.home_win, probs.draw, probs.away_win
 
