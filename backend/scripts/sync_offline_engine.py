@@ -4,9 +4,9 @@ Run after `scripts/fit_and_backtest.py`:
     python scripts/sync_offline_engine.py
 
 Updates
-  * `_FALLBACK_PARAMS` in `app/engine/calibration_loader.py` (used when the JSON is missing or lacks a key),
   * `frontend/src/lib/offline/calibrated_params.json`, a copy of `app/engine/calibrated_params.json` that the offline
-    engine reads its fitted constants from, and
+    engine reads its fitted constants from (the backend reads the JSON itself, through `app/engine/fitted_params.py`),
+    and
   * `frontend/src/lib/offline/__fixtures__/engine.json`: inputs and outputs of the real backend functions, which the
     frontend parity test (`frontend/src/lib/offline/parity.test.ts`) replays through the offline engine.
     `tests/test_offline_fixtures.py` fails when the committed fixtures are stale.
@@ -14,10 +14,8 @@ Updates
 
 from __future__ import annotations
 
-import ast
 import asyncio
 import json
-import pprint
 import shutil
 import sys
 from pathlib import Path
@@ -44,27 +42,9 @@ from app.schemas.whatif_schema import ChainedScenarioStep, ChainedWhatIfRequest 
 from app.services.live_feed_ingestor import LiveMatchManager, ManagedMatch  # noqa: E402
 
 CAL_PATH = BACKEND / "app/engine/calibrated_params.json"
-LOADER_PATH = BACKEND / "app/engine/calibration_loader.py"
 OFFLINE_DIR = REPO / "frontend/src/lib/offline"
 FRONTEND_PARAMS_PATH = OFFLINE_DIR / "calibrated_params.json"
 FIXTURES_PATH = OFFLINE_DIR / "__fixtures__/engine.json"
-
-METRIC_KEYS = [
-    "multiclass_brier", "multiclass_log_loss", "rps_overall", "rps_inplay", "macro_f1_overall",
-    "weighted_f1_overall", "macro_roc_auc_overall", "macro_f1_inplay", "macro_roc_auc_inplay", "calibration_ece",
-    "exact_score_top1_prematch_pct", "exact_score_top3_prematch_pct", "goal_mae_prematch",
-    "exact_score_top1_inplay_pct", "exact_score_top3_inplay_pct", "goal_mae_inplay",
-    "checkpoint_accuracy", "reliability_bins",
-]
-TOP_KEYS = [
-    "schema_version", "dataset_summary", "time_intensity_15min_shares", "time_intensity_5min_shares",
-    "stoppage_1h_goal_share", "stoppage_2h_goal_share", "mean_stoppage_1h_min", "mean_stoppage_2h_min",
-    "stoppage_2h_weight_per_min", "extra_time_intensity_factor", "dixon_coles_rho", "bayesian_prior_kappa",
-    "game_state_params", "momentum_weights", "time_bucket_temperatures", "red_card_beta_self", "red_card_beta_opp",
-    "fatigue_onset_minute", "fatigue_decay_per_35m", "fatigue_floor", "player_position_baselines",
-    "shot_xg_logistic", "formation_postures", "possession_pace_coef", "momentum_scales", "shot_count_xg_proxy",
-    "shootout",
-]
 
 # Live-statistics variants of the fixture grid: none, a feed with measured xG and momentum, a feed with shot counts only
 LIVE_STATS_VARIANTS: dict[str, LiveTacticalStats | None] = {
@@ -88,30 +68,6 @@ QUERY_REDS = [(0, 0), (0, 1)]
 QUERY_ADDED_TIME_90 = 4
 QUERY_MINUTES_120 = [0.0, 60.0, 95.0, 104.5, 121.0]
 QUERY_ADDED_TIME_120 = 2
-
-
-def sync_backend_fallback(cal: dict[str, Any]) -> None:
-    fb: dict[str, Any] = {k: cal[k] for k in TOP_KEYS}
-    fb["red_card_fit"] = {k: cal["red_card_fit"][k] for k in ("hazard_home_per_min", "hazard_away_per_min")}
-    fb["club_prior"] = {
-        "fallback_lambdas": cal["club_prior"]["fallback_lambdas"],
-        "season_fallback": {
-            k: cal["club_prior"]["season_fallback"][k] for k in ("global_home_goals", "global_away_goals", "k_team", "k_base")
-        },
-    }
-    fb["international_prior"] = {"fallback_lambdas": cal["international_prior"]["fallback_lambdas"]}
-    fb["backtest_metrics"] = {k: cal["backtest_metrics"][k] for k in METRIC_KEYS}
-
-    src = LOADER_PATH.read_text(encoding="utf-8")
-    node = next(
-        n for n in ast.parse(src).body
-        if isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name) and n.target.id == "_FALLBACK_PARAMS"
-    )
-    lines = src.splitlines(keepends=True)
-    assert node.end_lineno is not None
-    body = pprint.pformat(fb, indent=4, width=118, sort_dicts=False)
-    new_block = "_FALLBACK_PARAMS: dict[str, Any] = " + body + "\n"
-    LOADER_PATH.write_text("".join(lines[: node.lineno - 1]) + new_block + "".join(lines[node.end_lineno :]), encoding="utf-8")
 
 
 def _engine_input(lam_h: float, lam_a: float, total_minutes: int, stats_key: str) -> dict[str, Any]:
@@ -393,11 +349,10 @@ def write_offline_engine_files() -> None:
 
 def main() -> None:
     cal = json.loads(CAL_PATH.read_text(encoding="utf-8"))
-    sync_backend_fallback(cal)
     write_offline_engine_files()
     print(
-        f"Synced {LOADER_PATH.relative_to(REPO)}, {FRONTEND_PARAMS_PATH.relative_to(REPO)} and "
-        f"{FIXTURES_PATH.relative_to(REPO)} to schema {cal['schema_version']}"
+        f"Synced {FRONTEND_PARAMS_PATH.relative_to(REPO)} and {FIXTURES_PATH.relative_to(REPO)} "
+        f"to schema {cal['schema_version']}"
     )
 
 

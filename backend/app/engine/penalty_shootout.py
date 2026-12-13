@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from app.engine.calibration_loader import get_calibrated_params
+from app.engine.fitted_params import get_fitted_params
 from app.schemas.analytics_schema import PenaltyShootoutDetail, PenaltyTakerEntry
 from app.schemas.match_schema import PlayerProfile, TeamSide
 
@@ -12,12 +12,11 @@ from app.schemas.match_schema import PlayerProfile, TeamSide
 def shootout_rates() -> tuple[float, float, float]:
     """(shoot-out kick conversion, keeper save share in shoot-outs, in-game penalty conversion), all fitted on the
     StatsBomb training matches."""
-    cal = get_calibrated_params()
-    so = cal["shootout"]
+    fp = get_fitted_params()
     return (
-        float(so["conversion_rate"]),
-        float(so["keeper_save_share"]),
-        float(cal["shot_xg_logistic"]["penalty_conversion_rate"]),
+        fp.shootout.conversion_rate,
+        fp.shootout.keeper_save_share,
+        fp.shot_xg_logistic.penalty_conversion_rate,
     )
 
 

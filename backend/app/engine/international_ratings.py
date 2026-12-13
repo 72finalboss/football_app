@@ -31,10 +31,12 @@ from collections import OrderedDict
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from typing import Any, Literal
+from typing import Literal
 
 import numpy as np
 from scipy.optimize import minimize
+
+from app.engine.fitted_params import InternationalPriorFit
 
 INTERNATIONAL_RESULTS_URL = "https://raw.githubusercontent.com/martj42/international_results/master/results.csv"
 
@@ -203,26 +205,23 @@ class InternationalPriorConfig:
     blend_w_glm: float = 0.6
 
     @classmethod
-    def from_calibrated_params(cls, params: dict[str, Any] | None) -> InternationalPriorConfig:
-        block = (params or {}).get("international_prior") or {}
-        if not block:
-            return cls()
-        glm = block.get("glm") or {}
-        elo = block.get("elo") or {}
+    def from_fitted(cls, prior: InternationalPriorFit) -> InternationalPriorConfig:
+        """The app's national-team prior settings from the fitted `international_prior` block (settings an older fit
+        lacks keep the defaults above)."""
+        glm, elo = prior.glm, prior.elo
         base = cls()
-        coefs = elo.get("lambda_coefs") or base.elo_lambda_coefs
         return cls(
-            glm_half_life_days=float(glm.get("half_life_days", base.glm_half_life_days)),
-            glm_l2_tau=float(glm.get("l2_tau", base.glm_l2_tau)),
-            glm_friendly_weight=float(glm.get("friendly_weight", base.glm_friendly_weight)),
-            glm_window_days=int(glm.get("window_days", base.glm_window_days)),
-            elo_home_advantage=float(elo.get("home_advantage", base.elo_home_advantage)),
-            elo_k_base=float(elo.get("k_base", base.elo_k_base)),
-            elo_k_importance_power=float(elo.get("k_importance_power", base.elo_k_importance_power)),
-            elo_margin_power=float(elo.get("margin_power", base.elo_margin_power)),
-            min_matches=int(block.get("min_matches", base.min_matches)),
-            elo_lambda_coefs=tuple(float(c) for c in coefs),
-            blend_w_glm=float(block.get("blend_w_glm", base.blend_w_glm)),
+            glm_half_life_days=glm.half_life_days,
+            glm_l2_tau=glm.l2_tau,
+            glm_friendly_weight=glm.friendly_weight,
+            glm_window_days=glm.window_days,
+            elo_home_advantage=elo.home_advantage,
+            elo_k_base=base.elo_k_base if elo.k_base is None else elo.k_base,
+            elo_k_importance_power=base.elo_k_importance_power if elo.k_importance_power is None else elo.k_importance_power,
+            elo_margin_power=base.elo_margin_power if elo.margin_power is None else elo.margin_power,
+            min_matches=base.min_matches if prior.min_matches is None else prior.min_matches,
+            elo_lambda_coefs=elo.lambda_coefs,
+            blend_w_glm=prior.blend_w_glm,
         )
 
 

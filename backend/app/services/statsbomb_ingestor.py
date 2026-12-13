@@ -11,8 +11,8 @@ from typing import Any
 
 import httpx
 
-from app.engine.calibration_loader import get_calibrated_params
 from app.engine.club_ratings import SeasonFallbackConfig, season_walkforward_lambdas
+from app.engine.fitted_params import get_fitted_params
 from app.engine.player_profiles import default_profile_fields
 from app.schemas.match_schema import StatsBombCatalogEntry, StatsBombSeasonEntry
 from app.services.cache_service import cache_service
@@ -253,7 +253,7 @@ async def resolve_statsbomb_prematch_priors(
     club_pair = get_statsbomb_club_prior(statsbomb_match_id)
     if club_pair is not None:
         return club_pair
-    cfg = SeasonFallbackConfig.from_calibrated_params(get_calibrated_params())
+    cfg = SeasonFallbackConfig.from_fitted(get_fitted_params().club_prior.season_fallback)
     kickoff = _sb_date(m_date)
     if kickoff is None:
         return round(cfg.global_home_goals, 2), round(cfg.global_away_goals, 2)

@@ -13,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.engine.bayesian_live_stats import build_attack_momentum_wave
-from app.engine.calibration_loader import get_calibrated_params
+from app.engine.fitted_params import get_fitted_params
 from app.engine.penalty_shootout import compute_markov_penalty_shootout
 from app.engine.shot_xg_model import compute_shot_geometry_and_xg
 from app.engine.strength_model import compute_lambdas_from_season_stats
@@ -151,8 +151,8 @@ def test_five_taker_markov_penalty_shootout_monotonicity() -> None:
 
 
 def test_player_fatigue_decay_and_swap_multipliers() -> None:
-    cal = get_calibrated_params()
-    onset, floor = float(cal["fatigue_onset_minute"]), float(cal["fatigue_floor"])
+    fp = get_fitted_params()
+    onset, floor = fp.fatigue_onset_minute, fp.fatigue_floor
     assert compute_player_fatigue_factor(onset) == 1.0
     assert compute_player_fatigue_factor(75.0) < compute_player_fatigue_factor(60.0) < 1.0
     assert compute_player_fatigue_factor(90.0) < compute_player_fatigue_factor(75.0)
@@ -446,14 +446,14 @@ def test_v32_stoppage_curve_and_late_counter_attack_game_state() -> None:
     assert phi_time(85.0, 90, 5) > phi_time(85.0, 90, 0)
 
     # 2. Game-state factors are exactly the fitted effects: exp(early) before 65', a linear blend to exp(late) at 90'
-    gs = get_calibrated_params()["game_state_params"]
+    gs = get_fitted_params().game_state_params
     lead_early, trail_early = game_state_multiplier(1, 0, minute=40.0)
-    assert lead_early == pytest.approx(math.exp(gs["lead1_early"]), rel=1e-9)
-    assert trail_early == pytest.approx(math.exp(gs["trail1_base"]), rel=1e-9)
+    assert lead_early == pytest.approx(math.exp(gs.lead1_early), rel=1e-9)
+    assert trail_early == pytest.approx(math.exp(gs.trail1_base), rel=1e-9)
     lead_85, trail_85 = game_state_multiplier(1, 0, minute=85.0)
     share = (85.0 - 65.0) / 25.0
-    assert lead_85 == pytest.approx(math.exp(gs["lead1_early"] * (1 - share) + gs["lead1_counter_late"] * share), rel=1e-9)
-    assert trail_85 == pytest.approx(math.exp(gs["trail1_base"] + gs["trail1_late"] * share), rel=1e-9)
+    assert lead_85 == pytest.approx(math.exp(gs.lead1_early * (1 - share) + gs.lead1_counter_late * share), rel=1e-9)
+    assert trail_85 == pytest.approx(math.exp(gs.trail1_base + gs.trail1_late * share), rel=1e-9)
     assert game_state_multiplier(0, 1, minute=85.0) == pytest.approx((trail_85, lead_85), rel=1e-12)  # side-symmetric
     assert game_state_multiplier(2, 2, minute=85.0) == (1.0, 1.0)
 

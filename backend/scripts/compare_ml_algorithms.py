@@ -61,6 +61,7 @@ from app.engine.club_ratings import (  # noqa: E402
     resolve_cup_fixtures,
     team_id,
 )
+from app.engine.fitted_params import FITTED_PARAMS_PATH, FittedParams, get_fitted_params  # noqa: E402
 from app.services.club_ratings_service import load_club_aliases  # noqa: E402
 
 REPORT_OUT = ROOT_DIR / "reports" / "ml_algorithm_comparison.json"
@@ -130,16 +131,16 @@ def load_extra_columns(
 
 def build_index(
     extra_results: list[ClubResult] | None = None, refit_step_days: int | None = 7
-) -> tuple[ClubRatingsIndex, dict[str, Any]]:
+) -> tuple[ClubRatingsIndex, FittedParams]:
     """The app's club index (domestic history + European cups, calibrated config and learned aliases), optionally
     with extra results appended. refit_step_days=None keeps the app's own GLM refit step."""
-    cal = json.loads((ROOT_DIR / "app" / "engine" / "calibrated_params.json").read_text(encoding="utf-8"))
+    cal = get_fitted_params()
     aliases = load_club_aliases()  # learned by the last fit_and_backtest.py run
     with httpx.Client(timeout=30.0, follow_redirects=True) as client:  # cache hits only after a pipeline run
         club_results = fb.ensure_cached_football_data(client)
         cup_fixtures = fb.ensure_openfootball_cups(client)
     cups, _ = resolve_cup_fixtures(ClubRatingsIndex(club_results, aliases=aliases), cup_fixtures)
-    cfg = ClubPriorConfig.from_calibrated_params(cal)
+    cfg = ClubPriorConfig.from_fitted(cal.club_prior)
     if refit_step_days is not None:
         cfg = replace(cfg, glm_refit_step_days=refit_step_days)
     idx = ClubRatingsIndex(club_results + cups + list(extra_results or []), config=cfg, aliases=aliases)
@@ -478,13 +479,13 @@ def model_grid(rho: float) -> dict[str, tuple[str, list[tuple[str, Any]]]]:
 # --------------------------------------------------------------------------------------------------- main
 
 
-def load_or_build_features() -> tuple[dict[str, np.ndarray], dict[str, Any], str]:
+def load_or_build_features() -> tuple[dict[str, np.ndarray], FittedParams, str]:
     """Feature matrix for every candidate match, cached on disk under a key of the calibration + feature design."""
-    cal_bytes = (ROOT_DIR / "app" / "engine" / "calibrated_params.json").read_bytes()
+    cal_bytes = FITTED_PARAMS_PATH.read_bytes()
     design = [FEATURE_NAMES, TRAIN_START.isoformat(), TEST_END.isoformat(), MIN_HISTORY, SHORT_FORM, LONG_FORM, VENUE_FORM,
               "app-prior=predict_ids-formula-v4"]  # bump when the app-prior column's formula changes
     key = hashlib.sha1(cal_bytes + json.dumps(design).encode("utf-8")).hexdigest()
-    cal = json.loads(cal_bytes.decode("utf-8"))
+    cal = FittedParams.model_validate(json.loads(cal_bytes))
     if FEATURE_CACHE.exists():
         with np.load(FEATURE_CACHE, allow_pickle=False) as z:
             if str(z["key"]) == key:
@@ -506,7 +507,7 @@ def load_or_build_features() -> tuple[dict[str, np.ndarray], dict[str, Any], str
 def main() -> None:
     t_all = time.time()
     data, cal, key = load_or_build_features()
-    rho = float(cal["dixon_coles_rho"])
+    rho = cal.dixon_coles_rho
 
     X, S, y, yh, ya, day = data["X"], data["stack"], data["y"], data["yh"], data["ya"], data["day"]
     seasons = np.array([season_of(date.fromordinal(int(d))) for d in day])
@@ -540,8 +541,8 @@ def main() -> None:
     }
     base = np.array([np.mean(y[tr] == c) for c in range(3)])
     report["models"]["base_rates"] = {"family": "class frequencies of the training seasons", "test": score(np.tile(base, (te.sum(), 1)), y[te])}
-    shot_stat = ((cal.get("club_prior") or {}).get("shots") or {}).get("stat")
-    adj_groups = list(((cal.get("club_prior") or {}).get("adjustments") or {}).get("coefs") or {})
+    shot_stat = cal.club_prior.shots.stat
+    adj_groups = list(cal.club_prior.adjustments.coefs)
     report["models"]["app_prior"] = {
         "family": "Elo x time-decayed Poisson GLMs on goals"
         + (f" and {'shots on target' if shot_stat == 'sot' else 'shots'}" if shot_stat else "")

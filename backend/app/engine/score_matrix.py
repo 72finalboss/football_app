@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from app.engine.calibration_loader import get_calibrated_params
+from app.engine.fitted_params import get_fitted_params
 from app.schemas.match_schema import (
     ExactScoreProbability,
     MatchProbabilities,
@@ -64,10 +64,8 @@ def get_time_bucket_temperature(minute: float, total_minutes: int = 90) -> float
     Time-bucketed temperature T(t) for 0'-30', 30'-60', 60'-90'+ (fitted in `calibrated_params.json`), linearly
     interpolated between the bucket mid-points (15', 45', 75').
     """
-    tb = get_calibrated_params().get("time_bucket_temperatures") or {}
-    t0 = float(tb.get("t_0_30", 1.0))
-    t1 = float(tb.get("t_30_60", 1.0))
-    t2 = float(tb.get("t_60_90p", 1.0))
+    tb = get_fitted_params().time_bucket_temperatures
+    t0, t1, t2 = tb.t_0_30, tb.t_30_60, tb.t_60_90p
 
     scale = max(1.0, total_minutes) / 90.0
     m = minute / scale

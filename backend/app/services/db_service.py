@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from app.config import get_settings
-from app.engine.calibration_loader import default_prematch_lambdas
+from app.engine.fitted_params import default_prematch_lambdas
 from app.schemas.analytics_schema import AlertRuleCreateRequest, AlertRuleResponse
 from app.schemas.match_schema import MatchEvent
 

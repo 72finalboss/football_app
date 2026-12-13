@@ -1,10 +1,15 @@
-"""Test-wide isolation: never write to the developer's real database or hit live-score providers."""
+"""Test-wide isolation: never write to the developer's real database or hit live-score providers. Also builds
+variants of the committed fit (`fitted_block`)."""
 
 from __future__ import annotations
 
 import os
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
+
+import pytest
 
 # Must run before `app` is imported (settings are cached on first use)
 _TEST_DB_DIR = Path(tempfile.mkdtemp(prefix="football_prob_tests_"))
@@ -13,3 +18,25 @@ os.environ.setdefault("ENABLE_PROSPECTIVE_LEDGER", "false")
 os.environ.setdefault("ENABLE_LIVE_AUTO_SYNC", "false")
 os.environ.pop("FOOTBALL_DATA_API_TOKEN", None)
 os.environ.pop("FOOTBALL_API_KEY", None)
+
+
+@pytest.fixture
+def fitted_block() -> Callable[[str, dict[str, Any]], Any]:
+    """`fitted_block("club_prior", {"elo": {"cup_k": 40.0}})`: that block of the committed fit with the given fields
+    replaced (changes to a nested block apply field by field), validated like the file."""
+    from pydantic import BaseModel
+
+    from app.engine.fitted_params import get_fitted_params
+
+    def changed(block: BaseModel, changes: dict[str, Any]) -> dict[str, Any]:
+        data = block.model_dump(exclude_unset=True)
+        for key, value in changes.items():
+            sub = getattr(block, key)
+            data[key] = changed(sub, value) if isinstance(sub, BaseModel) else value
+        return data
+
+    def build(name: str, changes: dict[str, Any]) -> Any:
+        block = getattr(get_fitted_params(), name)
+        return type(block).model_validate(changed(block, changes))
+
+    return build

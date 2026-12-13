@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query
 
-from app.engine.calibration_loader import get_calibrated_params
+from app.engine.fitted_params import get_fitted_params
 from app.schemas.analytics_schema import (
     AlertRuleCreateRequest,
     AlertRuleResponse,
@@ -33,40 +33,39 @@ router = APIRouter(prefix="/api/v1", tags=["coach-broadcast"])
 @router.get("/model/calibration", response_model=ModelCalibrationReport)
 async def get_model_calibration_report() -> ModelCalibrationReport:
     """Return empirical StatsBomb Open Data calibration parameters & out-of-sample Exact Scoreline validation report."""
-    cal = get_calibrated_params()
-    xg_cfg = cal.get("shot_xg_logistic", {})
-    bt = cal.get("backtest_metrics", {})
+    fp = get_fitted_params()
+    xg_fit, bt = fp.shot_xg_logistic, fp.backtest_metrics
     return ModelCalibrationReport(
-        schema_version=str(cal.get("schema_version", "3.0.0")),
-        dataset_summary=dict(cal.get("dataset_summary", {})),
-        dixon_coles_rho=float(cal.get("dixon_coles_rho", -0.1017)),
-        bayesian_prior_kappa=float(cal.get("bayesian_prior_kappa", 0.55)),
-        extra_time_intensity_factor=float(cal.get("extra_time_intensity_factor", 0.26)),
-        time_intensity_15min_shares=list(cal.get("time_intensity_15min_shares", [])),
-        shot_xg_brier=float(xg_cfg.get("out_of_sample_brier", 0.066)),
-        shot_xg_roc_auc=float(xg_cfg.get("out_of_sample_roc_auc", 0.7415)),
-        shot_xg_pr_auc=float(xg_cfg["out_of_sample_pr_auc"]) if xg_cfg.get("out_of_sample_pr_auc") is not None else None,
-        shot_xg_f1_max=float(xg_cfg["out_of_sample_f1_max"]) if xg_cfg.get("out_of_sample_f1_max") is not None else None,
-        penalty_conversion_rate=float(xg_cfg.get("penalty_conversion_rate", 0.73)),
-        multiclass_brier=float(bt.get("multiclass_brier", 0.5296)),
-        multiclass_log_loss=float(bt.get("multiclass_log_loss", 0.8823)),
-        rps_overall=float(bt["rps_overall"]) if bt.get("rps_overall") is not None else None,
-        rps_inplay=float(bt["rps_inplay"]) if bt.get("rps_inplay") is not None else None,
-        macro_f1_overall=float(bt["macro_f1_overall"]) if bt.get("macro_f1_overall") is not None else None,
-        weighted_f1_overall=float(bt["weighted_f1_overall"]) if bt.get("weighted_f1_overall") is not None else None,
-        macro_roc_auc_overall=float(bt["macro_roc_auc_overall"]) if bt.get("macro_roc_auc_overall") is not None else None,
-        macro_f1_inplay=float(bt["macro_f1_inplay"]) if bt.get("macro_f1_inplay") is not None else None,
-        macro_roc_auc_inplay=float(bt["macro_roc_auc_inplay"]) if bt.get("macro_roc_auc_inplay") is not None else None,
-        calibration_ece=float(bt["calibration_ece"]) if bt.get("calibration_ece") is not None else None,
-        exact_score_top1_prematch_pct=float(bt.get("exact_score_top1_prematch_pct", 20.37)),
-        exact_score_top3_prematch_pct=float(bt.get("exact_score_top3_prematch_pct", 46.3)),
-        goal_mae_prematch=float(bt.get("goal_mae_prematch", 0.7632)),
-        exact_score_top1_inplay_pct=float(bt.get("exact_score_top1_inplay_pct", 32.59)),
-        exact_score_top3_inplay_pct=float(bt.get("exact_score_top3_inplay_pct", 65.56)),
-        goal_mae_inplay=float(bt.get("goal_mae_inplay", 0.6176)),
-        checkpoint_accuracy=[CheckpointAccuracyItem(**it) for it in (bt.get("checkpoint_accuracy") or [])],
-        reliability_bins=[CalibrationReliabilityBin(**b) for b in (bt.get("reliability_bins") or [])],
-        formation_postures=dict(cal.get("formation_postures", {})),
+        schema_version=fp.schema_version,
+        dataset_summary=fp.dataset_summary.model_dump(mode="json"),
+        dixon_coles_rho=fp.dixon_coles_rho,
+        bayesian_prior_kappa=fp.bayesian_prior_kappa,
+        extra_time_intensity_factor=fp.extra_time_intensity_factor,
+        time_intensity_15min_shares=list(fp.time_intensity_15min_shares),
+        shot_xg_brier=xg_fit.out_of_sample_brier,
+        shot_xg_roc_auc=xg_fit.out_of_sample_roc_auc,
+        shot_xg_pr_auc=xg_fit.out_of_sample_pr_auc,
+        shot_xg_f1_max=xg_fit.out_of_sample_f1_max,
+        penalty_conversion_rate=xg_fit.penalty_conversion_rate,
+        multiclass_brier=bt.multiclass_brier,
+        multiclass_log_loss=bt.multiclass_log_loss,
+        rps_overall=bt.rps_overall,
+        rps_inplay=bt.rps_inplay,
+        macro_f1_overall=bt.macro_f1_overall,
+        weighted_f1_overall=bt.weighted_f1_overall,
+        macro_roc_auc_overall=bt.macro_roc_auc_overall,
+        macro_f1_inplay=bt.macro_f1_inplay,
+        macro_roc_auc_inplay=bt.macro_roc_auc_inplay,
+        calibration_ece=bt.calibration_ece,
+        exact_score_top1_prematch_pct=bt.exact_score_top1_prematch_pct,
+        exact_score_top3_prematch_pct=bt.exact_score_top3_prematch_pct,
+        goal_mae_prematch=bt.goal_mae_prematch,
+        exact_score_top1_inplay_pct=bt.exact_score_top1_inplay_pct,
+        exact_score_top3_inplay_pct=bt.exact_score_top3_inplay_pct,
+        goal_mae_inplay=bt.goal_mae_inplay,
+        checkpoint_accuracy=[CheckpointAccuracyItem(**c.model_dump()) for c in bt.checkpoint_accuracy],
+        reliability_bins=[CalibrationReliabilityBin(**b.model_dump()) for b in bt.reliability_bins],
+        formation_postures={k: p.model_dump() for k, p in fp.formation_postures.items()},
     )
 
 

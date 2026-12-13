@@ -3,37 +3,30 @@ StatsBomb training statistic (see `scripts/fit_and_backtest.py`), never a hand-p
 
 from __future__ import annotations
 
-from typing import Any
-
-from app.engine.calibration_loader import get_calibrated_params
-
-
-def _position_block(position: str) -> dict[str, Any]:
-    baselines: dict[str, dict[str, Any]] = get_calibrated_params()["player_position_baselines"]
-    if position in baselines:
-        return baselines[position]
-    # Unknown position: minutes-weighted mean over all positions
-    mins = sum(float(b["player_minutes"]) for b in baselines.values())
-    return {
-        key: sum(float(b[key]) * float(b["player_minutes"]) for b in baselines.values()) / mins
-        for key in ("xg_per90", "xa_per90")
-    }
+from app.engine.fitted_params import get_fitted_params
 
 
 def position_xg_xa_per90(position: str) -> tuple[float, float]:
     """Mean xG / xA per 90 of players at this position in the training matches."""
-    blk = _position_block(position)
-    return round(float(blk["xg_per90"]), 4), round(float(blk["xa_per90"]), 4)
+    baselines = get_fitted_params().player_position_baselines
+    blk = baselines.get(position)
+    if blk is not None:
+        return round(blk.xg_per90, 4), round(blk.xa_per90, 4)
+    # Unknown position: minutes-weighted mean over all positions
+    mins = sum(b.player_minutes for b in baselines.values())
+    xg90 = sum(b.xg_per90 * b.player_minutes for b in baselines.values()) / mins
+    xa90 = sum(b.xa_per90 * b.player_minutes for b in baselines.values()) / mins
+    return round(xg90, 4), round(xa90, 4)
 
 
 def default_penalty_conversion() -> float:
     """Penalty conversion rate in the training matches (in-game penalties)."""
-    return float(get_calibrated_params()["shot_xg_logistic"]["penalty_conversion_rate"])
+    return get_fitted_params().shot_xg_logistic.penalty_conversion_rate
 
 
 def default_keeper_save_share() -> float:
     """Share of shoot-out kicks saved by the keeper in the training matches."""
-    return float(get_calibrated_params()["shootout"]["keeper_save_share"])
+    return get_fitted_params().shootout.keeper_save_share
 
 
 def default_profile_fields(position: str) -> dict[str, float]:

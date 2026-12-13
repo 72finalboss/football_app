@@ -15,7 +15,7 @@ from typing import Any
 import httpx
 
 from app.config import get_settings
-from app.engine.calibration_loader import default_added_time, get_calibrated_params
+from app.engine.fitted_params import default_added_time, get_fitted_params
 from app.schemas.match_schema import MatchStateSnapshot, MatchStatus
 from app.services.live_feed_status import live_feed_status
 
@@ -55,8 +55,8 @@ HALF_TIME_INTERVAL_MIN = 15.0
 
 def _stoppage_means() -> tuple[float, float]:
     """Mean first / second-half stoppage minutes measured on the StatsBomb training matches."""
-    p = get_calibrated_params()
-    return float(p.get("mean_stoppage_1h_min", 0.0)), float(p.get("mean_stoppage_2h_min", 0.0))
+    fp = get_fitted_params()
+    return fp.mean_stoppage_1h_min, fp.mean_stoppage_2h_min
 
 
 def parse_utc(raw: Any) -> datetime | None:

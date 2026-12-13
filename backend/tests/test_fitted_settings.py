@@ -6,9 +6,11 @@ from __future__ import annotations
 
 import math
 import sys
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -89,12 +91,12 @@ def test_international_k_rule_defaults_to_eloratings_exactly() -> None:
     assert np.allclose(big.k, k_elo * 40.0 / 30.0)
 
 
-def test_new_settings_round_trip_from_calibrated_params() -> None:
-    club = ClubPriorConfig.from_calibrated_params({"club_prior": {"glm": {}, "elo": {"margin_power": 0.5}, "min_matches": 1}})
+def test_new_settings_round_trip_from_fitted_params(fitted_block: Callable[..., Any]) -> None:
+    club = ClubPriorConfig.from_fitted(fitted_block("club_prior", {"elo": {"margin_power": 0.5}, "min_matches": 1}))
     assert club.elo_margin_power == 0.5 and club.min_matches == 1
-    assert ClubPriorConfig.from_calibrated_params({"club_prior": {"glm": {}, "elo": {}}}).min_matches == MIN_MATCHES_IN_WINDOW
-    intl = InternationalPriorConfig.from_calibrated_params(
-        {"international_prior": {"elo": {"k_base": 25, "k_importance_power": 0.5, "margin_power": 1.5}, "min_matches": 2}}
+    assert ClubPriorConfig.from_fitted(fitted_block("club_prior", {"min_matches": None})).min_matches == MIN_MATCHES_IN_WINDOW
+    intl = InternationalPriorConfig.from_fitted(
+        fitted_block("international_prior", {"elo": {"k_base": 25, "k_importance_power": 0.5, "margin_power": 1.5}, "min_matches": 2})
     )
     assert (intl.elo_k_base, intl.elo_k_importance_power, intl.elo_margin_power, intl.min_matches) == (25.0, 0.5, 1.5, 2)
 

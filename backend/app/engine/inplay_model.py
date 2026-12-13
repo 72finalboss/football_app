@@ -18,21 +18,14 @@ structural choice of this model (like choosing a basis), not a fitted number.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from typing import Any
 
 import numpy as np
 
+from app.engine.fitted_params import FittedParams
+
 MOMENTUM_FEATURES: tuple[str, ...] = ("shots_10m", "xg_5m_decay", "xg_15m_decay", "box_shots_15m", "field_tilt_15m")
-MOMENTUM_WEIGHT_KEYS: tuple[str, ...] = tuple(f"w_{f}" for f in MOMENTUM_FEATURES)
-GAME_STATE_KEYS: tuple[str, ...] = (
-    "lead1_early",
-    "lead1_counter_late",
-    "trail1_base",
-    "trail1_late",
-    "lead2plus",
-    "trail2plus",
-)
 LATE_START_MINUTE = 65.0
 LATE_SPAN_MINUTES = 25.0
 
@@ -89,15 +82,17 @@ def game_state_factors(goal_diff: Any, minute: Any, gs: Sequence[float]) -> tupl
     return home, away
 
 
-def params_from_calibration(cal: Mapping[str, Any]) -> dict[str, Any]:
-    """Fitted in-play parameters from calibrated_params.json (KeyError if the file predates this model)."""
-    mw = cal["momentum_weights"]
-    ms = cal["momentum_scales"]
-    gs = cal["game_state_params"]
+def params_from_fitted(fp: FittedParams) -> dict[str, Any]:
+    """The fitted in-play parameters as this model's vectors (momentum in MOMENTUM_FEATURES order)."""
+    mw, ms, gs = fp.momentum_weights, fp.momentum_scales, fp.game_state_params
     return {
-        "kappa": float(cal["bayesian_prior_kappa"]),
-        "possession_coef": float(cal["possession_pace_coef"]),
-        "momentum_weights": [float(mw[k]) for k in MOMENTUM_WEIGHT_KEYS],
-        "momentum_scales": [float(ms[f]) for f in MOMENTUM_FEATURES],
-        "game_state": [float(gs[k]) for k in GAME_STATE_KEYS],
+        "kappa": fp.bayesian_prior_kappa,
+        "possession_coef": fp.possession_pace_coef,
+        "momentum_weights": [
+            mw.w_shots_10m, mw.w_xg_5m_decay, mw.w_xg_15m_decay, mw.w_box_shots_15m, mw.w_field_tilt_15m
+        ],
+        "momentum_scales": [ms.shots_10m, ms.xg_5m_decay, ms.xg_15m_decay, ms.box_shots_15m, ms.field_tilt_15m],
+        "game_state": [
+            gs.lead1_early, gs.lead1_counter_late, gs.trail1_base, gs.trail1_late, gs.lead2plus, gs.trail2plus
+        ],
     }

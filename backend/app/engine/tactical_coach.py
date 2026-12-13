@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 
-from app.engine.calibration_loader import get_calibrated_params
+from app.engine.fitted_params import get_fitted_params
 from app.engine.knockout_engine import evaluate_knockout_qualification
 from app.engine.markov_red_card import phi_time
 from app.engine.poisson_dixon_coles import remaining_goals_distribution
@@ -47,15 +47,13 @@ def get_calibrated_posture_specs() -> list[tuple[PostureKey, str, str, str, floa
     Only postures with fitted multipliers in `calibrated_params.json` are offered (the calibration drops any posture
     with too few StatsBomb minutes to estimate).
     """
-    cal_p = get_calibrated_params().get("formation_postures", {})
+    fitted = get_fitted_params().formation_postures
     specs: list[tuple[PostureKey, str, str, str, float, float, float]] = []
     for p_key, l_vi, l_en, hint in POSTURE_LABELS:
-        row = cal_p.get(p_key)
-        if not row:
+        row = fitted.get(p_key)
+        if row is None:
             continue
-        specs.append(
-            (p_key, l_vi, l_en, hint, float(row["attack_mult"]), float(row["defense_mult"]), float(row["sample_minutes"]))
-        )
+        specs.append((p_key, l_vi, l_en, hint, row.attack_mult, row.defense_mult, row.sample_minutes))
     return specs
 
 
@@ -65,10 +63,8 @@ def compute_player_fatigue_factor(minutes_played: float) -> float:
     flat until `fatigue_onset_minute`, then linear at `fatigue_decay_per_35m`, held at `fatigue_floor` (the fitted
     value at the longest spell observed) beyond the data.
     """
-    cal = get_calibrated_params()
-    onset = float(cal["fatigue_onset_minute"])
-    slope = float(cal["fatigue_decay_per_35m"])
-    floor = float(cal["fatigue_floor"])
+    fp = get_fitted_params()
+    onset, slope, floor = fp.fatigue_onset_minute, fp.fatigue_decay_per_35m, fp.fatigue_floor
     if minutes_played <= onset:
         return 1.0
     decay = slope * ((minutes_played - onset) / 35.0)

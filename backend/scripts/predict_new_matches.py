@@ -84,7 +84,7 @@ def main() -> None:
 
     # 1) the app's own prediction path, app config (daily GLM refits), every new match
     idx, cal = cmp.build_index(extra_results=new, refit_step_days=None)
-    rho = float(cal["dixon_coles_rho"])
+    rho = cal.dixon_coles_rho
     preds = [idx.predict_ids(r.home, r.away, r.match_date, neutral=r.neutral, division=r.division) for r in new]
     ok = np.array([p is not None for p in preds])
     rated = [r for r, good in zip(new, ok, strict=True) if good]

@@ -10,7 +10,7 @@ import math
 from typing import Any
 
 from app.engine import inplay_model
-from app.engine.calibration_loader import get_calibrated_params
+from app.engine.fitted_params import get_fitted_params
 from app.engine.markov_red_card import phi_time
 from app.schemas.analytics_schema import (
     BayesianAdjustmentSummary,
@@ -34,8 +34,8 @@ def live_xg_signal(stats: LiveTacticalStats) -> tuple[float, float]:
     StatsBomb team totals (xG ~ a * shots on target + b * other shots)."""
     if stats.home_xg > 0.0 or stats.away_xg > 0.0:
         return float(stats.home_xg), float(stats.away_xg)
-    proxy = get_calibrated_params()["shot_count_xg_proxy"]
-    a, b = float(proxy["per_shot_on_target"]), float(proxy["per_other_shot"])
+    proxy = get_fitted_params().shot_count_xg_proxy
+    a, b = proxy.per_shot_on_target, proxy.per_other_shot
     return (
         a * stats.home_sot + b * max(0, stats.home_shots - stats.home_sot),
         a * stats.away_sot + b * max(0, stats.away_shots - stats.away_sot),
@@ -55,7 +55,7 @@ def compute_bayesian_lambda_multipliers(
     if not _has_meaningful_stats(live_stats):
         return 1.0, 1.0, 0.0
     assert live_stats is not None
-    prm = inplay_model.params_from_calibration(get_calibrated_params())
+    prm = inplay_model.params_from_fitted(get_fitted_params())
     elapsed = 1.0 - phi_time(minute, total_minutes=total_minutes, added_time=added_time)
     xg_h, xg_a = live_xg_signal(live_stats)
 
@@ -155,7 +155,7 @@ def build_attack_momentum_wave(
     """
     _ = (events, live_stats, home_team_seed, minute_telemetry)  # kept for call-site compatibility
     end_min = max(1, int(round(current_minute)))
-    scale = float(get_calibrated_params()["momentum_scales"]["xg_5m_decay"])
+    scale = get_fitted_params().momentum_scales.xg_5m_decay
     net_by_minute = [0.0] * (end_min + 1)
     for sh in shots:
         if sh.minute > current_minute + 0.5:
