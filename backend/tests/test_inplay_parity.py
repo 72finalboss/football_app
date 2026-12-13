@@ -76,3 +76,14 @@ def test_batch_equals_trajectory_engine_on_bundled_matches(bundle: dict[str, Any
             (h, d, a), abs=2e-6
         )
         np.testing.assert_allclose(np.array(q.score_matrix_11x11), mats[i], rtol=0, atol=6e-7)
+
+
+def test_kickoff_outcome_probs_is_the_folded_grid_in_closed_form() -> None:
+    rng = np.random.default_rng(7)
+    lh, la = rng.uniform(0.05, 4.5, 400), rng.uniform(0.05, 4.0, 400)
+    lh[:2], la[:2] = (1e-9, 30.0), (2.0, 25.0)  # a (near) zero rate and rates whose mass runs past the 10+ fold
+    for rho in (-0.3, -0.0759, 0.0, 0.12):
+        grids = inplay_model._remaining_goal_grids(np.maximum(1e-6, lh), np.maximum(1e-6, la), np.full(400, rho))
+        fold = inplay_model._fold(np.zeros(400, dtype=np.int64))
+        ref = inplay_model.outcome_probs(np.einsum("nik,nkl,njl->nij", fold, grids, fold))
+        np.testing.assert_allclose(inplay_model.kickoff_outcome_probs(lh, la, rho), ref, atol=1e-12, rtol=0)

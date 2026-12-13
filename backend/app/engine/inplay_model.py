@@ -52,7 +52,16 @@ MATRIX_DIM = 11  # final scores 0..10 per side, 10 = 10+
 MAX_REMAINING_GOALS = 22  # remaining goals per side on the Dixon-Coles grid before folding into MATRIX_DIM
 _KS = np.arange(MAX_REMAINING_GOALS + 1, dtype=np.float64)
 _LOG_FACT = gammaln(_KS + 1.0)
-_KICKOFF_CHUNK = 8192  # rows per chunk in kickoff_outcome_probs (bounds the (rows, 23, 23) grid's memory)
+# Final score of k goals from 0-0 (10+ folded into 10) and the outcome each (home k, away k) cell of the remaining-goals
+# grid lands in: (3, 23, 23) masks for home win / draw / away win.
+_KICKOFF_FINAL = np.minimum(MATRIX_DIM - 1, np.arange(MAX_REMAINING_GOALS + 1))
+_KICKOFF_OUTCOME_MASKS = np.stack(
+    [
+        _KICKOFF_FINAL[:, None] > _KICKOFF_FINAL[None, :],
+        _KICKOFF_FINAL[:, None] == _KICKOFF_FINAL[None, :],
+        _KICKOFF_FINAL[:, None] < _KICKOFF_FINAL[None, :],
+    ]
+).astype(np.float64)
 
 
 @dataclass(frozen=True)
@@ -443,14 +452,26 @@ def expected_goals_between(
 def kickoff_outcome_probs(lam_home: Any, lam_away: Any, rho: float) -> np.ndarray:
     """(rows, 3) Dixon-Coles home win / draw / away win from full-match rates, on the same goal grid as the served
     matrix but without temperature scaling: the likelihood of the pre-match prior fits, which run before the
-    temperatures are fitted."""
-    lh_all = np.atleast_1d(np.asarray(lam_home, dtype=np.float64))
-    la_all = np.broadcast_to(np.asarray(lam_away, dtype=np.float64), lh_all.shape)
-    out = np.empty((lh_all.shape[0], 3), dtype=np.float64)
-    for lo in range(0, lh_all.shape[0], _KICKOFF_CHUNK):
-        sl = slice(lo, lo + _KICKOFF_CHUNK)
-        lh, la = np.maximum(1e-6, lh_all[sl]), np.maximum(1e-6, la_all[sl])
-        grids = _remaining_goal_grids(lh, la, np.full(lh.shape, rho))
-        fold = _fold(np.zeros(lh.shape[0], dtype=np.int64))
-        out[sl] = outcome_probs(np.einsum("nik,nkl,njl->nij", fold, grids, fold))
+    temperatures are fitted.
+
+    Equal to `outcome_probs` of the folded `_remaining_goal_grids` matrix from 0-0, in closed form: each outcome's mass
+    is a bilinear form of the two Poisson vectors over its cells, then the four Dixon-Coles cells are corrected and
+    the total renormalised (the fits call this on millions of rows)."""
+    lh = np.maximum(1e-6, np.atleast_1d(np.asarray(lam_home, dtype=np.float64)))
+    la = np.maximum(1e-6, np.broadcast_to(np.asarray(lam_away, dtype=np.float64), lh.shape))
+    ph, pa = _poisson_pmf(lh), _poisson_pmf(la)
+    mass = np.stack([np.einsum("ni,ij,nj->n", ph, m, pa, optimize=True) for m in _KICKOFF_OUTCOME_MASKS], axis=1)
+    total = ph.sum(axis=1) * pa.sum(axis=1)
+    # (cell, outcome column, Dixon-Coles factor) as in _remaining_goal_grids: 0-0 and 1-1 draws, 0-1 away, 1-0 home
+    for (i, j), col, factor in (
+        ((0, 0), 1, 1.0 - lh * la * rho),
+        ((0, 1), 2, 1.0 + lh * rho),
+        ((1, 0), 0, 1.0 + la * rho),
+        ((1, 1), 1, np.full(lh.shape, 1.0 - rho)),
+    ):
+        delta = (np.maximum(0.0, factor) - 1.0) * ph[:, i] * pa[:, j]
+        mass[:, col] += delta
+        total = total + delta
+    out = mass / np.where(total > 0.0, total, 1.0)[:, None]
+    out[total <= 0.0] = (0.0, 1.0, 0.0)  # every cell underflowed (absurd rate): stays 0-0
     return out
