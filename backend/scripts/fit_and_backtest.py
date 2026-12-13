@@ -40,6 +40,7 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from app.engine import inplay_model  # noqa: E402
+from app.engine.bayesian_live_stats import live_evidence, momentum_diffs  # noqa: E402
 from app.engine.club_ratings import (  # noqa: E402
     ADJUST_GROUPS,
     ALL_DIVISIONS,
@@ -77,6 +78,7 @@ from app.engine.international_ratings import (  # noqa: E402
     fit_elo_lambda_coefs,
     parse_international_results_csv,
 )
+from app.engine.match_timeline import MatchTimeline, parse_statsbomb_events  # noqa: E402
 from app.engine.poisson_glm_priors import clustered_logloss_diff  # noqa: E402
 from app.engine.shot_xg_model import PITCH_LENGTH_M, PITCH_WIDTH_M, shot_distance_angle  # noqa: E402
 
@@ -1623,7 +1625,7 @@ def eb_shrunk_rate(successes: float, trials: float, base: float, strength: float
 
 
 # StatsBomb shot outcomes that reached the goal frame (goal or keeper save)
-SHOT_ON_TARGET_OUTCOMES = frozenset({"Goal", "Saved", "Saved To Post"})
+SHOT_ON_TARGET_OUTCOMES = frozenset({"Goal", "Saved", "Saved to Post"})
 
 
 def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[str, Any]:
@@ -1670,14 +1672,11 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
     fat_gk: set[str] = set()
     p1_len = 45.0
 
-    # Compact checkpoints & timeline for in-play backtesting
+    # Regulation-time goals and red cards (team, minute) for the red-card effect fit; the in-play checkpoints read the
+    # match timeline, built by the same parser as the app's replays
     goal_evs: list[tuple[float, str]] = []
     red_evs: list[tuple[float, str]] = []
-    shot_evs: list[tuple[float, str, float, int]] = []  # (t_eff, team, sb_xg, in_box)
-    f3_h = np.zeros(105, dtype=np.int16)
-    f3_a = np.zeros(105, dtype=np.int16)
-    pass_h = np.zeros(105, dtype=np.int16)
-    pass_a = np.zeros(105, dtype=np.int16)
+    timeline = parse_statsbomb_events(evs, h_team, a_team, f"sb-{mid}").timeline()
 
     # Player per-90 collection (flagship bundles and national-team / UCL matches)
     flagship_player_deltas: dict[str, dict[str, Any]] = defaultdict(
@@ -1737,31 +1736,6 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
 
         etype = e["type"]["name"]
         tname = e.get("team", {}).get("name", "")
-        if period <= 2:
-            m_idx = max(0, min(104, int(t_m_90)))
-            if etype == "Pass":
-                if tname == h_team:
-                    pass_h[m_idx] += 1
-                elif tname == a_team:
-                    pass_a[m_idx] += 1
-                end_loc = (e.get("pass") or {}).get("end_location")
-                loc = e.get("location")
-                x_chk = float(end_loc[0]) if (end_loc and len(end_loc) >= 1) else (float(loc[0]) if (loc and len(loc) >= 1) else 0.0)
-                if x_chk >= 80.0:
-                    if tname == h_team:
-                        f3_h[m_idx] += 1
-                    elif tname == a_team:
-                        f3_a[m_idx] += 1
-            elif etype == "Carry":
-                end_loc = (e.get("carry") or {}).get("end_location")
-                loc = e.get("location")
-                x_chk = float(end_loc[0]) if (end_loc and len(end_loc) >= 1) else (float(loc[0]) if (loc and len(loc) >= 1) else 0.0)
-                if x_chk >= 80.0:
-                    if tname == h_team:
-                        f3_h[m_idx] += 1
-                    elif tname == a_team:
-                        f3_a[m_idx] += 1
-
         if etype == "Starting XI":
             form = e.get("tactics", {}).get("formation")
             if tname in cur_form:
@@ -1830,7 +1804,6 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
             is_goal = 1 if outcome == "Goal" else 0
             sb_xg = float(sh["statsbomb_xg"])
             loc = e.get("location") or [108.0, 40.0]
-            in_box = 1 if (float(loc[0]) >= 102.0 and 18.0 <= float(loc[1]) <= 62.0) else 0
 
             if collect_players:
                 pname = e.get("player", {}).get("name", "")
@@ -1851,7 +1824,6 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
                 if tname in cur_form and opp in cur_form:
                     form_team[(tname, cur_form[tname])][1] += sb_xg
                     form_team[(opp, cur_form[opp])][2] += sb_xg
-                shot_evs.append((t_m_90, tname, sb_xg, in_box))
 
             if is_goal:
                 if period <= 2:
@@ -1915,9 +1887,6 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
         for pn, st_min in on_pitch_start.items():
             flagship_player_deltas[pn]["mins"] += max(1.0, end_match_min - st_min)
 
-    tot_h_xg = sum(xv for _, tn, xv, _ in shot_evs if tn == h_team)
-    tot_a_xg = sum(xv for _, tn, xv, _ in shot_evs if tn == a_team)
-
     return {
         "mid": mid,
         "cid": cid,
@@ -1954,16 +1923,30 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
             "a_team": a_team,
             "ft_h": g_h_90,
             "ft_a": g_a_90,
-            "tot_h_xg": tot_h_xg,
-            "tot_a_xg": tot_a_xg,
             "goals": goal_evs,
             "reds": red_evs,
-            "shots": shot_evs,
-            "f3_h": f3_h,
-            "f3_a": f3_a,
-            "pass_h": pass_h,
-            "pass_a": pass_a,
+            "timeline": timeline,
         },
+    }
+
+
+def checkpoint_row(timeline: MatchTimeline, minute: float) -> dict[str, Any]:
+    """The in-play model's inputs at `minute`, exactly as the app computes them: the state and live statistics from
+    the match timeline, made into evidence by the served `live_evidence` (no live update until a shot is recorded)."""
+    st = timeline.state_at(minute)
+    stats = timeline.live_stats_at(minute)
+    ev = live_evidence(stats)
+    return {
+        "minute": float(minute),
+        "gh": st.home_goals,
+        "ga": st.away_goals,
+        "rh": st.home_reds,
+        "ra": st.away_reds,
+        "live": ev is not None,
+        "h_xg": ev.xg_home if ev is not None else 0.0,
+        "a_xg": ev.xg_away if ev is not None else 0.0,
+        "poss_h": float(stats.home_possession),
+        "mom_d": momentum_diffs(stats),
     }
 
 
@@ -2415,73 +2398,16 @@ def main() -> None:
             lh0, la0 = prior_of(sn)
             ft_h, ft_a = sn["ft_h"], sn["ft_a"]
             true_cls = 0 if ft_h > ft_a else (1 if ft_h == ft_a else 2)
-            ht, at = sn["h_team"], sn["a_team"]
-            f3_h, f3_a = sn["f3_h"], sn["f3_a"]
-            pass_h, pass_a = sn["pass_h"], sn["pass_a"]
             for ck in checkpoints:
-                gh = sum(1 for tm, tn in sn["goals"] if tm <= ck and tn == ht)
-                ga = sum(1 for tm, tn in sn["goals"] if tm <= ck and tn == at)
-                rh = sum(1 for tm, tn in sn["reds"] if tm <= ck and tn == ht)
-                ra = sum(1 for tm, tn in sn["reds"] if tm <= ck and tn == at)
-                h_xg = a_xg = h_xg5 = a_xg5 = h_xg15 = a_xg15 = 0.0
-                h_sh10 = a_sh10 = h_box15 = a_box15 = 0
-                for tm, tn, xv, in_box in sn["shots"]:
-                    if tm > ck:
-                        continue
-                    dt = ck - tm
-                    if tn == ht:
-                        h_xg += xv
-                        if dt < inplay_model.SHOT_WINDOW_MIN:
-                            h_sh10 += 1
-                        h_xg5 += xv * math.exp(-dt / inplay_model.XG_FAST_DECAY_MIN)
-                        h_xg15 += xv * math.exp(-dt / inplay_model.XG_SLOW_DECAY_MIN)
-                        if dt <= inplay_model.BOX_WINDOW_MIN and in_box:
-                            h_box15 += 1
-                    else:
-                        a_xg += xv
-                        if dt < inplay_model.SHOT_WINDOW_MIN:
-                            a_sh10 += 1
-                        a_xg5 += xv * math.exp(-dt / inplay_model.XG_FAST_DECAY_MIN)
-                        a_xg15 += xv * math.exp(-dt / inplay_model.XG_SLOW_DECAY_MIN)
-                        if dt <= inplay_model.BOX_WINDOW_MIN and in_box:
-                            a_box15 += 1
-                if ck > 0:
-                    hi_i = min(104, ck)
-                    hp_tot = int(pass_h[: hi_i + 1].sum())
-                    ap_tot = int(pass_a[: hi_i + 1].sum())
-                    poss_h = (hp_tot / (hp_tot + ap_tot) * 100.0) if (hp_tot + ap_tot) > 0 else 50.0
-                    lo_ft = max(0, hi_i - (inplay_model.TILT_WINDOW_MIN - 1))
-                    hf3_n = int(f3_h[lo_ft : hi_i + 1].sum())
-                    af3_n = int(f3_a[lo_ft : hi_i + 1].sum())
-                    ft_15m = inplay_model.field_tilt_share(hf3_n, af3_n)
-                else:
-                    poss_h = 50.0
-                    ft_15m = 0.5
                 out_rows.append(
                     {
                         "mid": int(sn["mid"]),
-                        "minute": float(ck),
                         "lh0": lh0,
                         "la0": la0,
-                        "gh": gh,
-                        "ga": ga,
-                        "rh": rh,
-                        "ra": ra,
                         "ft_h": ft_h,
                         "ft_a": ft_a,
                         "true_cls": true_cls,
-                        "h_xg": h_xg,
-                        "a_xg": a_xg,
-                        "h_sh10": h_sh10,
-                        "a_sh10": a_sh10,
-                        "h_xg5": h_xg5,
-                        "a_xg5": a_xg5,
-                        "h_xg15": h_xg15,
-                        "a_xg15": a_xg15,
-                        "h_box15": h_box15,
-                        "a_box15": a_box15,
-                        "poss_h": poss_h,
-                        "ft_15m": ft_15m,
+                        **checkpoint_row(sn["timeline"], float(ck)),
                     }
                 )
         return out_rows
@@ -2525,27 +2451,16 @@ def main() -> None:
         return float(-np.mean(np.log(np.maximum(1e-6, pr[np.arange(len(tc)), tc]))))
 
     tr_a: dict[str, np.ndarray] = {}
-    for k_f in (
-        "minute", "lh0", "la0", "gh", "ga", "rh", "ra", "true_cls",
-        "h_xg", "a_xg", "h_sh10", "a_sh10", "h_xg5", "a_xg5", "h_xg15", "a_xg15",
-        "h_box15", "a_box15", "poss_h", "ft_15m",
-    ):
+    for k_f in ("minute", "lh0", "la0", "gh", "ga", "rh", "ra", "true_cls", "h_xg", "a_xg", "poss_h"):
         tr_a[k_f] = np.array(
             [r[k_f] for r in train_rows],
             dtype=np.int64 if k_f in ("gh", "ga", "rh", "ra", "true_cls") else np.float64,
         )
-    tr_a["mom_d"] = np.stack(
-        [
-            tr_a["h_sh10"] - tr_a["a_sh10"],
-            tr_a["h_xg5"] - tr_a["a_xg5"],
-            tr_a["h_xg15"] - tr_a["a_xg15"],
-            tr_a["h_box15"] - tr_a["a_box15"],
-            tr_a["ft_15m"] - 0.5,
-        ],
-        axis=1,
-    )
-    # tanh scales = spread of each momentum difference on the training minutes (standardisation, not a choice)
-    in_play_rows = tr_a["minute"] > 0
+    tr_a["live"] = np.array([r["live"] for r in train_rows], dtype=bool)
+    tr_a["mom_d"] = np.array([r["mom_d"] for r in train_rows], dtype=np.float64)
+    # tanh scales = spread of each momentum difference on the training minutes that carry live evidence
+    # (standardisation, not a choice)
+    in_play_rows = (tr_a["minute"] > 0) & tr_a["live"]
     mom_scales = tuple(
         round(float(max(1e-6, np.std(tr_a["mom_d"][in_play_rows, j]))), 4) for j in range(tr_a["mom_d"].shape[1])
     )
@@ -2580,7 +2495,9 @@ def main() -> None:
             tr_a["lh0"][idx], tr_a["la0"][idx], tr_a["minute"][idx],
             tr_a["gh"][idx], tr_a["ga"][idx], tr_a["rh"][idx], tr_a["ra"][idx],
             added_time=mean_p2_extra,
-            live=inplay_model.LiveEvidence(tr_a["h_xg"][idx], tr_a["a_xg"][idx], tr_a["poss_h"][idx], tr_a["mom_d"][idx]),
+            live=inplay_model.LiveEvidence(
+                tr_a["h_xg"][idx], tr_a["a_xg"][idx], tr_a["poss_h"][idx], tr_a["mom_d"][idx], tr_a["live"][idx]
+            ),
         )
         return r.home, r.away
 
@@ -2709,11 +2626,8 @@ def main() -> None:
                     _col("h_xg"),
                     _col("a_xg"),
                     _col("poss_h"),
-                    np.stack(
-                        [_col("h_sh10") - _col("a_sh10"), _col("h_xg5") - _col("a_xg5"), _col("h_xg15") - _col("a_xg15"),
-                         _col("h_box15") - _col("a_box15"), _col("ft_15m") - 0.5],
-                        axis=1,
-                    ),
+                    np.array([r_c["mom_d"] for r_c in rows_eval], dtype=np.float64),
+                    np.array([r_c["live"] for r_c in rows_eval], dtype=bool),
                 ),
             )
 
@@ -3188,149 +3102,7 @@ def main() -> None:
                         }
                     )
 
-            bundle_events: list[dict[str, Any]] = []
-            bundle_shots: list[dict[str, Any]] = []
-            bundle_subs: list[dict[str, Any]] = []
-            shootout_takers: dict[str, list[str]] = {"home": [], "away": []}
-            minute_telemetry: dict[int, dict[str, int]] = defaultdict(
-                lambda: {"h_passes": 0, "a_passes": 0, "h_f3": 0, "a_f3": 0, "h_cor": 0, "a_cor": 0}
-            )
-            has_et_bundle = any(int(ev.get("period", 1)) in (3, 4) for ev in evs)
-            max_match_min = 120 if has_et_bundle else 90
-
-            for idx_e, e in enumerate(evs):
-                period = int(e.get("period", 1))
-                tname = e.get("team", {}).get("name", "")
-                side = "home" if tname == h_name else "away"
-                etype = e["type"]["name"]
-                if period == 5:
-                    if etype == "Shot" and "player" in e:
-                        shootout_takers[side].append(e["player"]["name"])
-                    continue
-                raw_unclamped = float(e.get("minute", 0)) + float(e.get("second", 0)) / 60.0
-                added_m = 0
-                if period == 1 and raw_unclamped > 45.0:
-                    added_m = max(1, int(math.ceil(raw_unclamped - 45.0)))
-                    raw_min = 45.0
-                elif period == 2 and has_et_bundle and raw_unclamped > 90.0:
-                    added_m = max(1, int(math.ceil(raw_unclamped - 90.0)))
-                    raw_min = 90.0
-                elif period == 2 and not has_et_bundle and raw_unclamped > 90.0:
-                    added_m = max(1, int(math.ceil(raw_unclamped - 90.0)))
-                    raw_min = raw_unclamped
-                elif period == 3 and raw_unclamped > 105.0:
-                    added_m = max(1, int(math.ceil(raw_unclamped - 105.0)))
-                    raw_min = 105.0
-                elif period == 4 and raw_unclamped > 120.0:
-                    added_m = max(1, int(math.ceil(raw_unclamped - 120.0)))
-                    raw_min = raw_unclamped
-                else:
-                    raw_min = raw_unclamped
-                m_int = max(1, int(math.ceil(raw_min)))
-                max_match_min = max(max_match_min, min(128, int(math.ceil(raw_min))))
-
-                if etype == "Pass":
-                    minute_telemetry[m_int]["h_passes" if side == "home" else "a_passes"] += 1
-                    loc = e.get("location")
-                    end_loc = e.get("pass", {}).get("end_location")
-                    if loc and end_loc and loc[0] < 80.0 and end_loc[0] >= 80.0:
-                        minute_telemetry[m_int]["h_f3" if side == "home" else "a_f3"] += 1
-                    if e.get("pass", {}).get("type", {}).get("name") == "Corner":
-                        minute_telemetry[m_int]["h_cor" if side == "home" else "a_cor"] += 1
-                elif etype == "Carry":
-                    loc = e.get("location")
-                    end_loc = e.get("carry", {}).get("end_location")
-                    if loc and end_loc and loc[0] < 80.0 and end_loc[0] >= 80.0:
-                        minute_telemetry[m_int]["h_f3" if side == "home" else "a_f3"] += 1
-                elif etype == "Substitution" and "player" in e:
-                    bundle_subs.append(
-                        {
-                            "minute": round(raw_min, 1),
-                            "team": side,
-                            "player_out": e["player"]["name"],
-                            "player_in": e.get("substitution", {}).get("replacement", {}).get("name", ""),
-                        }
-                    )
-                elif etype == "Own Goal Against":
-                    score_side = "away" if side == "home" else "home"
-                    p_og = e.get("player", {}).get("name", "Own Goal")
-                    bundle_events.append(
-                        {
-                            "id": f"sb-{sb_id}-og-{idx_e}",
-                            "minute": round(raw_min, 1),
-                            "added_minute": added_m,
-                            "type": "goal",
-                            "team": score_side,
-                            "player": f"{p_og} (OG)",
-                            "detail_vi": "Phản lưới nhà",
-                            "detail_en": "Own Goal",
-                        }
-                    )
-                elif etype in ("Foul Committed", "Bad Behaviour"):
-                    card = (e.get("foul_committed", {}).get("card") or e.get("bad_behaviour", {}).get("card") or {}).get("name", "")
-                    if "Red" in card or "Second Yellow" in card:
-                        bundle_events.append(
-                            {
-                                "id": f"sb-{sb_id}-rc-{idx_e}",
-                                "minute": round(raw_min, 1),
-                                "added_minute": added_m,
-                                "type": "red_card",
-                                "team": side,
-                                "player": e.get("player", {}).get("name", ""),
-                                "detail_vi": card,
-                                "detail_en": card,
-                            }
-                        )
-                elif etype == "Shot":
-                    sh = e["shot"]
-                    loc = e.get("location", [108.0, 40.0])
-                    norm_x = round((float(loc[0]) / 120.0) * 100.0, 2)
-                    norm_y = round((float(loc[1]) / 80.0) * 100.0, 2)
-                    if side == "away":
-                        norm_x = round(100.0 - norm_x, 2)
-                        norm_y = round(100.0 - norm_y, 2)
-                    out_raw = sh["outcome"]["name"]
-                    outcome = (
-                        "goal"
-                        if out_raw == "Goal"
-                        else ("saved" if out_raw in ("Saved", "Saved to Post") else ("blocked" if out_raw == "Blocked" else "off_target"))
-                    )
-                    bpart = sh.get("body_part", {}).get("name", "Right Foot")
-                    stype = sh.get("type", {}).get("name", "Open Play")
-                    xg_val = round(float(sh["statsbomb_xg"]), 4)
-                    pname = e.get("player", {}).get("name", "")
-                    bundle_shots.append(
-                        {
-                            "id": f"sb-{sb_id}-sh-{idx_e}",
-                            "minute": round(raw_min, 2),
-                            "team": side,
-                            "player": pname,
-                            "x": max(0.5, min(99.5, norm_x)),
-                            "y": max(0.5, min(99.5, norm_y)),
-                            "xg": xg_val,
-                            "outcome": outcome,
-                            "body_part": bpart.lower().replace(" ", "_"),
-                            "is_header": "Head" in bpart,
-                            "is_set_piece": stype != "Open Play",
-                            "under_pressure": bool(e.get("under_pressure", False)),
-                            "xg_source": "statsbomb",
-                        }
-                    )
-                    if outcome == "goal":
-                        bundle_events.append(
-                            {
-                                "id": f"sb-{sb_id}-g-{idx_e}",
-                                "minute": round(raw_min, 1),
-                                "added_minute": added_m,
-                                "type": "goal",
-                                "team": side,
-                                "player": pname,
-                                "detail_vi": f"xG {xg_val:.2f} ({bpart})",
-                                "detail_en": f"xG {xg_val:.2f} ({bpart})",
-                            }
-                        )
-
-            total_reg = 120 if max_match_min >= 105 else 90
+            feed = parse_statsbomb_events(evs, h_name, a_name, f"sb-{sb_id}")
             meta_row = next(m for m in all_meta if int(m["match_id"]) == sb_id)
             out_bundle = {
                 "match_id": f"sb-{sb_id}",
@@ -3343,21 +3115,15 @@ def main() -> None:
                 "lambda_home_pre": lam_h_pre,
                 "lambda_away_pre": lam_a_pre,
                 "initial_minute": spec["initial_minute"],
-                "total_minutes": total_reg,
-                "added_time": max(0, max_match_min - total_reg),
                 "headline_vi": spec["headline_vi"],
                 "headline_en": spec["headline_en"],
                 "knockout": spec["knockout"],
-                "events": bundle_events,
-                "shots": bundle_shots,
-                "substitutions": bundle_subs,
                 "roster": roster_list,
-                "shootout_takers": shootout_takers,
-                "minute_telemetry": {str(k): v for k, v in sorted(minute_telemetry.items())},
+                **feed.bundle_fields(),
             }
             out_path = BUNDLED_DIR / f"sb-{sb_id}.json"
             out_path.write_text(json.dumps(out_bundle, ensure_ascii=False, indent=2), encoding="utf-8")
-            print(f"   Bundled {out_path.name}: {h_name} vs {a_name} ({len(bundle_shots)} shots, {len(roster_list)} players)")
+            print(f"   Bundled {out_path.name}: {h_name} vs {a_name} ({len(feed.shots)} shots, {len(roster_list)} players)")
 
 
 if __name__ == "__main__":

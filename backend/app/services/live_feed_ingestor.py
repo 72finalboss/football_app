@@ -20,15 +20,8 @@ from app.engine.bayesian_live_stats import (
 )
 from app.engine.broadcast_caster import build_caster_desk
 from app.engine.fitted_params import default_added_time, default_prematch_lambdas
-from app.engine.inplay_model import (
-    BOX_WINDOW_MIN,
-    SHOT_WINDOW_MIN,
-    TILT_WINDOW_MIN,
-    XG_FAST_DECAY_MIN,
-    XG_SLOW_DECAY_MIN,
-    field_tilt_share,
-)
 from app.engine.knockout_engine import evaluate_knockout_qualification
+from app.engine.match_timeline import MatchTimeline, effective_minute, on_clock
 from app.engine.momentum import build_ribbon_and_markers
 from app.engine.player_profiles import default_profile_fields
 from app.engine.shot_xg_model import compute_shot_geometry_and_xg
@@ -95,8 +88,6 @@ logger = logging.getLogger(__name__)
 SubscriberCallback = Callable[[MatchFullStateResponse], Awaitable[None]]
 ESPN_LIVE_POLL_INTERVAL_SECONDS: float = 20.0
 # StatsBomb penalty box (x >= 102 of 120, 18 <= y <= 62 of 80) on the app's 0..100 pitch
-BOX_X_PCT = 102.0 / 120.0 * 100.0
-BOX_Y_PCT = (18.0 / 80.0 * 100.0, 62.0 / 80.0 * 100.0)
 
 
 def _make_short(name: str) -> str:
@@ -288,13 +279,10 @@ class ManagedMatch:
         return self.active_events_monotonic()
 
     def _event_effective_minute(self, ev: MatchEvent) -> float:
-        """Timeline ordering timestamp keeping 45'+ stoppage inside 1H while allowing 90'+ / 120'+ stoppage."""
-        if ev.minute >= self.total_minutes:
-            return ev.minute + ev.added_minute
-        return ev.minute
+        return effective_minute(ev.minute, ev.added_minute, self.total_minutes)
 
     def active_events_monotonic(self) -> list[MatchEvent]:
-        """Return events up to `current_minute` respecting period boundaries."""
+        """Events up to `current_minute`, in match-clock order (see `match_timeline.effective_minute`)."""
         return [
             ev
             for ev in sorted(self.all_scripted_events, key=lambda e: (self._event_effective_minute(e), e.added_minute))
@@ -373,115 +361,33 @@ class ManagedMatch:
             )
         return computed
 
-    def current_live_stats(self) -> LiveTacticalStats:
-        """Compute live tactical telemetry strictly from real shots & minute telemetry (or manual/feed stats)."""
+    def timeline(self) -> MatchTimeline:
+        """The whole scripted / logged match on one clock (events, shots, per-minute counts)."""
+        return MatchTimeline.from_feed(
+            self.all_scripted_events, self.all_scripted_shots, self.minute_telemetry, self.total_minutes
+        )
+
+    def live_stats_at(self, minute: float) -> LiveTacticalStats:
+        """Live statistics at `minute`: the manual / feed stats when set, otherwise computed from the shots and
+        per-minute counts up to `minute`, as in the fit."""
         if self.manual_stats_override is not None:
             return self.manual_stats_override
+        return self.timeline().live_stats_at(minute)
 
-        shots = self.active_shots()
-        h_shots_list = [s for s in shots if s.team == "home"]
-        a_shots_list = [s for s in shots if s.team == "away"]
-
-        h_xg = round(sum(s.xg for s in h_shots_list), 2)
-        a_xg = round(sum(s.xg for s in a_shots_list), 2)
-        h_sot = sum(1 for s in h_shots_list if s.outcome in ("goal", "saved"))
-        a_sot = sum(1 for s in a_shots_list if s.outcome in ("goal", "saved"))
-
-        # Possession = pass share, exactly as in the fit (50 / 50 when there is no pass telemetry); corners only
-        # when the feed records them (no telemetry -> 0, nothing is inferred)
-        h_p = a_p = h_cor = a_cor = 0
-        if self.minute_telemetry:
-            max_m = max(1, int(round(self.current_minute)))
-            for m_i in range(1, max_m + 1):
-                mt = self.minute_telemetry.get(str(m_i))
-                if mt:
-                    h_p += int(mt.get("h_passes", 0))
-                    a_p += int(mt.get("a_passes", 0))
-                    h_cor += int(mt.get("h_cor", 0))
-                    a_cor += int(mt.get("a_cor", 0))
-        tot_p = h_p + a_p
-        h_poss = round(h_p / tot_p * 100.0, 1) if tot_p > 0 else 50.0
-        a_poss = round(100.0 - h_poss, 1)
-
-        t_now = float(self.current_minute)
-        win_lo_10 = t_now - SHOT_WINDOW_MIN
-        win_lo_15 = t_now - BOX_WINDOW_MIN
-        h_shots_10m = sum(1 for s in h_shots_list if s.minute > win_lo_10)
-        a_shots_10m = sum(1 for s in a_shots_list if s.minute > win_lo_10)
-
-        # Exponentially decayed 5m and 15m Shot xG momentum windows
-        h_xg_5m = sum(s.xg * math.exp(-max(0.0, t_now - s.minute) / XG_FAST_DECAY_MIN) for s in h_shots_list)
-        a_xg_5m = sum(s.xg * math.exp(-max(0.0, t_now - s.minute) / XG_FAST_DECAY_MIN) for s in a_shots_list)
-        h_xg_15m = sum(s.xg * math.exp(-max(0.0, t_now - s.minute) / XG_SLOW_DECAY_MIN) for s in h_shots_list)
-        a_xg_15m = sum(s.xg * math.exp(-max(0.0, t_now - s.minute) / XG_SLOW_DECAY_MIN) for s in a_shots_list)
-
-        # Shots inside the penalty box over the last 15 minutes: StatsBomb's box (x >= 102 of 120, 18 <= y <= 62 of
-        # 80), the definition the model was fitted with, on the app's 0..100 pitch
-        h_box_15m = sum(
-            1
-            for s in h_shots_list
-            if s.minute > win_lo_15 - 1e-9 and s.x >= BOX_X_PCT and BOX_Y_PCT[0] <= s.y <= BOX_Y_PCT[1]
-        )
-        a_box_15m = sum(
-            1
-            for s in a_shots_list
-            if s.minute > win_lo_15 - 1e-9 and s.x <= 100.0 - BOX_X_PCT and BOX_Y_PCT[0] <= s.y <= BOX_Y_PCT[1]
-        )
-
-        # Rolling 15-minute Field Tilt (final-third share), None if telemetry absent/sparse
-        h_field_tilt_15m: float | None = None
-        if self.minute_telemetry:
-            max_m_ft = max(1, int(round(t_now)))
-            min_m_ft = max(1, max_m_ft - (TILT_WINDOW_MIN - 1))
-            h_f3_n = 0
-            a_f3_n = 0
-            for m_i in range(min_m_ft, max_m_ft + 1):
-                mt = self.minute_telemetry.get(str(m_i))
-                if mt:
-                    h_f3_n += int(mt.get("h_f3", 0))
-                    a_f3_n += int(mt.get("a_f3", 0))
-            h_field_tilt_15m = round(field_tilt_share(h_f3_n, a_f3_n), 4)
-
-        return LiveTacticalStats(
-            home_xg=h_xg,
-            away_xg=a_xg,
-            home_shots=len(h_shots_list),
-            away_shots=len(a_shots_list),
-            home_sot=h_sot,
-            away_sot=a_sot,
-            home_possession=h_poss,
-            away_possession=a_poss,
-            home_corners=h_cor,
-            away_corners=a_cor,
-            home_shots_10m=h_shots_10m,
-            away_shots_10m=a_shots_10m,
-            home_xg_5m_decay=round(h_xg_5m, 4),
-            away_xg_5m_decay=round(a_xg_5m, 4),
-            home_xg_15m_decay=round(h_xg_15m, 4),
-            away_xg_15m_decay=round(a_xg_15m, 4),
-            home_box_shots_15m=h_box_15m,
-            away_box_shots_15m=a_box_15m,
-            home_field_tilt_15m=h_field_tilt_15m,
-        )
-
-    def _normalized_events_for_engine(self, evs: list[MatchEvent]) -> list[MatchEvent]:
-        """Ensure TrajectoryEngine sees 1st-half stoppage events at <= 45.0 rather than 45 + added_minute."""
-        out: list[MatchEvent] = []
-        for ev in evs:
-            if ev.minute < self.total_minutes and ev.added_minute > 0:
-                out.append(ev.model_copy(update={"added_minute": 0}))
-            else:
-                out.append(ev)
-        return out
+    def current_live_stats(self) -> LiveTacticalStats:
+        return self.live_stats_at(self.current_minute)
 
     def build_engine(
         self,
         include_future_scripted: bool = False,
         include_live_stats: bool = True,
+        stats_minute: float | None = None,
     ) -> TrajectoryEngine:
+        """The match's engine; its live statistics are those at `stats_minute` (default: the current minute)."""
         raw_evs = self.all_scripted_events if include_future_scripted else self.active_events_monotonic()
-        evs = self._normalized_events_for_engine(raw_evs)
-        stats = self.current_live_stats() if include_live_stats else None
+        evs = on_clock(raw_evs, self.total_minutes)
+        t_stats = self.current_minute if stats_minute is None else stats_minute
+        stats = self.live_stats_at(t_stats) if include_live_stats else None
         return TrajectoryEngine(
             lambda_home_pre=self.lambda_home_pre * self.manual_rate_mult_home,
             lambda_away_pre=self.lambda_away_pre * self.manual_rate_mult_away,
@@ -946,7 +852,7 @@ class LiveMatchManager:
         if match is None:
             return None
         eff_added = added_time if added_time is not None else match.added_time
-        eng = match.build_engine(include_future_scripted=False, include_live_stats=True)
+        eng = match.build_engine(stats_minute=min(float(minute), match.current_minute))
         if (
             home_goals is None
             and away_goals is None

@@ -11,7 +11,8 @@ Live factor (Gamma-Poisson conjugate update of the full-match rate):
     rate_post = (lambda_pre + kappa * xG * m) / (1 + kappa * elapsed_share)
 with m = exp(possession_coef * possession_edge + momentum_tilt). At kick-off (elapsed 0, xG 0) it equals the
 pre-match rate exactly; kappa (data weight) is fitted, as are the possession and momentum coefficients. Momentum
-inputs are standardised by their spread on the training minutes (tanh(diff / sd)). Every effect is exponential, so
+inputs (defined by `match_timeline.py`, which computes them) are standardised by their spread on the training minutes
+(tanh(diff / sd)). Every effect is exponential, so
 rates stay positive without clipping.
 
 Game-state factor: exp(effect) for the leading / trailing side, by goal difference (1 or 2+). The one-goal effects
@@ -38,15 +39,6 @@ from app.engine.fitted_params import FittedParams, get_fitted_params
 MOMENTUM_FEATURES: tuple[str, ...] = ("shots_10m", "xg_5m_decay", "xg_15m_decay", "box_shots_15m", "field_tilt_15m")
 LATE_START_MINUTE = 65.0
 LATE_SPAN_MINUTES = 25.0
-
-# Momentum feature definitions (time scales of "recent" play; their weights are fitted, these are not):
-# shots in the last 10', xG with exponential decay over 5' and 15', box shots and final-third entry share
-# over the last 15'.
-SHOT_WINDOW_MIN = 10.0
-XG_FAST_DECAY_MIN = 5.0
-XG_SLOW_DECAY_MIN = 15.0
-BOX_WINDOW_MIN = 15.0
-TILT_WINDOW_MIN = 15
 
 MATRIX_DIM = 11  # final scores 0..10 per side, 10 = 10+
 MAX_REMAINING_GOALS = 22  # remaining goals per side on the Dixon-Coles grid before folding into MATRIX_DIM
@@ -130,12 +122,6 @@ class Rates:
     away: Any
     live_home: Any
     live_away: Any
-
-
-def field_tilt_share(home_entries: float, away_entries: float) -> float:
-    """Home share of final-third entries in the window; 0.5 (no edge) when there were none."""
-    tot = float(home_entries) + float(away_entries)
-    return float(home_entries) / tot if tot > 0 else 0.5
 
 
 def remaining_share(

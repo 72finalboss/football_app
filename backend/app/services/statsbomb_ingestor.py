@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import json
-import math
-from collections import defaultdict
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -13,6 +11,7 @@ import httpx
 
 from app.engine.club_ratings import SeasonFallbackConfig, season_walkforward_lambdas
 from app.engine.fitted_params import get_fitted_params
+from app.engine.match_timeline import parse_statsbomb_events
 from app.engine.player_profiles import default_profile_fields
 from app.schemas.match_schema import StatsBombCatalogEntry, StatsBombSeasonEntry
 from app.services.cache_service import cache_service
@@ -350,154 +349,9 @@ async def fetch_or_build_statsbomb_bundle(
                 }
             )
 
-    has_et = any(int(ev.get("period", 1)) in (3, 4) for ev in evs)
-    max_match_min = 120 if has_et else 90
-    bundle_events: list[dict[str, Any]] = []
-    bundle_shots: list[dict[str, Any]] = []
-    bundle_subs: list[dict[str, Any]] = []
-    shootout_takers: dict[str, list[str]] = {"home": [], "away": []}
-    minute_telemetry: dict[int, dict[str, int]] = defaultdict(
-        lambda: {"h_passes": 0, "a_passes": 0, "h_f3": 0, "a_f3": 0, "h_cor": 0, "a_cor": 0}
-    )
-
-    for idx_e, e in enumerate(evs):
-        period = int(e.get("period", 1))
-        tname = e.get("team", {}).get("name", "")
-        side = "home" if tname == h_name else "away"
-        etype = e["type"]["name"]
-
-        if period == 5:
-            if etype == "Shot" and "player" in e:
-                shootout_takers[side].append(e["player"]["name"])
-            continue
-
-        raw_unclamped = float(e.get("minute", 0)) + float(e.get("second", 0)) / 60.0
-        added_m = 0
-        if period == 1 and raw_unclamped > 45.0:
-            added_m = max(1, int(math.ceil(raw_unclamped - 45.0)))
-            raw_min = 45.0
-        elif period == 2 and has_et and raw_unclamped > 90.0:
-            added_m = max(1, int(math.ceil(raw_unclamped - 90.0)))
-            raw_min = 90.0
-        elif period == 2 and not has_et and raw_unclamped > 90.0:
-            added_m = max(1, int(math.ceil(raw_unclamped - 90.0)))
-            raw_min = raw_unclamped
-        elif period == 3 and raw_unclamped > 105.0:
-            added_m = max(1, int(math.ceil(raw_unclamped - 105.0)))
-            raw_min = 105.0
-        elif period == 4 and raw_unclamped > 120.0:
-            added_m = max(1, int(math.ceil(raw_unclamped - 120.0)))
-            raw_min = raw_unclamped
-        else:
-            raw_min = raw_unclamped
-
-        m_int = max(1, int(math.ceil(raw_min)))
-        max_match_min = max(max_match_min, min(128, int(math.ceil(raw_min))))
-
-        if etype == "Pass":
-            minute_telemetry[m_int]["h_passes" if side == "home" else "a_passes"] += 1
-            loc = e.get("location")
-            end_loc = e.get("pass", {}).get("end_location")
-            if loc and end_loc and loc[0] < 80.0 and end_loc[0] >= 80.0:
-                minute_telemetry[m_int]["h_f3" if side == "home" else "a_f3"] += 1
-            if e.get("pass", {}).get("type", {}).get("name") == "Corner":
-                minute_telemetry[m_int]["h_cor" if side == "home" else "a_cor"] += 1
-        elif etype == "Carry":
-            loc = e.get("location")
-            end_loc = e.get("carry", {}).get("end_location")
-            if loc and end_loc and loc[0] < 80.0 and end_loc[0] >= 80.0:
-                minute_telemetry[m_int]["h_f3" if side == "home" else "a_f3"] += 1
-        elif etype == "Substitution" and "player" in e:
-            bundle_subs.append(
-                {
-                    "minute": round(raw_min, 1),
-                    "team": side,
-                    "player_out": e["player"]["name"],
-                    "player_in": e.get("substitution", {}).get("replacement", {}).get("name", ""),
-                }
-            )
-        elif etype == "Own Goal Against":
-            score_side = "away" if side == "home" else "home"
-            p_og = e.get("player", {}).get("name", "Own Goal")
-            bundle_events.append(
-                {
-                    "id": f"sb-{statsbomb_match_id}-og-{idx_e}",
-                    "minute": round(raw_min, 1),
-                    "added_minute": added_m,
-                    "type": "goal",
-                    "team": score_side,
-                    "player": f"{p_og} (OG)",
-                    "detail_vi": "Phản lưới nhà",
-                    "detail_en": "Own Goal",
-                }
-            )
-        elif etype in ("Foul Committed", "Bad Behaviour"):
-            card = (
-                e.get("foul_committed", {}).get("card") or e.get("bad_behaviour", {}).get("card") or {}
-            ).get("name", "")
-            if "Red" in card or "Second Yellow" in card:
-                bundle_events.append(
-                    {
-                        "id": f"sb-{statsbomb_match_id}-rc-{idx_e}",
-                        "minute": round(raw_min, 1),
-                        "added_minute": added_m,
-                        "type": "red_card",
-                        "team": side,
-                        "player": e.get("player", {}).get("name", ""),
-                        "detail_vi": card,
-                        "detail_en": card,
-                    }
-                )
-        elif etype == "Shot":
-            sh = e["shot"]
-            loc = e.get("location", [108.0, 40.0])
-            norm_x = round((float(loc[0]) / 120.0) * 100.0, 2)
-            norm_y = round((float(loc[1]) / 80.0) * 100.0, 2)
-            if side == "away":
-                norm_x = round(100.0 - norm_x, 2)
-                norm_y = round(100.0 - norm_y, 2)
-            out_raw = sh["outcome"]["name"]
-            outcome = (
-                "goal"
-                if out_raw == "Goal"
-                else ("saved" if out_raw in ("Saved", "Saved to Post") else ("blocked" if out_raw == "Blocked" else "off_target"))
-            )
-            bpart = sh.get("body_part", {}).get("name", "Right Foot")
-            stype = sh.get("type", {}).get("name", "Open Play")
-            xg_val = round(float(sh["statsbomb_xg"]), 4)
-            pname = e.get("player", {}).get("name", "")
-            bundle_shots.append(
-                {
-                    "id": f"sb-{statsbomb_match_id}-sh-{idx_e}",
-                    "minute": round(raw_min, 2),
-                    "team": side,
-                    "player": pname,
-                    "x": max(0.5, min(99.5, norm_x)),
-                    "y": max(0.5, min(99.5, norm_y)),
-                    "xg": xg_val,
-                    "outcome": outcome,
-                    "body_part": bpart.lower().replace(" ", "_"),
-                    "is_header": "Head" in bpart,
-                    "is_set_piece": stype != "Open Play",
-                    "under_pressure": bool(e.get("under_pressure", False)),
-                    "xg_source": "statsbomb",
-                }
-            )
-            if outcome == "goal":
-                bundle_events.append(
-                    {
-                        "id": f"sb-{statsbomb_match_id}-g-{idx_e}",
-                        "minute": round(raw_min, 1),
-                        "added_minute": added_m,
-                        "type": "goal",
-                        "team": side,
-                        "player": pname,
-                        "detail_vi": f"xG {xg_val:.2f} ({bpart})",
-                        "detail_en": f"xG {xg_val:.2f} ({bpart})",
-                    }
-                )
-
-    total_reg = 120 if has_et else 90
+    feed = parse_statsbomb_events(evs, h_name, a_name, f"sb-{statsbomb_match_id}")
+    has_et = feed.regulation_minutes == 120
+    shootout_takers = feed.shootout_takers
     is_ko = has_et or bool(shootout_takers["home"]) or ("Final" in stage or "Round" in stage or "Quarter" in stage or "Semi" in stage)
     stage_lbl = f" · {stage}" if stage else ""
 
@@ -512,15 +366,9 @@ async def fetch_or_build_statsbomb_bundle(
         "lambda_home_pre": lam_h_pre,
         "lambda_away_pre": lam_a_pre,
         "initial_minute": float(initial_minute) if initial_minute is not None else 65.0,
-        "total_minutes": total_reg,
-        "added_time": max(0, max_match_min - total_reg),
-        "headline_vi": f"Dữ liệu sự kiện StatsBomb thực tế ({len(bundle_shots)} cú sút, {len(roster_list)} cầu thủ)",
-        "headline_en": f"Official StatsBomb event stream ({len(bundle_shots)} real shots, {len(roster_list)} players)",
+        "headline_vi": f"Dữ liệu sự kiện StatsBomb thực tế ({len(feed.shots)} cú sút, {len(roster_list)} cầu thủ)",
+        "headline_en": f"Official StatsBomb event stream ({len(feed.shots)} real shots, {len(roster_list)} players)",
         "knockout": {"enabled": is_ko, "is_two_leg": False},
-        "events": bundle_events,
-        "shots": bundle_shots,
-        "substitutions": bundle_subs,
         "roster": roster_list,
-        "shootout_takers": shootout_takers,
-        "minute_telemetry": {str(k): v for k, v in sorted(minute_telemetry.items())},
+        **feed.bundle_fields(),
     }

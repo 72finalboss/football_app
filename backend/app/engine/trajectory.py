@@ -9,6 +9,7 @@ import numpy as np
 from app.engine import inplay_model
 from app.engine.bayesian_live_stats import live_evidence
 from app.engine.fitted_params import default_prematch_lambdas
+from app.engine.match_timeline import MatchTimeline, on_clock
 from app.engine.score_matrix import (
     aggregate_match_probabilities,
     build_scoreline_prediction_summary,
@@ -43,42 +44,15 @@ class TrajectoryEngine:
         self.params = inplay_model.fitted()
         self.total_minutes = max(1, int(total_minutes))
         self.live_stats = live_stats
+        # on the match clock: minute + added_minute is each event's effective minute
         self.events: list[MatchEvent] = sorted(
-            events or [],
-            key=lambda e: (e.minute, e.added_minute),
+            on_clock(events or [], self.total_minutes), key=lambda e: e.minute + e.added_minute
         )
+        self.timeline = MatchTimeline.from_feed(self.events, regulation_minutes=self.total_minutes)
 
-    def infer_state_at_minute(
-        self,
-        minute: float,
-        inclusive: bool = True,
-    ) -> MatchStateSnapshot:
-        """Infer cumulative goals and red cards from match event timeline up to `minute`."""
-        h_goals = 0
-        a_goals = 0
-        h_reds = 0
-        a_reds = 0
-        for ev in self.events:
-            eff_min = ev.minute + ev.added_minute
-            cond = eff_min <= minute + 1e-9 if inclusive else eff_min < minute - 1e-9
-            if not cond:
-                continue
-            if ev.type == "goal":
-                if ev.team == "home":
-                    h_goals += 1
-                else:
-                    a_goals += 1
-            elif ev.type == "red_card":
-                if ev.team == "home":
-                    h_reds += 1
-                else:
-                    a_reds += 1
-        return MatchStateSnapshot(
-            home_goals=h_goals,
-            away_goals=a_goals,
-            home_reds=h_reds,
-            away_reds=a_reds,
-        )
+    def infer_state_at_minute(self, minute: float, inclusive: bool = True) -> MatchStateSnapshot:
+        """Goals and red cards up to `minute` on the match clock."""
+        return self.timeline.state_at(minute, inclusive=inclusive)
 
     def evaluate(
         self,
