@@ -554,10 +554,11 @@ export function runWhatIf(match: MatchSummary, req: WhatIfQueryRequest): WhatIfS
   const ansVi = `Ở phút ${tMin}' (tỉ số ${target.home_goals}–${target.away_goals}): ${match.home_team} thắng ${pct(p.home_win)}%, Hòa ${pct(p.draw)}%, ${match.away_team} thắng ${pct(p.away_win)}% · Tỉ số dự báo #1: ${scTxt}.`;
   const ansEn = `At ${tMin}' (score ${target.home_goals}–${target.away_goals}): ${match.home_team} win ${pct(p.home_win)}%, Draw ${pct(p.draw)}%, ${match.away_team} win ${pct(p.away_win)}% · #1 Predicted Score: ${scTxt}.`;
   const question = (req.question ?? "").trim();
+  const lang = req.lang ?? "vi";
 
   return {
-    question: question || (req.lang === "vi" ? scenario.description_vi : scenario.description_en),
-    lang: req.lang,
+    question: question || (lang === "vi" ? scenario.description_vi : scenario.description_en),
+    lang,
     scenario,
     baseline,
     counterfactual,
@@ -568,7 +569,7 @@ export function runWhatIf(match: MatchSummary, req: WhatIfQueryRequest): WhatIfS
     inverse_solution: inverse,
     answer_vi: ansVi,
     answer_en: ansEn,
-    answer: req.lang === "vi" ? ansVi : ansEn,
+    answer: lang === "vi" ? ansVi : ansEn,
   };
 }
 

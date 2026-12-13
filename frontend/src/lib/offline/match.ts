@@ -14,7 +14,8 @@ import { formatMinuteLabel, pyFixed, pyRound, trQuery, type EngineInputs } from 
 import { computeRadar } from "./panels";
 
 export interface OfflineMatchSeed {
-  summary: Omit<MatchSummary, "state" | "probabilities">;
+  /** The summary fields that don't depend on the scrubbed minute (buildFullState computes the rest). */
+  summary: Omit<MatchSummary, "state" | "probabilities" | "most_likely_score" | "projected_final_goals">;
   allEvents: MatchEvent[];
   shots: ShotEvent[];
   /** Score / red cards entered when the match was created (backend manual_state_override). */

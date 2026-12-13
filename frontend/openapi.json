@@ -1,0 +1,6363 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Live Match Win-Probability & What-If Simulator API",
+    "description": "StatsBomb-Calibrated Live Football Exact Scoreline & Tactical Analytics for Coaches & Broadcasters: Exact Scoreline Probability Distribution, Real Player-for-Player Roster Swaps, Geometric Shot xG, 5-Taker Markov Shootouts, Universal ESPN/StatsBomb Importer, 20s Real-Time Poller, and Chained What-If.",
+    "version": "3.0.0"
+  },
+  "paths": {
+    "/api/v1/matches": {
+      "get": {
+        "tags": [
+          "matches"
+        ],
+        "summary": "List Matches",
+        "description": "List all real StatsBomb, ESPN live/synced, and custom tracked matches.",
+        "operationId": "list_matches_api_v1_matches_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MatchSummary"
+                  },
+                  "type": "array",
+                  "title": "Response List Matches Api V1 Matches Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/matches/sync-external": {
+      "post": {
+        "tags": [
+          "matches"
+        ],
+        "summary": "Sync External Live Matches",
+        "description": "Sync real fixtures across 32 global leagues/tournaments (Top 5, UCL, UEL, Americas, Asia, Internationals) & optional date.",
+        "operationId": "sync_external_live_matches_api_v1_matches_sync_external_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ExternalSyncRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MatchSummary"
+                  },
+                  "type": "array",
+                  "title": "Response Sync External Live Matches Api V1 Matches Sync External Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/matches/import-espn": {
+      "post": {
+        "tags": [
+          "matches"
+        ],
+        "summary": "Import Espn Match By Id Or Url",
+        "description": "Import any football match globally via ESPN Event ID or ESPN Match URL (with 20s auto-polling if live).",
+        "operationId": "import_espn_match_by_id_or_url_api_v1_matches_import_espn_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ESPNImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchFullStateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/live-feed/status": {
+      "get": {
+        "tags": [
+          "matches"
+        ],
+        "summary": "Get Live Feed Status",
+        "description": "Which live-score providers work right now, and what to do when none does.",
+        "operationId": "get_live_feed_status_api_v1_live_feed_status_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveFeedStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/statsbomb/competitions": {
+      "get": {
+        "tags": [
+          "matches"
+        ],
+        "summary": "Get Statsbomb Open Data Competitions",
+        "description": "List all 80 Hudl/StatsBomb Open Data competition-seasons (~3,961 real matches).",
+        "operationId": "get_statsbomb_open_data_competitions_api_v1_statsbomb_competitions_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StatsBombSeasonEntry"
+                  },
+                  "type": "array",
+                  "title": "Response Get Statsbomb Open Data Competitions Api V1 Statsbomb Competitions Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/statsbomb/catalog": {
+      "get": {
+        "tags": [
+          "matches"
+        ],
+        "summary": "Get Statsbomb Open Data Catalog",
+        "description": "Browse real matches from any Hudl/StatsBomb Open Data competition-season.",
+        "operationId": "get_statsbomb_open_data_catalog_api_v1_statsbomb_catalog_get",
+        "parameters": [
+          {
+            "name": "competition_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 55,
+              "title": "Competition Id"
+            }
+          },
+          {
+            "name": "season_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 282,
+              "title": "Season Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StatsBombCatalogEntry"
+                  },
+                  "title": "Response Get Statsbomb Open Data Catalog Api V1 Statsbomb Catalog Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/team-presets": {
+      "get": {
+        "tags": [
+          "matches"
+        ],
+        "summary": "Get Club Season Presets",
+        "description": "List real Big-5 club season statistics (MP, GF, GA) from openfootball/football.json.",
+        "operationId": "get_club_season_presets_api_v1_team_presets_get",
+        "parameters": [
+          {
+            "name": "season",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "2026-27",
+              "title": "Season"
+            }
+          },
+          {
+            "name": "league",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "League"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TeamPresetEntry"
+                  },
+                  "title": "Response Get Club Season Presets Api V1 Team Presets Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/statsbomb/import": {
+      "post": {
+        "tags": [
+          "matches"
+        ],
+        "summary": "Import Statsbomb Open Data Match",
+        "description": "Import any real StatsBomb Open Data match with full `[x, y]` shot coordinates, rosters & substitutions.",
+        "operationId": "import_statsbomb_open_data_match_api_v1_statsbomb_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatsBombImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchFullStateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/matches/custom": {
+      "post": {
+        "tags": [
+          "matches"
+        ],
+        "summary": "Create Custom Match",
+        "description": "Create a custom match from season records (MP, GF, GA) or directly entered pre-match expected goals.",
+        "operationId": "create_custom_match_api_v1_matches_custom_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomMatchCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchFullStateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/strength/convert": {
+      "post": {
+        "tags": [
+          "matches"
+        ],
+        "summary": "Convert Team Strength Ratings",
+        "description": "Convert two season records (MP, GF, GA) into pre-match expected goals, kick-off 1X2 & likeliest scores.",
+        "operationId": "convert_team_strength_ratings_api_v1_strength_convert_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeamStrengthConvertRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamStrengthConvertResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/matches/{match_id}/state": {
+      "get": {
+        "tags": [
+          "matches"
+        ],
+        "summary": "Get Match State",
+        "description": "Fetch complete match state, 0'->t' Probability Ribbon, Exact Scoreline Prediction, and 11x11 matrix.",
+        "operationId": "get_match_state_api_v1_matches__match_id__state_get",
+        "parameters": [
+          {
+            "name": "match_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Match Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchFullStateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/matches/{match_id}/query": {
+      "get": {
+        "tags": [
+          "matches"
+        ],
+        "summary": "Query Match Trajectory",
+        "description": "Execute tr.query(minute, ...) directly for historical scrubbing or custom parameters.",
+        "operationId": "query_match_trajectory_api_v1_matches__match_id__query_get",
+        "parameters": [
+          {
+            "name": "match_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Match Id"
+            }
+          },
+          {
+            "name": "minute",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "maximum": 135.0,
+              "minimum": 0.0,
+              "title": "Minute"
+            }
+          },
+          {
+            "name": "home_goals",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 15,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Home Goals"
+            }
+          },
+          {
+            "name": "away_goals",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 15,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Away Goals"
+            }
+          },
+          {
+            "name": "home_reds",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 5,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Home Reds"
+            }
+          },
+          {
+            "name": "away_reds",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 5,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Away Reds"
+            }
+          },
+          {
+            "name": "added_time",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 25,
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Added Time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrajectoryQueryResult"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/matches/{match_id}/events": {
+      "post": {
+        "tags": [
+          "matches"
+        ],
+        "summary": "Log Match Event",
+        "description": "Inject a live Goal or Red Card event into a match and broadcast the swing.",
+        "operationId": "log_match_event_api_v1_matches__match_id__events_post",
+        "parameters": [
+          {
+            "name": "match_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Match Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MatchEventCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchFullStateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/matches/{match_id}/var-rollback": {
+      "post": {
+        "tags": [
+          "matches"
+        ],
+        "summary": "Rollback Var Event",
+        "description": "Roll back the latest major event (Goal, Red Card, or Shot) after VAR overturn, restoring pre-event score, xG, and momentum.",
+        "operationId": "rollback_var_event_api_v1_matches__match_id__var_rollback_post",
+        "parameters": [
+          {
+            "name": "match_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Match Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/VarRollbackRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchFullStateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/matches/{match_id}/control": {
+      "post": {
+        "tags": [
+          "matches"
+        ],
+        "summary": "Control Match Playback",
+        "description": "Control replay/live clock playback (play, pause, reset, seek, speed 1x/5x/10x).",
+        "operationId": "control_match_playback_api_v1_matches__match_id__control_post",
+        "parameters": [
+          {
+            "name": "match_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Match Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MatchControlRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchFullStateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/model/calibration": {
+      "get": {
+        "tags": [
+          "coach-broadcast"
+        ],
+        "summary": "Get Model Calibration Report",
+        "description": "Return empirical StatsBomb Open Data calibration parameters & out-of-sample Exact Scoreline validation report.",
+        "operationId": "get_model_calibration_report_api_v1_model_calibration_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelCalibrationReport"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/model/prospective-scorecard": {
+      "get": {
+        "tags": [
+          "coach-broadcast"
+        ],
+        "summary": "Get Prospective Scorecard",
+        "description": "Forward-in-time accuracy: 0' predictions logged before kick-off, scored against the 90' result.",
+        "operationId": "get_prospective_scorecard_api_v1_model_prospective_scorecard_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Get Prospective Scorecard Api V1 Model Prospective Scorecard Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/matches/{match_id}/analytics": {
+      "get": {
+        "tags": [
+          "coach-broadcast"
+        ],
+        "summary": "Get Match Analytics",
+        "description": "Return Event-Driven Momentum Wave, Pitch xG Shot-Map, Zone Diagnostics, Finishing, WPA & 5-Taker Knockout.",
+        "operationId": "get_match_analytics_api_v1_matches__match_id__analytics_get",
+        "parameters": [
+          {
+            "name": "match_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Match Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchAnalyticsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/matches/{match_id}/coach-lab": {
+      "get": {
+        "tags": [
+          "coach-broadcast"
+        ],
+        "summary": "Get Coach Decision Lab",
+        "description": "Evaluate StatsBomb-calibrated Tactical Postures, Real Starter->Sub Swaps & Optimal Pivot-Minute Curve.",
+        "operationId": "get_coach_decision_lab_api_v1_matches__match_id__coach_lab_get",
+        "parameters": [
+          {
+            "name": "match_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Match Id"
+            }
+          },
+          {
+            "name": "side",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "home",
+                "away"
+              ],
+              "type": "string",
+              "default": "home",
+              "title": "Side"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoachDecisionLabResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/matches/{match_id}/shots": {
+      "post": {
+        "tags": [
+          "coach-broadcast"
+        ],
+        "summary": "Log Pitch Shot Event",
+        "description": "Log a real shot from (x, y) pitch coordinates using the calibrated Geometric Logistic Shot xG model.",
+        "operationId": "log_pitch_shot_event_api_v1_matches__match_id__shots_post",
+        "parameters": [
+          {
+            "name": "match_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Match Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShotLogCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchFullStateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/matches/{match_id}/roster": {
+      "post": {
+        "tags": [
+          "coach-broadcast"
+        ],
+        "summary": "Update Match Squad Roster",
+        "description": "Update squad player profiles (JSON or CSV) and recalculate Coach Decision Lab swaps.",
+        "operationId": "update_match_squad_roster_api_v1_matches__match_id__roster_post",
+        "parameters": [
+          {
+            "name": "match_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Match Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RosterUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoachDecisionLabResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/matches/{match_id}/simulate-swap": {
+      "post": {
+        "tags": [
+          "coach-broadcast"
+        ],
+        "summary": "Simulate Player For Player Swap",
+        "description": "Simulate (or apply) any Starter Out -> Bench Player In substitution pair.",
+        "operationId": "simulate_player_for_player_swap_api_v1_matches__match_id__simulate_swap_post",
+        "parameters": [
+          {
+            "name": "match_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Match Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwapSimulateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayerSwapRecommendation"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/matches/{match_id}/broadcast-desk": {
+      "get": {
+        "tags": [
+          "coach-broadcast"
+        ],
+        "summary": "Get Broadcast Caster Desk",
+        "description": "Return Live VI/EN Broadcast Talking Points, Exact Scoreline Forecast, Next-Goal Swing & Briefing.",
+        "operationId": "get_broadcast_caster_desk_api_v1_matches__match_id__broadcast_desk_get",
+        "parameters": [
+          {
+            "name": "match_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Match Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BroadcastCasterDeskResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/matches/{match_id}/stats": {
+      "post": {
+        "tags": [
+          "coach-broadcast"
+        ],
+        "summary": "Update Match Live Stats",
+        "description": "Update live match telemetry (xG, shots, possession, big chances) for instant Bayesian re-estimation.",
+        "operationId": "update_match_live_stats_api_v1_matches__match_id__stats_post",
+        "parameters": [
+          {
+            "name": "match_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Match Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveTacticalStats-Input"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchFullStateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/matches/{match_id}/knockout": {
+      "post": {
+        "tags": [
+          "coach-broadcast"
+        ],
+        "summary": "Configure Match Knockout",
+        "description": "Enable or configure Single-Leg / 2-Leg Aggregate Knockout settings on any active match.",
+        "operationId": "configure_match_knockout_api_v1_matches__match_id__knockout_post",
+        "parameters": [
+          {
+            "name": "match_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Match Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KnockoutUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchFullStateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/alerts": {
+      "get": {
+        "tags": [
+          "coach-broadcast"
+        ],
+        "summary": "List Alerts",
+        "description": "List and live-evaluate Coach & Caster threshold alert rules.",
+        "operationId": "list_alerts_api_v1_alerts_get",
+        "parameters": [
+          {
+            "name": "match_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Match Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AlertRuleResponse"
+                  },
+                  "title": "Response List Alerts Api V1 Alerts Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "coach-broadcast"
+        ],
+        "summary": "Create Alert",
+        "description": "Create a live Coach & Caster match alert rule.",
+        "operationId": "create_alert_api_v1_alerts_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlertRuleCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertRuleResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/alerts/{alert_id}": {
+      "delete": {
+        "tags": [
+          "coach-broadcast"
+        ],
+        "summary": "Delete Alert",
+        "description": "Delete a match alert rule.",
+        "operationId": "delete_alert_api_v1_alerts__alert_id__delete",
+        "parameters": [
+          {
+            "name": "alert_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Alert Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "title": "Response Delete Alert Api V1 Alerts  Alert Id  Delete"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/matches/{match_id}/what-if": {
+      "post": {
+        "tags": [
+          "what-if"
+        ],
+        "summary": "Simulate What If",
+        "description": "Evaluate a natural-language or slider-driven counterfactual What-If scenario.",
+        "operationId": "simulate_what_if_api_v1_matches__match_id__what_if_post",
+        "parameters": [
+          {
+            "name": "match_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Match Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WhatIfQueryRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhatIfSimulationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/matches/{match_id}/what-if/chain": {
+      "post": {
+        "tags": [
+          "what-if"
+        ],
+        "summary": "Simulate Chained What If",
+        "description": "Execute a 1-4 step causal What-If chain returning step-by-step waterfall & multi-kink Ghost Ribbon.",
+        "operationId": "simulate_chained_what_if_api_v1_matches__match_id__what_if_chain_post",
+        "parameters": [
+          {
+            "name": "match_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Match Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChainedWhatIfRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChainedWhatIfResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/health": {
+      "get": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Health Check",
+        "operationId": "health_check_api_v1_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Health Check Api V1 Health Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AlertRuleCreateRequest": {
+        "properties": {
+          "match_id": {
+            "type": "string",
+            "title": "Match Id"
+          },
+          "metric": {
+            "type": "string",
+            "enum": [
+              "home_win_prob",
+              "draw_prob",
+              "away_win_prob",
+              "goal_next_10m",
+              "home_concede_10m",
+              "away_concede_10m",
+              "extra_time_prob"
+            ],
+            "title": "Metric"
+          },
+          "operator": {
+            "type": "string",
+            "enum": [
+              "lt",
+              "gt"
+            ],
+            "title": "Operator"
+          },
+          "threshold": {
+            "type": "number",
+            "exclusiveMaximum": 1.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Threshold"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "match_id",
+          "metric",
+          "operator",
+          "threshold"
+        ],
+        "title": "AlertRuleCreateRequest",
+        "description": "Create a custom Coach/Caster live tactical threshold alert rule."
+      },
+      "AlertRuleResponse": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "match_id": {
+            "type": "string",
+            "title": "Match Id"
+          },
+          "metric": {
+            "type": "string",
+            "enum": [
+              "home_win_prob",
+              "draw_prob",
+              "away_win_prob",
+              "goal_next_10m",
+              "home_concede_10m",
+              "away_concede_10m",
+              "extra_time_prob"
+            ],
+            "title": "Metric"
+          },
+          "operator": {
+            "type": "string",
+            "enum": [
+              "lt",
+              "gt"
+            ],
+            "title": "Operator"
+          },
+          "threshold": {
+            "type": "number",
+            "title": "Threshold"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note"
+          },
+          "triggered": {
+            "type": "boolean",
+            "title": "Triggered",
+            "default": false
+          },
+          "triggered_minute": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Triggered Minute"
+          },
+          "current_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Value"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "match_id",
+          "metric",
+          "operator",
+          "threshold",
+          "note",
+          "triggered",
+          "triggered_minute",
+          "current_value",
+          "created_at"
+        ],
+        "title": "AlertRuleResponse",
+        "description": "Persisted Coach/Caster alert rule with live trigger status."
+      },
+      "BayesianAdjustmentSummary": {
+        "properties": {
+          "lambda_home_prior": {
+            "type": "number",
+            "title": "Lambda Home Prior"
+          },
+          "lambda_away_prior": {
+            "type": "number",
+            "title": "Lambda Away Prior"
+          },
+          "lambda_home_posterior": {
+            "type": "number",
+            "title": "Lambda Home Posterior"
+          },
+          "lambda_away_posterior": {
+            "type": "number",
+            "title": "Lambda Away Posterior"
+          },
+          "multiplier_home": {
+            "type": "number",
+            "title": "Multiplier Home"
+          },
+          "multiplier_away": {
+            "type": "number",
+            "title": "Multiplier Away"
+          },
+          "live_weight": {
+            "type": "number",
+            "title": "Live Weight"
+          },
+          "signal_summary_vi": {
+            "type": "string",
+            "title": "Signal Summary Vi"
+          },
+          "signal_summary_en": {
+            "type": "string",
+            "title": "Signal Summary En"
+          }
+        },
+        "type": "object",
+        "required": [
+          "lambda_home_prior",
+          "lambda_away_prior",
+          "lambda_home_posterior",
+          "lambda_away_posterior",
+          "multiplier_home",
+          "multiplier_away",
+          "live_weight",
+          "signal_summary_vi",
+          "signal_summary_en"
+        ],
+        "title": "BayesianAdjustmentSummary",
+        "description": "Prior vs posterior team scoring rates from live in-play Bayesian updating."
+      },
+      "BroadcastCasterDeskResponse": {
+        "properties": {
+          "match_id": {
+            "type": "string",
+            "title": "Match Id"
+          },
+          "minute": {
+            "type": "number",
+            "title": "Minute"
+          },
+          "home_team": {
+            "type": "string",
+            "title": "Home Team"
+          },
+          "away_team": {
+            "type": "string",
+            "title": "Away Team"
+          },
+          "home_short": {
+            "type": "string",
+            "title": "Home Short"
+          },
+          "away_short": {
+            "type": "string",
+            "title": "Away Short"
+          },
+          "score_text": {
+            "type": "string",
+            "title": "Score Text"
+          },
+          "next_goal_swing": {
+            "$ref": "#/components/schemas/NextGoalSwingPreview"
+          },
+          "talking_points": {
+            "items": {
+              "$ref": "#/components/schemas/CasterTalkingPoint"
+            },
+            "type": "array",
+            "title": "Talking Points"
+          },
+          "briefing_markdown_vi": {
+            "type": "string",
+            "title": "Briefing Markdown Vi"
+          },
+          "briefing_markdown_en": {
+            "type": "string",
+            "title": "Briefing Markdown En"
+          }
+        },
+        "type": "object",
+        "required": [
+          "match_id",
+          "minute",
+          "home_team",
+          "away_team",
+          "home_short",
+          "away_short",
+          "score_text",
+          "next_goal_swing",
+          "talking_points",
+          "briefing_markdown_vi",
+          "briefing_markdown_en"
+        ],
+        "title": "BroadcastCasterDeskResponse",
+        "description": "Live Broadcast & Commentary Desk payload + Halftime/Live Tactical Briefing."
+      },
+      "CalibrationReliabilityBin": {
+        "properties": {
+          "bin_label": {
+            "type": "string",
+            "title": "Bin Label"
+          },
+          "predicted_mean": {
+            "type": "number",
+            "title": "Predicted Mean"
+          },
+          "observed_freq": {
+            "type": "number",
+            "title": "Observed Freq"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "bin_label",
+          "predicted_mean",
+          "observed_freq",
+          "count"
+        ],
+        "title": "CalibrationReliabilityBin",
+        "description": "Single probability decile bin in the out-of-sample reliability diagram."
+      },
+      "CasterTalkingPoint": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "scoreline",
+              "breaking",
+              "next_goal",
+              "finishing",
+              "momentum",
+              "knockout",
+              "coach_call",
+              "mvp"
+            ],
+            "title": "Category"
+          },
+          "priority": {
+            "type": "integer",
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Priority",
+            "default": 1
+          },
+          "badge_vi": {
+            "type": "string",
+            "title": "Badge Vi"
+          },
+          "badge_en": {
+            "type": "string",
+            "title": "Badge En"
+          },
+          "headline_vi": {
+            "type": "string",
+            "title": "Headline Vi"
+          },
+          "headline_en": {
+            "type": "string",
+            "title": "Headline En"
+          },
+          "script_vi": {
+            "type": "string",
+            "title": "Script Vi"
+          },
+          "script_en": {
+            "type": "string",
+            "title": "Script En"
+          },
+          "metric_highlight": {
+            "type": "string",
+            "title": "Metric Highlight",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "category",
+          "priority",
+          "badge_vi",
+          "badge_en",
+          "headline_vi",
+          "headline_en",
+          "script_vi",
+          "script_en",
+          "metric_highlight"
+        ],
+        "title": "CasterTalkingPoint",
+        "description": "Ready-to-read live broadcast talking point / on-air stat nugget (VI & EN)."
+      },
+      "ChainedScenarioStep": {
+        "properties": {
+          "minute": {
+            "type": "number",
+            "maximum": 125.0,
+            "minimum": 0.0,
+            "title": "Minute"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "home_goal",
+              "away_goal",
+              "home_red",
+              "away_red",
+              "hold"
+            ],
+            "title": "Event Type"
+          }
+        },
+        "type": "object",
+        "required": [
+          "minute",
+          "event_type"
+        ],
+        "title": "ChainedScenarioStep",
+        "description": "Single causal step inside a multi-step What-If chain."
+      },
+      "ChainedStepResult": {
+        "properties": {
+          "step_index": {
+            "type": "integer",
+            "title": "Step Index"
+          },
+          "minute": {
+            "type": "number",
+            "title": "Minute"
+          },
+          "event_type": {
+            "type": "string",
+            "enum": [
+              "home_goal",
+              "away_goal",
+              "home_red",
+              "away_red",
+              "hold"
+            ],
+            "title": "Event Type"
+          },
+          "label_vi": {
+            "type": "string",
+            "title": "Label Vi"
+          },
+          "label_en": {
+            "type": "string",
+            "title": "Label En"
+          },
+          "score_after": {
+            "type": "string",
+            "title": "Score After"
+          },
+          "reds_after": {
+            "type": "string",
+            "title": "Reds After"
+          },
+          "probabilities_before": {
+            "$ref": "#/components/schemas/MatchProbabilities"
+          },
+          "probabilities_after": {
+            "$ref": "#/components/schemas/MatchProbabilities"
+          },
+          "step_deltas": {
+            "$ref": "#/components/schemas/MatchProbabilities"
+          },
+          "interval_survival_prob": {
+            "type": "number",
+            "title": "Interval Survival Prob"
+          }
+        },
+        "type": "object",
+        "required": [
+          "step_index",
+          "minute",
+          "event_type",
+          "label_vi",
+          "label_en",
+          "score_after",
+          "reds_after",
+          "probabilities_before",
+          "probabilities_after",
+          "step_deltas",
+          "interval_survival_prob"
+        ],
+        "title": "ChainedStepResult",
+        "description": "Waterfall snapshot at one step of a Chained What-If sequence."
+      },
+      "ChainedWhatIfRequest": {
+        "properties": {
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/ChainedScenarioStep"
+            },
+            "type": "array",
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Steps"
+          },
+          "lang": {
+            "type": "string",
+            "enum": [
+              "vi",
+              "en"
+            ],
+            "title": "Lang",
+            "default": "vi"
+          },
+          "added_time": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 25.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Added Time"
+          }
+        },
+        "type": "object",
+        "required": [
+          "steps"
+        ],
+        "title": "ChainedWhatIfRequest",
+        "description": "Execute 1-4 sequential counterfactual events to compute a cascading waterfall."
+      },
+      "ChainedWhatIfResponse": {
+        "properties": {
+          "lang": {
+            "type": "string",
+            "enum": [
+              "vi",
+              "en"
+            ],
+            "title": "Lang"
+          },
+          "baseline": {
+            "$ref": "#/components/schemas/TrajectoryQueryResult"
+          },
+          "final_result": {
+            "$ref": "#/components/schemas/TrajectoryQueryResult"
+          },
+          "cumulative_deltas": {
+            "$ref": "#/components/schemas/MatchProbabilities"
+          },
+          "delta_matrix_11x11": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Delta Matrix 11X11"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/ChainedStepResult"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "joint_hold_likelihood": {
+            "type": "number",
+            "title": "Joint Hold Likelihood"
+          },
+          "ghost_ribbon": {
+            "items": {
+              "$ref": "#/components/schemas/RibbonPoint"
+            },
+            "type": "array",
+            "title": "Ghost Ribbon"
+          },
+          "summary_vi": {
+            "type": "string",
+            "title": "Summary Vi"
+          },
+          "summary_en": {
+            "type": "string",
+            "title": "Summary En"
+          }
+        },
+        "type": "object",
+        "required": [
+          "lang",
+          "baseline",
+          "final_result",
+          "cumulative_deltas",
+          "delta_matrix_11x11",
+          "steps",
+          "joint_hold_likelihood",
+          "ghost_ribbon",
+          "summary_vi",
+          "summary_en"
+        ],
+        "title": "ChainedWhatIfResponse",
+        "description": "Complete cascading waterfall, multi-kink Ghost Ribbon, and final 11x11 matrix delta."
+      },
+      "CheckpointAccuracyItem": {
+        "properties": {
+          "minute": {
+            "type": "integer",
+            "title": "Minute"
+          },
+          "top1_exact_pct": {
+            "type": "number",
+            "title": "Top1 Exact Pct"
+          },
+          "top3_exact_pct": {
+            "type": "number",
+            "title": "Top3 Exact Pct"
+          },
+          "goal_mae": {
+            "type": "number",
+            "title": "Goal Mae"
+          },
+          "brier": {
+            "type": "number",
+            "title": "Brier"
+          }
+        },
+        "type": "object",
+        "required": [
+          "minute",
+          "top1_exact_pct",
+          "top3_exact_pct",
+          "goal_mae",
+          "brier"
+        ],
+        "title": "CheckpointAccuracyItem",
+        "description": "Exact scoreline & Brier accuracy at a specific match-minute checkpoint (0', 15', ..., 75')."
+      },
+      "CoachDecisionLabResponse": {
+        "properties": {
+          "match_id": {
+            "type": "string",
+            "title": "Match Id"
+          },
+          "minute": {
+            "type": "number",
+            "title": "Minute"
+          },
+          "focus_side": {
+            "type": "string",
+            "enum": [
+              "home",
+              "away"
+            ],
+            "title": "Focus Side"
+          },
+          "focus_team": {
+            "type": "string",
+            "title": "Focus Team"
+          },
+          "opponent_team": {
+            "type": "string",
+            "title": "Opponent Team"
+          },
+          "baseline_win_prob": {
+            "type": "number",
+            "title": "Baseline Win Prob"
+          },
+          "baseline_draw_prob": {
+            "type": "number",
+            "title": "Baseline Draw Prob"
+          },
+          "baseline_loss_prob": {
+            "type": "number",
+            "title": "Baseline Loss Prob"
+          },
+          "baseline_qualify_prob": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline Qualify Prob"
+          },
+          "recommended_posture": {
+            "type": "string",
+            "enum": [
+              "low_block",
+              "balanced",
+              "high_press"
+            ],
+            "title": "Recommended Posture"
+          },
+          "headline_call_vi": {
+            "type": "string",
+            "title": "Headline Call Vi"
+          },
+          "headline_call_en": {
+            "type": "string",
+            "title": "Headline Call En"
+          },
+          "optimal_lockdown_minute": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Optimal Lockdown Minute"
+          },
+          "posture_source": {
+            "type": "string",
+            "title": "Posture Source",
+            "default": "statsbomb_calibrated"
+          },
+          "postures": {
+            "items": {
+              "$ref": "#/components/schemas/TacticalPostureOption"
+            },
+            "type": "array",
+            "title": "Postures"
+          },
+          "substitutions": {
+            "items": {
+              "$ref": "#/components/schemas/SubstitutionImpactOption"
+            },
+            "type": "array",
+            "title": "Substitutions"
+          },
+          "player_swaps": {
+            "items": {
+              "$ref": "#/components/schemas/PlayerSwapRecommendation"
+            },
+            "type": "array",
+            "title": "Player Swaps"
+          },
+          "on_pitch_roster": {
+            "items": {
+              "$ref": "#/components/schemas/PlayerProfile-Output"
+            },
+            "type": "array",
+            "title": "On Pitch Roster"
+          },
+          "bench_roster": {
+            "items": {
+              "$ref": "#/components/schemas/PlayerProfile-Output"
+            },
+            "type": "array",
+            "title": "Bench Roster"
+          },
+          "pivot_curve": {
+            "items": {
+              "$ref": "#/components/schemas/PivotMinutePoint"
+            },
+            "type": "array",
+            "title": "Pivot Curve"
+          }
+        },
+        "type": "object",
+        "required": [
+          "match_id",
+          "minute",
+          "focus_side",
+          "focus_team",
+          "opponent_team",
+          "baseline_win_prob",
+          "baseline_draw_prob",
+          "baseline_loss_prob",
+          "baseline_qualify_prob",
+          "recommended_posture",
+          "headline_call_vi",
+          "headline_call_en",
+          "optimal_lockdown_minute",
+          "posture_source",
+          "postures",
+          "substitutions",
+          "player_swaps",
+          "on_pitch_roster",
+          "bench_roster",
+          "pivot_curve"
+        ],
+        "title": "CoachDecisionLabResponse",
+        "description": "Coach's Sideline War Room: Calibrated Postures, Real Starter->Sub Swaps & Optimal Pivot-Minute Curve."
+      },
+      "CustomMatchCreateRequest": {
+        "properties": {
+          "home_team": {
+            "type": "string",
+            "maxLength": 60,
+            "minLength": 2,
+            "title": "Home Team"
+          },
+          "away_team": {
+            "type": "string",
+            "maxLength": 60,
+            "minLength": 2,
+            "title": "Away Team"
+          },
+          "league_vi": {
+            "type": "string",
+            "title": "League Vi",
+            "default": "Trận Đấu Tự Tạo"
+          },
+          "league_en": {
+            "type": "string",
+            "title": "League En",
+            "default": "Custom Match Tracker"
+          },
+          "lambda_home_pre": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 6.0,
+                "exclusiveMinimum": 0.05
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lambda Home Pre"
+          },
+          "lambda_away_pre": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 6.0,
+                "exclusiveMinimum": 0.05
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lambda Away Pre"
+          },
+          "home_season_stats": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeamSeasonStatsInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "away_season_stats": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeamSeasonStatsInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "initial_minute": {
+            "type": "number",
+            "maximum": 120.0,
+            "minimum": 0.0,
+            "title": "Initial Minute",
+            "default": 0.0
+          },
+          "home_goals": {
+            "type": "integer",
+            "maximum": 15.0,
+            "minimum": 0.0,
+            "title": "Home Goals",
+            "default": 0
+          },
+          "away_goals": {
+            "type": "integer",
+            "maximum": 15.0,
+            "minimum": 0.0,
+            "title": "Away Goals",
+            "default": 0
+          },
+          "home_reds": {
+            "type": "integer",
+            "maximum": 4.0,
+            "minimum": 0.0,
+            "title": "Home Reds",
+            "default": 0
+          },
+          "away_reds": {
+            "type": "integer",
+            "maximum": 4.0,
+            "minimum": 0.0,
+            "title": "Away Reds",
+            "default": 0
+          },
+          "added_time": {
+            "type": "integer",
+            "maximum": 20.0,
+            "minimum": 0.0,
+            "title": "Added Time"
+          },
+          "auto_tick": {
+            "type": "boolean",
+            "title": "Auto Tick",
+            "default": false
+          },
+          "knockout": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KnockoutConfig-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "roster": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PlayerProfile-Input"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roster"
+          },
+          "roster_csv": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roster Csv"
+          }
+        },
+        "type": "object",
+        "required": [
+          "home_team",
+          "away_team"
+        ],
+        "title": "CustomMatchCreateRequest",
+        "description": "Payload to create a custom match from season records or directly entered pre-match expected goals."
+      },
+      "DatasetSummary": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "competitions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Competitions"
+          },
+          "total_matches": {
+            "type": "integer",
+            "title": "Total Matches"
+          },
+          "train_matches": {
+            "type": "integer",
+            "title": "Train Matches"
+          },
+          "test_matches": {
+            "type": "integer",
+            "title": "Test Matches"
+          },
+          "total_shots_fitted": {
+            "type": "integer",
+            "title": "Total Shots Fitted"
+          },
+          "total_pitch_events": {
+            "type": "integer",
+            "title": "Total Pitch Events"
+          },
+          "international_results_matches": {
+            "type": "integer",
+            "title": "International Results Matches"
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "competitions",
+          "total_matches",
+          "train_matches",
+          "test_matches",
+          "total_shots_fitted",
+          "total_pitch_events",
+          "international_results_matches"
+        ],
+        "title": "DatasetSummary",
+        "description": "What the calibration was fitted on."
+      },
+      "ESPNImportRequest": {
+        "properties": {
+          "event_id_or_url": {
+            "type": "string",
+            "maxLength": 350,
+            "minLength": 3,
+            "title": "Event Id Or Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "event_id_or_url"
+        ],
+        "title": "ESPNImportRequest",
+        "description": "Direct universal ESPN match import via numeric Event ID or full ESPN Match URL."
+      },
+      "EventTimelineMarker": {
+        "properties": {
+          "event": {
+            "$ref": "#/components/schemas/MatchEvent"
+          },
+          "score_after": {
+            "type": "string",
+            "title": "Score After"
+          },
+          "prob_before": {
+            "$ref": "#/components/schemas/MatchProbabilities"
+          },
+          "prob_after": {
+            "$ref": "#/components/schemas/MatchProbabilities"
+          },
+          "home_win_swing": {
+            "type": "number",
+            "title": "Home Win Swing"
+          },
+          "away_win_swing": {
+            "type": "number",
+            "title": "Away Win Swing"
+          },
+          "summary_vi": {
+            "type": "string",
+            "title": "Summary Vi"
+          },
+          "summary_en": {
+            "type": "string",
+            "title": "Summary En"
+          }
+        },
+        "type": "object",
+        "required": [
+          "event",
+          "score_after",
+          "prob_before",
+          "prob_after",
+          "home_win_swing",
+          "away_win_swing",
+          "summary_vi",
+          "summary_en"
+        ],
+        "title": "EventTimelineMarker",
+        "description": "Rich popover metadata for a Goal or Red Card marker on the Ribbon chart."
+      },
+      "ExactScoreProbability": {
+        "properties": {
+          "score": {
+            "type": "string",
+            "title": "Score"
+          },
+          "home_goals": {
+            "type": "integer",
+            "maximum": 10.0,
+            "minimum": 0.0,
+            "title": "Home Goals"
+          },
+          "away_goals": {
+            "type": "integer",
+            "maximum": 10.0,
+            "minimum": 0.0,
+            "title": "Away Goals"
+          },
+          "probability": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Probability"
+          }
+        },
+        "type": "object",
+        "required": [
+          "score",
+          "home_goals",
+          "away_goals",
+          "probability"
+        ],
+        "title": "ExactScoreProbability",
+        "description": "Exact final scoreline cell entry from the 11x11 score matrix."
+      },
+      "ExternalSyncRequest": {
+        "properties": {
+          "leagues": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Leagues"
+          },
+          "date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date",
+            "description": "Optional YYYYMMDD matchday date"
+          }
+        },
+        "type": "object",
+        "title": "ExternalSyncRequest",
+        "description": "Optional multi-competition & date filter when syncing real fixtures from ESPN."
+      },
+      "GoalThreatOutlook": {
+        "properties": {
+          "next_5m": {
+            "type": "number",
+            "title": "Next 5M"
+          },
+          "next_10m": {
+            "type": "number",
+            "title": "Next 10M"
+          },
+          "next_15m": {
+            "type": "number",
+            "title": "Next 15M"
+          },
+          "home_concede_10m": {
+            "type": "number",
+            "title": "Home Concede 10M"
+          },
+          "away_concede_10m": {
+            "type": "number",
+            "title": "Away Concede 10M"
+          },
+          "next_goal_home": {
+            "type": "number",
+            "title": "Next Goal Home"
+          },
+          "next_goal_away": {
+            "type": "number",
+            "title": "Next Goal Away"
+          },
+          "no_more_goals": {
+            "type": "number",
+            "title": "No More Goals"
+          },
+          "home_clean_sheet": {
+            "type": "number",
+            "title": "Home Clean Sheet"
+          },
+          "away_clean_sheet": {
+            "type": "number",
+            "title": "Away Clean Sheet"
+          }
+        },
+        "type": "object",
+        "required": [
+          "next_5m",
+          "next_10m",
+          "next_15m",
+          "home_concede_10m",
+          "away_concede_10m",
+          "next_goal_home",
+          "next_goal_away",
+          "no_more_goals",
+          "home_clean_sheet",
+          "away_clean_sheet"
+        ],
+        "title": "GoalThreatOutlook",
+        "description": "Pure football immediate goal imminence & conceding risk for coaches and casters."
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "InverseThresholdSolution": {
+        "properties": {
+          "achievable": {
+            "type": "boolean",
+            "title": "Achievable"
+          },
+          "threshold": {
+            "type": "number",
+            "title": "Threshold"
+          },
+          "team": {
+            "type": "string",
+            "enum": [
+              "home",
+              "away"
+            ],
+            "title": "Team"
+          },
+          "required_additional_goals": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Required Additional Goals"
+          },
+          "required_minute": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Required Minute"
+          },
+          "achieved_probability": {
+            "type": "number",
+            "title": "Achieved Probability"
+          }
+        },
+        "type": "object",
+        "required": [
+          "achievable",
+          "threshold",
+          "team",
+          "required_additional_goals",
+          "required_minute",
+          "achieved_probability"
+        ],
+        "title": "InverseThresholdSolution",
+        "description": "Solution for inverse queries (e.g., goals or minute required to reach X% win prob)."
+      },
+      "KnockoutConfig-Input": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": false
+          },
+          "is_two_leg": {
+            "type": "boolean",
+            "title": "Is Two Leg",
+            "default": false
+          },
+          "first_leg_home_goals": {
+            "type": "integer",
+            "maximum": 15.0,
+            "minimum": 0.0,
+            "title": "First Leg Home Goals",
+            "default": 0
+          },
+          "first_leg_away_goals": {
+            "type": "integer",
+            "maximum": 15.0,
+            "minimum": 0.0,
+            "title": "First Leg Away Goals",
+            "default": 0
+          },
+          "home_penalty_skill": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Home Penalty Skill",
+            "default": 0.5
+          }
+        },
+        "type": "object",
+        "title": "KnockoutConfig",
+        "description": "Single-leg or 2-leg aggregate knockout settings (Extra Time + Penalties)."
+      },
+      "KnockoutConfig-Output": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": false
+          },
+          "is_two_leg": {
+            "type": "boolean",
+            "title": "Is Two Leg",
+            "default": false
+          },
+          "first_leg_home_goals": {
+            "type": "integer",
+            "maximum": 15.0,
+            "minimum": 0.0,
+            "title": "First Leg Home Goals",
+            "default": 0
+          },
+          "first_leg_away_goals": {
+            "type": "integer",
+            "maximum": 15.0,
+            "minimum": 0.0,
+            "title": "First Leg Away Goals",
+            "default": 0
+          },
+          "home_penalty_skill": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Home Penalty Skill",
+            "default": 0.5
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled",
+          "is_two_leg",
+          "first_leg_home_goals",
+          "first_leg_away_goals",
+          "home_penalty_skill"
+        ],
+        "title": "KnockoutConfig",
+        "description": "Single-leg or 2-leg aggregate knockout settings (Extra Time + Penalties)."
+      },
+      "KnockoutQualificationResult": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": false
+          },
+          "is_two_leg": {
+            "type": "boolean",
+            "title": "Is Two Leg",
+            "default": false
+          },
+          "aggregate_home": {
+            "type": "integer",
+            "title": "Aggregate Home",
+            "default": 0
+          },
+          "aggregate_away": {
+            "type": "integer",
+            "title": "Aggregate Away",
+            "default": 0
+          },
+          "first_leg_home_goals": {
+            "type": "integer",
+            "title": "First Leg Home Goals",
+            "default": 0
+          },
+          "first_leg_away_goals": {
+            "type": "integer",
+            "title": "First Leg Away Goals",
+            "default": 0
+          },
+          "home_qualify_prob": {
+            "type": "number",
+            "title": "Home Qualify Prob",
+            "default": 0.5
+          },
+          "away_qualify_prob": {
+            "type": "number",
+            "title": "Away Qualify Prob",
+            "default": 0.5
+          },
+          "extra_time_prob": {
+            "type": "number",
+            "title": "Extra Time Prob",
+            "default": 0.0
+          },
+          "penalties_prob": {
+            "type": "number",
+            "title": "Penalties Prob",
+            "default": 0.0
+          },
+          "home_qualify_90": {
+            "type": "number",
+            "title": "Home Qualify 90",
+            "default": 0.0
+          },
+          "away_qualify_90": {
+            "type": "number",
+            "title": "Away Qualify 90",
+            "default": 0.0
+          },
+          "home_qualify_et": {
+            "type": "number",
+            "title": "Home Qualify Et",
+            "default": 0.0
+          },
+          "away_qualify_et": {
+            "type": "number",
+            "title": "Away Qualify Et",
+            "default": 0.0
+          },
+          "home_qualify_pens": {
+            "type": "number",
+            "title": "Home Qualify Pens",
+            "default": 0.0
+          },
+          "away_qualify_pens": {
+            "type": "number",
+            "title": "Away Qualify Pens",
+            "default": 0.0
+          },
+          "shootout_detail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PenaltyShootoutDetail"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled",
+          "is_two_leg",
+          "aggregate_home",
+          "aggregate_away",
+          "first_leg_home_goals",
+          "first_leg_away_goals",
+          "home_qualify_prob",
+          "away_qualify_prob",
+          "extra_time_prob",
+          "penalties_prob",
+          "home_qualify_90",
+          "away_qualify_90",
+          "home_qualify_et",
+          "away_qualify_et",
+          "home_qualify_pens",
+          "away_qualify_pens",
+          "shootout_detail"
+        ],
+        "title": "KnockoutQualificationResult",
+        "description": "Qualification probabilities across 90', Extra Time (30'), and 5-Taker Penalty Shootout."
+      },
+      "KnockoutUpdateRequest": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": false
+          },
+          "is_two_leg": {
+            "type": "boolean",
+            "title": "Is Two Leg",
+            "default": false
+          },
+          "first_leg_home_goals": {
+            "type": "integer",
+            "maximum": 15.0,
+            "minimum": 0.0,
+            "title": "First Leg Home Goals",
+            "default": 0
+          },
+          "first_leg_away_goals": {
+            "type": "integer",
+            "maximum": 15.0,
+            "minimum": 0.0,
+            "title": "First Leg Away Goals",
+            "default": 0
+          },
+          "home_penalty_skill": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Home Penalty Skill",
+            "default": 0.5
+          }
+        },
+        "type": "object",
+        "title": "KnockoutUpdateRequest",
+        "description": "Request to configure knockout / 2-leg settings on an active match."
+      },
+      "LiveFeedProviderStatus": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "configured": {
+            "type": "boolean",
+            "title": "Configured"
+          },
+          "last_checked": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Checked"
+          },
+          "last_ok": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Ok"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "last_fixture_count": {
+            "type": "integer",
+            "title": "Last Fixture Count",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "configured",
+          "last_checked",
+          "last_ok",
+          "last_error",
+          "last_fixture_count"
+        ],
+        "title": "LiveFeedProviderStatus"
+      },
+      "LiveFeedStatus": {
+        "properties": {
+          "live_available": {
+            "type": "boolean",
+            "title": "Live Available"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/LiveFeedProviderStatus"
+            },
+            "type": "array",
+            "title": "Providers"
+          },
+          "last_sync_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sync At"
+          },
+          "live_matches": {
+            "type": "integer",
+            "title": "Live Matches",
+            "default": 0
+          },
+          "hint_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hint En"
+          },
+          "hint_vi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hint Vi"
+          }
+        },
+        "type": "object",
+        "required": [
+          "live_available",
+          "providers",
+          "last_sync_at",
+          "live_matches",
+          "hint_en",
+          "hint_vi"
+        ],
+        "title": "LiveFeedStatus",
+        "description": "Whether any live-score provider works right now, and what to do if none does."
+      },
+      "LiveTacticalStats-Input": {
+        "properties": {
+          "home_xg": {
+            "type": "number",
+            "maximum": 15.0,
+            "minimum": 0.0,
+            "title": "Home Xg",
+            "default": 0.0
+          },
+          "away_xg": {
+            "type": "number",
+            "maximum": 15.0,
+            "minimum": 0.0,
+            "title": "Away Xg",
+            "default": 0.0
+          },
+          "home_shots": {
+            "type": "integer",
+            "maximum": 80.0,
+            "minimum": 0.0,
+            "title": "Home Shots",
+            "default": 0
+          },
+          "away_shots": {
+            "type": "integer",
+            "maximum": 80.0,
+            "minimum": 0.0,
+            "title": "Away Shots",
+            "default": 0
+          },
+          "home_sot": {
+            "type": "integer",
+            "maximum": 50.0,
+            "minimum": 0.0,
+            "title": "Home Sot",
+            "default": 0
+          },
+          "away_sot": {
+            "type": "integer",
+            "maximum": 50.0,
+            "minimum": 0.0,
+            "title": "Away Sot",
+            "default": 0
+          },
+          "home_possession": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Home Possession",
+            "default": 50.0
+          },
+          "away_possession": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Away Possession",
+            "default": 50.0
+          },
+          "home_corners": {
+            "type": "integer",
+            "maximum": 40.0,
+            "minimum": 0.0,
+            "title": "Home Corners",
+            "default": 0
+          },
+          "away_corners": {
+            "type": "integer",
+            "maximum": 40.0,
+            "minimum": 0.0,
+            "title": "Away Corners",
+            "default": 0
+          },
+          "home_shots_10m": {
+            "type": "integer",
+            "maximum": 80.0,
+            "minimum": 0.0,
+            "title": "Home Shots 10M",
+            "default": 0
+          },
+          "away_shots_10m": {
+            "type": "integer",
+            "maximum": 80.0,
+            "minimum": 0.0,
+            "title": "Away Shots 10M",
+            "default": 0
+          },
+          "home_xg_5m_decay": {
+            "type": "number",
+            "maximum": 15.0,
+            "minimum": 0.0,
+            "title": "Home Xg 5M Decay",
+            "default": 0.0
+          },
+          "away_xg_5m_decay": {
+            "type": "number",
+            "maximum": 15.0,
+            "minimum": 0.0,
+            "title": "Away Xg 5M Decay",
+            "default": 0.0
+          },
+          "home_xg_15m_decay": {
+            "type": "number",
+            "maximum": 15.0,
+            "minimum": 0.0,
+            "title": "Home Xg 15M Decay",
+            "default": 0.0
+          },
+          "away_xg_15m_decay": {
+            "type": "number",
+            "maximum": 15.0,
+            "minimum": 0.0,
+            "title": "Away Xg 15M Decay",
+            "default": 0.0
+          },
+          "home_box_shots_15m": {
+            "type": "integer",
+            "maximum": 80.0,
+            "minimum": 0.0,
+            "title": "Home Box Shots 15M",
+            "default": 0
+          },
+          "away_box_shots_15m": {
+            "type": "integer",
+            "maximum": 80.0,
+            "minimum": 0.0,
+            "title": "Away Box Shots 15M",
+            "default": 0
+          },
+          "home_field_tilt_15m": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Home Field Tilt 15M"
+          }
+        },
+        "type": "object",
+        "title": "LiveTacticalStats",
+        "description": "Live in-play match telemetry powering Empirical-Bayes scoring-rate adaptation."
+      },
+      "LiveTacticalStats-Output": {
+        "properties": {
+          "home_xg": {
+            "type": "number",
+            "maximum": 15.0,
+            "minimum": 0.0,
+            "title": "Home Xg",
+            "default": 0.0
+          },
+          "away_xg": {
+            "type": "number",
+            "maximum": 15.0,
+            "minimum": 0.0,
+            "title": "Away Xg",
+            "default": 0.0
+          },
+          "home_shots": {
+            "type": "integer",
+            "maximum": 80.0,
+            "minimum": 0.0,
+            "title": "Home Shots",
+            "default": 0
+          },
+          "away_shots": {
+            "type": "integer",
+            "maximum": 80.0,
+            "minimum": 0.0,
+            "title": "Away Shots",
+            "default": 0
+          },
+          "home_sot": {
+            "type": "integer",
+            "maximum": 50.0,
+            "minimum": 0.0,
+            "title": "Home Sot",
+            "default": 0
+          },
+          "away_sot": {
+            "type": "integer",
+            "maximum": 50.0,
+            "minimum": 0.0,
+            "title": "Away Sot",
+            "default": 0
+          },
+          "home_possession": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Home Possession",
+            "default": 50.0
+          },
+          "away_possession": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Away Possession",
+            "default": 50.0
+          },
+          "home_corners": {
+            "type": "integer",
+            "maximum": 40.0,
+            "minimum": 0.0,
+            "title": "Home Corners",
+            "default": 0
+          },
+          "away_corners": {
+            "type": "integer",
+            "maximum": 40.0,
+            "minimum": 0.0,
+            "title": "Away Corners",
+            "default": 0
+          },
+          "home_shots_10m": {
+            "type": "integer",
+            "maximum": 80.0,
+            "minimum": 0.0,
+            "title": "Home Shots 10M",
+            "default": 0
+          },
+          "away_shots_10m": {
+            "type": "integer",
+            "maximum": 80.0,
+            "minimum": 0.0,
+            "title": "Away Shots 10M",
+            "default": 0
+          },
+          "home_xg_5m_decay": {
+            "type": "number",
+            "maximum": 15.0,
+            "minimum": 0.0,
+            "title": "Home Xg 5M Decay",
+            "default": 0.0
+          },
+          "away_xg_5m_decay": {
+            "type": "number",
+            "maximum": 15.0,
+            "minimum": 0.0,
+            "title": "Away Xg 5M Decay",
+            "default": 0.0
+          },
+          "home_xg_15m_decay": {
+            "type": "number",
+            "maximum": 15.0,
+            "minimum": 0.0,
+            "title": "Home Xg 15M Decay",
+            "default": 0.0
+          },
+          "away_xg_15m_decay": {
+            "type": "number",
+            "maximum": 15.0,
+            "minimum": 0.0,
+            "title": "Away Xg 15M Decay",
+            "default": 0.0
+          },
+          "home_box_shots_15m": {
+            "type": "integer",
+            "maximum": 80.0,
+            "minimum": 0.0,
+            "title": "Home Box Shots 15M",
+            "default": 0
+          },
+          "away_box_shots_15m": {
+            "type": "integer",
+            "maximum": 80.0,
+            "minimum": 0.0,
+            "title": "Away Box Shots 15M",
+            "default": 0
+          },
+          "home_field_tilt_15m": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Home Field Tilt 15M"
+          }
+        },
+        "type": "object",
+        "required": [
+          "home_xg",
+          "away_xg",
+          "home_shots",
+          "away_shots",
+          "home_sot",
+          "away_sot",
+          "home_possession",
+          "away_possession",
+          "home_corners",
+          "away_corners",
+          "home_shots_10m",
+          "away_shots_10m",
+          "home_xg_5m_decay",
+          "away_xg_5m_decay",
+          "home_xg_15m_decay",
+          "away_xg_15m_decay",
+          "home_box_shots_15m",
+          "away_box_shots_15m",
+          "home_field_tilt_15m"
+        ],
+        "title": "LiveTacticalStats",
+        "description": "Live in-play match telemetry powering Empirical-Bayes scoring-rate adaptation."
+      },
+      "MatchAnalyticsResponse": {
+        "properties": {
+          "match_id": {
+            "type": "string",
+            "title": "Match Id"
+          },
+          "minute": {
+            "type": "number",
+            "title": "Minute"
+          },
+          "live_stats": {
+            "$ref": "#/components/schemas/LiveTacticalStats-Output"
+          },
+          "bayesian": {
+            "$ref": "#/components/schemas/BayesianAdjustmentSummary"
+          },
+          "goal_threat": {
+            "$ref": "#/components/schemas/GoalThreatOutlook"
+          },
+          "momentum_wave": {
+            "items": {
+              "$ref": "#/components/schemas/MomentumBarPoint"
+            },
+            "type": "array",
+            "title": "Momentum Wave"
+          },
+          "shots": {
+            "items": {
+              "$ref": "#/components/schemas/ShotEvent"
+            },
+            "type": "array",
+            "title": "Shots"
+          },
+          "pitch_zones": {
+            "items": {
+              "$ref": "#/components/schemas/PitchZoneMetric"
+            },
+            "type": "array",
+            "title": "Pitch Zones"
+          },
+          "home_finishing": {
+            "$ref": "#/components/schemas/TeamFinishingDiagnostic"
+          },
+          "away_finishing": {
+            "$ref": "#/components/schemas/TeamFinishingDiagnostic"
+          },
+          "wpa_leaderboard": {
+            "items": {
+              "$ref": "#/components/schemas/PlayerWPAEntry"
+            },
+            "type": "array",
+            "title": "Wpa Leaderboard"
+          },
+          "mvp": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlayerWPAEntry"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "knockout": {
+            "$ref": "#/components/schemas/KnockoutQualificationResult"
+          },
+          "roster": {
+            "items": {
+              "$ref": "#/components/schemas/PlayerProfile-Output"
+            },
+            "type": "array",
+            "title": "Roster"
+          }
+        },
+        "type": "object",
+        "required": [
+          "match_id",
+          "minute",
+          "live_stats",
+          "bayesian",
+          "goal_threat",
+          "momentum_wave",
+          "shots",
+          "pitch_zones",
+          "home_finishing",
+          "away_finishing",
+          "wpa_leaderboard",
+          "mvp",
+          "knockout",
+          "roster"
+        ],
+        "title": "MatchAnalyticsResponse",
+        "description": "Complete tactical analytics payload: Momentum, Shot-Map, Pitch Zones, Finishing, Bayesian, WPA & Knockout."
+      },
+      "MatchControlRequest": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "play",
+              "pause",
+              "reset",
+              "seek",
+              "speed"
+            ],
+            "title": "Action"
+          },
+          "minute": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 128.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minute"
+          },
+          "speed": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 30.0,
+                "minimum": 0.25
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "action"
+        ],
+        "title": "MatchControlRequest",
+        "description": "Playback and clock control request for replay and custom matches."
+      },
+      "MatchEvent": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "minute": {
+            "type": "number",
+            "maximum": 135.0,
+            "minimum": 0.0,
+            "title": "Minute"
+          },
+          "added_minute": {
+            "type": "integer",
+            "maximum": 30.0,
+            "minimum": 0.0,
+            "title": "Added Minute",
+            "default": 0
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "goal",
+              "red_card"
+            ],
+            "title": "Type"
+          },
+          "team": {
+            "type": "string",
+            "enum": [
+              "home",
+              "away"
+            ],
+            "title": "Team"
+          },
+          "player": {
+            "type": "string",
+            "title": "Player",
+            "default": ""
+          },
+          "detail_vi": {
+            "type": "string",
+            "title": "Detail Vi",
+            "default": ""
+          },
+          "detail_en": {
+            "type": "string",
+            "title": "Detail En",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "minute",
+          "added_minute",
+          "type",
+          "team",
+          "player",
+          "detail_vi",
+          "detail_en"
+        ],
+        "title": "MatchEvent",
+        "description": "Single timeline event (Goal or Red Card) during a match."
+      },
+      "MatchEventCreateRequest": {
+        "properties": {
+          "minute": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 128.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minute"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "goal",
+              "red_card"
+            ],
+            "title": "Type"
+          },
+          "team": {
+            "type": "string",
+            "enum": [
+              "home",
+              "away"
+            ],
+            "title": "Team"
+          },
+          "player": {
+            "type": "string",
+            "title": "Player",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "team"
+        ],
+        "title": "MatchEventCreateRequest",
+        "description": "Payload to inject a live Goal or Red Card into a match."
+      },
+      "MatchFullStateResponse": {
+        "properties": {
+          "match": {
+            "$ref": "#/components/schemas/MatchSummary"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/MatchEvent"
+            },
+            "type": "array",
+            "title": "Events"
+          },
+          "markers": {
+            "items": {
+              "$ref": "#/components/schemas/EventTimelineMarker"
+            },
+            "type": "array",
+            "title": "Markers"
+          },
+          "ribbon": {
+            "items": {
+              "$ref": "#/components/schemas/RibbonPoint"
+            },
+            "type": "array",
+            "title": "Ribbon"
+          },
+          "current_query": {
+            "$ref": "#/components/schemas/TrajectoryQueryResult"
+          }
+        },
+        "type": "object",
+        "required": [
+          "match",
+          "events",
+          "markers",
+          "ribbon",
+          "current_query"
+        ],
+        "title": "MatchFullStateResponse",
+        "description": "Full initial payload for the Match Dashboard."
+      },
+      "MatchProbabilities": {
+        "properties": {
+          "home_win": {
+            "type": "number",
+            "title": "Home Win"
+          },
+          "draw": {
+            "type": "number",
+            "title": "Draw"
+          },
+          "away_win": {
+            "type": "number",
+            "title": "Away Win"
+          }
+        },
+        "type": "object",
+        "required": [
+          "home_win",
+          "draw",
+          "away_win"
+        ],
+        "title": "MatchProbabilities",
+        "description": "Three-way match outcome probabilities derived from the 11x11 score matrix."
+      },
+      "MatchRadarSummary": {
+        "properties": {
+          "upset_score": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Upset Score",
+            "default": 0.0
+          },
+          "late_goal_tension_10m": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Late Goal Tension 10M",
+            "default": 0.0
+          },
+          "tactical_surge_mult": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Tactical Surge Mult",
+            "default": 1.0
+          },
+          "tactical_surge_team": {
+            "type": "string",
+            "title": "Tactical Surge Team",
+            "default": ""
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          }
+        },
+        "type": "object",
+        "required": [
+          "upset_score",
+          "late_goal_tension_10m",
+          "tactical_surge_mult",
+          "tactical_surge_team",
+          "tags"
+        ],
+        "title": "MatchRadarSummary",
+        "description": "Real-time lobby Broadcast Drama, Upset Watch, Late-Goal Threat, and Tactical Pressure Radar."
+      },
+      "MatchStateSnapshot": {
+        "properties": {
+          "home_goals": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Home Goals",
+            "default": 0
+          },
+          "away_goals": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Away Goals",
+            "default": 0
+          },
+          "home_reds": {
+            "type": "integer",
+            "maximum": 5.0,
+            "minimum": 0.0,
+            "title": "Home Reds",
+            "default": 0
+          },
+          "away_reds": {
+            "type": "integer",
+            "maximum": 5.0,
+            "minimum": 0.0,
+            "title": "Away Reds",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "home_goals",
+          "away_goals",
+          "home_reds",
+          "away_reds"
+        ],
+        "title": "MatchStateSnapshot",
+        "description": "Observable match state S(t) = (g_H, g_A, r_H, r_A) at minute t."
+      },
+      "MatchSummary": {
+        "properties": {
+          "match_id": {
+            "type": "string",
+            "title": "Match Id"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "live",
+              "replay",
+              "custom",
+              "external"
+            ],
+            "title": "Mode"
+          },
+          "league_vi": {
+            "type": "string",
+            "title": "League Vi"
+          },
+          "league_en": {
+            "type": "string",
+            "title": "League En"
+          },
+          "home_team": {
+            "type": "string",
+            "title": "Home Team"
+          },
+          "away_team": {
+            "type": "string",
+            "title": "Away Team"
+          },
+          "home_short": {
+            "type": "string",
+            "title": "Home Short"
+          },
+          "away_short": {
+            "type": "string",
+            "title": "Away Short"
+          },
+          "home_color": {
+            "type": "string",
+            "title": "Home Color",
+            "default": "#10B981"
+          },
+          "away_color": {
+            "type": "string",
+            "title": "Away Color",
+            "default": "#F97316"
+          },
+          "lambda_home_pre": {
+            "type": "number",
+            "maximum": 6.0,
+            "exclusiveMinimum": 0.05,
+            "title": "Lambda Home Pre"
+          },
+          "lambda_away_pre": {
+            "type": "number",
+            "maximum": 6.0,
+            "exclusiveMinimum": 0.05,
+            "title": "Lambda Away Pre"
+          },
+          "current_minute": {
+            "type": "number",
+            "maximum": 135.0,
+            "minimum": 0.0,
+            "title": "Current Minute",
+            "default": 0.0
+          },
+          "total_minutes": {
+            "type": "integer",
+            "title": "Total Minutes",
+            "default": 90
+          },
+          "added_time": {
+            "type": "integer",
+            "title": "Added Time",
+            "default": 3
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pre_match",
+              "live",
+              "paused",
+              "ft"
+            ],
+            "title": "Status",
+            "default": "live"
+          },
+          "playback_speed": {
+            "type": "number",
+            "title": "Playback Speed",
+            "default": 1.0
+          },
+          "state": {
+            "$ref": "#/components/schemas/MatchStateSnapshot"
+          },
+          "probabilities": {
+            "$ref": "#/components/schemas/MatchProbabilities"
+          },
+          "most_likely_score": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExactScoreProbability"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "projected_final_goals": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RemainingXG"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "telemetry_source": {
+            "type": "string",
+            "title": "Telemetry Source",
+            "default": "statsbomb"
+          },
+          "auto_polling_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Polling Seconds"
+          },
+          "headline_vi": {
+            "type": "string",
+            "title": "Headline Vi",
+            "default": ""
+          },
+          "headline_en": {
+            "type": "string",
+            "title": "Headline En",
+            "default": ""
+          },
+          "live_stats": {
+            "$ref": "#/components/schemas/LiveTacticalStats-Output"
+          },
+          "knockout": {
+            "$ref": "#/components/schemas/KnockoutConfig-Output"
+          },
+          "radar": {
+            "$ref": "#/components/schemas/MatchRadarSummary"
+          },
+          "var_rollback_depth": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Var Rollback Depth",
+            "default": 0
+          },
+          "var_rollback_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Var Rollback Count",
+            "default": 0
+          },
+          "last_var_notice_vi": {
+            "type": "string",
+            "title": "Last Var Notice Vi",
+            "default": ""
+          },
+          "last_var_notice_en": {
+            "type": "string",
+            "title": "Last Var Notice En",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "match_id",
+          "mode",
+          "league_vi",
+          "league_en",
+          "home_team",
+          "away_team",
+          "home_short",
+          "away_short",
+          "home_color",
+          "away_color",
+          "lambda_home_pre",
+          "lambda_away_pre",
+          "current_minute",
+          "total_minutes",
+          "added_time",
+          "status",
+          "playback_speed",
+          "state",
+          "probabilities",
+          "most_likely_score",
+          "projected_final_goals",
+          "telemetry_source",
+          "auto_polling_seconds",
+          "headline_vi",
+          "headline_en",
+          "live_stats",
+          "knockout",
+          "radar",
+          "var_rollback_depth",
+          "var_rollback_count",
+          "last_var_notice_vi",
+          "last_var_notice_en"
+        ],
+        "title": "MatchSummary",
+        "description": "Match card summary displayed in the Lobby and Match Header."
+      },
+      "ModelCalibrationReport": {
+        "properties": {
+          "schema_version": {
+            "type": "string",
+            "title": "Schema Version"
+          },
+          "dataset_summary": {
+            "$ref": "#/components/schemas/DatasetSummary"
+          },
+          "dixon_coles_rho": {
+            "type": "number",
+            "title": "Dixon Coles Rho"
+          },
+          "bayesian_prior_kappa": {
+            "type": "number",
+            "title": "Bayesian Prior Kappa"
+          },
+          "extra_time_intensity_factor": {
+            "type": "number",
+            "title": "Extra Time Intensity Factor"
+          },
+          "time_intensity_15min_shares": {
+            "items": {
+              "type": "number"
+            },
+            "type": "array",
+            "title": "Time Intensity 15Min Shares"
+          },
+          "shot_xg_brier": {
+            "type": "number",
+            "title": "Shot Xg Brier"
+          },
+          "shot_xg_roc_auc": {
+            "type": "number",
+            "title": "Shot Xg Roc Auc"
+          },
+          "shot_xg_pr_auc": {
+            "type": "number",
+            "title": "Shot Xg Pr Auc",
+            "default": 0.2375
+          },
+          "shot_xg_f1_max": {
+            "type": "number",
+            "title": "Shot Xg F1 Max",
+            "default": 0.2829
+          },
+          "penalty_conversion_rate": {
+            "type": "number",
+            "title": "Penalty Conversion Rate"
+          },
+          "multiclass_brier": {
+            "type": "number",
+            "title": "Multiclass Brier"
+          },
+          "multiclass_log_loss": {
+            "type": "number",
+            "title": "Multiclass Log Loss"
+          },
+          "rps_overall": {
+            "type": "number",
+            "title": "Rps Overall",
+            "default": 0.1557
+          },
+          "rps_inplay": {
+            "type": "number",
+            "title": "Rps Inplay",
+            "default": 0.1452
+          },
+          "macro_f1_overall": {
+            "type": "number",
+            "title": "Macro F1 Overall",
+            "default": 0.6041
+          },
+          "weighted_f1_overall": {
+            "type": "number",
+            "title": "Weighted F1 Overall",
+            "default": 0.5988
+          },
+          "macro_roc_auc_overall": {
+            "type": "number",
+            "title": "Macro Roc Auc Overall",
+            "default": 0.7847
+          },
+          "macro_f1_inplay": {
+            "type": "number",
+            "title": "Macro F1 Inplay",
+            "default": 0.6445
+          },
+          "macro_roc_auc_inplay": {
+            "type": "number",
+            "title": "Macro Roc Auc Inplay",
+            "default": 0.8026
+          },
+          "calibration_ece": {
+            "type": "number",
+            "title": "Calibration Ece",
+            "default": 0.0459
+          },
+          "exact_score_top1_prematch_pct": {
+            "type": "number",
+            "title": "Exact Score Top1 Prematch Pct"
+          },
+          "exact_score_top3_prematch_pct": {
+            "type": "number",
+            "title": "Exact Score Top3 Prematch Pct"
+          },
+          "goal_mae_prematch": {
+            "type": "number",
+            "title": "Goal Mae Prematch"
+          },
+          "exact_score_top1_inplay_pct": {
+            "type": "number",
+            "title": "Exact Score Top1 Inplay Pct"
+          },
+          "exact_score_top3_inplay_pct": {
+            "type": "number",
+            "title": "Exact Score Top3 Inplay Pct"
+          },
+          "goal_mae_inplay": {
+            "type": "number",
+            "title": "Goal Mae Inplay"
+          },
+          "checkpoint_accuracy": {
+            "items": {
+              "$ref": "#/components/schemas/CheckpointAccuracyItem"
+            },
+            "type": "array",
+            "title": "Checkpoint Accuracy"
+          },
+          "reliability_bins": {
+            "items": {
+              "$ref": "#/components/schemas/CalibrationReliabilityBin"
+            },
+            "type": "array",
+            "title": "Reliability Bins"
+          },
+          "formation_postures": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "type": "number"
+              },
+              "type": "object"
+            },
+            "type": "object",
+            "title": "Formation Postures"
+          }
+        },
+        "type": "object",
+        "required": [
+          "schema_version",
+          "dataset_summary",
+          "dixon_coles_rho",
+          "bayesian_prior_kappa",
+          "extra_time_intensity_factor",
+          "time_intensity_15min_shares",
+          "shot_xg_brier",
+          "shot_xg_roc_auc",
+          "shot_xg_pr_auc",
+          "shot_xg_f1_max",
+          "penalty_conversion_rate",
+          "multiclass_brier",
+          "multiclass_log_loss",
+          "rps_overall",
+          "rps_inplay",
+          "macro_f1_overall",
+          "weighted_f1_overall",
+          "macro_roc_auc_overall",
+          "macro_f1_inplay",
+          "macro_roc_auc_inplay",
+          "calibration_ece",
+          "exact_score_top1_prematch_pct",
+          "exact_score_top3_prematch_pct",
+          "goal_mae_prematch",
+          "exact_score_top1_inplay_pct",
+          "exact_score_top3_inplay_pct",
+          "goal_mae_inplay",
+          "checkpoint_accuracy",
+          "reliability_bins",
+          "formation_postures"
+        ],
+        "title": "ModelCalibrationReport",
+        "description": "Complete empirical StatsBomb calibration & out-of-sample Exact Scoreline validation report."
+      },
+      "MomentumBarPoint": {
+        "properties": {
+          "minute": {
+            "type": "integer",
+            "title": "Minute"
+          },
+          "pressure": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": -100.0,
+            "title": "Pressure"
+          }
+        },
+        "type": "object",
+        "required": [
+          "minute",
+          "pressure"
+        ],
+        "title": "MomentumBarPoint",
+        "description": "Minute-by-minute Event-Driven Attack Momentum bar (>0 Home dominance, <0 Away dominance)."
+      },
+      "NextGoalSwingPreview": {
+        "properties": {
+          "baseline": {
+            "$ref": "#/components/schemas/MatchProbabilities"
+          },
+          "if_home_scores": {
+            "$ref": "#/components/schemas/MatchProbabilities"
+          },
+          "if_away_scores": {
+            "$ref": "#/components/schemas/MatchProbabilities"
+          },
+          "home_goal_swing_pct": {
+            "type": "number",
+            "title": "Home Goal Swing Pct"
+          },
+          "away_goal_swing_pct": {
+            "type": "number",
+            "title": "Away Goal Swing Pct"
+          },
+          "home_qualify_if_home_scores": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Home Qualify If Home Scores"
+          },
+          "home_qualify_if_away_scores": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Home Qualify If Away Scores"
+          },
+          "summary_vi": {
+            "type": "string",
+            "title": "Summary Vi"
+          },
+          "summary_en": {
+            "type": "string",
+            "title": "Summary En"
+          }
+        },
+        "type": "object",
+        "required": [
+          "baseline",
+          "if_home_scores",
+          "if_away_scores",
+          "home_goal_swing_pct",
+          "away_goal_swing_pct",
+          "home_qualify_if_home_scores",
+          "home_qualify_if_away_scores",
+          "summary_vi",
+          "summary_en"
+        ],
+        "title": "NextGoalSwingPreview",
+        "description": "Instant broadcast preview of Win% and Qualify% swings if either team scores next right now."
+      },
+      "PenaltyShootoutDetail": {
+        "properties": {
+          "home_shootout_win_prob": {
+            "type": "number",
+            "title": "Home Shootout Win Prob"
+          },
+          "away_shootout_win_prob": {
+            "type": "number",
+            "title": "Away Shootout Win Prob"
+          },
+          "sudden_death_prob": {
+            "type": "number",
+            "title": "Sudden Death Prob"
+          },
+          "home_gk_name": {
+            "type": "string",
+            "title": "Home Gk Name",
+            "default": ""
+          },
+          "away_gk_name": {
+            "type": "string",
+            "title": "Away Gk Name",
+            "default": ""
+          },
+          "home_gk_save_pct": {
+            "type": "number",
+            "title": "Home Gk Save Pct",
+            "default": 0.18
+          },
+          "away_gk_save_pct": {
+            "type": "number",
+            "title": "Away Gk Save Pct",
+            "default": 0.18
+          },
+          "home_takers": {
+            "items": {
+              "$ref": "#/components/schemas/PenaltyTakerEntry"
+            },
+            "type": "array",
+            "title": "Home Takers"
+          },
+          "away_takers": {
+            "items": {
+              "$ref": "#/components/schemas/PenaltyTakerEntry"
+            },
+            "type": "array",
+            "title": "Away Takers"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "default": "markov_5taker"
+          }
+        },
+        "type": "object",
+        "required": [
+          "home_shootout_win_prob",
+          "away_shootout_win_prob",
+          "sudden_death_prob",
+          "home_gk_name",
+          "away_gk_name",
+          "home_gk_save_pct",
+          "away_gk_save_pct",
+          "home_takers",
+          "away_takers",
+          "source"
+        ],
+        "title": "PenaltyShootoutDetail",
+        "description": "Exact 5-Taker + GK Save% + Sudden-Death Markov Penalty Shootout breakdown."
+      },
+      "PenaltyTakerEntry": {
+        "properties": {
+          "order": {
+            "type": "integer",
+            "title": "Order"
+          },
+          "player": {
+            "type": "string",
+            "title": "Player"
+          },
+          "position": {
+            "type": "string",
+            "title": "Position",
+            "default": "FW"
+          },
+          "base_conversion": {
+            "type": "number",
+            "title": "Base Conversion"
+          },
+          "effective_conversion": {
+            "type": "number",
+            "title": "Effective Conversion"
+          }
+        },
+        "type": "object",
+        "required": [
+          "order",
+          "player",
+          "position",
+          "base_conversion",
+          "effective_conversion"
+        ],
+        "title": "PenaltyTakerEntry",
+        "description": "Individual penalty shootout taker in the 5-kick Markov lineup."
+      },
+      "PitchZoneMetric": {
+        "properties": {
+          "zone": {
+            "type": "string",
+            "enum": [
+              "central_box",
+              "left_channel",
+              "right_channel",
+              "long_range"
+            ],
+            "title": "Zone"
+          },
+          "label_vi": {
+            "type": "string",
+            "title": "Label Vi"
+          },
+          "label_en": {
+            "type": "string",
+            "title": "Label En"
+          },
+          "home_shots": {
+            "type": "integer",
+            "title": "Home Shots",
+            "default": 0
+          },
+          "away_shots": {
+            "type": "integer",
+            "title": "Away Shots",
+            "default": 0
+          },
+          "home_xg": {
+            "type": "number",
+            "title": "Home Xg",
+            "default": 0.0
+          },
+          "away_xg": {
+            "type": "number",
+            "title": "Away Xg",
+            "default": 0.0
+          },
+          "home_share_pct": {
+            "type": "number",
+            "title": "Home Share Pct",
+            "default": 0.0
+          },
+          "away_share_pct": {
+            "type": "number",
+            "title": "Away Share Pct",
+            "default": 0.0
+          }
+        },
+        "type": "object",
+        "required": [
+          "zone",
+          "label_vi",
+          "label_en",
+          "home_shots",
+          "away_shots",
+          "home_xg",
+          "away_xg",
+          "home_share_pct",
+          "away_share_pct"
+        ],
+        "title": "PitchZoneMetric",
+        "description": "Shot volume and xG concentration within one tactical pitch zone."
+      },
+      "PivotMinutePoint": {
+        "properties": {
+          "minute": {
+            "type": "integer",
+            "title": "Minute"
+          },
+          "low_block_win": {
+            "type": "number",
+            "title": "Low Block Win"
+          },
+          "balanced_win": {
+            "type": "number",
+            "title": "Balanced Win"
+          },
+          "high_press_win": {
+            "type": "number",
+            "title": "High Press Win"
+          },
+          "optimal_posture": {
+            "type": "string",
+            "enum": [
+              "low_block",
+              "balanced",
+              "high_press"
+            ],
+            "title": "Optimal Posture"
+          }
+        },
+        "type": "object",
+        "required": [
+          "minute",
+          "low_block_win",
+          "balanced_win",
+          "high_press_win",
+          "optimal_posture"
+        ],
+        "title": "PivotMinutePoint",
+        "description": "Projected win/qualify advantage of Low Block vs Balanced vs High Press at future match minutes."
+      },
+      "PlayerProfile-Input": {
+        "properties": {
+          "player_id": {
+            "type": "string",
+            "title": "Player Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "team": {
+            "type": "string",
+            "enum": [
+              "home",
+              "away"
+            ],
+            "title": "Team"
+          },
+          "jersey": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Jersey"
+          },
+          "position": {
+            "type": "string",
+            "enum": [
+              "GK",
+              "DF",
+              "MF",
+              "FW"
+            ],
+            "title": "Position",
+            "default": "MF"
+          },
+          "is_starter": {
+            "type": "boolean",
+            "title": "Is Starter",
+            "default": true
+          },
+          "is_on_pitch": {
+            "type": "boolean",
+            "title": "Is On Pitch",
+            "default": true
+          },
+          "minutes_played": {
+            "type": "number",
+            "maximum": 140.0,
+            "minimum": 0.0,
+            "title": "Minutes Played",
+            "default": 0.0
+          },
+          "fatigue_factor": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Fatigue Factor",
+            "default": 1.0
+          },
+          "xg_per90": {
+            "type": "number",
+            "maximum": 3.5,
+            "minimum": 0.0,
+            "title": "Xg Per90"
+          },
+          "xa_per90": {
+            "type": "number",
+            "maximum": 3.5,
+            "minimum": 0.0,
+            "title": "Xa Per90"
+          },
+          "penalty_conversion": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Penalty Conversion"
+          },
+          "gk_penalty_save_pct": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Gk Penalty Save Pct"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "default": "statsbomb"
+          }
+        },
+        "type": "object",
+        "required": [
+          "player_id",
+          "name",
+          "team",
+          "xg_per90",
+          "xa_per90",
+          "penalty_conversion",
+          "gk_penalty_save_pct"
+        ],
+        "title": "PlayerProfile",
+        "description": "Real squad player profile with empirical per-90 rates, active pitch state, and shootout skill."
+      },
+      "PlayerProfile-Output": {
+        "properties": {
+          "player_id": {
+            "type": "string",
+            "title": "Player Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "team": {
+            "type": "string",
+            "enum": [
+              "home",
+              "away"
+            ],
+            "title": "Team"
+          },
+          "jersey": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Jersey"
+          },
+          "position": {
+            "type": "string",
+            "enum": [
+              "GK",
+              "DF",
+              "MF",
+              "FW"
+            ],
+            "title": "Position",
+            "default": "MF"
+          },
+          "is_starter": {
+            "type": "boolean",
+            "title": "Is Starter",
+            "default": true
+          },
+          "is_on_pitch": {
+            "type": "boolean",
+            "title": "Is On Pitch",
+            "default": true
+          },
+          "minutes_played": {
+            "type": "number",
+            "maximum": 140.0,
+            "minimum": 0.0,
+            "title": "Minutes Played",
+            "default": 0.0
+          },
+          "fatigue_factor": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Fatigue Factor",
+            "default": 1.0
+          },
+          "xg_per90": {
+            "type": "number",
+            "maximum": 3.5,
+            "minimum": 0.0,
+            "title": "Xg Per90"
+          },
+          "xa_per90": {
+            "type": "number",
+            "maximum": 3.5,
+            "minimum": 0.0,
+            "title": "Xa Per90"
+          },
+          "penalty_conversion": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Penalty Conversion"
+          },
+          "gk_penalty_save_pct": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Gk Penalty Save Pct"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "default": "statsbomb"
+          }
+        },
+        "type": "object",
+        "required": [
+          "player_id",
+          "name",
+          "team",
+          "jersey",
+          "position",
+          "is_starter",
+          "is_on_pitch",
+          "minutes_played",
+          "fatigue_factor",
+          "xg_per90",
+          "xa_per90",
+          "penalty_conversion",
+          "gk_penalty_save_pct",
+          "source"
+        ],
+        "title": "PlayerProfile",
+        "description": "Real squad player profile with empirical per-90 rates, active pitch state, and shootout skill."
+      },
+      "PlayerSwapRecommendation": {
+        "properties": {
+          "swap_id": {
+            "type": "string",
+            "title": "Swap Id"
+          },
+          "starter_out": {
+            "$ref": "#/components/schemas/PlayerProfile-Output"
+          },
+          "sub_in": {
+            "$ref": "#/components/schemas/PlayerProfile-Output"
+          },
+          "starter_fatigue_pct": {
+            "type": "number",
+            "title": "Starter Fatigue Pct"
+          },
+          "attack_mult": {
+            "type": "number",
+            "title": "Attack Mult"
+          },
+          "defense_mult": {
+            "type": "number",
+            "title": "Defense Mult"
+          },
+          "attack_delta_pct": {
+            "type": "number",
+            "title": "Attack Delta Pct"
+          },
+          "defense_delta_pct": {
+            "type": "number",
+            "title": "Defense Delta Pct"
+          },
+          "win_prob": {
+            "type": "number",
+            "title": "Win Prob"
+          },
+          "win_delta": {
+            "type": "number",
+            "title": "Win Delta"
+          },
+          "concede_10m_delta": {
+            "type": "number",
+            "title": "Concede 10M Delta"
+          },
+          "qualify_delta": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qualify Delta"
+          },
+          "projected_goals_delta": {
+            "type": "number",
+            "title": "Projected Goals Delta",
+            "default": 0.0
+          },
+          "rationale_vi": {
+            "type": "string",
+            "title": "Rationale Vi"
+          },
+          "rationale_en": {
+            "type": "string",
+            "title": "Rationale En"
+          }
+        },
+        "type": "object",
+        "required": [
+          "swap_id",
+          "starter_out",
+          "sub_in",
+          "starter_fatigue_pct",
+          "attack_mult",
+          "defense_mult",
+          "attack_delta_pct",
+          "defense_delta_pct",
+          "win_prob",
+          "win_delta",
+          "concede_10m_delta",
+          "qualify_delta",
+          "projected_goals_delta",
+          "rationale_vi",
+          "rationale_en"
+        ],
+        "title": "PlayerSwapRecommendation",
+        "description": "Real player-for-player substitution recommendation using per-90 rates + fatigue decay."
+      },
+      "PlayerWPAEntry": {
+        "properties": {
+          "player": {
+            "type": "string",
+            "title": "Player"
+          },
+          "team": {
+            "type": "string",
+            "enum": [
+              "home",
+              "away"
+            ],
+            "title": "Team"
+          },
+          "goals": {
+            "type": "integer",
+            "title": "Goals",
+            "default": 0
+          },
+          "red_cards": {
+            "type": "integer",
+            "title": "Red Cards",
+            "default": 0
+          },
+          "shots": {
+            "type": "integer",
+            "title": "Shots",
+            "default": 0
+          },
+          "xg": {
+            "type": "number",
+            "title": "Xg",
+            "default": 0.0
+          },
+          "total_wpa": {
+            "type": "number",
+            "title": "Total Wpa"
+          },
+          "peak_moment_minute": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Peak Moment Minute"
+          },
+          "peak_moment_vi": {
+            "type": "string",
+            "title": "Peak Moment Vi",
+            "default": ""
+          },
+          "peak_moment_en": {
+            "type": "string",
+            "title": "Peak Moment En",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "player",
+          "team",
+          "goals",
+          "red_cards",
+          "shots",
+          "xg",
+          "total_wpa",
+          "peak_moment_minute",
+          "peak_moment_vi",
+          "peak_moment_en"
+        ],
+        "title": "PlayerWPAEntry",
+        "description": "Player Win-Probability Added (WPA) leaderboard entry."
+      },
+      "RemainingXG": {
+        "properties": {
+          "home": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Home"
+          },
+          "away": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Away"
+          }
+        },
+        "type": "object",
+        "required": [
+          "home",
+          "away"
+        ],
+        "title": "RemainingXG",
+        "description": "Expected goals pair (Home, Away) for remaining or projected full-time totals."
+      },
+      "RibbonPoint": {
+        "properties": {
+          "minute": {
+            "type": "number",
+            "title": "Minute"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "home_win": {
+            "type": "number",
+            "title": "Home Win"
+          },
+          "draw": {
+            "type": "number",
+            "title": "Draw"
+          },
+          "away_win": {
+            "type": "number",
+            "title": "Away Win"
+          },
+          "home_goals": {
+            "type": "integer",
+            "title": "Home Goals"
+          },
+          "away_goals": {
+            "type": "integer",
+            "title": "Away Goals"
+          },
+          "home_reds": {
+            "type": "integer",
+            "title": "Home Reds"
+          },
+          "away_reds": {
+            "type": "integer",
+            "title": "Away Reds"
+          },
+          "event_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Id"
+          },
+          "is_post_event": {
+            "type": "boolean",
+            "title": "Is Post Event",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "minute",
+          "label",
+          "home_win",
+          "draw",
+          "away_win",
+          "home_goals",
+          "away_goals",
+          "home_reds",
+          "away_reds",
+          "event_id",
+          "is_post_event"
+        ],
+        "title": "RibbonPoint",
+        "description": "Single time-series point on the Live Probability Ribbon (0' -> 90'+)."
+      },
+      "RosterUpdateRequest": {
+        "properties": {
+          "roster": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PlayerProfile-Input"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roster"
+          },
+          "csv_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Csv Text"
+          }
+        },
+        "type": "object",
+        "title": "RosterUpdateRequest",
+        "description": "Update squad player profiles via structured JSON or CSV roster lines."
+      },
+      "ScenarioSpec": {
+        "properties": {
+          "intent_type": {
+            "type": "string",
+            "enum": [
+              "equalizer",
+              "hold_score",
+              "score_change",
+              "red_card",
+              "compound",
+              "inverse_goals",
+              "inverse_minute",
+              "custom_slider"
+            ],
+            "title": "Intent Type"
+          },
+          "target_minute": {
+            "type": "number",
+            "maximum": 125.0,
+            "minimum": 0.0,
+            "title": "Target Minute"
+          },
+          "baseline_minute": {
+            "type": "number",
+            "maximum": 125.0,
+            "minimum": 0.0,
+            "title": "Baseline Minute"
+          },
+          "compare_against_current": {
+            "type": "boolean",
+            "title": "Compare Against Current",
+            "default": false
+          },
+          "target_home_goals": {
+            "type": "integer",
+            "maximum": 15.0,
+            "minimum": 0.0,
+            "title": "Target Home Goals"
+          },
+          "target_away_goals": {
+            "type": "integer",
+            "maximum": 15.0,
+            "minimum": 0.0,
+            "title": "Target Away Goals"
+          },
+          "target_home_reds": {
+            "type": "integer",
+            "maximum": 5.0,
+            "minimum": 0.0,
+            "title": "Target Home Reds"
+          },
+          "target_away_reds": {
+            "type": "integer",
+            "maximum": 5.0,
+            "minimum": 0.0,
+            "title": "Target Away Reds"
+          },
+          "target_team": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "home",
+                  "away"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Team"
+          },
+          "target_win_prob_threshold": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMaximum": 1.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Win Prob Threshold"
+          },
+          "parser_source": {
+            "type": "string",
+            "enum": [
+              "rule_engine",
+              "llm_fallback",
+              "slider"
+            ],
+            "title": "Parser Source",
+            "default": "rule_engine"
+          },
+          "description_vi": {
+            "type": "string",
+            "title": "Description Vi",
+            "default": ""
+          },
+          "description_en": {
+            "type": "string",
+            "title": "Description En",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "required": [
+          "intent_type",
+          "target_minute",
+          "baseline_minute",
+          "compare_against_current",
+          "target_home_goals",
+          "target_away_goals",
+          "target_home_reds",
+          "target_away_reds",
+          "target_team",
+          "target_win_prob_threshold",
+          "parser_source",
+          "description_vi",
+          "description_en"
+        ],
+        "title": "ScenarioSpec",
+        "description": "Structured counterfactual parameters parsed from natural language or UI sliders."
+      },
+      "ScorelinePredictionSummary": {
+        "properties": {
+          "most_likely_score": {
+            "$ref": "#/components/schemas/ExactScoreProbability"
+          },
+          "top_5_scores": {
+            "items": {
+              "$ref": "#/components/schemas/ExactScoreProbability"
+            },
+            "type": "array",
+            "title": "Top 5 Scores"
+          },
+          "projected_final_goals": {
+            "$ref": "#/components/schemas/RemainingXG"
+          },
+          "projected_final_xg": {
+            "$ref": "#/components/schemas/RemainingXG"
+          },
+          "score_grid_6x6": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Score Grid 6X6"
+          },
+          "grid_labels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Grid Labels"
+          }
+        },
+        "type": "object",
+        "required": [
+          "most_likely_score",
+          "top_5_scores",
+          "projected_final_goals",
+          "projected_final_xg",
+          "score_grid_6x6",
+          "grid_labels"
+        ],
+        "title": "ScorelinePredictionSummary",
+        "description": "Explicit Exact Scoreline Prediction summary derived from bivariate Dixon-Coles distribution."
+      },
+      "ShotEvent": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "minute": {
+            "type": "number",
+            "maximum": 135.0,
+            "minimum": 0.0,
+            "title": "Minute"
+          },
+          "team": {
+            "type": "string",
+            "enum": [
+              "home",
+              "away"
+            ],
+            "title": "Team"
+          },
+          "player": {
+            "type": "string",
+            "title": "Player"
+          },
+          "x": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "X"
+          },
+          "y": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Y"
+          },
+          "xg": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Xg"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "goal",
+              "saved",
+              "blocked",
+              "off_target"
+            ],
+            "title": "Outcome"
+          },
+          "body_part": {
+            "type": "string",
+            "title": "Body Part",
+            "default": "right_foot"
+          },
+          "distance_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distance M"
+          },
+          "goal_angle_deg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goal Angle Deg"
+          },
+          "is_header": {
+            "type": "boolean",
+            "title": "Is Header",
+            "default": false
+          },
+          "is_set_piece": {
+            "type": "boolean",
+            "title": "Is Set Piece",
+            "default": false
+          },
+          "is_penalty": {
+            "type": "boolean",
+            "title": "Is Penalty",
+            "default": false
+          },
+          "under_pressure": {
+            "type": "boolean",
+            "title": "Under Pressure",
+            "default": false
+          },
+          "wpa_swing": {
+            "type": "number",
+            "title": "Wpa Swing",
+            "default": 0.0
+          },
+          "xg_source": {
+            "type": "string",
+            "title": "Xg Source",
+            "default": "statsbomb"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "minute",
+          "team",
+          "player",
+          "x",
+          "y",
+          "xg",
+          "outcome",
+          "body_part",
+          "distance_m",
+          "goal_angle_deg",
+          "is_header",
+          "is_set_piece",
+          "is_penalty",
+          "under_pressure",
+          "wpa_swing",
+          "xg_source"
+        ],
+        "title": "ShotEvent",
+        "description": "Single pitch shot event with normalized (x, y) pitch coordinates, xG, geometry, and counterfactual WPA."
+      },
+      "ShotLogCreateRequest": {
+        "properties": {
+          "minute": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 128.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minute"
+          },
+          "team": {
+            "type": "string",
+            "enum": [
+              "home",
+              "away"
+            ],
+            "title": "Team"
+          },
+          "player": {
+            "type": "string",
+            "title": "Player",
+            "default": ""
+          },
+          "x": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "X"
+          },
+          "y": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Y"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "goal",
+              "saved",
+              "blocked",
+              "off_target"
+            ],
+            "title": "Outcome",
+            "default": "saved"
+          },
+          "is_header": {
+            "type": "boolean",
+            "title": "Is Header",
+            "default": false
+          },
+          "is_set_piece": {
+            "type": "boolean",
+            "title": "Is Set Piece",
+            "default": false
+          },
+          "is_penalty": {
+            "type": "boolean",
+            "title": "Is Penalty",
+            "default": false
+          },
+          "under_pressure": {
+            "type": "boolean",
+            "title": "Under Pressure",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "team",
+          "x",
+          "y"
+        ],
+        "title": "ShotLogCreateRequest",
+        "description": "Tap-on-Pitch Geometric Logistic Shot Logger request."
+      },
+      "StatsBombCatalogEntry": {
+        "properties": {
+          "statsbomb_match_id": {
+            "type": "integer",
+            "title": "Statsbomb Match Id"
+          },
+          "competition_id": {
+            "type": "integer",
+            "title": "Competition Id"
+          },
+          "season_id": {
+            "type": "integer",
+            "title": "Season Id"
+          },
+          "competition_name": {
+            "type": "string",
+            "title": "Competition Name"
+          },
+          "match_date": {
+            "type": "string",
+            "title": "Match Date"
+          },
+          "stage": {
+            "type": "string",
+            "title": "Stage",
+            "default": ""
+          },
+          "home_team": {
+            "type": "string",
+            "title": "Home Team"
+          },
+          "away_team": {
+            "type": "string",
+            "title": "Away Team"
+          },
+          "home_score": {
+            "type": "integer",
+            "title": "Home Score"
+          },
+          "away_score": {
+            "type": "integer",
+            "title": "Away Score"
+          },
+          "is_bundled": {
+            "type": "boolean",
+            "title": "Is Bundled",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "statsbomb_match_id",
+          "competition_id",
+          "season_id",
+          "competition_name",
+          "match_date",
+          "stage",
+          "home_team",
+          "away_team",
+          "home_score",
+          "away_score",
+          "is_bundled"
+        ],
+        "title": "StatsBombCatalogEntry",
+        "description": "Entry in the browsable StatsBomb Open Data match catalog."
+      },
+      "StatsBombImportRequest": {
+        "properties": {
+          "statsbomb_match_id": {
+            "type": "integer",
+            "title": "Statsbomb Match Id"
+          },
+          "competition_id": {
+            "type": "integer",
+            "title": "Competition Id",
+            "default": 55
+          },
+          "season_id": {
+            "type": "integer",
+            "title": "Season Id",
+            "default": 282
+          },
+          "initial_minute": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 120.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Initial Minute"
+          }
+        },
+        "type": "object",
+        "required": [
+          "statsbomb_match_id"
+        ],
+        "title": "StatsBombImportRequest",
+        "description": "Import any real StatsBomb Open Data match into the live workspace."
+      },
+      "StatsBombSeasonEntry": {
+        "properties": {
+          "competition_id": {
+            "type": "integer",
+            "title": "Competition Id"
+          },
+          "season_id": {
+            "type": "integer",
+            "title": "Season Id"
+          },
+          "competition_name": {
+            "type": "string",
+            "title": "Competition Name"
+          },
+          "season_name": {
+            "type": "string",
+            "title": "Season Name"
+          },
+          "country_name": {
+            "type": "string",
+            "title": "Country Name",
+            "default": ""
+          },
+          "competition_gender": {
+            "type": "string",
+            "title": "Competition Gender",
+            "default": "male"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "is_featured": {
+            "type": "boolean",
+            "title": "Is Featured",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "competition_id",
+          "season_id",
+          "competition_name",
+          "season_name",
+          "country_name",
+          "competition_gender",
+          "label",
+          "is_featured"
+        ],
+        "title": "StatsBombSeasonEntry",
+        "description": "Competition-season entry parsed dynamically from Hudl/StatsBomb Open Data competitions.json."
+      },
+      "SubstitutionImpactOption": {
+        "properties": {
+          "sub_key": {
+            "type": "string",
+            "title": "Sub Key"
+          },
+          "label_vi": {
+            "type": "string",
+            "title": "Label Vi"
+          },
+          "label_en": {
+            "type": "string",
+            "title": "Label En"
+          },
+          "role_tag": {
+            "type": "string",
+            "title": "Role Tag"
+          },
+          "attack_delta_pct": {
+            "type": "integer",
+            "title": "Attack Delta Pct"
+          },
+          "defense_delta_pct": {
+            "type": "integer",
+            "title": "Defense Delta Pct"
+          },
+          "win_prob": {
+            "type": "number",
+            "title": "Win Prob"
+          },
+          "win_delta": {
+            "type": "number",
+            "title": "Win Delta"
+          },
+          "concede_10m_delta": {
+            "type": "number",
+            "title": "Concede 10M Delta"
+          },
+          "qualify_delta": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qualify Delta"
+          },
+          "summary_vi": {
+            "type": "string",
+            "title": "Summary Vi"
+          },
+          "summary_en": {
+            "type": "string",
+            "title": "Summary En"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sub_key",
+          "label_vi",
+          "label_en",
+          "role_tag",
+          "attack_delta_pct",
+          "defense_delta_pct",
+          "win_prob",
+          "win_delta",
+          "concede_10m_delta",
+          "qualify_delta",
+          "summary_vi",
+          "summary_en"
+        ],
+        "title": "SubstitutionImpactOption",
+        "description": "Evaluated substitution impact card (backed by real Starter Out -> Sub In roster swaps)."
+      },
+      "SwapSimulateRequest": {
+        "properties": {
+          "side": {
+            "type": "string",
+            "enum": [
+              "home",
+              "away"
+            ],
+            "title": "Side",
+            "default": "home"
+          },
+          "player_out_id": {
+            "type": "string",
+            "title": "Player Out Id"
+          },
+          "player_in_id": {
+            "type": "string",
+            "title": "Player In Id"
+          },
+          "apply_to_match": {
+            "type": "boolean",
+            "title": "Apply To Match",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "player_out_id",
+          "player_in_id"
+        ],
+        "title": "SwapSimulateRequest",
+        "description": "Simulate (and optionally commit) a specific Starter Out -> Bench Player In swap."
+      },
+      "TacticalPostureOption": {
+        "properties": {
+          "posture": {
+            "type": "string",
+            "enum": [
+              "low_block",
+              "balanced",
+              "high_press"
+            ],
+            "title": "Posture"
+          },
+          "label_vi": {
+            "type": "string",
+            "title": "Label Vi"
+          },
+          "label_en": {
+            "type": "string",
+            "title": "Label En"
+          },
+          "formation_hint": {
+            "type": "string",
+            "title": "Formation Hint"
+          },
+          "attack_mult": {
+            "type": "number",
+            "title": "Attack Mult"
+          },
+          "defense_mult": {
+            "type": "number",
+            "title": "Defense Mult"
+          },
+          "sample_minutes": {
+            "type": "number",
+            "title": "Sample Minutes",
+            "default": 0.0
+          },
+          "win_prob": {
+            "type": "number",
+            "title": "Win Prob"
+          },
+          "draw_prob": {
+            "type": "number",
+            "title": "Draw Prob"
+          },
+          "loss_prob": {
+            "type": "number",
+            "title": "Loss Prob"
+          },
+          "win_delta": {
+            "type": "number",
+            "title": "Win Delta"
+          },
+          "not_lose_delta": {
+            "type": "number",
+            "title": "Not Lose Delta"
+          },
+          "clean_sheet_prob": {
+            "type": "number",
+            "title": "Clean Sheet Prob"
+          },
+          "concede_10m_prob": {
+            "type": "number",
+            "title": "Concede 10M Prob"
+          },
+          "qualify_prob": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qualify Prob"
+          },
+          "qualify_delta": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qualify Delta"
+          },
+          "is_recommended": {
+            "type": "boolean",
+            "title": "Is Recommended",
+            "default": false
+          },
+          "rationale_vi": {
+            "type": "string",
+            "title": "Rationale Vi"
+          },
+          "rationale_en": {
+            "type": "string",
+            "title": "Rationale En"
+          }
+        },
+        "type": "object",
+        "required": [
+          "posture",
+          "label_vi",
+          "label_en",
+          "formation_hint",
+          "attack_mult",
+          "defense_mult",
+          "sample_minutes",
+          "win_prob",
+          "draw_prob",
+          "loss_prob",
+          "win_delta",
+          "not_lose_delta",
+          "clean_sheet_prob",
+          "concede_10m_prob",
+          "qualify_prob",
+          "qualify_delta",
+          "is_recommended",
+          "rationale_vi",
+          "rationale_en"
+        ],
+        "title": "TacticalPostureOption",
+        "description": "Evaluated tactical posture showing exact Win%, Clean Sheet%, Conceding Risk & Qualify% tradeoffs."
+      },
+      "TeamFinishingDiagnostic": {
+        "properties": {
+          "team": {
+            "type": "string",
+            "enum": [
+              "home",
+              "away"
+            ],
+            "title": "Team"
+          },
+          "goals": {
+            "type": "integer",
+            "title": "Goals"
+          },
+          "xg": {
+            "type": "number",
+            "title": "Xg"
+          },
+          "finishing_delta": {
+            "type": "number",
+            "title": "Finishing Delta"
+          },
+          "shots": {
+            "type": "integer",
+            "title": "Shots"
+          },
+          "sot": {
+            "type": "integer",
+            "title": "Sot"
+          },
+          "xg_per_shot": {
+            "type": "number",
+            "title": "Xg Per Shot"
+          },
+          "primary_zone_vi": {
+            "type": "string",
+            "title": "Primary Zone Vi"
+          },
+          "primary_zone_en": {
+            "type": "string",
+            "title": "Primary Zone En"
+          },
+          "verdict_vi": {
+            "type": "string",
+            "title": "Verdict Vi"
+          },
+          "verdict_en": {
+            "type": "string",
+            "title": "Verdict En"
+          }
+        },
+        "type": "object",
+        "required": [
+          "team",
+          "goals",
+          "xg",
+          "finishing_delta",
+          "shots",
+          "sot",
+          "xg_per_shot",
+          "primary_zone_vi",
+          "primary_zone_en",
+          "verdict_vi",
+          "verdict_en"
+        ],
+        "title": "TeamFinishingDiagnostic",
+        "description": "Finishing clinicality (Goals - xG) and shot-quality metrics for a team."
+      },
+      "TeamPresetEntry": {
+        "properties": {
+          "team_id": {
+            "type": "string",
+            "title": "Team Id"
+          },
+          "team_name": {
+            "type": "string",
+            "title": "Team Name"
+          },
+          "league_code": {
+            "type": "string",
+            "title": "League Code"
+          },
+          "league_name": {
+            "type": "string",
+            "title": "League Name"
+          },
+          "season": {
+            "type": "string",
+            "title": "Season"
+          },
+          "matches_played": {
+            "type": "integer",
+            "title": "Matches Played"
+          },
+          "goals_for": {
+            "type": "integer",
+            "title": "Goals For"
+          },
+          "goals_against": {
+            "type": "integer",
+            "title": "Goals Against"
+          }
+        },
+        "type": "object",
+        "required": [
+          "team_id",
+          "team_name",
+          "league_code",
+          "league_name",
+          "season",
+          "matches_played",
+          "goals_for",
+          "goals_against"
+        ],
+        "title": "TeamPresetEntry",
+        "description": "Real Big-5 club season record (MP, GF, GA) aggregated from OpenFootball open datasets."
+      },
+      "TeamSeasonStatsInput": {
+        "properties": {
+          "matches_played": {
+            "type": "integer",
+            "maximum": 70.0,
+            "minimum": 0.0,
+            "title": "Matches Played"
+          },
+          "goals_for": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 250.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goals For"
+          },
+          "goals_against": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 250.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goals Against"
+          }
+        },
+        "type": "object",
+        "required": [
+          "matches_played"
+        ],
+        "title": "TeamSeasonStatsInput",
+        "description": "A team's season record so far (matches played, goals for, goals against)."
+      },
+      "TeamStrengthConvertRequest": {
+        "properties": {
+          "home_season_stats": {
+            "$ref": "#/components/schemas/TeamSeasonStatsInput"
+          },
+          "away_season_stats": {
+            "$ref": "#/components/schemas/TeamSeasonStatsInput"
+          }
+        },
+        "type": "object",
+        "required": [
+          "home_season_stats",
+          "away_season_stats"
+        ],
+        "title": "TeamStrengthConvertRequest",
+        "description": "Convert two season records (MP, GF, GA) into pre-match expected goals."
+      },
+      "TeamStrengthConvertResponse": {
+        "properties": {
+          "lambda_home_pre": {
+            "type": "number",
+            "title": "Lambda Home Pre"
+          },
+          "lambda_away_pre": {
+            "type": "number",
+            "title": "Lambda Away Pre"
+          },
+          "kickoff_probabilities": {
+            "$ref": "#/components/schemas/MatchProbabilities"
+          },
+          "most_likely_score": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExactScoreProbability"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "top_scores": {
+            "items": {
+              "$ref": "#/components/schemas/ExactScoreProbability"
+            },
+            "type": "array",
+            "title": "Top Scores"
+          },
+          "rating_summary_vi": {
+            "type": "string",
+            "title": "Rating Summary Vi"
+          },
+          "rating_summary_en": {
+            "type": "string",
+            "title": "Rating Summary En"
+          }
+        },
+        "type": "object",
+        "required": [
+          "lambda_home_pre",
+          "lambda_away_pre",
+          "kickoff_probabilities",
+          "most_likely_score",
+          "top_scores",
+          "rating_summary_vi",
+          "rating_summary_en"
+        ],
+        "title": "TeamStrengthConvertResponse",
+        "description": "Pre-match expected goals (lambda_H, lambda_A), kickoff 1X2 & exact scoreline preview."
+      },
+      "TrajectoryQueryResult": {
+        "properties": {
+          "minute": {
+            "type": "number",
+            "title": "Minute"
+          },
+          "added_time": {
+            "type": "integer",
+            "title": "Added Time",
+            "default": 0
+          },
+          "phi_time": {
+            "type": "number",
+            "maximum": 1.5,
+            "minimum": 0.0,
+            "title": "Phi Time"
+          },
+          "bayesian_multiplier_home": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Bayesian Multiplier Home",
+            "default": 1.0
+          },
+          "bayesian_multiplier_away": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Bayesian Multiplier Away",
+            "default": 1.0
+          },
+          "state": {
+            "$ref": "#/components/schemas/MatchStateSnapshot"
+          },
+          "remaining_xg": {
+            "$ref": "#/components/schemas/RemainingXG"
+          },
+          "probabilities": {
+            "$ref": "#/components/schemas/MatchProbabilities"
+          },
+          "score_matrix_11x11": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Score Matrix 11X11"
+          },
+          "top_exact_scores": {
+            "items": {
+              "$ref": "#/components/schemas/ExactScoreProbability"
+            },
+            "type": "array",
+            "title": "Top Exact Scores"
+          },
+          "scoreline_prediction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ScorelinePredictionSummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "minute",
+          "added_time",
+          "phi_time",
+          "bayesian_multiplier_home",
+          "bayesian_multiplier_away",
+          "state",
+          "remaining_xg",
+          "probabilities",
+          "score_matrix_11x11",
+          "top_exact_scores",
+          "scoreline_prediction"
+        ],
+        "title": "TrajectoryQueryResult",
+        "description": "Canonical output of TrajectoryEngine.query(minute, ...)."
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      },
+      "VarRollbackRequest": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Reason",
+            "default": "VAR Disallowed / Overturned"
+          },
+          "snapshot_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshot Id"
+          }
+        },
+        "type": "object",
+        "title": "VarRollbackRequest",
+        "description": "Payload to roll back the latest major event (Goal, Red Card, or Shot) after VAR overturn."
+      },
+      "WhatIfQueryRequest": {
+        "properties": {
+          "question": {
+            "type": "string",
+            "title": "Question",
+            "default": ""
+          },
+          "lang": {
+            "type": "string",
+            "enum": [
+              "vi",
+              "en"
+            ],
+            "title": "Lang",
+            "default": "vi"
+          },
+          "added_time": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 25.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Added Time"
+          },
+          "override_minute": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 125.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Override Minute"
+          },
+          "override_home_goals": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 15.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Override Home Goals"
+          },
+          "override_away_goals": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 15.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Override Away Goals"
+          },
+          "override_home_reds": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 5.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Override Home Reds"
+          },
+          "override_away_reds": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 5.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Override Away Reds"
+          }
+        },
+        "type": "object",
+        "title": "WhatIfQueryRequest",
+        "description": "User request to simulate a counterfactual What-If scenario via NLP or sliders."
+      },
+      "WhatIfSimulationResponse": {
+        "properties": {
+          "question": {
+            "type": "string",
+            "title": "Question"
+          },
+          "lang": {
+            "type": "string",
+            "enum": [
+              "vi",
+              "en"
+            ],
+            "title": "Lang"
+          },
+          "scenario": {
+            "$ref": "#/components/schemas/ScenarioSpec"
+          },
+          "baseline": {
+            "$ref": "#/components/schemas/TrajectoryQueryResult"
+          },
+          "counterfactual": {
+            "$ref": "#/components/schemas/TrajectoryQueryResult"
+          },
+          "deltas": {
+            "$ref": "#/components/schemas/MatchProbabilities"
+          },
+          "delta_matrix_11x11": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Delta Matrix 11X11"
+          },
+          "ghost_ribbon": {
+            "items": {
+              "$ref": "#/components/schemas/RibbonPoint"
+            },
+            "type": "array",
+            "title": "Ghost Ribbon"
+          },
+          "survival_probability": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Survival Probability"
+          },
+          "inverse_solution": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InverseThresholdSolution"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "answer_vi": {
+            "type": "string",
+            "title": "Answer Vi"
+          },
+          "answer_en": {
+            "type": "string",
+            "title": "Answer En"
+          },
+          "answer": {
+            "type": "string",
+            "title": "Answer"
+          }
+        },
+        "type": "object",
+        "required": [
+          "question",
+          "lang",
+          "scenario",
+          "baseline",
+          "counterfactual",
+          "deltas",
+          "delta_matrix_11x11",
+          "ghost_ribbon",
+          "survival_probability",
+          "inverse_solution",
+          "answer_vi",
+          "answer_en",
+          "answer"
+        ],
+        "title": "WhatIfSimulationResponse",
+        "description": "Complete analytical comparison returned by the What-If Simulator."
+      }
+    }
+  }
+}

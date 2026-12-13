@@ -13,6 +13,7 @@ import type {
   MatchAnalyticsResponse,
   MatchEvent,
   MatchFullStateResponse,
+  MatchStateSnapshot,
   MatchSummary,
   ModelCalibrationReport,
   StatsBombSeasonEntry,
@@ -56,6 +57,15 @@ const NO_STATS: LiveTacticalStats = {
   away_possession: 50,
   home_corners: 0,
   away_corners: 0,
+  home_shots_10m: 0,
+  away_shots_10m: 0,
+  home_xg_5m_decay: 0,
+  away_xg_5m_decay: 0,
+  home_xg_15m_decay: 0,
+  away_xg_15m_decay: 0,
+  home_box_shots_15m: 0,
+  away_box_shots_15m: 0,
+  home_field_tilt_15m: null,
 };
 
 const NO_KNOCKOUT: KnockoutConfig = {
@@ -122,24 +132,32 @@ function createCustomMatch(req: CustomMatchCreateRequest): MatchFullStateRespons
   const id = `${OFFLINE_ID_PREFIX}${Math.floor(Math.random() * 0x100000000).toString(16).padStart(8, "0")}`;
   const homeTeam = req.home_team.trim();
   const awayTeam = req.away_team.trim();
+  // the request schema's defaults
+  const initialMinute = req.initial_minute ?? 0;
+  const start: MatchStateSnapshot = {
+    home_goals: req.home_goals ?? 0,
+    away_goals: req.away_goals ?? 0,
+    home_reds: req.home_reds ?? 0,
+    away_reds: req.away_reds ?? 0,
+  };
 
   // the score / red cards at the start minute become events (their exact minutes are unknown: spread evenly)
   const seedEvents: MatchEvent[] = [];
   const counts: [number, MatchEvent["type"], TeamSide, string][] = [
-    [req.home_goals, "goal", "home", "hg"],
-    [req.away_goals, "goal", "away", "ag"],
-    [req.home_reds, "red_card", "home", "hr"],
-    [req.away_reds, "red_card", "away", "ar"],
+    [start.home_goals, "goal", "home", "hg"],
+    [start.away_goals, "goal", "away", "ag"],
+    [start.home_reds, "red_card", "home", "hr"],
+    [start.away_reds, "red_card", "away", "ar"],
   ];
   const totalItems = counts.reduce((acc, [n]) => acc + n, 0);
-  if (req.initial_minute > 0 && totalItems > 0) {
-    const spacing = Math.max(1, req.initial_minute / (totalItems + 1));
+  if (initialMinute > 0 && totalItems > 0) {
+    const spacing = Math.max(1, initialMinute / (totalItems + 1));
     let cursor = spacing;
     for (const [n, type, team, tag] of counts) {
       for (let k = 0; k < n; k++) {
         seedEvents.push({
           id: `${id}-${tag}-${k}`,
-          minute: pyRound(Math.min(req.initial_minute, cursor), 1),
+          minute: pyRound(Math.min(initialMinute, cursor), 1),
           added_minute: 0,
           type,
           team,
@@ -167,26 +185,26 @@ function createCustomMatch(req: CustomMatchCreateRequest): MatchFullStateRespons
       away_color: "#F97316",
       lambda_home_pre: lamH,
       lambda_away_pre: lamA,
-      current_minute: req.initial_minute,
+      current_minute: initialMinute,
       total_minutes: 90,
       added_time: req.added_time ?? DEFAULT_ADDED_TIME,
       status: "paused",
       playback_speed: 1,
       telemetry_source: solved ? "season_stats" : "custom_xg",
+      auto_polling_seconds: null,
       headline_vi: lam,
       headline_en: lam,
       live_stats: NO_STATS,
-      knockout: req.knockout ?? NO_KNOCKOUT,
+      knockout: { ...NO_KNOCKOUT, ...req.knockout },
       radar: { upset_score: 0, late_goal_tension_10m: 0, tactical_surge_mult: 1, tactical_surge_team: "", tags: [] },
+      var_rollback_depth: 0,
+      var_rollback_count: 0,
+      last_var_notice_vi: "",
+      last_var_notice_en: "",
     },
     allEvents: seedEvents,
     shots: [],
-    manualStateOverride: {
-      home_goals: req.home_goals,
-      away_goals: req.away_goals,
-      home_reds: req.home_reds,
-      away_reds: req.away_reds,
-    },
+    manualStateOverride: start,
   };
   OFFLINE_MATCH_SEEDS[id] = seed;
   return buildFullState(seed);

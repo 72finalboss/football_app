@@ -201,6 +201,8 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
         target_away_goals: res.final_result.state.away_goals,
         target_home_reds: res.final_result.state.home_reds,
         target_away_reds: res.final_result.state.away_reds,
+        target_team: null,
+        target_win_prob_threshold: null,
         parser_source: "slider",
         description_vi: res.summary_vi,
         description_en: res.summary_en,

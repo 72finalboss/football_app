@@ -3,9 +3,10 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from app.engine.calibration_loader import default_added_time
+from app.schemas.base import ApiModel
 
 MatchMode = Literal["live", "replay", "custom", "external"]
 EventType = Literal["goal", "red_card"]
@@ -15,7 +16,7 @@ ShotOutcome = Literal["goal", "saved", "blocked", "off_target"]
 PlayerPosition = Literal["GK", "DF", "MF", "FW"]
 
 
-class MatchEvent(BaseModel):
+class MatchEvent(ApiModel):
     """Single timeline event (Goal or Red Card) during a match."""
 
     id: str
@@ -28,7 +29,7 @@ class MatchEvent(BaseModel):
     detail_en: str = ""
 
 
-class MatchStateSnapshot(BaseModel):
+class MatchStateSnapshot(ApiModel):
     """Observable match state S(t) = (g_H, g_A, r_H, r_A) at minute t."""
 
     home_goals: int = Field(default=0, ge=0)
@@ -37,7 +38,7 @@ class MatchStateSnapshot(BaseModel):
     away_reds: int = Field(default=0, ge=0, le=5)
 
 
-class LiveTacticalStats(BaseModel):
+class LiveTacticalStats(ApiModel):
     """Live in-play match telemetry powering Empirical-Bayes scoring-rate adaptation."""
 
     home_xg: float = Field(default=0.0, ge=0.0, le=15.0)
@@ -61,7 +62,7 @@ class LiveTacticalStats(BaseModel):
     home_field_tilt_15m: float | None = Field(default=None, ge=0.0, le=1.0)
 
 
-class KnockoutConfig(BaseModel):
+class KnockoutConfig(ApiModel):
     """Single-leg or 2-leg aggregate knockout settings (Extra Time + Penalties)."""
 
     enabled: bool = False
@@ -72,7 +73,7 @@ class KnockoutConfig(BaseModel):
     home_penalty_skill: float = Field(default=0.5, ge=0.0, le=1.0)
 
 
-class MatchRadarSummary(BaseModel):
+class MatchRadarSummary(ApiModel):
     """Real-time lobby Broadcast Drama, Upset Watch, Late-Goal Threat, and Tactical Pressure Radar."""
 
     upset_score: float = Field(default=0.0, ge=0.0, le=100.0)
@@ -82,14 +83,14 @@ class MatchRadarSummary(BaseModel):
     tags: list[str] = Field(default_factory=list)
 
 
-class RemainingXG(BaseModel):
+class RemainingXG(ApiModel):
     """Expected goals pair (Home, Away) for remaining or projected full-time totals."""
 
     home: float = Field(..., ge=0.0)
     away: float = Field(..., ge=0.0)
 
 
-class MatchProbabilities(BaseModel):
+class MatchProbabilities(ApiModel):
     """Three-way match outcome probabilities derived from the 11x11 score matrix."""
 
     home_win: float
@@ -97,7 +98,7 @@ class MatchProbabilities(BaseModel):
     away_win: float
 
 
-class ExactScoreProbability(BaseModel):
+class ExactScoreProbability(ApiModel):
     """Exact final scoreline cell entry from the 11x11 score matrix."""
 
     score: str
@@ -106,7 +107,7 @@ class ExactScoreProbability(BaseModel):
     probability: float = Field(..., ge=0.0, le=1.0)
 
 
-class ScorelinePredictionSummary(BaseModel):
+class ScorelinePredictionSummary(ApiModel):
     """Explicit Exact Scoreline Prediction summary derived from bivariate Dixon-Coles distribution."""
 
     most_likely_score: ExactScoreProbability
@@ -117,7 +118,7 @@ class ScorelinePredictionSummary(BaseModel):
     grid_labels: list[str] = Field(default_factory=lambda: ["0", "1", "2", "3", "4", "5+"])
 
 
-class TrajectoryQueryResult(BaseModel):
+class TrajectoryQueryResult(ApiModel):
     """Canonical output of TrajectoryEngine.query(minute, ...)."""
 
     minute: float
@@ -136,7 +137,7 @@ class TrajectoryQueryResult(BaseModel):
     scoreline_prediction: ScorelinePredictionSummary | None = None
 
 
-class RibbonPoint(BaseModel):
+class RibbonPoint(ApiModel):
     """Single time-series point on the Live Probability Ribbon (0' -> 90'+)."""
 
     minute: float
@@ -152,7 +153,7 @@ class RibbonPoint(BaseModel):
     is_post_event: bool = False
 
 
-class EventTimelineMarker(BaseModel):
+class EventTimelineMarker(ApiModel):
     """Rich popover metadata for a Goal or Red Card marker on the Ribbon chart."""
 
     event: MatchEvent
@@ -165,7 +166,7 @@ class EventTimelineMarker(BaseModel):
     summary_en: str
 
 
-class PlayerProfile(BaseModel):
+class PlayerProfile(ApiModel):
     """Real squad player profile with empirical per-90 rates, active pitch state, and shootout skill."""
 
     player_id: str
@@ -186,7 +187,7 @@ class PlayerProfile(BaseModel):
     source: str = "statsbomb"
 
 
-class TeamSeasonStatsInput(BaseModel):
+class TeamSeasonStatsInput(ApiModel):
     """A team's season record so far (matches played, goals for, goals against)."""
 
     matches_played: int = Field(ge=0, le=70)
@@ -194,7 +195,7 @@ class TeamSeasonStatsInput(BaseModel):
     goals_against: float | None = Field(default=None, ge=0.0, le=250.0)
 
 
-class MatchSummary(BaseModel):
+class MatchSummary(ApiModel):
     """Match card summary displayed in the Lobby and Match Header."""
 
     match_id: str
@@ -231,7 +232,7 @@ class MatchSummary(BaseModel):
     last_var_notice_en: str = ""
 
 
-class MatchFullStateResponse(BaseModel):
+class MatchFullStateResponse(ApiModel):
     """Full initial payload for the Match Dashboard."""
 
     match: MatchSummary
@@ -241,7 +242,7 @@ class MatchFullStateResponse(BaseModel):
     current_query: TrajectoryQueryResult
 
 
-class CustomMatchCreateRequest(BaseModel):
+class CustomMatchCreateRequest(ApiModel):
     """Payload to create a custom match from season records or directly entered pre-match expected goals."""
 
     home_team: str = Field(..., min_length=2, max_length=60)
@@ -264,7 +265,7 @@ class CustomMatchCreateRequest(BaseModel):
     roster_csv: str | None = None
 
 
-class MatchEventCreateRequest(BaseModel):
+class MatchEventCreateRequest(ApiModel):
     """Payload to inject a live Goal or Red Card into a match."""
 
     minute: float | None = Field(default=None, ge=0.0, le=128.0)
@@ -273,14 +274,14 @@ class MatchEventCreateRequest(BaseModel):
     player: str = ""
 
 
-class VarRollbackRequest(BaseModel):
+class VarRollbackRequest(ApiModel):
     """Payload to roll back the latest major event (Goal, Red Card, or Shot) after VAR overturn."""
 
     reason: str = Field(default="VAR Disallowed / Overturned", max_length=120)
     snapshot_id: str | None = None
 
 
-class MatchControlRequest(BaseModel):
+class MatchControlRequest(ApiModel):
     """Playback and clock control request for replay and custom matches."""
 
     action: Literal["play", "pause", "reset", "seek", "speed"]
@@ -288,14 +289,14 @@ class MatchControlRequest(BaseModel):
     speed: float | None = Field(default=None, ge=0.25, le=30.0)
 
 
-class TeamStrengthConvertRequest(BaseModel):
+class TeamStrengthConvertRequest(ApiModel):
     """Convert two season records (MP, GF, GA) into pre-match expected goals."""
 
     home_season_stats: TeamSeasonStatsInput
     away_season_stats: TeamSeasonStatsInput
 
 
-class TeamStrengthConvertResponse(BaseModel):
+class TeamStrengthConvertResponse(ApiModel):
     """Pre-match expected goals (lambda_H, lambda_A), kickoff 1X2 & exact scoreline preview."""
 
     lambda_home_pre: float
@@ -307,14 +308,14 @@ class TeamStrengthConvertResponse(BaseModel):
     rating_summary_en: str
 
 
-class ExternalSyncRequest(BaseModel):
+class ExternalSyncRequest(ApiModel):
     """Optional multi-competition & date filter when syncing real fixtures from ESPN."""
 
     leagues: list[str] | None = None
     date: str | None = Field(default=None, description="Optional YYYYMMDD matchday date")
 
 
-class LiveFeedProviderStatus(BaseModel):
+class LiveFeedProviderStatus(ApiModel):
     name: str
     configured: bool
     last_checked: datetime | None = None
@@ -323,7 +324,7 @@ class LiveFeedProviderStatus(BaseModel):
     last_fixture_count: int = 0
 
 
-class LiveFeedStatus(BaseModel):
+class LiveFeedStatus(ApiModel):
     """Whether any live-score provider works right now, and what to do if none does."""
 
     live_available: bool
@@ -334,13 +335,13 @@ class LiveFeedStatus(BaseModel):
     hint_vi: str | None = None
 
 
-class ESPNImportRequest(BaseModel):
+class ESPNImportRequest(ApiModel):
     """Direct universal ESPN match import via numeric Event ID or full ESPN Match URL."""
 
     event_id_or_url: str = Field(..., min_length=3, max_length=350)
 
 
-class StatsBombSeasonEntry(BaseModel):
+class StatsBombSeasonEntry(ApiModel):
     """Competition-season entry parsed dynamically from Hudl/StatsBomb Open Data competitions.json."""
 
     competition_id: int
@@ -353,7 +354,7 @@ class StatsBombSeasonEntry(BaseModel):
     is_featured: bool = False
 
 
-class StatsBombCatalogEntry(BaseModel):
+class StatsBombCatalogEntry(ApiModel):
     """Entry in the browsable StatsBomb Open Data match catalog."""
 
     statsbomb_match_id: int
@@ -369,7 +370,7 @@ class StatsBombCatalogEntry(BaseModel):
     is_bundled: bool = False
 
 
-class StatsBombImportRequest(BaseModel):
+class StatsBombImportRequest(ApiModel):
     """Import any real StatsBomb Open Data match into the live workspace."""
 
     statsbomb_match_id: int
@@ -378,7 +379,7 @@ class StatsBombImportRequest(BaseModel):
     initial_minute: float | None = Field(default=None, ge=0.0, le=120.0)
 
 
-class TeamPresetEntry(BaseModel):
+class TeamPresetEntry(ApiModel):
     """Real Big-5 club season record (MP, GF, GA) aggregated from OpenFootball open datasets."""
 
     team_id: str

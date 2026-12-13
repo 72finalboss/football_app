@@ -2,8 +2,9 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
+from app.schemas.base import ApiModel
 from app.schemas.match_schema import (
     MatchProbabilities,
     RibbonPoint,
@@ -25,7 +26,7 @@ ScenarioIntentType = Literal[
 ChainStepEventType = Literal["home_goal", "away_goal", "home_red", "away_red", "hold"]
 
 
-class ScenarioSpec(BaseModel):
+class ScenarioSpec(ApiModel):
     """Structured counterfactual parameters parsed from natural language or UI sliders."""
 
     intent_type: ScenarioIntentType
@@ -43,7 +44,7 @@ class ScenarioSpec(BaseModel):
     description_en: str = ""
 
 
-class WhatIfQueryRequest(BaseModel):
+class WhatIfQueryRequest(ApiModel):
     """User request to simulate a counterfactual What-If scenario via NLP or sliders."""
 
     question: str = ""
@@ -56,7 +57,7 @@ class WhatIfQueryRequest(BaseModel):
     override_away_reds: int | None = Field(default=None, ge=0, le=5)
 
 
-class InverseThresholdSolution(BaseModel):
+class InverseThresholdSolution(ApiModel):
     """Solution for inverse queries (e.g., goals or minute required to reach X% win prob)."""
 
     achievable: bool
@@ -67,7 +68,7 @@ class InverseThresholdSolution(BaseModel):
     achieved_probability: float
 
 
-class WhatIfSimulationResponse(BaseModel):
+class WhatIfSimulationResponse(ApiModel):
     """Complete analytical comparison returned by the What-If Simulator."""
 
     question: str
@@ -85,14 +86,14 @@ class WhatIfSimulationResponse(BaseModel):
     answer: str
 
 
-class ChainedScenarioStep(BaseModel):
+class ChainedScenarioStep(ApiModel):
     """Single causal step inside a multi-step What-If chain."""
 
     minute: float = Field(..., ge=0.0, le=125.0)
     event_type: ChainStepEventType
 
 
-class ChainedWhatIfRequest(BaseModel):
+class ChainedWhatIfRequest(ApiModel):
     """Execute 1-4 sequential counterfactual events to compute a cascading waterfall."""
 
     steps: list[ChainedScenarioStep] = Field(..., min_length=1, max_length=4)
@@ -100,7 +101,7 @@ class ChainedWhatIfRequest(BaseModel):
     added_time: int | None = Field(default=None, ge=0, le=25)
 
 
-class ChainedStepResult(BaseModel):
+class ChainedStepResult(ApiModel):
     """Waterfall snapshot at one step of a Chained What-If sequence."""
 
     step_index: int
@@ -116,7 +117,7 @@ class ChainedStepResult(BaseModel):
     interval_survival_prob: float
 
 
-class ChainedWhatIfResponse(BaseModel):
+class ChainedWhatIfResponse(ApiModel):
     """Complete cascading waterfall, multi-kink Ghost Ribbon, and final 11x11 matrix delta."""
 
     lang: Literal["vi", "en"]
