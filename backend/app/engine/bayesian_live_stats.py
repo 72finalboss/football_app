@@ -11,6 +11,7 @@ from typing import Any
 
 from app.engine import inplay_model
 from app.engine.fitted_params import get_fitted_params
+from app.engine.match_timeline import XG_FAST_DECAY_MIN
 from app.schemas.analytics_schema import (
     BayesianAdjustmentSummary,
     MomentumBarPoint,
@@ -19,7 +20,7 @@ from app.schemas.analytics_schema import (
 from app.schemas.match_schema import LiveTacticalStats, MatchEvent
 
 # Decay of the momentum chart: the model's own fast decayed-xG feature
-MOMENTUM_CHART_DECAY_MIN = inplay_model.XG_FAST_DECAY_MIN
+MOMENTUM_CHART_DECAY_MIN = XG_FAST_DECAY_MIN
 
 
 def _has_meaningful_stats(stats: LiveTacticalStats | None) -> bool:
@@ -49,17 +50,20 @@ def live_evidence(stats: LiveTacticalStats | None) -> inplay_model.LiveEvidence 
     assert stats is not None
     xg_h, xg_a = live_xg_signal(stats)
     return inplay_model.LiveEvidence(
-        xg_home=xg_h,
-        xg_away=xg_a,
-        possession_home=float(stats.home_possession),
-        momentum_diffs=[
-            float(stats.home_shots_10m - stats.away_shots_10m),
-            float(stats.home_xg_5m_decay - stats.away_xg_5m_decay),
-            float(stats.home_xg_15m_decay - stats.away_xg_15m_decay),
-            float(stats.home_box_shots_15m - stats.away_box_shots_15m),
-            float(stats.home_field_tilt_15m) - 0.5 if stats.home_field_tilt_15m is not None else 0.0,
-        ],
+        xg_home=xg_h, xg_away=xg_a, possession_home=float(stats.home_possession), momentum_diffs=momentum_diffs(stats)
     )
+
+
+def momentum_diffs(stats: LiveTacticalStats) -> list[float]:
+    """The 5 momentum differences (home - away, `inplay_model.MOMENTUM_FEATURES` order; field tilt as home share -
+    0.5, 0 when the feed has no per-minute counts)."""
+    return [
+        float(stats.home_shots_10m - stats.away_shots_10m),
+        float(stats.home_xg_5m_decay - stats.away_xg_5m_decay),
+        float(stats.home_xg_15m_decay - stats.away_xg_15m_decay),
+        float(stats.home_box_shots_15m - stats.away_box_shots_15m),
+        float(stats.home_field_tilt_15m) - 0.5 if stats.home_field_tilt_15m is not None else 0.0,
+    ]
 
 
 def compute_bayesian_lambda_multipliers(
