@@ -12,7 +12,7 @@ from typing import Any, Literal
 import httpx
 
 from app.config import get_settings
-from app.engine.calibration_loader import _FALLBACK_PARAMS, get_calibrated_params
+from app.engine.fitted_params import get_fitted_params
 from app.engine.player_profiles import default_profile_fields
 from app.engine.poisson_glm_priors import canonicalize_team_name
 from app.engine.strength_model import compute_lambdas_from_season_stats
@@ -359,12 +359,10 @@ def resolve_team_lambdas_with_source(
 
 def fallback_prior_lambdas(league_slug: str | None = None) -> tuple[float, float]:
     """Calibrated average (home, away) goals when no team-specific leak-free prior is available."""
-    cal = get_calibrated_params()
-    block = "international_prior" if is_national_team_competition(league_slug) else "club_prior"
-    fb = (cal.get(block) or {}).get("fallback_lambdas") or (cal.get("club_prior") or {}).get("fallback_lambdas")
-    if not fb:
-        fb = _FALLBACK_PARAMS[block]["fallback_lambdas"]
-    return round(float(fb[0]), 2), round(float(fb[1]), 2)
+    fp = get_fitted_params()
+    prior = fp.international_prior if is_national_team_competition(league_slug) else fp.club_prior
+    fb_h, fb_a = prior.fallback_lambdas
+    return round(fb_h, 2), round(fb_a, 2)
 
 
 def parse_espn_summary_payload(

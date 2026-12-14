@@ -17,7 +17,7 @@ from datetime import UTC, date, datetime
 
 import httpx
 
-from app.engine.calibration_loader import get_calibrated_params
+from app.engine.fitted_params import get_fitted_params
 from app.engine.international_ratings import (
     INTERNATIONAL_RESULTS_URL,
     HostSide,
@@ -74,7 +74,7 @@ def is_major_finals_competition(league_slug: str | None) -> bool:
 
 
 def _build_index(csv_text: str) -> InternationalRatingsIndex:
-    cfg = InternationalPriorConfig.from_calibrated_params(get_calibrated_params())
+    cfg = InternationalPriorConfig.from_fitted(get_fitted_params().international_prior)
     index = InternationalRatingsIndex(parse_international_results_csv(csv_text), config=cfg)
     today = datetime.now(UTC).date()
     index.elo_before(today)  # warm the two expensive caches off the event loop

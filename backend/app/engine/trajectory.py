@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 
 from app.engine.bayesian_live_stats import compute_bayesian_lambda_multipliers
-from app.engine.calibration_loader import default_prematch_lambdas, get_calibrated_params
+from app.engine.fitted_params import default_prematch_lambdas, get_fitted_params
 from app.engine.markov_red_card import (
     game_state_multiplier,
     phi_time,
@@ -51,17 +51,17 @@ class TrajectoryEngine:
         events: list[MatchEvent] | None = None,
         live_stats: LiveTacticalStats | None = None,
     ) -> None:
-        cal = get_calibrated_params()
+        fp = get_fitted_params()
         d_h, d_a = default_prematch_lambdas()
         self.lambda_home_pre = float(d_h if lambda_home_pre is None else lambda_home_pre)
         self.lambda_away_pre = float(d_a if lambda_away_pre is None else lambda_away_pre)
         for lam in (self.lambda_home_pre, self.lambda_away_pre):
             if not math.isfinite(lam) or lam < 0.0:  # a rate of 0 is valid (Poisson mass at 0 goals)
                 raise ValueError(f"pre-match goal rate must be finite and >= 0, got {lam}")
-        self.rho = float(cal["dixon_coles_rho"]) if rho is None else float(rho)
+        self.rho = fp.dixon_coles_rho if rho is None else float(rho)
         self.total_minutes = max(1, int(total_minutes))
-        self.beta_self = float(cal["red_card_beta_self"]) if beta_self is None else float(beta_self)
-        self.beta_opp = float(cal["red_card_beta_opp"]) if beta_opp is None else float(beta_opp)
+        self.beta_self = fp.red_card_beta_self if beta_self is None else float(beta_self)
+        self.beta_opp = fp.red_card_beta_opp if beta_opp is None else float(beta_opp)
         self.live_stats = live_stats
         self.events: list[MatchEvent] = sorted(
             events or [],

@@ -13,7 +13,7 @@ Elo x time-decayed Poisson GLM blend over full-international results strictly be
 (`app/engine/international_ratings.py`); club matches keep the leave-one-out competition-season xG prior.
 
 Exports:
-  1. `backend/app/engine/calibrated_params.json`
+  1. `backend/app/engine/calibrated_params.json` (validated against `FittedParams` in `app/engine/fitted_params.py` first)
   2. Flagship bundles under `backend/app/data/statsbomb_bundled/*.json`
 """
 
@@ -69,6 +69,7 @@ from app.engine.club_ratings import (  # noqa: E402
     shot_threshold,
 )
 from app.engine.club_ratings import fit_elo_link as fit_club_elo_link  # noqa: E402
+from app.engine.fitted_params import FittedParams  # noqa: E402
 from app.engine.international_ratings import (  # noqa: E402
     InternationalPriorConfig,
     InternationalRatingsIndex,
@@ -3162,6 +3163,7 @@ def main() -> None:
         "formation_postures": fitted_postures,
         "backtest_metrics": test_eval,
     }
+    FittedParams.model_validate(calibrated_payload)
     CALIBRATED_OUT.parent.mkdir(parents=True, exist_ok=True)
     CALIBRATED_OUT.write_text(json.dumps(calibrated_payload, indent=2), encoding="utf-8")
     CLUB_ALIASES_OUT.write_text(

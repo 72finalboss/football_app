@@ -9,8 +9,8 @@ means are the fitted global home / away goal means.
 
 from __future__ import annotations
 
-from app.engine.calibration_loader import get_calibrated_params
 from app.engine.club_ratings import SeasonFallbackConfig, _SeasonStats
+from app.engine.fitted_params import get_fitted_params
 from app.engine.poisson_dixon_coles import remaining_goals_distribution
 from app.engine.score_matrix import (
     aggregate_match_probabilities,
@@ -24,8 +24,8 @@ def compute_lambdas_from_season_stats(
     home_stats: TeamSeasonStatsInput,
     away_stats: TeamSeasonStatsInput,
 ) -> TeamStrengthConvertResponse:
-    cal = get_calibrated_params()
-    cfg = SeasonFallbackConfig.from_calibrated_params(cal)
+    fp = get_fitted_params()
+    cfg = SeasonFallbackConfig.from_fitted(fp.club_prior.season_fallback)
     m = 0.5 * (cfg.global_home_goals + cfg.global_away_goals)
 
     st = _SeasonStats()
@@ -38,7 +38,7 @@ def compute_lambdas_from_season_stats(
     raw_h, raw_a = st.pair("home", "away", cfg.global_home_goals, cfg.global_away_goals, cfg.k_team, cfg.k_base)
     lam_h, lam_a = round(raw_h, 2), round(raw_a, 2)
 
-    delta_grid = remaining_goals_distribution(lam_h, lam_a, rho_effective=float(cal["dixon_coles_rho"]))
+    delta_grid = remaining_goals_distribution(lam_h, lam_a, rho_effective=fp.dixon_coles_rho)
     matrix = build_score_matrix_11x11(delta_grid, home_goals=0, away_goals=0)
     kickoff_probs = aggregate_match_probabilities(matrix)
     top_scores = extract_top_exact_scores(matrix, top_k=3)

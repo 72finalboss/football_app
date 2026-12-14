@@ -34,7 +34,6 @@ from typing import Any
 
 import httpx
 
-from app.engine.calibration_loader import get_calibrated_params
 from app.engine.club_ratings import (
     ALL_DIVISIONS,
     CROSS_LEAGUE_ESPN_SLUGS,
@@ -54,6 +53,7 @@ from app.engine.club_ratings import (
     parse_openfootball_cup_txt,
     resolve_cup_fixtures,
 )
+from app.engine.fitted_params import get_fitted_params
 
 _DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 ALIASES_PATH = _DATA_DIR / "club_name_aliases.json"
@@ -151,7 +151,7 @@ async def _fetch_cup_fixtures(today: date, window_days: int) -> list[CupFixture]
 
 
 def _build_index(results: list[ClubResult], cups: list[CupFixture] | None = None) -> ClubRatingsIndex:
-    cfg = ClubPriorConfig.from_calibrated_params(get_calibrated_params())
+    cfg = ClubPriorConfig.from_fitted(get_fitted_params().club_prior)
     aliases = load_club_aliases()
     cup_results: list[ClubResult] = []
     if cups and cfg.uses_cups:
@@ -176,7 +176,7 @@ async def get_club_ratings_index(force_refresh: bool = False) -> ClubRatingsInde
         if _INDEX is not None and not force_refresh and time.monotonic() - _LOADED_AT < _REFRESH_SECONDS:
             return _INDEX
         try:
-            cfg = ClubPriorConfig.from_calibrated_params(get_calibrated_params())
+            cfg = ClubPriorConfig.from_fitted(get_fitted_params().club_prior)
             today = datetime.now(UTC).date()
             results = await _fetch_results(today, int(cfg.glm_window_days))
             if not results:

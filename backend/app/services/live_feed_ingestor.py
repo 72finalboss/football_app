@@ -19,7 +19,7 @@ from app.engine.bayesian_live_stats import (
     summarize_bayesian_adjustment,
 )
 from app.engine.broadcast_caster import build_caster_desk
-from app.engine.calibration_loader import default_added_time, default_prematch_lambdas
+from app.engine.fitted_params import default_added_time, default_prematch_lambdas
 from app.engine.inplay_model import (
     BOX_WINDOW_MIN,
     SHOT_WINDOW_MIN,

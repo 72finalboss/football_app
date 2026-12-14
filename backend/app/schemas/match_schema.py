@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import Field
 
-from app.engine.calibration_loader import default_added_time
+from app.engine.fitted_params import default_added_time
 from app.schemas.base import ApiModel
 
 MatchMode = Literal["live", "replay", "custom", "external"]

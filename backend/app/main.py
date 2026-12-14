@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import coach_broadcast_router, match_router, whatif_router, ws_router
 from app.config import get_settings
+from app.engine.fitted_params import get_fitted_params
 from app.engine.trajectory import TrajectoryEngine
 from app.services.cache_service import cache_service
 from app.services.db_service import db_service
@@ -21,7 +22,9 @@ from app.services.prospective_ledger import prospective_ledger
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    """Initialize Redis cache, async SQLAlchemy DB, and live ticker + 20s ESPN poller on startup."""
+    """Validate the fitted parameters, then initialize Redis cache, async SQLAlchemy DB, and live ticker + 20s ESPN
+    poller on startup."""
+    get_fitted_params()
     await cache_service.connect()
     await db_service.init()
     await live_match_manager.start()

@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from app.engine.calibration_loader import get_calibrated_params
+from app.engine.fitted_params import get_fitted_params
 from app.schemas.match_schema import TeamSide
 
 PITCH_LENGTH_M: float = 105.0
@@ -48,11 +48,10 @@ def compute_shot_geometry_and_xg(
     Weights are fitted by regularized MLE on StatsBomb Open Data shots (`shot_xg_logistic` in `calibrated_params.json`,
     which also holds the out-of-sample Brier / ROC-AUC).
     """
-    cal = get_calibrated_params()
-    xg_cfg = cal["shot_xg_logistic"]
+    xg_cfg = get_fitted_params().shot_xg_logistic
 
     if is_penalty:
-        pen_xg = float(xg_cfg["penalty_conversion_rate"])
+        pen_xg = xg_cfg.penalty_conversion_rate
         # Penalty spot is 11.0m from goal center -> angle = 2 * atan(3.66 / 11.0)
         pen_angle = 2.0 * math.atan((GOAL_WIDTH_M / 2.0) / 11.0)
         return ShotGeometryResult(
@@ -71,7 +70,7 @@ def compute_shot_geometry_and_xg(
     dy_m = (abs(y_clamped - 50.0) / 100.0) * PITCH_WIDTH_M
     distance_m, angle_rad = shot_distance_angle(dx_m, dy_m)
 
-    weights = xg_cfg["weights"]
+    weights = xg_cfg.weights
     feats = [
         1.0,
         distance_m,

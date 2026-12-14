@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from datetime import date, timedelta
+from typing import Any
 
 import numpy as np
 import pytest
@@ -133,15 +135,22 @@ def test_fixture_context_cutoff_guards_against_feed_date_skew(index: Internation
     assert unknown == "unknown"
 
 
-def test_elo_link_fit_and_calibrated_config_roundtrip(index: InternationalRatingsIndex) -> None:
+def test_elo_link_fit_and_calibrated_config_roundtrip(
+    index: InternationalRatingsIndex, fitted_block: Callable[..., Any]
+) -> None:
     coefs = fit_elo_lambda_coefs(index, "2019-01-01", "2023-01-01")
     assert len(coefs) == 6
     assert coefs[1] > 0.2  # higher Elo gap -> more home goals, fewer away goals
-    cfg = InternationalPriorConfig.from_calibrated_params(
-        {"international_prior": {"glm": {"half_life_days": 700}, "elo": {"lambda_coefs": list(coefs)}, "blend_w_glm": 0.4}}
+    cfg = InternationalPriorConfig.from_fitted(
+        fitted_block("international_prior", {"glm": {"half_life_days": 700}, "elo": {"lambda_coefs": list(coefs)}, "blend_w_glm": 0.4})
     )
     assert cfg.glm_half_life_days == 700.0 and cfg.blend_w_glm == 0.4 and cfg.elo_lambda_coefs == coefs
-    assert InternationalPriorConfig.from_calibrated_params({}) == InternationalPriorConfig()
+    unset = {"elo": {"k_base": None, "k_importance_power": None, "margin_power": None}, "min_matches": None}
+    old_fit = InternationalPriorConfig.from_fitted(fitted_block("international_prior", unset))
+    base = InternationalPriorConfig()
+    assert (old_fit.elo_k_base, old_fit.elo_k_importance_power, old_fit.elo_margin_power, old_fit.min_matches) == (
+        base.elo_k_base, base.elo_k_importance_power, base.elo_margin_power, base.min_matches
+    )
 
 
 def test_espn_slug_gate_excludes_clubs_women_and_youth() -> None:

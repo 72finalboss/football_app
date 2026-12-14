@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from app.engine.calibration_loader import default_added_time
+from app.engine.fitted_params import default_added_time
 from app.engine.momentum import format_minute_label
 from app.engine.trajectory import TrajectoryEngine
 from app.schemas.analytics_schema import PlayerWPAEntry, ShotEvent

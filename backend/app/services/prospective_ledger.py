@@ -23,7 +23,7 @@ from typing import Any
 import httpx
 
 from app.config import get_settings
-from app.engine.calibration_loader import get_calibrated_params
+from app.engine.fitted_params import get_fitted_params
 from app.engine.trajectory import TrajectoryEngine
 from app.schemas.match_schema import TeamSeasonStatsInput
 from app.services.db_service import db_service
@@ -200,7 +200,7 @@ def build_prediction_row(
         "base_p_draw": round(b_d, 6),
         "base_p_away": round(b_a, 6),
         "prior_source": source,
-        "model_version": str(get_calibrated_params().get("schema_version", "unknown"))[:16],
+        "model_version": get_fitted_params().schema_version[:16],
     }
 
 

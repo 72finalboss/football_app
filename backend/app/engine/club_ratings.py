@@ -55,6 +55,7 @@ from typing import Any, NamedTuple
 import numpy as np
 from scipy.optimize import minimize
 
+from app.engine.fitted_params import ClubAdjustmentsFit, ClubPriorFit, ClubShotsFit, SeasonFallbackFit
 from app.engine.international_ratings import _norm_key, _to_date, elo_margin_multiplier
 from app.engine.poisson_glm_priors import canonicalize_team_name
 
@@ -510,54 +511,48 @@ class ClubPriorConfig:
         return bool(self.adjust_groups)
 
     @classmethod
-    def from_calibrated_params(cls, params: dict[str, Any] | None) -> ClubPriorConfig:
-        block = (params or {}).get("club_prior") or {}
-        if not block:
-            return cls()
-        glm = block.get("glm") or {}
-        elo = block.get("elo") or {}
+    def from_fitted(cls, prior: ClubPriorFit) -> ClubPriorConfig:
+        """The app's club prior settings from the fitted `club_prior` block (settings an older fit lacks keep the
+        defaults above)."""
+        glm, elo = prior.glm, prior.elo
         base = cls()
         return cls(
-            glm_half_life_days=float(glm.get("half_life_days", base.glm_half_life_days)),
-            glm_l2_tau=float(glm.get("l2_tau", base.glm_l2_tau)),
-            glm_window_days=int(glm.get("window_days", base.glm_window_days)),
-            glm_refit_step_days=1,
-            elo_k=float(elo.get("k", base.elo_k)),
-            elo_home_advantage=float(elo.get("home_advantage", base.elo_home_advantage)),
-            elo_lambda_coefs=tuple(float(c) for c in (elo.get("lambda_coefs") or base.elo_lambda_coefs)),
-            blend_w_glm=float(block.get("blend_w_glm", base.blend_w_glm)),
-            elo_cup_k=float(elo.get("cup_k", base.elo_cup_k)),
-            elo_margin_power=float(elo.get("margin_power", base.elo_margin_power)),
-            min_matches=int(block.get("min_matches", base.min_matches)),
-            glm_country_tau=float(glm["country_tau"]) if glm.get("country_tau") is not None else base.glm_country_tau,
-            **cls._shot_fields(block.get("shots") or {}, base),
-            **cls._adjust_fields(block.get("adjustments") or {}, base),
+            glm_half_life_days=glm.half_life_days,
+            glm_l2_tau=glm.l2_tau,
+            glm_window_days=glm.window_days,
+            elo_k=elo.k,
+            elo_home_advantage=elo.home_advantage,
+            elo_lambda_coefs=elo.lambda_coefs,
+            blend_w_glm=prior.blend_w_glm,
+            elo_cup_k=elo.cup_k,
+            elo_margin_power=base.elo_margin_power if elo.margin_power is None else elo.margin_power,
+            min_matches=base.min_matches if prior.min_matches is None else prior.min_matches,
+            glm_country_tau=base.glm_country_tau if glm.country_tau is None else glm.country_tau,
+            **cls._shot_fields(prior.shots),
+            **cls._adjust_fields(prior.adjustments),
         )
 
     @staticmethod
-    def _adjust_fields(adj: dict[str, Any], base: ClubPriorConfig) -> dict[str, Any]:
-        coefs = adj.get("coefs") or {}
-        groups = tuple(g for g in ADJUST_GROUPS if g in coefs)
+    def _adjust_fields(adj: ClubAdjustmentsFit) -> dict[str, Any]:
+        groups = tuple(g for g in ADJUST_GROUPS if g in adj.coefs)
         if not groups:
             return {}
         return {
             "adjust_groups": groups,
-            "adjust_coefs": tuple(float(c) for g in groups for c in coefs[g]),
-            "form_matches": int(adj.get("form_matches", base.form_matches)),
+            "adjust_coefs": tuple(c for g in groups for c in adj.coefs[g]),
+            "form_matches": adj.form_matches,
         }
 
     @staticmethod
-    def _shot_fields(shots: dict[str, Any], base: ClubPriorConfig) -> dict[str, Any]:
-        stat = str(shots.get("stat") or "")
-        if stat not in ("sot", "shots"):
+    def _shot_fields(shots: ClubShotsFit) -> dict[str, Any]:
+        if shots.stat is None:
             return {}
-        blend = tuple(float(x) for x in shots.get("blend") or base.blend_with_shots)
         return {
-            "shot_stat": stat,
-            "shot_half_life_days": float(shots.get("half_life_days", base.shot_half_life_days)),
-            "shot_l2_tau": float(shots.get("l2_tau", base.shot_l2_tau)),
-            "shot_link": float(shots.get("link", base.shot_link)),
-            "blend_with_shots": (blend[0], blend[1], blend[2]),
+            "shot_stat": shots.stat,
+            "shot_half_life_days": shots.half_life_days,
+            "shot_l2_tau": shots.l2_tau,
+            "shot_link": shots.link,
+            "blend_with_shots": shots.blend,
         }
 
 
@@ -1186,14 +1181,12 @@ class SeasonFallbackConfig:
     k_base: float = 20.0
 
     @classmethod
-    def from_calibrated_params(cls, params: dict[str, Any] | None) -> SeasonFallbackConfig:
-        block = ((params or {}).get("club_prior") or {}).get("season_fallback") or {}
-        base = cls()
+    def from_fitted(cls, fallback: SeasonFallbackFit) -> SeasonFallbackConfig:
         return cls(
-            global_home_goals=float(block.get("global_home_goals", base.global_home_goals)),
-            global_away_goals=float(block.get("global_away_goals", base.global_away_goals)),
-            k_team=float(block.get("k_team", base.k_team)),
-            k_base=float(block.get("k_base", base.k_base)),
+            global_home_goals=fallback.global_home_goals,
+            global_away_goals=fallback.global_away_goals,
+            k_team=fallback.k_team,
+            k_base=fallback.k_base,
         )
 
 

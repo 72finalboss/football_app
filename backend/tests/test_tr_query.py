@@ -12,9 +12,9 @@ from app.schemas.match_schema import MatchEvent, MatchStateSnapshot, TeamSeasonS
 
 
 def test_phi_time_empirical_curve_landmarks() -> None:
-    from app.engine.calibration_loader import get_calibrated_params
+    from app.engine.fitted_params import get_fitted_params
 
-    shares = get_calibrated_params()["time_intensity_15min_shares"]
+    shares = get_fitted_params().time_intensity_15min_shares
     expected_2h_share = sum(shares[3:]) / sum(shares)
     assert phi_time(0.0, 90, 0) == pytest.approx(1.0, abs=1e-9)
     assert phi_time(45.0, 90, 0) == pytest.approx(expected_2h_share, abs=1e-6)
@@ -97,10 +97,10 @@ def test_event_inference_and_ribbon_generation() -> None:
 
 
 def test_season_stats_model_matches_fitted_fallback_and_query_speed() -> None:
-    from app.engine.calibration_loader import get_calibrated_params
     from app.engine.club_ratings import SeasonFallbackConfig
+    from app.engine.fitted_params import get_fitted_params
 
-    cfg = SeasonFallbackConfig.from_calibrated_params(get_calibrated_params())
+    cfg = SeasonFallbackConfig.from_fitted(get_fitted_params().club_prior.season_fallback)
     m = 0.5 * (cfg.global_home_goals + cfg.global_away_goals)
     # zero matches played -> exactly the fitted average home / away goals
     empty = compute_lambdas_from_season_stats(TeamSeasonStatsInput(matches_played=0), TeamSeasonStatsInput(matches_played=0))

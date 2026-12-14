@@ -7,39 +7,27 @@ import math
 import numpy as np
 from scipy.linalg import expm
 
-from app.engine.calibration_loader import get_calibrated_params
-from app.engine.inplay_model import game_state_factors, params_from_calibration
+from app.engine.fitted_params import get_fitted_params
+from app.engine.inplay_model import game_state_factors, params_from_fitted
 
 
 def get_empirical_15min_bands() -> tuple[tuple[float, float, float], ...]:
     """Return 15-minute goal arrival bands fitted on StatsBomb Open Data (`calibrated_params.json`)."""
-    shares = get_calibrated_params()["time_intensity_15min_shares"]
-    tot = sum(float(x) for x in shares) or 1.0
-    norm = [float(x) / tot for x in shares]
+    shares = get_fitted_params().time_intensity_15min_shares
+    tot = sum(shares) or 1.0
+    norm = [x / tot for x in shares]
     return tuple((idx * 15.0, (idx + 1) * 15.0, norm[idx]) for idx in range(6))
 
 
 def get_empirical_5min_bands() -> tuple[tuple[float, float, float], ...]:
     """
     Return 18 empirical 5-minute regular-time goal shares (0'–90', with 45'+ folded into 40'–45')
-    fitted on StatsBomb Open Data (`calibrated_params.json`), falling back smoothly to 15-minute bands.
+    fitted on StatsBomb Open Data (`calibrated_params.json`).
     """
-    cal = get_calibrated_params()
-    shares_5m = cal.get("time_intensity_5min_shares")
-    if isinstance(shares_5m, list) and len(shares_5m) == 18:
-        tot = sum(float(x) for x in shares_5m) or 1.0
-        norm = [float(x) / tot for x in shares_5m]
-        return tuple((idx * 5.0, (idx + 1) * 5.0, norm[idx]) for idx in range(18))
-
-    # Graceful fallback: split each 15-minute band uniformly into three 5-minute sub-bands
-    bands_15 = get_empirical_15min_bands()
-    out: list[tuple[float, float, float]] = []
-    for idx, (_s, _e, sh) in enumerate(bands_15):
-        sub = sh / 3.0
-        for j in range(3):
-            b0 = idx * 15.0 + j * 5.0
-            out.append((b0, b0 + 5.0, sub))
-    return tuple(out)
+    shares_5m = get_fitted_params().time_intensity_5min_shares
+    tot = sum(shares_5m) or 1.0
+    norm = [x / tot for x in shares_5m]
+    return tuple((idx * 5.0, (idx + 1) * 5.0, norm[idx]) for idx in range(18))
 
 
 def phi_time(
@@ -69,8 +57,7 @@ def phi_time(
         return 1.0
 
     bands = get_empirical_5min_bands()
-    cal = get_calibrated_params()
-    stop_2h_per_min = float(cal["stoppage_2h_weight_per_min"])
+    stop_2h_per_min = get_fitted_params().stoppage_2h_weight_per_min
 
     scale = reg_end / 90.0
     total_weight = 1.0 + stop_2h_per_min * (extra / scale)
@@ -117,9 +104,9 @@ def red_card_multiplier(
       gamma_H = exp(-beta_self * r_H + beta_opp * r_A)
       gamma_A = exp(-beta_self * r_A + beta_opp * r_H)
     """
-    cal = get_calibrated_params()
-    b_self = float(cal["red_card_beta_self"]) if beta_self is None else beta_self
-    b_opp = float(cal["red_card_beta_opp"]) if beta_opp is None else beta_opp
+    fp = get_fitted_params()
+    b_self = fp.red_card_beta_self if beta_self is None else beta_self
+    b_opp = fp.red_card_beta_opp if beta_opp is None else beta_opp
     r_h = max(0, home_reds)
     r_a = max(0, away_reds)
     gamma_home = math.exp(-b_self * r_h + b_opp * r_a)
@@ -137,9 +124,9 @@ def ctmc_red_card_transition_matrix(
     over 4 dismissal states: (0,0), (1+,0), (0,1+), (1+,1+).
     """
     dt = max(0.0, delta_minutes)
-    fit = get_calibrated_params().get("red_card_fit") or {}
-    h_h = max(0.0, float(fit.get("hazard_home_per_min", 0.0)) if hazard_home_per_min is None else hazard_home_per_min)
-    h_a = max(0.0, float(fit.get("hazard_away_per_min", 0.0)) if hazard_away_per_min is None else hazard_away_per_min)
+    fit = get_fitted_params().red_card_fit
+    h_h = max(0.0, fit.hazard_home_per_min if hazard_home_per_min is None else hazard_home_per_min)
+    h_a = max(0.0, fit.hazard_away_per_min if hazard_away_per_min is None else hazard_away_per_min)
     q_mat = np.array(
         [
             [-(h_h + h_a), h_h, h_a, 0.0],
@@ -168,6 +155,6 @@ def game_state_multiplier(
     diff = home_goals - away_goals
     if diff == 0:
         return 1.0, 1.0
-    gs = params_from_calibration(get_calibrated_params())["game_state"]
+    gs = params_from_fitted(get_fitted_params())["game_state"]
     f_h, f_a = game_state_factors(diff, float(minute), gs)
     return float(f_h), float(f_a)

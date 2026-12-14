@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from app.engine.calibration_loader import get_calibrated_params
+from app.engine.fitted_params import get_fitted_params
 from app.engine.markov_red_card import red_card_multiplier
 from app.engine.penalty_shootout import compute_markov_penalty_shootout
 from app.engine.poisson_dixon_coles import remaining_goals_distribution
@@ -27,9 +27,9 @@ def evaluate_knockout_qualification(
       2. Extra Time (30 minutes) modeled via Dixon-Coles Poisson with red-card & Bayesian carry-over
       3. Exact 5-Taker + GK Save% + Sudden-Death Markov Penalty Shootout when tied after Extra Time
     """
-    cal = get_calibrated_params()
-    et_factor = float(cal["extra_time_intensity_factor"])
-    dc_rho = float(cal["dixon_coles_rho"]) if rho is None else rho
+    fp = get_fitted_params()
+    et_factor = fp.extra_time_intensity_factor
+    dc_rho = fp.dixon_coles_rho if rho is None else rho
 
     fl_h = knockout_config.first_leg_home_goals if knockout_config.is_two_leg else 0
     fl_a = knockout_config.first_leg_away_goals if knockout_config.is_two_leg else 0

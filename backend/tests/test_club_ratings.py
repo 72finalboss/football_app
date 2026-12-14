@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import math
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import date, timedelta
+from typing import Any
 
 import numpy as np
 import pytest
@@ -291,7 +293,7 @@ def test_cup_results_link_league_strength_and_default_ignores_them() -> None:
     assert d_eq is not None and d_lk is not None and abs(math.log(d_eq[0] / d_lk[0])) < 0.15
 
 
-def test_cup_slugs_map_to_cup_competitions() -> None:
+def test_cup_slugs_map_to_cup_competitions(fitted_block: Callable[..., Any]) -> None:
     from app.engine.club_ratings import ESPN_SLUG_TO_CUP
     from app.engine.club_ratings import ClubPriorConfig as Cfg
 
@@ -305,7 +307,7 @@ def test_cup_slugs_map_to_cup_competitions() -> None:
         assert pair is None or pair[0] > 0  # ids are not display names; never raises for cup slugs
     finally:
         crs.set_club_ratings_index(None)
-    cfg = Cfg.from_calibrated_params({"club_prior": {"elo": {"cup_k": 40}, "glm": {"country_tau": None}}})
+    cfg = Cfg.from_fitted(fitted_block("club_prior", {"elo": {"cup_k": 40}, "glm": {"country_tau": None}}))
     assert cfg.elo_cup_k == 40.0 and math.isinf(cfg.glm_country_tau) and cfg.uses_cups
 
 
@@ -348,13 +350,13 @@ def test_parser_reads_shot_counts_and_drops_inconsistent_on_target() -> None:
     assert c.shot_pair("sot") is None and c.shot_pair("shots") is None
 
 
-def test_shot_config_round_trips_from_calibrated_params() -> None:
-    block = {"glm": {}, "elo": {}, "shots": {"stat": "sot", "half_life_days": 180, "l2_tau": 8, "link": 0.83, "blend": [0.2, 0.5, 0.3]}}
-    cfg = ClubPriorConfig.from_calibrated_params({"club_prior": block})
+def test_shot_config_round_trips_from_fitted_params(fitted_block: Callable[..., Any]) -> None:
+    shots = {"stat": "sot", "half_life_days": 180, "l2_tau": 8, "link": 0.83, "blend": [0.2, 0.5, 0.3]}
+    cfg = ClubPriorConfig.from_fitted(fitted_block("club_prior", {"shots": shots}))
     assert cfg.uses_shots and cfg.shot_stat == "sot"
     assert (cfg.shot_half_life_days, cfg.shot_l2_tau, cfg.shot_link) == (180.0, 8.0, 0.83)
     assert cfg.blend_with_shots == (0.2, 0.5, 0.3)
-    off = ClubPriorConfig.from_calibrated_params({"club_prior": {"glm": {}, "elo": {}, "shots": {"stat": None}}})
+    off = ClubPriorConfig.from_fitted(fitted_block("club_prior", {"shots": {"stat": None}}))
     assert not off.uses_shots and off.blend_with_shots == ClubPriorConfig().blend_with_shots
 
 
@@ -442,12 +444,12 @@ def _promotion_world() -> list[ClubResult]:
     return rows
 
 
-def test_adjustment_config_round_trips_from_calibrated_params() -> None:
-    block = {"glm": {}, "elo": {}, "adjustments": {"coefs": {"promotion": [-0.03, 0.04], "form": [0.05, 0.01]}, "form_matches": 4}}
-    cfg = ClubPriorConfig.from_calibrated_params({"club_prior": block})
+def test_adjustment_config_round_trips_from_fitted_params(fitted_block: Callable[..., Any]) -> None:
+    adjustments = {"coefs": {"promotion": [-0.03, 0.04], "form": [0.05, 0.01]}, "form_matches": 4}
+    cfg = ClubPriorConfig.from_fitted(fitted_block("club_prior", {"adjustments": adjustments}))
     assert cfg.adjust_groups == ("form", "promotion")  # always stored in ADJUST_GROUPS order
     assert cfg.adjust_coefs == (0.05, 0.01, -0.03, 0.04) and cfg.form_matches == 4
-    assert not ClubPriorConfig.from_calibrated_params({"club_prior": {"glm": {}, "elo": {}}}).uses_adjustments
+    assert not ClubPriorConfig.from_fitted(fitted_block("club_prior", {"adjustments": {"coefs": {}}})).uses_adjustments
 
 
 def test_club_inputs_measure_form_and_promotion_exactly() -> None:
