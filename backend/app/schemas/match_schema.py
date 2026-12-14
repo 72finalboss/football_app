@@ -122,6 +122,9 @@ class TrajectoryQueryResult(BaseModel):
 
     minute: float
     added_time: int = 0
+    # Match length the trajectory runs to: 120 once the match has gone to extra time, so the score matrix then
+    # covers extra time and the knockout engine must not add another 30 minutes
+    total_minutes: int = 90
     phi_time: float = Field(..., ge=0.0, le=1.5)
     bayesian_multiplier_home: float = Field(default=1.0, ge=0.0)
     bayesian_multiplier_away: float = Field(default=1.0, ge=0.0)

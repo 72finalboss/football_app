@@ -290,6 +290,7 @@ def _evaluate_modified_rates(
         sim_q = TrajectoryQueryResult(
             minute=base_q.minute,
             added_time=base_q.added_time,
+            total_minutes=base_q.total_minutes,
             phi_time=base_q.phi_time,
             bayesian_multiplier_home=base_q.bayesian_multiplier_home,
             bayesian_multiplier_away=base_q.bayesian_multiplier_away,

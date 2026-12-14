@@ -764,7 +764,8 @@ function localKnockout(
       else away90 += mat[i][j];
     }
   }
-  const alreadyInEt = q.minute > 90.5 && q.phi_time > 0;
+  // a 120-minute trajectory already covers extra time (see knockout_engine.py); a 90-minute one, stoppage included, does not
+  const alreadyInEt = match.total_minutes >= 120;
   let homeEt = 0;
   let awayEt = 0;
   let pens = tie90;

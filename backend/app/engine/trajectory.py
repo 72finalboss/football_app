@@ -268,6 +268,7 @@ class TrajectoryEngine:
         return TrajectoryQueryResult(
             minute=round(t, 2),
             added_time=max(0, int(added_time)),
+            total_minutes=self.total_minutes,
             phi_time=round(phi, 6),
             bayesian_multiplier_home=bayes_h,
             bayesian_multiplier_away=bayes_a,

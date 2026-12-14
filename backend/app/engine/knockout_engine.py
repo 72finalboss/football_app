@@ -57,8 +57,9 @@ def evaluate_knockout_qualification(
     tie_90 = float(mat[agg_diff == 0].sum())
     away_90 = float(mat[agg_diff < 0].sum())
 
-    # If match is already in Extra Time (minute > 90 and total_minutes >= 120), score_matrix_11x11 already covers ET!
-    already_in_et = query_result.minute > 90.5 and query_result.phi_time > 0.0
+    # A 120-minute trajectory (the match has gone to extra time) already covers ET in score_matrix_11x11, at every
+    # minute; a 90-minute one, stoppage time included, ends at full time, so a tie still plays ET
+    already_in_et = query_result.total_minutes >= 120
     if already_in_et:
         home_et = 0.0
         away_et = 0.0

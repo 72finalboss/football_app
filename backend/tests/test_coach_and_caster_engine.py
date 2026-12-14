@@ -1,5 +1,6 @@
 """Unit tests for Coach's Tactical Decision Lab, Broadcast Caster Desk, Bayesian Stats, Pitch Zones & Knockout."""
 
+import numpy as np
 import pytest
 
 from app.engine.bayesian_live_stats import compute_bayesian_lambda_multipliers
@@ -81,6 +82,29 @@ def test_bayesian_monotonicity_zones_finishing_and_goal_threat() -> None:
     assert central.home_shots == 1 and central.home_xg == pytest.approx(0.42)
     assert h_fin.finishing_delta == pytest.approx(1 - 2.45, abs=0.02)
     assert a_fin.goals == 0
+
+
+def test_knockout_in_stoppage_time_of_a_90_minute_match_still_plays_extra_time() -> None:
+    # Regression: minute 92 with 4 added minutes used to count as "already in extra time" and send a tie to penalties
+    tr = TrajectoryEngine(lambda_home_pre=1.4, lambda_away_pre=1.1)
+    q = tr.query(minute=92.0, home_goals=1, away_goals=1, added_time=4)
+    assert q.total_minutes == 90 and q.phi_time > 0.0
+    ko = evaluate_knockout_qualification(q, 1.4, 1.1, KnockoutConfig(enabled=True))
+    tie = float(np.trace(np.array(q.score_matrix_11x11)))
+    assert ko.extra_time_prob == pytest.approx(tie, abs=1e-6)
+    assert ko.home_qualify_et > 0.0 and ko.away_qualify_et > 0.0
+    assert ko.penalties_prob < tie - 0.05
+
+
+def test_knockout_on_a_120_minute_trajectory_adds_no_second_extra_time() -> None:
+    # Regression: before minute 90 a 120-minute trajectory (which already covers extra time) got another 30 minutes
+    tr = TrajectoryEngine(lambda_home_pre=1.4, lambda_away_pre=1.1, total_minutes=120)
+    q = tr.query(minute=60.0, home_goals=0, away_goals=0)
+    assert q.total_minutes == 120
+    ko = evaluate_knockout_qualification(q, 1.4, 1.1, KnockoutConfig(enabled=True))
+    tie = float(np.trace(np.array(q.score_matrix_11x11)))
+    assert ko.extra_time_prob == 0.0 and ko.home_qualify_et == 0.0 and ko.away_qualify_et == 0.0
+    assert ko.penalties_prob == pytest.approx(tie, abs=1e-6)
 
 
 def test_knockout_two_leg_and_broadcast_caster_desk() -> None:
