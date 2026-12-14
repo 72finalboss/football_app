@@ -2982,7 +2982,7 @@ def main() -> None:
         "cluster_se_logloss_vs_base_rate_prior": prior_vs_legacy_se,
     }
     print(
-        f"5. Out-of-Sample Holdout Validation ({len(test_snaps)} unseen matches, v3.4.0 kappa={best_kappa}):\n"
+        f"5. Holdout Validation ({len(test_snaps)} matches, reused to compare versions since v3: indicative), kappa={best_kappa}:\n"
         f"   Priors used: {dict(prior_sources)}\n"
         f"   0' Brier: leak-free team prior={prematch_prior_gain['brier_new']} vs base-rate prior="
         f"{prematch_prior_gain['brier_base_rate_prior']} -> diff={prematch_prior_gain['diff']:+.4f} +/- "

@@ -1826,7 +1826,8 @@ export interface components {
         };
         /**
          * ModelCalibrationReport
-         * @description Complete empirical StatsBomb calibration & out-of-sample Exact Scoreline validation report.
+         * @description The fitted parameters and the holdout validation report (the 138-match holdout has been reused to compare
+         *     versions since v3, so its metrics are indicative; the prospective scorecard is the clean test).
          */
         ModelCalibrationReport: {
             /** Schema Version */
@@ -1844,15 +1845,9 @@ export interface components {
             shot_xg_brier: number;
             /** Shot Xg Roc Auc */
             shot_xg_roc_auc: number;
-            /**
-             * Shot Xg Pr Auc
-             * @default 0.2375
-             */
+            /** Shot Xg Pr Auc */
             shot_xg_pr_auc: number;
-            /**
-             * Shot Xg F1 Max
-             * @default 0.2829
-             */
+            /** Shot Xg F1 Max */
             shot_xg_f1_max: number;
             /** Penalty Conversion Rate */
             penalty_conversion_rate: number;
@@ -1860,45 +1855,21 @@ export interface components {
             multiclass_brier: number;
             /** Multiclass Log Loss */
             multiclass_log_loss: number;
-            /**
-             * Rps Overall
-             * @default 0.1557
-             */
+            /** Rps Overall */
             rps_overall: number;
-            /**
-             * Rps Inplay
-             * @default 0.1452
-             */
+            /** Rps Inplay */
             rps_inplay: number;
-            /**
-             * Macro F1 Overall
-             * @default 0.6041
-             */
+            /** Macro F1 Overall */
             macro_f1_overall: number;
-            /**
-             * Weighted F1 Overall
-             * @default 0.5988
-             */
+            /** Weighted F1 Overall */
             weighted_f1_overall: number;
-            /**
-             * Macro Roc Auc Overall
-             * @default 0.7847
-             */
+            /** Macro Roc Auc Overall */
             macro_roc_auc_overall: number;
-            /**
-             * Macro F1 Inplay
-             * @default 0.6445
-             */
+            /** Macro F1 Inplay */
             macro_f1_inplay: number;
-            /**
-             * Macro Roc Auc Inplay
-             * @default 0.8026
-             */
+            /** Macro Roc Auc Inplay */
             macro_roc_auc_inplay: number;
-            /**
-             * Calibration Ece
-             * @default 0.0459
-             */
+            /** Calibration Ece */
             calibration_ece: number;
             /** Exact Score Top1 Prematch Pct */
             exact_score_top1_prematch_pct: number;

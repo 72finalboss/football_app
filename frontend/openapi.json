@@ -4068,13 +4068,11 @@
           },
           "shot_xg_pr_auc": {
             "type": "number",
-            "title": "Shot Xg Pr Auc",
-            "default": 0.2375
+            "title": "Shot Xg Pr Auc"
           },
           "shot_xg_f1_max": {
             "type": "number",
-            "title": "Shot Xg F1 Max",
-            "default": 0.2829
+            "title": "Shot Xg F1 Max"
           },
           "penalty_conversion_rate": {
             "type": "number",
@@ -4090,43 +4088,35 @@
           },
           "rps_overall": {
             "type": "number",
-            "title": "Rps Overall",
-            "default": 0.1557
+            "title": "Rps Overall"
           },
           "rps_inplay": {
             "type": "number",
-            "title": "Rps Inplay",
-            "default": 0.1452
+            "title": "Rps Inplay"
           },
           "macro_f1_overall": {
             "type": "number",
-            "title": "Macro F1 Overall",
-            "default": 0.6041
+            "title": "Macro F1 Overall"
           },
           "weighted_f1_overall": {
             "type": "number",
-            "title": "Weighted F1 Overall",
-            "default": 0.5988
+            "title": "Weighted F1 Overall"
           },
           "macro_roc_auc_overall": {
             "type": "number",
-            "title": "Macro Roc Auc Overall",
-            "default": 0.7847
+            "title": "Macro Roc Auc Overall"
           },
           "macro_f1_inplay": {
             "type": "number",
-            "title": "Macro F1 Inplay",
-            "default": 0.6445
+            "title": "Macro F1 Inplay"
           },
           "macro_roc_auc_inplay": {
             "type": "number",
-            "title": "Macro Roc Auc Inplay",
-            "default": 0.8026
+            "title": "Macro Roc Auc Inplay"
           },
           "calibration_ece": {
             "type": "number",
-            "title": "Calibration Ece",
-            "default": 0.0459
+            "title": "Calibration Ece"
           },
           "exact_score_top1_prematch_pct": {
             "type": "number",
@@ -4211,7 +4201,7 @@
           "formation_postures"
         ],
         "title": "ModelCalibrationReport",
-        "description": "Complete empirical StatsBomb calibration & out-of-sample Exact Scoreline validation report."
+        "description": "The fitted parameters and the holdout validation report (the 138-match holdout has been reused to compare\nversions since v3, so its metrics are indicative; the prospective scorecard is the clean test)."
       },
       "MomentumBarPoint": {
         "properties": {

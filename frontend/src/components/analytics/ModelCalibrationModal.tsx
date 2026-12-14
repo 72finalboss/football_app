@@ -90,7 +90,7 @@ export function ModelCalibrationModal({ open, onClose }: ModelCalibrationModalPr
             ],
           },
           {
-            name: "StatsBomb Out-of-Sample",
+            name: "StatsBomb holdout",
             type: "line",
             symbol: "circle",
             symbolSize: 7,
@@ -164,7 +164,7 @@ export function ModelCalibrationModal({ open, onClose }: ModelCalibrationModalPr
                   </span>
                 </div>
                 <div className="text-[10px] text-[#646B78] mt-0.5">
-                  Goal MAE {report.goal_mae_inplay.toFixed(2)} · Top-1 Pré {report.exact_score_top1_prematch_pct.toFixed(1)}%
+                  Goal MAE {formatMetric(report.goal_mae_inplay, 2)} · Top-1 Pré {formatMetric(report.exact_score_top1_prematch_pct, 1, 1, "%")}
                 </div>
               </div>
 
@@ -190,10 +190,10 @@ export function ModelCalibrationModal({ open, onClose }: ModelCalibrationModalPr
                 </div>
                 <div className="text-lg font-medium text-amber-400 mt-1">
                   {formatMetric(report.rps_overall, 3)}{" "}
-                  <span className="text-[#646B78] text-sm">· {report.multiclass_brier.toFixed(3)}</span>
+                  <span className="text-[#646B78] text-sm">· {formatMetric(report.multiclass_brier, 3)}</span>
                 </div>
                 <div className="text-[10px] text-[#646B78] mt-0.5">
-                  ECE {formatMetric(report.calibration_ece, 2, 100, "%")} · ρ = {report.dixon_coles_rho.toFixed(3)}
+                  ECE {formatMetric(report.calibration_ece, 2, 100, "%")} · ρ = {formatMetric(report.dixon_coles_rho, 3)}
                 </div>
               </div>
 
@@ -202,12 +202,12 @@ export function ModelCalibrationModal({ open, onClose }: ModelCalibrationModalPr
                   Shot xG (ROC / PR-AUC)
                 </div>
                 <div className="text-lg font-medium text-emerald-400 mt-1">
-                  {report.shot_xg_roc_auc.toFixed(3)}
+                  {formatMetric(report.shot_xg_roc_auc, 3)}
                   <span className="text-[#4B5260] mx-1">/</span>
                   <span className="text-[#D1D5DB]">{formatMetric(report.shot_xg_pr_auc, 3)}</span>
                 </div>
                 <div className="text-[10px] text-[#646B78] mt-0.5">
-                  F1-Max {formatMetric(report.shot_xg_f1_max, 3)} · Brier {report.shot_xg_brier.toFixed(4)}
+                  F1-Max {formatMetric(report.shot_xg_f1_max, 3)} · Brier {formatMetric(report.shot_xg_brier, 4)}
                 </div>
               </div>
             </div>
@@ -217,8 +217,8 @@ export function ModelCalibrationModal({ open, onClose }: ModelCalibrationModalPr
               <div className="md:col-span-6 space-y-2">
                 <div className="text-xs font-medium text-[#D1D5DB]">
                   {lang === "vi"
-                    ? `Đường cong độ tin cậy Out-of-Sample (${formatCount(report.dataset_summary.test_matches)} trận: Euro/Copa 2024 + AFCON + UCL)`
-                    : `Out-of-Sample Reliability (${formatCount(report.dataset_summary.test_matches)} holdout matches)`}
+                    ? `Đường cong độ tin cậy (${formatCount(report.dataset_summary.test_matches)} trận holdout: Euro/Copa 2024 + AFCON + UCL, dùng lại từ v3 nên chỉ để tham khảo)`
+                    : `Reliability (${formatCount(report.dataset_summary.test_matches)} holdout matches, reused since v3: indicative)`}
                 </div>
                 <div ref={chartRef} className="w-full h-52" />
               </div>
@@ -243,10 +243,10 @@ export function ModelCalibrationModal({ open, onClose }: ModelCalibrationModalPr
                     {report.checkpoint_accuracy.map((ck) => (
                       <tr key={ck.minute} className="text-[#D1D5DB]">
                         <td className="py-2 text-[#F5F6F8] font-medium">{ck.minute}&apos;</td>
-                        <td className="py-2 text-emerald-400">{ck.top1_exact_pct.toFixed(1)}%</td>
-                        <td className="py-2 text-[#F5F6F8]">{ck.top3_exact_pct.toFixed(1)}%</td>
-                        <td className="py-2">{ck.goal_mae.toFixed(2)}</td>
-                        <td className="py-2 text-right text-[#646B78]">{ck.brier.toFixed(3)}</td>
+                        <td className="py-2 text-emerald-400">{formatMetric(ck.top1_exact_pct, 1, 1, "%")}</td>
+                        <td className="py-2 text-[#F5F6F8]">{formatMetric(ck.top3_exact_pct, 1, 1, "%")}</td>
+                        <td className="py-2">{formatMetric(ck.goal_mae, 2)}</td>
+                        <td className="py-2 text-right text-[#646B78]">{formatMetric(ck.brier, 3)}</td>
                       </tr>
                     ))}
                   </tbody>
