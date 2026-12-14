@@ -104,7 +104,8 @@ def main() -> None:
         "new_matches": len(new),
         "window": [new[0].match_date.isoformat(), new[-1].match_date.isoformat()],
         "rated_by_app": int(ok.sum()),
-        "not_rated": "clubs with fewer than 3 results in the GLM window (newcomers from leagues outside the data)",
+        "not_rated": f"clubs with fewer than {idx.config.min_matches} results in the GLM window (the fitted rating threshold;"
+        " newcomers from leagues outside the data)",
         "all_rated_matches": {
             "app_prior": cmp.score(p_app[has_base], y[has_base]),
             "division_base_rates": cmp.score(p_base[has_base], y[has_base]),
