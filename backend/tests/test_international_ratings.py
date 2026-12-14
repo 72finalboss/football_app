@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import math
 from collections.abc import Callable
 from datetime import date, timedelta
@@ -10,6 +11,7 @@ from typing import Any
 import numpy as np
 import pytest
 
+from app.engine.competitions import is_major_finals_competition, is_national_team_competition
 from app.engine.international_ratings import (
     InternationalPriorConfig,
     InternationalRatingsIndex,
@@ -19,8 +21,8 @@ from app.engine.international_ratings import (
     parse_international_results_csv,
 )
 from app.schemas.match_schema import TeamSeasonStatsInput
-from app.services import international_ratings_service as irs
-from app.services.external_feed_adapter import _resolve_team_lambdas, parse_espn_summary_payload
+from app.services.external_feed_adapter import parse_espn_summary_payload
+from app.services.prematch_prior import PreMatchPrior, TeamRef
 
 # Latent attack strengths of a synthetic federation (log-goal scale)
 _STRENGTH = {
@@ -155,49 +157,48 @@ def test_elo_link_fit_and_calibrated_config_roundtrip(
 
 def test_espn_slug_gate_excludes_clubs_women_and_youth() -> None:
     for slug in ("uefa.nations", "fifa.worldq.uefa", "fifa.friendly", "fifa.world", "uefa.euro", "conmebol.america"):
-        assert irs.is_national_team_competition(slug), slug
-    for slug in ("eng.1", "uefa.champions", "fifa.cwc", "fifa.wwc", "uefa.weuro", "uefa.euro.u21", "", None):
-        assert not irs.is_national_team_competition(slug), slug
-    assert irs.is_major_finals_competition("uefa.euro") and not irs.is_major_finals_competition("uefa.nations")
+        assert is_national_team_competition(slug), slug
+    for slug in ("eng.1", "uefa.champions", "uefa.europa", "uefa.europa.conf", "fifa.cwc", "fifa.wwc", "uefa.weuro",
+                 "uefa.euro.u21", "", None):
+        assert not is_national_team_competition(slug), slug  # the Europa League shares the "uefa.euro" prefix
+    assert is_national_team_competition("uefa.euroq")  # Euro qualifiers
+    assert is_major_finals_competition("uefa.euro") and not is_major_finals_competition("uefa.nations")
 
 
-def test_resolve_team_lambdas_prefers_national_ratings_only_when_loaded(index: InternationalRatingsIndex) -> None:
+def test_prior_prefers_national_ratings_only_when_loaded(index: InternationalRatingsIndex) -> None:
     standings = {
         "1": TeamSeasonStatsInput(matches_played=2, goals_for=2, goals_against=2),
         "2": TeamSeasonStatsInput(matches_played=2, goals_for=2, goals_against=2),
     }
-    irs.set_international_ratings_index(None)
-    try:
-        without = _resolve_team_lambdas(standings, "1", "Spain", "2", "San Marino", league_slug="uefa.nations")
-        assert without[0] < 2.0  # tournament-table prior cannot see the gulf in quality
+    spain, san_marino = TeamRef("Spain", feed_id="1"), TeamRef("San Marino", feed_id="2")
+    without = asyncio.run(PreMatchPrior.offline().resolve("uefa.nations", spain, san_marino, standings=standings))
+    assert without.source == "standings" and without.lambda_home < 2.0  # the table cannot see the gulf in quality
 
-        irs.set_international_ratings_index(index)
-        with_intl = _resolve_team_lambdas(
-            standings, "1", "Spain", "2", "San Marino", league_slug="uefa.nations", match_date="2022-06-01", neutral_site=False
-        )
-        assert with_intl[0] > 2.0 * with_intl[1]
-        # club competitions never consult national-team ratings
-        club = _resolve_team_lambdas(standings, "1", "Spain", "2", "San Marino", league_slug="eng.1")
-        assert club == without
+    prior = PreMatchPrior.with_indexes(intl=index)
+    with_intl = asyncio.run(
+        prior.resolve("uefa.nations", spain, san_marino, "2022-06-01", neutral=False, standings=standings)
+    )
+    assert with_intl.source == "intl_elo_glm" and with_intl.lambda_home > 2.0 * with_intl.lambda_away
+    # club competitions never consult national-team ratings
+    club = asyncio.run(prior.resolve("eng.1", spain, san_marino, standings=standings))
+    assert club == without
 
-        summary = {
-            "header": {
-                "league": {"slug": "uefa.nations", "name": "UEFA Nations League"},
-                "competitions": [
-                    {
-                        "date": "2022-06-01T18:45Z",
-                        "neutralSite": False,
-                        "status": {"displayClock": "0'", "type": {"state": "pre"}},
-                        "competitors": [
-                            {"id": "164", "homeAway": "home", "score": "0", "team": {"id": "164", "displayName": "Spain", "abbreviation": "ESP"}},
-                            {"id": "999", "homeAway": "away", "score": "0", "team": {"id": "999", "displayName": "San Marino", "abbreviation": "SMR"}},
-                        ],
-                    }
-                ],
-            }
+    summary = {
+        "header": {
+            "league": {"slug": "uefa.nations", "name": "UEFA Nations League"},
+            "competitions": [
+                {
+                    "date": "2022-06-01T18:45Z",
+                    "neutralSite": False,
+                    "status": {"displayClock": "0'", "type": {"state": "pre"}},
+                    "competitors": [
+                        {"id": "164", "homeAway": "home", "score": "0", "team": {"id": "164", "displayName": "Spain", "abbreviation": "ESP"}},
+                        {"id": "999", "homeAway": "away", "score": "0", "team": {"id": "999", "displayName": "San Marino", "abbreviation": "SMR"}},
+                    ],
+                }
+            ],
         }
-        ext = parse_espn_summary_payload("901", summary, {})
-        assert ext is not None
-        assert (ext.lambda_home_pre, ext.lambda_away_pre) == with_intl
-    finally:
-        irs.set_international_ratings_index(None)
+    }
+    ext = asyncio.run(parse_espn_summary_payload("901", summary, {}, prior))
+    assert ext is not None
+    assert (ext.lambda_home_pre, ext.lambda_away_pre) == with_intl.lambdas

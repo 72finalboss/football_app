@@ -23,18 +23,13 @@ from typing import Any
 import httpx
 
 from app.config import get_settings
+from app.engine.competitions import ESPN_SYNC_COMPETITIONS
 from app.engine.fitted_params import get_fitted_params
 from app.engine.trajectory import TrajectoryEngine
 from app.schemas.match_schema import TeamSeasonStatsInput
 from app.services.db_service import db_service
-from app.services.external_feed_adapter import (
-    ESPN_SITE_BASE,
-    SUPPORTED_ESPN_COMPETITIONS,
-    _warm_prior_indexes,
-    fallback_prior_lambdas,
-    fetch_league_standings_priors,
-    resolve_team_lambdas_with_source,
-)
+from app.services.external_feed_adapter import ESPN_SITE_BASE, fetch_league_standings_priors
+from app.services.prematch_prior import PreMatchPrior, PriorEstimate, TeamRef, fallback_lambdas, prematch_prior
 
 # ESPN soccer status names of a finished match. After extra time / penalties the reported score includes extra
 # time, so the 90' score is only usable when per-period linescores are present.
@@ -161,29 +156,27 @@ def prematch_probabilities(lambda_home: float, lambda_away: float) -> tuple[floa
     return float(pr.home_win), float(pr.draw), float(pr.away_win)
 
 
-def build_prediction_row(
-    fx: ScoreboardFixture,
-    now: datetime,
-    standings: dict[str, TeamSeasonStatsInput] | None = None,
-) -> dict[str, Any] | None:
+async def resolve_fixture_prior(
+    prior: PreMatchPrior, fx: ScoreboardFixture, standings: dict[str, TeamSeasonStatsInput] | None = None
+) -> PriorEstimate:
+    """The pre-match prior of a scheduled scoreboard fixture."""
+    return await prior.resolve(
+        fx.league_slug,
+        TeamRef(fx.home_name, fx.home_alt_name, fx.home_id),
+        TeamRef(fx.away_name, fx.away_alt_name, fx.away_id),
+        fx.kickoff_utc.date().isoformat(),
+        neutral=fx.neutral_site,
+        standings=standings,
+    )
+
+
+def build_prediction_row(fx: ScoreboardFixture, now: datetime, prior: PriorEstimate) -> dict[str, Any] | None:
     """The ledger row for a fixture that has NOT kicked off yet at `now`; None otherwise."""
     if fx.state != "pre" or now >= fx.kickoff_utc:
         return None
-    lam_h, lam_a, source = resolve_team_lambdas_with_source(
-        standings or {},
-        fx.home_id,
-        fx.home_name,
-        fx.away_id,
-        fx.away_name,
-        league_slug=fx.league_slug,
-        match_date=fx.kickoff_utc.date().isoformat(),
-        neutral_site=fx.neutral_site,
-        home_alt_name=fx.home_alt_name,
-        away_alt_name=fx.away_alt_name,
-        completed=False,
-    )
+    lam_h, lam_a, source = prior.lambda_home, prior.lambda_away, prior.source
     p_h, p_d, p_a = prematch_probabilities(lam_h, lam_a)
-    b_h, b_d, b_a = prematch_probabilities(*fallback_prior_lambdas(fx.league_slug))
+    b_h, b_d, b_a = prematch_probabilities(*fallback_lambdas(fx.league_slug))
     return {
         "event_id": fx.event_id,
         "league_slug": fx.league_slug,
@@ -283,7 +276,8 @@ def score_prospective_pairs(pairs: Iterable[dict[str, Any]]) -> dict[str, Any]:
 class ProspectiveLedger:
     """Background sweeper that keeps the ledger filled; safe to run with the network or database unavailable."""
 
-    def __init__(self) -> None:
+    def __init__(self, prior: PreMatchPrior | None = None) -> None:
+        self.prior = prior  # None = the process-wide prior
         self._task: asyncio.Task[None] | None = None
         self.last_sweep_utc: datetime | None = None
         self.last_sweep_counts: dict[str, int] = {}
@@ -306,12 +300,13 @@ class ProspectiveLedger:
         now: datetime | None = None,
         slugs: list[str] | None = None,
     ) -> dict[str, int]:
-        slugs = slugs or [slug for slug, _, _ in SUPPORTED_ESPN_COMPETITIONS]
+        slugs = slugs or [c.slug for c in ESPN_SYNC_COMPETITIONS]
         own_client = client is None
         client = client or httpx.AsyncClient(timeout=10.0, follow_redirects=True)
         counts = {"fixtures": 0, "predictions_added": 0, "results_added": 0}
         try:
-            await _warm_prior_indexes(slugs)
+            prior = self.prior or prematch_prior()
+            await prior.warm(slugs)
             ref = now or datetime.now(UTC)
             days = [(ref + timedelta(days=k)).strftime("%Y%m%d") for k in SWEEP_DAY_OFFSETS]
             sem = asyncio.Semaphore(_MAX_CONCURRENT_REQUESTS)
@@ -324,8 +319,9 @@ class ProspectiveLedger:
                 if fx.state == "pre" and t_now < fx.kickoff_utc:
                     if fx.league_slug not in standings_by_slug:
                         standings_by_slug[fx.league_slug] = await fetch_league_standings_priors(client, fx.league_slug)
+                    estimate = await resolve_fixture_prior(prior, fx, standings_by_slug[fx.league_slug])
                     t_now = now or datetime.now(UTC)
-                    row = build_prediction_row(fx, t_now, standings_by_slug[fx.league_slug])
+                    row = build_prediction_row(fx, t_now, estimate)
                     if row is not None and await db_service.add_prospective_prediction(row):
                         counts["predictions_added"] += 1
                 else:

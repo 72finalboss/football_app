@@ -1,16 +1,84 @@
-"""Canonical club-name mapping across ESPN, OpenFootball and StatsBomb spellings, and the cluster-robust paired
-log-loss test (grouped by match) used by the backtests. (The team-strength models live in `club_ratings.py` and
-`international_ratings.py`.)"""
+"""Team names across the data sources: the one place that normalises and canonicalises them.
+
+- `norm_key`: the comparison key every resolver uses (accent-free, lower-case, "&" -> "and", "St." -> "saint").
+- `canonical_club_name`: ESPN / OpenFootball / StatsBomb club spellings -> football-data.co.uk names.
+- `strip_affixes` / `club_name_tokens`: the club matchers' fall-backs ("FC Porto" -> "porto").
+- `NATIONAL_TEAM_ALIASES`: national-team spellings -> the full-international results dataset's names.
+
+The club and national-team indexes (`club_ratings.ClubRatingsIndex.resolve`, `international_ratings.
+InternationalRatingsIndex.resolve`) resolve a name against the teams they know with these rules; the fitted priors
+depend on them, so changing a rule changes which clubs the calibration rates.
+"""
 
 from __future__ import annotations
 
-import difflib
-import math
+import re
 import unicodedata
-from collections.abc import Iterable, Sequence
-from typing import Any
 
-import numpy as np
+
+def strip_accents(text: str) -> str:
+    return "".join(ch for ch in unicodedata.normalize("NFKD", text) if not unicodedata.combining(ch))
+
+
+def norm_key(name: str) -> str:
+    s = strip_accents(str(name or "")).lower().replace("\u2019", "'").replace("`", "'").replace("&", " and ")
+    s = re.sub(r"\bst\.?\s+", "saint ", s)
+    return " ".join(s.split())
+
+
+# Keys are normalized with `norm_key` (accent-free, lower-case, "&" -> "and", "St." -> "saint").
+NATIONAL_TEAM_ALIASES: dict[str, str] = {
+    "cape verde islands": "Cape Verde",
+    "cabo verde": "Cape Verde",
+    "congo dr": "DR Congo",
+    "dr congo": "DR Congo",
+    "d. r. congo": "DR Congo",
+    "democratic republic of the congo": "DR Congo",
+    "congo republic": "Congo",
+    "republic of the congo": "Congo",
+    "cote d'ivoire": "Ivory Coast",
+    "cote divoire": "Ivory Coast",
+    "turkiye": "Turkey",
+    "usa": "United States",
+    "united states of america": "United States",
+    "korea republic": "South Korea",
+    "republic of korea": "South Korea",
+    "s. korea": "South Korea",
+    "korea dpr": "North Korea",
+    "dpr korea": "North Korea",
+    "n. korea": "North Korea",
+    "ir iran": "Iran",
+    "czechia": "Czech Republic",
+    "czech rep.": "Czech Republic",
+    "china pr": "China",
+    "ireland": "Republic of Ireland",
+    "rep. of ireland": "Republic of Ireland",
+    "republic of ireland": "Republic of Ireland",
+    "n. ireland": "Northern Ireland",
+    "bosnia-herzegovina": "Bosnia and Herzegovina",
+    "bosnia-herz.": "Bosnia and Herzegovina",
+    "bosnia": "Bosnia and Herzegovina",
+    "macedonia": "North Macedonia",
+    "fyr macedonia": "North Macedonia",
+    "n. macedonia": "North Macedonia",
+    "chinese taipei": "Taiwan",
+    "brunei darussalam": "Brunei",
+    "swaziland": "Eswatini",
+    "the gambia": "Gambia",
+    "guinea bissau": "Guinea-Bissau",
+    "eq. guinea": "Equatorial Guinea",
+    "east timor": "Timor-Leste",
+    "us virgin islands": "United States Virgin Islands",
+    "kyrgyz republic": "Kyrgyzstan",
+    "uae": "United Arab Emirates",
+    "holland": "Netherlands",
+    "viet nam": "Vietnam",
+    "lao pdr": "Laos",
+    "hong kong, china": "Hong Kong",
+    "saudi": "Saudi Arabia",
+    "bosnia and herz.": "Bosnia and Herzegovina",
+}
+
 
 # Canonical Big-5 club name dictionary normalizing ESPN, OpenFootball, and StatsBomb spellings
 DEFAULT_TEAM_MAP: dict[str, str] = {
@@ -229,114 +297,44 @@ DEFAULT_TEAM_MAP: dict[str, str] = {
 }
 
 _LOWER_TEAM_MAP: dict[str, str] = {k.lower(): v for k, v in DEFAULT_TEAM_MAP.items()}
+_ASCII_TEAM_MAP: dict[str, str] = {strip_accents(k).lower(): v for k, v in DEFAULT_TEAM_MAP.items()}
 
 
-def _strip_accents(text: str) -> str:
-    nfkd = unicodedata.normalize("NFKD", text)
-    return "".join(ch for ch in nfkd if not unicodedata.combining(ch))
-
-
-_ASCII_TEAM_MAP: dict[str, str] = {
-    _strip_accents(k).lower(): v for k, v in DEFAULT_TEAM_MAP.items()
-}
-
-
-def canonicalize_team_name(
-    name: str,
-    known_teams: Iterable[str] | None = None,
-) -> str:
-    """Normalize club spellings across ESPN, OpenFootball, and StatsBomb into canonical keys."""
+def canonical_club_name(name: str) -> str:
+    """Normalize club spellings across ESPN, OpenFootball, and StatsBomb into football-data.co.uk names."""
     clean = " ".join(str(name or "").strip().split())
     if not clean:
         return ""
-    mapped = (
+    return (
         DEFAULT_TEAM_MAP.get(clean)
         or _LOWER_TEAM_MAP.get(clean.lower())
-        or _ASCII_TEAM_MAP.get(_strip_accents(clean).lower())
+        or _ASCII_TEAM_MAP.get(strip_accents(clean).lower())
         or clean
     )
-    if known_teams is None:
-        return mapped
-
-    known_list = list(known_teams)
-    if mapped in known_list:
-        return mapped
-    lower_known = {k.lower(): k for k in known_list}
-    if mapped.lower() in lower_known:
-        return lower_known[mapped.lower()]
-    if clean.lower() in lower_known:
-        return lower_known[clean.lower()]
-    ascii_known = {_strip_accents(k).lower(): k for k in known_list}
-    mapped_ascii = _strip_accents(mapped).lower()
-    if mapped_ascii in ascii_known:
-        return ascii_known[mapped_ascii]
-
-    # Mild suffix-stripped fallback (e.g. "FC ", " CF", " AFC")
-    stripped = (
-        mapped_ascii.replace(" fc", "")
-        .replace("fc ", "")
-        .replace(" cf", "")
-        .replace(" afc", "")
-        .strip()
-    )
-    if stripped in ascii_known:
-        return ascii_known[stripped]
-
-    close = difflib.get_close_matches(mapped, known_list, n=1, cutoff=0.82)
-    return close[0] if close else mapped
 
 
-def clustered_logloss_diff(
-    match_ids: Sequence[Any],
-    y_true: Sequence[int],
-    probs_model: np.ndarray,
-    probs_baseline: np.ndarray,
-) -> dict[str, float | int]:
-    """
-    Paired Log-Loss difference with match-level Cluster-Robust Standard Error (SE).
+# Club-name affixes dropped by the last-resort matcher ("FC Porto" -> "porto", "AC Milan" -> "milan")
+AFFIXES = frozenset({"fc", "cf", "afc", "sc", "ac", "as", "ss", "ssc", "cd", "ud", "sd", "rc", "rcd", "club", "calcio", "1."})
 
-    Eliminates pseudo-replication across correlated in-play minute checkpoints within
-    the same match by averaging log-loss deltas per match ID before computing SE.
-    Positive `diff` and `n_sd > 2.0` indicate statistically significant improvement.
-    """
-    n_rows = len(y_true)
-    if n_rows == 0:
-        return {
-            "n_rows": 0,
-            "n_matches": 0,
-            "ll_model": 0.0,
-            "ll_baseline": 0.0,
-            "diff": 0.0,
-            "se_cluster": 0.0,
-            "n_sd": 0.0,
-        }
-    yi = np.asarray(y_true, dtype=np.int64)
-    idx = np.arange(n_rows)
-    pm = np.clip(np.asarray(probs_model, dtype=np.float64)[idx, yi], 1e-12, 1.0)
-    pb = np.clip(np.asarray(probs_baseline, dtype=np.float64)[idx, yi], 1e-12, 1.0)
-    ll_m = -np.log(pm)
-    ll_b = -np.log(pb)
-    point_diff = ll_b - ll_m  # positive => probs_model beats probs_baseline
 
-    grouped: dict[Any, list[float]] = {}
-    for mid, d_val in zip(match_ids, point_diff, strict=True):
-        grouped.setdefault(mid, []).append(float(d_val))
+def strip_affixes(key: str) -> str:
+    toks = [t for t in key.replace("-", " ").split() if t not in AFFIXES]
+    return " ".join(toks)
 
-    cluster_means = np.array([float(np.mean(vs)) for vs in grouped.values()], dtype=np.float64)
-    n_clusters = len(cluster_means)
-    mean_diff = float(np.mean(cluster_means))
-    se_cluster = (
-        float(np.std(cluster_means, ddof=1) / math.sqrt(n_clusters))
-        if n_clusters > 1
-        else 0.0
-    )
-    n_sd = (mean_diff / se_cluster) if se_cluster > 1e-12 else 0.0
-    return {
-        "n_rows": n_rows,
-        "n_matches": n_clusters,
-        "ll_model": round(float(np.mean(ll_m)), 5),
-        "ll_baseline": round(float(np.mean(ll_b)), 5),
-        "diff": round(mean_diff, 5),
-        "se_cluster": round(se_cluster, 5),
-        "n_sd": round(n_sd, 3),
-    }
+
+_TRANSLIT = str.maketrans({"ø": "o", "Ø": "o", "ł": "l", "Ł": "l", "æ": "ae", "Æ": "ae", "ß": "ss", "đ": "d", "ı": "i"})
+_NAME_STOPWORDS = AFFIXES | frozenset(
+    {"fk", "if", "bk", "sk", "ik", "ff", "bsc", "sv", "de", "e", "di", "la", "le", "du", "del", "do", "da"}
+)
+
+
+def club_name_tokens(name: str) -> frozenset[str]:
+    """Distinctive words of a club name: transliterated, without affixes / numbers / genitive -s ('FC Basel 1893'
+    -> {basel}, 'Djurgårdens IF' -> {djurgarden})."""
+    key = re.sub(r"[^a-z0-9]+", " ", norm_key(str(name or "").translate(_TRANSLIT)))
+    out = set()
+    for tok in key.split():
+        if tok in _NAME_STOPWORDS or tok.isdigit():
+            continue
+        out.add(tok[:-1] if len(tok) >= 6 and tok.endswith("s") else tok)
+    return frozenset(out)

@@ -63,7 +63,7 @@ from app.engine.club_ratings import (  # noqa: E402
     team_id,
 )
 from app.engine.fitted_params import FITTED_PARAMS_PATH, FittedParams, get_fitted_params  # noqa: E402
-from app.services.club_ratings_service import load_club_aliases  # noqa: E402
+from app.services.prematch_prior import load_club_aliases  # noqa: E402
 
 REPORT_OUT = ROOT_DIR / "reports" / "ml_algorithm_comparison.json"
 # resumability: the feature matrix (slowest step) and the test probabilities of finished models are cached

@@ -25,8 +25,6 @@ from __future__ import annotations
 import csv
 import io
 import math
-import re
-import unicodedata
 from collections import OrderedDict
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -37,6 +35,7 @@ import numpy as np
 from scipy.optimize import minimize
 
 from app.engine.fitted_params import InternationalPriorFit
+from app.engine.team_names import NATIONAL_TEAM_ALIASES, norm_key
 
 INTERNATIONAL_RESULTS_URL = "https://raw.githubusercontent.com/martj42/international_results/master/results.csv"
 
@@ -57,70 +56,6 @@ HostSide = Literal["home", "away"] | None
 MIN_MATCHES_IN_WINDOW = 3
 
 # Explicit spellings used by StatsBomb / ESPN / FIFA that differ from the dataset's canonical names.
-# Keys are normalized with `_norm_key` (accent-free, lower-case, "&" -> "and", "St." -> "saint").
-_ALIASES: dict[str, str] = {
-    "cape verde islands": "Cape Verde",
-    "cabo verde": "Cape Verde",
-    "congo dr": "DR Congo",
-    "dr congo": "DR Congo",
-    "d. r. congo": "DR Congo",
-    "democratic republic of the congo": "DR Congo",
-    "congo republic": "Congo",
-    "republic of the congo": "Congo",
-    "cote d'ivoire": "Ivory Coast",
-    "cote divoire": "Ivory Coast",
-    "turkiye": "Turkey",
-    "usa": "United States",
-    "united states of america": "United States",
-    "korea republic": "South Korea",
-    "republic of korea": "South Korea",
-    "s. korea": "South Korea",
-    "korea dpr": "North Korea",
-    "dpr korea": "North Korea",
-    "n. korea": "North Korea",
-    "ir iran": "Iran",
-    "czechia": "Czech Republic",
-    "czech rep.": "Czech Republic",
-    "china pr": "China",
-    "ireland": "Republic of Ireland",
-    "rep. of ireland": "Republic of Ireland",
-    "republic of ireland": "Republic of Ireland",
-    "n. ireland": "Northern Ireland",
-    "bosnia-herzegovina": "Bosnia and Herzegovina",
-    "bosnia-herz.": "Bosnia and Herzegovina",
-    "bosnia": "Bosnia and Herzegovina",
-    "macedonia": "North Macedonia",
-    "fyr macedonia": "North Macedonia",
-    "n. macedonia": "North Macedonia",
-    "chinese taipei": "Taiwan",
-    "brunei darussalam": "Brunei",
-    "swaziland": "Eswatini",
-    "the gambia": "Gambia",
-    "guinea bissau": "Guinea-Bissau",
-    "eq. guinea": "Equatorial Guinea",
-    "east timor": "Timor-Leste",
-    "us virgin islands": "United States Virgin Islands",
-    "kyrgyz republic": "Kyrgyzstan",
-    "uae": "United Arab Emirates",
-    "holland": "Netherlands",
-    "viet nam": "Vietnam",
-    "lao pdr": "Laos",
-    "hong kong, china": "Hong Kong",
-    "saudi": "Saudi Arabia",
-    "bosnia and herz.": "Bosnia and Herzegovina",
-}
-
-
-def _strip_accents(text: str) -> str:
-    return "".join(ch for ch in unicodedata.normalize("NFKD", text) if not unicodedata.combining(ch))
-
-
-def _norm_key(name: str) -> str:
-    s = _strip_accents(str(name or "")).lower().replace("’", "'").replace("`", "'").replace("&", " and ")
-    s = re.sub(r"\bst\.?\s+", "saint ", s)
-    return " ".join(s.split())
-
-
 def is_major_tournament(tournament: str) -> bool:
     return tournament in MAJOR_TOURNAMENTS
 
@@ -263,7 +198,7 @@ class InternationalRatingsIndex:
         self.tidx: dict[str, int] = {t: i for i, t in enumerate(self.teams)}
         self._key_to_team: dict[str, str] = {}
         for t in self.teams:
-            self._key_to_team.setdefault(_norm_key(t), t)
+            self._key_to_team.setdefault(norm_key(t), t)
         n = len(rs)
         self.d = np.fromiter((r.match_date.toordinal() for r in rs), dtype=np.int64, count=n)
         self.hi = np.fromiter((self.tidx[r.home] for r in rs), dtype=np.int64, count=n)
@@ -291,10 +226,10 @@ class InternationalRatingsIndex:
 
     # ------------------------------------------------------------------ names
     def resolve(self, name: str) -> str | None:
-        key = _norm_key(name)
+        key = norm_key(name)
         if not key:
             return None
-        alias = _ALIASES.get(key)
+        alias = NATIONAL_TEAM_ALIASES.get(key)
         if alias is not None and alias in self.tidx:
             return alias
         return self._key_to_team.get(key)
