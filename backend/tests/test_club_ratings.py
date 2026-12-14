@@ -487,3 +487,137 @@ def test_zero_adjustment_coefficients_change_nothing_and_promotion_term_is_exact
     gap = promo.club_inputs(promo.tidx["ENG/Up"], on.toordinal(), promo.didx["E0"], promo.glm_before(on)).tier_gap
     assert gap > 0.0  # Top2 has only ever played E0, so only Up's tier gap enters
     assert q[0] == pytest.approx(p[0] * math.exp(-0.3 * gap)) and q[1] == pytest.approx(p[1] * math.exp(0.2 * gap))
+
+
+# ------------------------------------------------------------------ cup-only clubs (countries without league data)
+
+_CUP_ONLY = ClubPriorConfig(glm_l2_tau=1.0, elo_cup_k=30.0, glm_country_tau=0.5, cup_only_clubs=True)
+
+
+def _cup_only_world(seed: int = 5) -> tuple[list[ClubResult], list[ClubResult]]:
+    """`_two_country_world` plus European matches of two Czech clubs that have no league data: 'Slavia' as strong as
+    the average English club, 'Zlin' weaker than any Austrian one."""
+    dom, cups = _two_country_world()
+    rng = np.random.default_rng(seed)
+    level = {"ENG": 0.35, "AUT": -0.35}
+    within = {"A": 0.3, "B": 0.0, "C": -0.3}
+    czech = {"CZE/slavia praha": 0.35, "CZE/zlin": -0.9}
+    rows: list[ClubResult] = []
+    c = date(2019, 9, 19)
+    for k in range(160):
+        u = list(czech)[k % 2]
+        o = team_id(("E0", "AUT")[(k // 2) % 2], "ABC"[(k // 4) % 3])
+        s_o = level[o[:3]] + within[o[4:]]
+        h, a = (u, o) if k % 4 < 2 else (o, u)
+        g = czech[u] - s_o if h == u else s_o - czech[u]
+        rows.append(ClubResult(c, h, a, int(rng.poisson(math.exp(0.3 + g))), int(rng.poisson(math.exp(0.05 - g))), "UCL"))
+        c += timedelta(days=4)
+    return dom + cups, rows
+
+
+def test_cup_only_clubs_are_rated_from_cup_results_on_an_unchanged_league_fit() -> None:
+    league, czech = _cup_only_world()
+    on = date(2021, 6, 1)
+    off = ClubRatingsIndex(league + czech, config=replace(_CUP_ONLY, cup_only_clubs=False))
+    idx = ClubRatingsIndex(league + czech, config=_CUP_ONLY)
+    assert "CZE/zlin" not in off.tidx and off.predict_ids("ENG/B", "CZE/zlin", on, division="UEL") is None
+    assert idx.cup_only_teams == ["CZE/slavia praha", "CZE/zlin"]
+    # every league club's prediction is the league fit's: the cup-only step sits on top of it
+    for h, a, div in (("ENG/B", "AUT/B", "UCL"), ("ENG/A", "ENG/C", None), ("AUT/A", "ENG/C", "UCL")):
+        assert idx.predict_ids(h, a, on, division=div) == pytest.approx(off.predict_ids(h, a, on, division=div), rel=1e-9)
+    slavia = idx.predict_ids("ENG/B", "CZE/slavia praha", on, division="UCL")
+    zlin = idx.predict_ids("ENG/B", "CZE/zlin", on, division="UCL")
+    assert slavia is not None and zlin is not None
+    # true log-goal gap between the two Czech clubs: 1.25 each way, so 2.5 on log(λ_H / λ_A)
+    assert math.log(zlin[0] / zlin[1]) - math.log(slavia[0] / slavia[1]) > 1.5
+    assert abs(math.log(slavia[0] / slavia[1]) - (0.3 - 0.05)) < 0.6  # level with an average English club
+    # only a European cup fixture can rate them: no league, no Elo, no guess
+    assert idx.predict_ids("CZE/zlin", "ENG/B", on) is None
+    assert idx.predict_ids("CZE/zlin", "ENG/B", on, division="E0") is None
+    # ...whose scoring bases the league fit has estimated (no league club has played a UEL match here)
+    assert idx.predict_ids("CZE/zlin", "ENG/B", on, division="UEL") is None
+
+
+def test_cup_only_ratings_need_earlier_cup_matches_and_pool_by_country() -> None:
+    league, czech = _cup_only_world()
+    idx = ClubRatingsIndex(league + czech, config=_CUP_ONLY)
+    first = min(r.match_date for r in czech if "CZE/zlin" in (r.home, r.away))
+    assert idx.predict_ids("ENG/B", "CZE/zlin", first, division="UCL") is None  # no cup match before its first
+    fit = idx.cup_only_before(date(2021, 6, 1))
+    played = sum(r.match_date < date(2021, 6, 1) for r in czech) // 2
+    assert fit is not None and fit.n_in_window.tolist() == [played, played]
+    assert fit.strength[0] == fit.strength[1] == pytest.approx(fit.mean + fit.country_eps[0])  # one country offset
+    tight = ClubRatingsIndex(league + czech, config=replace(_CUP_ONLY, cup_only_l2_tau=1e6))
+    t = tight.cup_only_before(date(2021, 6, 1))
+    assert t is not None and np.abs(t.att).max() < 1e-3  # clubs shrunk onto their country: both rated alike
+    s1 = tight.predict_ids("ENG/B", "CZE/slavia praha", date(2021, 6, 1), division="UCL")
+    s2 = tight.predict_ids("ENG/B", "CZE/zlin", date(2021, 6, 1), division="UCL")
+    assert s1 == pytest.approx(s2, rel=1e-3)
+
+
+def test_cup_fixtures_use_host_leagues_and_cup_only_ids() -> None:
+    from app.engine.club_ratings import CupFixture, resolve_cup_fixtures
+
+    rows = [
+        ClubResult(date(2022, 9, 1), team_id("F1", "Monaco"), team_id("F1", "Lyon"), 1, 0, "F1"),
+        ClubResult(date(2022, 9, 2), team_id("E0", "Swansea"), team_id("E0", "Arsenal"), 1, 0, "E0"),
+    ]
+    idx = ClubRatingsIndex(rows)
+    cups = [
+        CupFixture(date(2022, 10, 5), "AS Monaco FC", "MCO", "SK Slavia Praha", "CZE", 1, 1, "UCL", False),
+        CupFixture(date(2022, 10, 6), "The New Saints FC", "WAL", "Ferencvárosi TC", "HUN", 0, 2, "UECL", False),
+        CupFixture(date(2022, 10, 7), "Swansea City", "WAL", "Arsenal FC", "ENG", 2, 2, "UEL", False),
+    ]
+    res, stats = resolve_cup_fixtures(idx, cups)
+    assert [(r.home, r.away) for r in res] == [("ENG/Swansea", "ENG/Arsenal")]  # Welsh club in the English league
+    assert stats["uncovered_country"] == 2 and stats["host_league"] == 1 and stats["cup_only"] == 0
+    res, stats = resolve_cup_fixtures(idx, cups, cup_only_clubs=True)
+    assert [(r.home, r.away) for r in res] == [
+        ("FRA/Monaco", "CZE/slavia praha"),
+        ("WAL/the new saints", "HUN/ferencvaros"),  # not in the English league data: a cup-only Welsh club
+        ("ENG/Swansea", "ENG/Arsenal"),
+    ]
+    assert stats["cup_only"] == 2 and stats["resolved"] == 1 and stats["host_league"] == 2
+
+
+def test_cup_only_clubs_resolve_from_feed_spellings() -> None:
+    def cup(d: date, h: str, a: str) -> ClubResult:
+        return ClubResult(d, h, a, 1, 1, "UCL")
+
+    d = date(2022, 9, 1)
+    rows = [
+        ClubResult(d, team_id("E0", "Arsenal"), team_id("E0", "Chelsea"), 1, 0, "E0"),
+        ClubResult(d, team_id("AUT", "Rapid"), team_id("E0", "Chelsea"), 0, 1, "UCL"),
+        ClubResult(d, team_id("N1", "Sparta"), team_id("N1", "Ajax"), 0, 3, "N1"),
+    ] + [
+        cup(d + timedelta(days=k + 1), u, team_id("E0", "Arsenal"))
+        for k, u in enumerate(
+            ("CZE/slavia praha", "ISR/hapoel beer sheva", "ISR/maccabi haifa", "ISR/maccabi tel aviv", "CZE/sparta praha")
+        )
+    ]
+    idx = ClubRatingsIndex(rows, config=replace(_CUP_ONLY, min_matches=1))
+    assert idx.resolve("Slavia Prague") == idx.resolve("SK Slavia Praha") == "CZE/slavia praha"
+    assert idx.resolve("Hapoel Be'er") == "ISR/hapoel beer sheva"  # a feed's shortened name: the one club it starts
+    assert idx.resolve("Maccabi") is None  # starts two clubs: no guess
+    assert idx.resolve("Slavia Prague", "ENG") is None  # a domestic fixture of a covered country never matches them
+    assert idx.resolve("Arsenal") == "ENG/Arsenal"
+    prior = PreMatchPrior.with_indexes(club=idx)
+    est = asyncio.run(prior.resolve("uefa.champions", "Slavia Prague", "Arsenal", "2022-10-01"))
+    assert est.source == "club_cup_only"
+    # ESPN: "Sparta" (short) / "Sparta Prague": the short name is Sparta Rotterdam's, the longer one is tried first
+    assert idx.resolve("Sparta") == "NED/Sparta"
+    est = asyncio.run(prior.resolve("uefa.champions", TeamRef("Sparta", alt_name="Sparta Prague"), "Arsenal", "2022-10-01"))
+    want = idx.predict_ids("CZE/sparta praha", "ENG/Arsenal", "2022-10-01", division="UCL")
+    assert want is not None and est.lambdas == (round(want[0], 2), round(want[1], 2))
+
+
+def test_cup_only_config_round_trips_from_fitted_params(fitted_block: Callable[..., Any]) -> None:
+    block = {
+        "adopted": True, "l2_tau": 16.0, "country_tau": 32.0, "formula": "", "coverage": {}, "selection": {},
+        "fresh_test": {}, "country_offsets": {},
+    }
+    cfg = ClubPriorConfig.from_fitted(fitted_block("club_prior", {"cup_only": block}))
+    assert cfg.cup_only_clubs and (cfg.cup_only_l2_tau, cfg.cup_only_country_tau) == (16.0, 32.0)
+    assert cfg.uses_cup_only == cfg.uses_cups
+    off = ClubPriorConfig.from_fitted(fitted_block("club_prior", {"cup_only": {**block, "adopted": False}}))
+    assert not off.cup_only_clubs and not off.uses_cup_only

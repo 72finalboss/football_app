@@ -6,7 +6,8 @@
   1. National-team fixtures: Elo x time-decayed Poisson GLM over full-international results
      (`martj42/international_results`, CC0).
   2. Club fixtures in a covered league / European cup: Elo x division-aware Poisson GLM over football-data.co.uk
-     league results (plus the European cup results of the same seasons when the calibration links leagues).
+     league results (plus the European cup results of the same seasons when the calibration links leagues). A club
+     from a country without league data is rated from its European cup results alone, when the calibration adopts it.
      `scripts/fit_and_backtest.py` validates both walk-forward and writes their hyper-parameters.
   3. Fixtures not yet finished in other competitions: the league standings the feed supplies (`MP, GF, GA`), which
      cannot contain this match yet. A FINISHED match never uses standings: they already include its own result.
@@ -43,6 +44,7 @@ from app.engine.club_ratings import (
     CupFixture,
     SeasonFallbackConfig,
     football_data_url,
+    is_cup_only_team,
     openfootball_cup_url,
     parse_football_data_csv,
     parse_openfootball_cup_txt,
@@ -68,7 +70,8 @@ from app.engine.strength_model import compute_lambdas_from_season_stats
 from app.engine.team_names import canonical_club_name
 from app.schemas.match_schema import TeamSeasonStatsInput
 
-PriorSource = Literal["intl_elo_glm", "club_elo_glm", "standings", "season_history", "fallback"]
+# club_cup_only: a European cup fixture with a club from a country without league data (rated from cup results)
+PriorSource = Literal["intl_elo_glm", "club_elo_glm", "club_cup_only", "standings", "season_history", "fallback"]
 
 _DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 ALIASES_PATH = _DATA_DIR / "club_name_aliases.json"
@@ -213,19 +216,20 @@ class PreMatchPrior:
             return self.fallback(competition)
         # every combination of the two teams' spellings: one may resolve only by its short name, the other only by
         # its full one ("Jagiellonia" v "Crystal Palace", where "Jagiellonia Bialystok" and "C Palace" do not)
-        name_pairs = [(h_nm, a_nm) for h_nm in _spellings(h) for a_nm in _spellings(a)]
         if is_national_team_competition(competition):
             intl = await self.intl.get()
-            for h_nm, a_nm in name_pairs:
+            for h_nm, a_nm in _name_pairs(h, a):
                 pair = _international_lambdas(intl, h_nm, a_nm, kickoff, neutral, competition)
                 if pair is not None:
                     return PriorEstimate(*pair, "intl_elo_glm")
         elif is_club_rating_competition(competition):
             club = await self.club.get()
-            for h_nm, a_nm in name_pairs:
-                pair = _club_lambdas(club, h_nm, a_nm, kickoff, neutral, competition)
-                if pair is not None:
-                    return PriorEstimate(*pair, "club_elo_glm")
+            # clubs: the longer spelling first, since a short name can belong to another club ("Sparta" is Sparta
+            # Rotterdam in the league data; "Sparta Prague" the Czech club of a European cup fixture)
+            for h_nm, a_nm in _name_pairs(h, a, longest_first=True):
+                got = _club_lambdas(club, h_nm, a_nm, kickoff, neutral, competition)
+                if got is not None:
+                    return PriorEstimate(*got)
         if not completed and standings:
             h_st = _standings_row(standings, h)
             a_st = _standings_row(standings, a)
@@ -326,9 +330,18 @@ def _international_lambdas(
     return round(pair[0], 2), round(pair[1], 2)
 
 
-def _spellings(team: TeamRef) -> list[str]:
-    """The team's distinct non-empty names, the display name first."""
-    return list(dict.fromkeys(n for n in (team.name, team.alt_name) if n))
+def _spellings(team: TeamRef, *, longest_first: bool = False) -> list[str]:
+    """The team's distinct non-empty names, the display name first (or the longest first)."""
+    names = list(dict.fromkeys(n for n in (team.name, team.alt_name) if n))
+    return sorted(names, key=lambda n: -len(n.strip())) if longest_first else names
+
+
+def _name_pairs(home: TeamRef, away: TeamRef, *, longest_first: bool = False) -> list[tuple[str, str]]:
+    return [
+        (h_nm, a_nm)
+        for h_nm in _spellings(home, longest_first=longest_first)
+        for a_nm in _spellings(away, longest_first=longest_first)
+    ]
 
 
 def _club_lambdas(
@@ -338,22 +351,27 @@ def _club_lambdas(
     kickoff: date | datetime | str | None,
     neutral: bool | None,
     competition: str | None,
-) -> tuple[float, float] | None:
+) -> tuple[float, float, PriorSource] | None:
     """Domestic competitions pin the fixture to its division (and the clubs to that country); European cups use the
     cup's scoring bases and the league-strength offsets learned from earlier cup results (when the calibration
-    enables them), treating the match as neutral only when the feed flags a neutral venue (finals)."""
+    enables them), treating the match as neutral only when the feed flags a neutral venue (finals). Returns
+    (λ_H, λ_A, source): club_cup_only when a club is rated from its cup results alone."""
     if index is None:
         return None
     division = club_division(competition)
     country = ALL_DIVISIONS[division][0] if division in ALL_DIVISIONS else None
     try:
         on_date: Any = kickoff if kickoff else datetime.now(UTC).date()
-        pair = index.predict_lambdas(home, away, on_date, neutral=bool(neutral), division=division, country=country)
+        h_id, a_id = index.resolve(home, country), index.resolve(away, country)
+        if h_id is None or a_id is None:
+            return None
+        pair = index.predict_ids(h_id, a_id, on_date, neutral=bool(neutral), division=division)
     except Exception:
         return None
     if pair is None:
         return None
-    return round(pair[0], 2), round(pair[1], 2)
+    source: PriorSource = "club_cup_only" if is_cup_only_team(h_id) or is_cup_only_team(a_id) else "club_elo_glm"
+    return round(pair[0], 2), round(pair[1], 2), source
 
 
 # ---------------------------------------------------------------- default loaders
@@ -433,7 +451,9 @@ def build_club_ratings_index(results: list[ClubResult], cups: list[CupFixture] |
     aliases = load_club_aliases()
     cup_results: list[ClubResult] = []
     if cups and cfg.uses_cups:
-        cup_results, _stats = resolve_cup_fixtures(ClubRatingsIndex(results, aliases=aliases), cups)
+        cup_results, _stats = resolve_cup_fixtures(
+            ClubRatingsIndex(results, aliases=aliases), cups, cup_only_clubs=cfg.uses_cup_only
+        )
     index = ClubRatingsIndex(results + cup_results, config=cfg, aliases=aliases)
     today = datetime.now(UTC).date()
     index.elo_before(today)  # warm the expensive caches off the event loop

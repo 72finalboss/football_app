@@ -3,6 +3,7 @@
 - `norm_key`: the comparison key every resolver uses (accent-free, lower-case, "&" -> "and", "St." -> "saint").
 - `canonical_club_name`: ESPN / OpenFootball / StatsBomb club spellings -> football-data.co.uk names.
 - `strip_affixes` / `club_name_tokens`: the club matchers' fall-backs ("FC Porto" -> "porto").
+- `cup_only_club_key`: the key of a club rated from European cup results only ("Slavia Prague" -> "slavia praha").
 - `NATIONAL_TEAM_ALIASES`: national-team spellings -> the full-international results dataset's names.
 
 The club and national-team indexes (`club_ratings.ClubRatingsIndex.resolve`, `international_ratings.
@@ -301,6 +302,15 @@ DEFAULT_TEAM_MAP: dict[str, str] = {
     "Levante UD": "Levante",
     # other leagues: ESPN names the learned aliases miss
     "LASK Linz": "LASK",
+    "Olympiacos": "Olympiakos",
+    "Olympiacos FC": "Olympiakos",
+    "Olympiacos Piraeus": "Olympiakos",
+    # openfootball European-cup spellings the cup resolver missed (their cup matches were dropped)
+    "FC København": "FC Copenhagen",
+    "Sporting Clube de Portugal": "Sp Lisbon",
+    "Sporting Clube de Braga": "Sp Braga",
+    "FC Basel 1893": "Basel",
+    "Wisła Kraków": "Wisla",
     "Union SG": "St. Gilloise",
     "Union St.-Gilloise": "St. Gilloise",
     "Union Saint-Gilloise": "St. Gilloise",
@@ -349,3 +359,34 @@ def club_name_tokens(name: str) -> frozenset[str]:
             continue
         out.add(tok[:-1] if len(tok) >= 6 and tok.endswith("s") else tok)
     return frozenset(out)
+
+
+# Clubs rated from European cup results only (countries without league data): club-type words dropped from their
+# names, English / local spellings of one word, and whole names that differ between openfootball and ESPN. Years stay:
+# "CSKA 1948 Sofia" is not "CSKA Sofia".
+_CUP_ONLY_AFFIXES = AFFIXES | frozenset(
+    {"fk", "sk", "nk", "gnk", "hnk", "pfc", "mfk", "msk", "ns", "ks", "kf", "tc", "cs", "bk", "if", "ff", "ik", "sv"}
+)
+_CUP_ONLY_WORDS = {
+    "prague": "praha",
+    "nicosia": "nikosia",
+    "kyiv": "kiev",
+    "dynamo": "dinamo",
+    "luhansk": "lugansk",
+    "paphos": "pafos",
+}
+_CUP_ONLY_NAMES = {
+    "red star belgrade": "crvena zvezda",
+    "red star": "crvena zvezda",
+    "steaua bucuresti": "fcsb",
+    "ferencvarosi": "ferencvaros",
+}
+
+
+def cup_only_club_key(name: str) -> str:
+    """The comparison key of a club rated from European cup results only: 'SK Slavia Praha', 'Slavia Prague' ->
+    'slavia praha'; "Hapoel Be'er Sheva" -> 'hapoel beer sheva'; '1. FC Slovácko' -> 'slovacko'."""
+    words = norm_key(str(name or "").translate(_TRANSLIT)).replace("-", " ").replace("/", " ").split()
+    toks = [re.sub(r"[^a-z0-9]", "", w) for w in words if w not in _CUP_ONLY_AFFIXES]
+    key = " ".join(_CUP_ONLY_WORDS.get(t, t) for t in toks if t and t not in _CUP_ONLY_AFFIXES)
+    return _CUP_ONLY_NAMES.get(key, key)

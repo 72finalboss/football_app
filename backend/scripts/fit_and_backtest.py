@@ -46,6 +46,7 @@ from app.engine.club_ratings import (  # noqa: E402
     ADJUST_GROUPS,
     ALL_DIVISIONS,
     CUP_FIRST_SEASON,
+    CUP_HOST_LEAGUE,
     EXTRA_LEAGUES,
     MAIN_DIVISIONS,
     OPENFOOTBALL_CUP_FILES,
@@ -58,6 +59,7 @@ from app.engine.club_ratings import (  # noqa: E402
     SeasonFallbackConfig,
     adjustment_terms,
     football_data_url,
+    is_cup_only_team,
     learn_aliases_from_fixtures,
     openfootball_cup_url,
     parse_football_data_csv,
@@ -116,6 +118,10 @@ CUP_DOMESTIC_GUARD = (date(2014, 7, 1), date(2015, 7, 1))
 CUP_LINK_GRID_K = (0.0, 20.0, 40.0, 60.0)
 CUP_LINK_GRID_TAU = (math.inf, 8.0, 2.0, 0.5)
 DOMESTIC_GUARD_TOL = 0.0005
+# Cup-only clubs (countries without league data): L2 on their attack / defence and on their country's offset from
+# the mean of such countries, chosen on the cup validation seasons
+CUP_ONLY_GRID_TAU = (1.0, 4.0, 16.0, 64.0)
+CUP_ONLY_GRID_COUNTRY_TAU = (0.5, 2.0, 8.0, 32.0)
 # Shot-based form: candidate statistics, half-lives (days) and L2 strengths for the shot-count GLM (validation only)
 SHOT_GRID_STATS = ("sot", "shots")
 SHOT_GRID_HALF_LIFE = (60.0, 90.0, 180.0, 365.0)
@@ -1487,6 +1493,120 @@ def cup_fresh_test(
     return out
 
 
+def select_cup_only_ratings(
+    base_cfg: ClubPriorConfig,
+    domestic: list[ClubResult],
+    cups: list[ClubResult],
+    cup_only: list[ClubResult],
+    aliases: dict[str, str],
+    *,
+    rho: float,
+    fallback: tuple[float, float],
+) -> tuple[ClubPriorConfig, dict[str, Any]]:
+    """Clubs from countries without league data: choose the L2 strengths of their cup-fitted ratings on the cup
+    matches with such a club in the cup validation seasons (walk-forward, weekly refits), and adopt the ratings only if
+    they beat the app's fallback prior (`fallback`, what such fixtures get without them) on those matches. The league
+    fit underneath is the final one (`base_cfg`) and does not depend on these choices."""
+    val = sorted(
+        (r for r in cup_only if CUP_VALIDATION_START <= r.match_date < CUP_VALIDATION_END), key=lambda r: r.match_date
+    )
+    report: dict[str, Any] = {
+        "validation_window": [CUP_VALIDATION_START.isoformat(), CUP_VALIDATION_END.isoformat()],
+        "validation_matches_with_a_cup_only_club": len(val),
+    }
+    cfg0 = replace(base_cfg, cup_only_clubs=True, glm_refit_step_days=7)
+    if not cfg0.uses_cup_only or not val:
+        report.update(adopted=False, reason="no country offsets in the league fit" if not cfg0.uses_cup_only else "no data")
+        return replace(base_cfg, cup_only_clubs=False), report
+    # cache every weekly league fit of the window: the grid only refits the (cheap) cup-only step
+    idx = ClubRatingsIndex(domestic + cups + cup_only, config=cfg0, aliases=aliases, cache_size=400)
+    preds: dict[tuple[float, float], list[Any]] = {}
+    for tau in CUP_ONLY_GRID_TAU:
+        for tau_c in CUP_ONLY_GRID_COUNTRY_TAU:
+            idx.set_cup_only_shrinkage(tau, tau_c)
+            preds[(tau, tau_c)] = _walkforward_predictions(idx, val)
+    ok = [all(p[i] is not None for p in preds.values()) for i in range(len(val))]
+    rows = [r for r, k in zip(val, ok, strict=True) if k]
+    if not rows:
+        report.update(adopted=False, reason="no validation match rated")
+        return replace(base_cfg, cup_only_clubs=False), report
+    ll_fb = float(_per_match_logloss(rows, [fallback] * len(rows), rho=rho).mean())
+    lls: dict[str, float] = {}
+    for (tau, tau_c), p in preds.items():
+        rated = [x for x, k in zip(p, ok, strict=True) if k]
+        lls[f"tau={tau:g},country_tau={tau_c:g}"] = round(float(_per_match_logloss(rows, rated, rho=rho).mean()), 5)
+    best = min(lls, key=lambda lbl: lls[lbl])
+    tau_b, tau_c_b = (float(part.split("=")[1]) for part in best.split(","))
+    adopted = lls[best] < ll_fb
+    report.update(
+        rated_matches=len(rows),
+        not_rated_first_cup_match=len(val) - len(rows),
+        fallback_lambdas=list(fallback),
+        logloss_fallback=round(ll_fb, 5),
+        logloss=lls,
+        chosen=best,
+        adopted=adopted,
+    )
+    return replace(base_cfg, cup_only_clubs=adopted, cup_only_l2_tau=tau_b, cup_only_country_tau=tau_c_b), report
+
+
+def cup_only_fresh_test(
+    cfg: ClubPriorConfig,
+    domestic: list[ClubResult],
+    cups: list[ClubResult],
+    cup_only: list[ClubResult],
+    aliases: dict[str, str],
+    *,
+    rho: float,
+    fallback: tuple[float, float],
+) -> dict[str, Any]:
+    """Cup matches with a club from a country without league data, 2016/17-2025/26 (never used for any choice): the
+    cup-fitted ratings vs the app's fallback prior vs pre-window average cup goals, paired per-match log-loss."""
+    test = sorted(
+        (r for r in cup_only if CLUB_FRESH_TEST_START <= r.match_date < CLUB_FRESH_TEST_END), key=lambda r: r.match_date
+    )
+    out: dict[str, Any] = {
+        "window": [CLUB_FRESH_TEST_START.isoformat(), CLUB_FRESH_TEST_END.isoformat()],
+        "matches_with_a_cup_only_club": len(test),
+    }
+    if not cfg.uses_cup_only or not test:
+        return out
+    idx = ClubRatingsIndex(
+        domestic + cups + cup_only, config=replace(cfg, glm_refit_step_days=7), aliases=aliases, cache_size=8
+    )
+    preds = _walkforward_predictions(idx, test)
+    rows = [r for r, p in zip(test, preds, strict=True) if p is not None]
+    rated = [p for p in preds if p is not None]
+    out["rated"] = len(rows)
+    out["not_rated_first_cup_match"] = len(test) - len(rows)
+    if not rows:
+        return out
+    before = [r for r in cups + cup_only if r.match_date < CLUB_FRESH_TEST_START]
+    flat = (float(np.mean([r.home_score for r in before])), float(np.mean([r.away_score for r in before])))
+    ll_r = _per_match_logloss(rows, rated, rho=rho)
+    ll_fb = _per_match_logloss(rows, [fallback] * len(rows), rho=rho)
+    ll_avg = _per_match_logloss(rows, [flat] * len(rows), rho=rho)
+    both = np.array([is_cup_only_team(r.home) and is_cup_only_team(r.away) for r in rows])
+    for label, m in (("all", np.ones(len(rows), dtype=bool)), ("league_club_vs_cup_only", ~both), ("both_cup_only", both)):
+        if not m.any():
+            continue
+        diff = ll_fb[m] - ll_r[m]
+        out[label] = {
+            "n_matches": int(m.sum()),
+            "logloss_cup_only_rating": round(float(ll_r[m].mean()), 5),
+            "logloss_fallback": round(float(ll_fb[m].mean()), 5),
+            "logloss_pre_window_average": round(float(ll_avg[m].mean()), 5),
+            "gain_vs_fallback": round(float(diff.mean()), 5),
+            "gain_se": round(float(diff.std(ddof=1) / math.sqrt(len(diff))), 5) if len(diff) > 1 else None,
+        }
+    lam = np.array(rated, dtype=np.float64)
+    out["mean_goals_predicted"] = [round(float(lam[:, 0].mean()), 3), round(float(lam[:, 1].mean()), 3)]
+    out["mean_goals_actual"] = [
+        round(float(np.mean([r.home_score for r in rows])), 3), round(float(np.mean([r.away_score for r in rows])), 3)
+    ]
+    return out
+
+
 def intl_fresh_test(index: InternationalRatingsIndex, start: str, end: str, *, rho: float) -> dict[str, Any]:
     """Score the final national-team prior on competitive internationals after the validation window (untouched by
     any tuning; the StatsBomb holdout tournaments are a small part of this period). Teams below the rating threshold
@@ -2235,8 +2355,14 @@ def main() -> None:
     sb_aliases = learn_aliases_from_fixtures(alias_probe, sb_alias_fixtures)
     of_aliases = learn_aliases_from_fixtures(alias_probe, of_fixtures)
     club_aliases = {**of_aliases, **sb_aliases}
-    # League strength: European cup results (resolved with the learned aliases) link the national ladders
-    cup_results, cup_cov = resolve_cup_fixtures(ClubRatingsIndex(club_results, aliases=club_aliases), cup_fixtures)
+    # League strength: European cup results (resolved with the learned aliases) link the national ladders. Matches
+    # with a club from a country without league data are kept apart (`cup_only_results`) for the cup-only ratings,
+    # which sit on top of the final league fit and change nothing in it.
+    cup_all, cup_cov = resolve_cup_fixtures(
+        ClubRatingsIndex(club_results, aliases=club_aliases), cup_fixtures, cup_only_clubs=True
+    )
+    cup_results = [r for r in cup_all if not (is_cup_only_team(r.home) or is_cup_only_team(r.away))]
+    cup_only_results = [r for r in cup_all if is_cup_only_team(r.home) or is_cup_only_team(r.away)]
     club_cfg, cup_link_report = select_cup_linking(club_cfg, club_results, cup_results, club_aliases, rho=club_rho)
     # Short-term form / promotion adjustments, selected on top of the final (cup-linked) prior
     club_cfg, club_val_report["adjustments"] = select_club_adjustments(
@@ -2246,13 +2372,25 @@ def main() -> None:
     club_cfg, club_val_report["min_matches"] = select_club_min_matches(
         club_cfg, club_results + cup_results, club_aliases, season_fb, rho=club_rho
     )
-    club_index = ClubRatingsIndex(club_results + cup_results, config=club_cfg, aliases=club_aliases)
+    # Clubs from countries without league data: cup-fitted ratings, vs the fallback such fixtures get without them
+    app_club_fallback = (round(season_fb["global_home_goals"], 2), round(season_fb["global_away_goals"], 2))
+    club_cfg, cup_only_report = select_cup_only_ratings(
+        club_cfg, club_results, cup_results, cup_only_results, club_aliases, rho=club_rho, fallback=app_club_fallback
+    )
+    club_index = ClubRatingsIndex(club_results + cup_results + cup_only_results, config=club_cfg, aliases=club_aliases)
     print(
-        f"    European cups: {cup_cov['resolved']:,}/{cup_cov['total']:,} matches resolved "
-        f"({cup_cov['uncovered_country']:,} involve a country without league data, {cup_cov['unresolved_name']:,} an "
-        f"unmatched club name) | linking chosen: {cup_link_report['chosen']} (val cup log-loss "
-        f"{cup_link_report['cup_logloss'][cup_link_report['chosen']]} vs equal strength "
-        f"{cup_link_report['cup_logloss'][f'k=0,tau={math.inf:g}']}, n={cup_link_report['cup_validation_matches']})"
+        f"    European cups: {cup_cov['resolved']:,}/{cup_cov['total']:,} matches between clubs in the league data "
+        f"({cup_cov['host_league']:,} through a host league), {cup_cov['cup_only']:,} with a club from a country without "
+        f"league data, {cup_cov['unresolved_name']:,} with an unmatched club name | linking chosen: "
+        f"{cup_link_report['chosen']} (val cup log-loss {cup_link_report['cup_logloss'][cup_link_report['chosen']]} vs "
+        f"equal strength {cup_link_report['cup_logloss'][f'k=0,tau={math.inf:g}']}, "
+        f"n={cup_link_report['cup_validation_matches']})"
+    )
+    print(
+        f"    Cup-only clubs: {len(club_index.cup_only_teams)} clubs from {len(club_index.cup_only_countries)} countries | "
+        f"adopted={cup_only_report['adopted']} {cup_only_report.get('chosen', cup_only_report.get('reason', ''))} | val "
+        f"log-loss {cup_only_report.get('logloss', {}).get(cup_only_report.get('chosen', ''))} vs fallback "
+        f"{cup_only_report.get('logloss_fallback')} on {cup_only_report.get('rated_matches', 0)} matches"
     )
     print(
         f"3c. Club priors: GLM half-life={club_cfg.glm_half_life_days:.0f}d tau={club_cfg.glm_l2_tau:g} window="
@@ -2861,6 +2999,18 @@ def main() -> None:
     # Untouched-period checks of both pre-match priors (nothing above was tuned on these matches)
     club_fresh = club_fresh_test(club_index, season_fb, rho=club_rho)
     cup_fresh = cup_fresh_test(club_cfg, club_results, cup_results, club_aliases, rho=club_rho)
+    cup_only_fresh = cup_only_fresh_test(
+        club_cfg, club_results, cup_results, cup_only_results, club_aliases, rho=club_rho, fallback=app_club_fallback
+    )
+    cup_only_end = club_index.cup_only_before(FD_HISTORY_END)
+    cup_only_offsets = (
+        {
+            c: round(float(cup_only_end.mean + e), 4)
+            for c, e in zip(club_index.cup_only_countries, cup_only_end.country_eps, strict=True)
+        }
+        if cup_only_end is not None
+        else {}
+    )
     strength_glm = club_index.glm_before(FD_HISTORY_END)
     cup_countries = sorted({r.home[:3] for r in cup_results} | {r.away[:3] for r in cup_results})
     country_strength = {
@@ -2879,6 +3029,11 @@ def main() -> None:
         f"{club_fresh['rating_threshold_check']['logloss_all_league_matches_by_min_matches']} | share rated "
         f"{club_fresh['rating_threshold_check']['share_rated']}\n"
         f"   European cups {cup_fresh['window']}: {cup_fresh.get('all')} | cross-country {cup_fresh.get('cross_country')}\n"
+        f"   Cup matches with a cup-only club {cup_only_fresh['window']} ({cup_only_fresh.get('rated', 0)}/"
+        f"{cup_only_fresh['matches_with_a_cup_only_club']} rated): {cup_only_fresh.get('all')} | league club v cup-only "
+        f"{cup_only_fresh.get('league_club_vs_cup_only')} | both cup-only {cup_only_fresh.get('both_cup_only')}\n"
+        f"   Cup-only country strength (mean + offset) as of {FD_HISTORY_END}: "
+        f"{dict(sorted(cup_only_offsets.items(), key=lambda kv: -kv[1]))}\n"
         f"   League strength offsets as of {FD_HISTORY_END}: "
         f"{dict(sorted(country_strength.items(), key=lambda kv: -kv[1]))}\n"
         f"   Internationals {intl_fresh['window']} (n={intl_fresh['n_matches']}): app prior (log-loss, Brier) "
@@ -2981,6 +3136,26 @@ def main() -> None:
                 "cup matches only). Countries without cup data (other continents) keep offset 0, i.e. an average "
                 "European league."
             ),
+            "cup_only": {
+                "adopted": club_cfg.cup_only_clubs,
+                "l2_tau": club_cfg.cup_only_l2_tau,
+                "country_tau": club_cfg.cup_only_country_tau,
+                "formula": "cup fixture with a club from a country without league data: log lam_H = bH[cup] + A_H + D_A"
+                " + (S_H - S_A), log lam_A = bA[cup] + A_A + D_H - (S_H - S_A); league club: (att, def, country offset)"
+                " of the league fit at the same cutoff; cup-only club: (att_u, def_u, mu + eps[country]) fitted on"
+                " earlier non-neutral cup matches with that fit held fixed (L2 l2_tau on att_u/def_u, country_tau on eps,"
+                " mu free). No Elo, shot or short-term terms.",
+                "coverage": {
+                    "cup_matches_with_a_cup_only_club": cup_cov["cup_only"],
+                    "clubs": len(club_index.cup_only_teams),
+                    "countries": len(club_index.cup_only_countries),
+                    "host_league_codes": dict(CUP_HOST_LEAGUE),
+                    "cup_matches_through_a_host_league": cup_cov["host_league"],
+                },
+                "selection": cup_only_report,
+                "fresh_test": cup_only_fresh,
+                "country_offsets": cup_only_offsets,
+            },
         },
         "prior_sources": dict(prior_sources),
         "time_intensity_15min_shares": shares_15m_exact,

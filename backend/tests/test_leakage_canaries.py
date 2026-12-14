@@ -297,6 +297,52 @@ def test_cup_linked_index_ignores_poisoned_future_cup_results() -> None:
     )  # ...and the poison really is visible once it is in the past
 
 
+def _cup_only_rows(seed: int = 23) -> list[ClubResult]:
+    """European matches of two clubs from a country without league data (rated from these alone)."""
+    rng = np.random.default_rng(seed)
+    czech = {"CZE/slavia praha": 0.2, "CZE/zlin": -0.6}
+    rivals = [team_id("E0", c) for c in _CLUBS] + [team_id("AUT", c) for c in ("Salzburg", "Rapid", "Sturm", "Ried")]
+    rows: list[ClubResult] = []
+    c = START + timedelta(days=45)
+    for k in range(80):
+        u, o = list(czech)[k % 2], rivals[(k // 2) % len(rivals)]
+        h, a = (u, o) if k % 4 < 2 else (o, u)
+        g = czech[u] if h == u else -czech[u]
+        rows.append(ClubResult(c, h, a, int(rng.poisson(math.exp(0.3 + g))), int(rng.poisson(math.exp(0.05 - g))), "UCL"))
+        c += timedelta(days=11)
+    return rows
+
+
+_CUP_ONLY = ClubPriorConfig(glm_l2_tau=1.0, elo_cup_k=30.0, glm_country_tau=0.5, cup_only_clubs=True)
+
+
+def test_cup_only_ratings_truncation_and_query_order() -> None:
+    rows = _linked_world() + _cup_only_rows()
+    full = ClubRatingsIndex(rows, config=_CUP_ONLY)
+    days = sorted({r.match_date for r in _cup_only_rows()})
+    for d in sorted(random.Random(5).sample(days[len(days) // 3 :], 6), reverse=True):  # latest first
+        past_only = ClubRatingsIndex([r for r in rows if r.match_date < d], config=_CUP_ONLY)
+        for hid, aid in (("CZE/zlin", team_id("E0", "Alpha")), (team_id("AUT", "Ried"), "CZE/slavia praha")):
+            got = full.predict_ids(hid, aid, d, division="UCL")
+            assert got is not None and got == past_only.predict_ids(hid, aid, d, division="UCL"), d
+
+
+def test_cup_only_ratings_ignore_poisoned_future_cup_results() -> None:
+    rows = _linked_world() + _cup_only_rows()
+    d = sorted({r.match_date for r in _cup_only_rows()})[40]
+    poison = [
+        ClubResult(d + timedelta(days=k), "CZE/zlin", team_id("E0", "Alpha"), 9, 0, "UCL") for k in range(2, 120, 7)
+    ]
+    clean = ClubRatingsIndex(rows, config=_CUP_ONLY)
+    poisoned = ClubRatingsIndex(rows + poison, config=_CUP_ONLY)
+    hid, aid = team_id("E0", "Alpha"), "CZE/zlin"
+    poisoned.predict_ids(hid, aid, d + timedelta(days=100), division="UCL")  # warm caches with the poison first
+    assert clean.predict_ids(hid, aid, d, division="UCL") == poisoned.predict_ids(hid, aid, d, division="UCL")
+    assert clean.predict_ids(hid, aid, d + timedelta(days=100), division="UCL") != poisoned.predict_ids(
+        hid, aid, d + timedelta(days=100), division="UCL"
+    )
+
+
 # --- In-play replays: what is shown at minute t is a function of the match up to t only ---------------------------
 
 _REPLAYS = load_bundled_statsbomb_dicts()
