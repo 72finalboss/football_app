@@ -69,6 +69,7 @@ export type CalibrationReliabilityBin = Schemas["CalibrationReliabilityBin"];
 export type CheckpointAccuracyItem = Schemas["CheckpointAccuracyItem"];
 export type ModelCalibrationReport = Schemas["ModelCalibrationReport"];
 export type ProspectiveMetrics = Schemas["ProspectiveMetrics"];
+export type ProspectiveInplayMetrics = Schemas["ProspectiveInplayMetrics"];
 export type ProspectiveScorecardResponse = Schemas["ProspectiveScorecardResponse"];
 
 // Literal unions, read off the fields that carry them

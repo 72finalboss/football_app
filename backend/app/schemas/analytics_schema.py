@@ -496,17 +496,35 @@ class ProspectiveMetrics(ApiModel):
     brier_gain_se: float | None = None  # None below two matches
 
 
+class ProspectiveInplayMetrics(ApiModel):
+    """1X2 accuracy of in-play predictions logged while the match was being played, against the 90' result."""
+
+    n_predictions: int
+    n_matches: int
+    brier: float
+    log_loss: float
+    baseline_brier: float  # the same state and clock with league-average pre-match rates, no live statistics
+    baseline_log_loss: float
+    brier_gain_vs_baseline: float  # baseline Brier - model Brier (positive = the model is better)
+    brier_gain_se: float | None = None  # clustered by match; None below two matches
+
+
+class ProspectiveInplayScorecard(ProspectiveInplayMetrics):
+    by_minute: dict[str, ProspectiveInplayMetrics] = Field(default_factory=dict)  # "0-15", "15-30", ... "75-90"
+
+
 class ProspectiveLedgerStatus(ApiModel):
     database_connected: bool
     prediction_rows: int
+    inplay_rows: int = 0
     result_rows: int
     last_sweep_utc: datetime | None = None
     last_sweep_counts: dict[str, int] = Field(default_factory=dict)
 
 
 class ProspectiveScorecardResponse(ApiModel):
-    """Forward-in-time scorecard: overall metrics (absent until a logged prediction has a result), the same per
-    prior source, and the ledger's state."""
+    """Forward-in-time scorecard: overall 0' metrics (absent until a logged prediction has a result), the same per
+    prior source, the in-play predictions' metrics by minute, and the ledger's state."""
 
     n_matches: int
     brier: float | None = None
@@ -520,4 +538,5 @@ class ProspectiveScorecardResponse(ApiModel):
     first_kickoff_utc: datetime | None = None
     last_kickoff_utc: datetime | None = None
     model_versions: list[str] = Field(default_factory=list)
+    inplay: ProspectiveInplayScorecard | None = None  # in-play predictions of live matches (None until one is scored)
     ledger: ProspectiveLedgerStatus

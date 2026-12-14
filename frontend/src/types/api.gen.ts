@@ -353,7 +353,8 @@ export interface paths {
         };
         /**
          * Get Prospective Scorecard
-         * @description Forward-in-time accuracy: 0' predictions logged before kick-off, scored against the 90' result.
+         * @description Forward-in-time accuracy: 0' predictions logged before kick-off and in-play predictions logged during the
+         *     match, scored against the 90' result.
          */
         get: operations["get_prospective_scorecard_api_v1_model_prospective_scorecard_get"];
         put?: never;
@@ -2280,12 +2281,62 @@ export interface components {
             /** Cup Results Through */
             cup_results_through: string | null;
         };
+        /**
+         * ProspectiveInplayMetrics
+         * @description 1X2 accuracy of in-play predictions logged while the match was being played, against the 90' result.
+         */
+        ProspectiveInplayMetrics: {
+            /** N Predictions */
+            n_predictions: number;
+            /** N Matches */
+            n_matches: number;
+            /** Brier */
+            brier: number;
+            /** Log Loss */
+            log_loss: number;
+            /** Baseline Brier */
+            baseline_brier: number;
+            /** Baseline Log Loss */
+            baseline_log_loss: number;
+            /** Brier Gain Vs Baseline */
+            brier_gain_vs_baseline: number;
+            /** Brier Gain Se */
+            brier_gain_se: number | null;
+        };
+        /** ProspectiveInplayScorecard */
+        ProspectiveInplayScorecard: {
+            /** N Predictions */
+            n_predictions: number;
+            /** N Matches */
+            n_matches: number;
+            /** Brier */
+            brier: number;
+            /** Log Loss */
+            log_loss: number;
+            /** Baseline Brier */
+            baseline_brier: number;
+            /** Baseline Log Loss */
+            baseline_log_loss: number;
+            /** Brier Gain Vs Baseline */
+            brier_gain_vs_baseline: number;
+            /** Brier Gain Se */
+            brier_gain_se: number | null;
+            /** By Minute */
+            by_minute: {
+                [key: string]: components["schemas"]["ProspectiveInplayMetrics"];
+            };
+        };
         /** ProspectiveLedgerStatus */
         ProspectiveLedgerStatus: {
             /** Database Connected */
             database_connected: boolean;
             /** Prediction Rows */
             prediction_rows: number;
+            /**
+             * Inplay Rows
+             * @default 0
+             */
+            inplay_rows: number;
             /** Result Rows */
             result_rows: number;
             /** Last Sweep Utc */
@@ -2319,8 +2370,8 @@ export interface components {
         };
         /**
          * ProspectiveScorecardResponse
-         * @description Forward-in-time scorecard: overall metrics (absent until a logged prediction has a result), the same per
-         *     prior source, and the ledger's state.
+         * @description Forward-in-time scorecard: overall 0' metrics (absent until a logged prediction has a result), the same per
+         *     prior source, the in-play predictions' metrics by minute, and the ledger's state.
          */
         ProspectiveScorecardResponse: {
             /** N Matches */
@@ -2349,6 +2400,7 @@ export interface components {
             last_kickoff_utc: string | null;
             /** Model Versions */
             model_versions: string[];
+            inplay: components["schemas"]["ProspectiveInplayScorecard"] | null;
             ledger: components["schemas"]["ProspectiveLedgerStatus"];
         };
         /**

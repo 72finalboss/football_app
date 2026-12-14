@@ -830,7 +830,7 @@
           "coach-broadcast"
         ],
         "summary": "Get Prospective Scorecard",
-        "description": "Forward-in-time accuracy: 0' predictions logged before kick-off, scored against the 90' result.",
+        "description": "Forward-in-time accuracy: 0' predictions logged before kick-off and in-play predictions logged during the\nmatch, scored against the 90' result.",
         "operationId": "get_prospective_scorecard_api_v1_model_prospective_scorecard_get",
         "responses": {
           "200": {
@@ -4960,6 +4960,125 @@
         "title": "PreMatchPriorInfo",
         "description": "Where a match's pre-match goal rates came from and how recent that data is."
       },
+      "ProspectiveInplayMetrics": {
+        "properties": {
+          "n_predictions": {
+            "type": "integer",
+            "title": "N Predictions"
+          },
+          "n_matches": {
+            "type": "integer",
+            "title": "N Matches"
+          },
+          "brier": {
+            "type": "number",
+            "title": "Brier"
+          },
+          "log_loss": {
+            "type": "number",
+            "title": "Log Loss"
+          },
+          "baseline_brier": {
+            "type": "number",
+            "title": "Baseline Brier"
+          },
+          "baseline_log_loss": {
+            "type": "number",
+            "title": "Baseline Log Loss"
+          },
+          "brier_gain_vs_baseline": {
+            "type": "number",
+            "title": "Brier Gain Vs Baseline"
+          },
+          "brier_gain_se": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brier Gain Se"
+          }
+        },
+        "type": "object",
+        "required": [
+          "n_predictions",
+          "n_matches",
+          "brier",
+          "log_loss",
+          "baseline_brier",
+          "baseline_log_loss",
+          "brier_gain_vs_baseline",
+          "brier_gain_se"
+        ],
+        "title": "ProspectiveInplayMetrics",
+        "description": "1X2 accuracy of in-play predictions logged while the match was being played, against the 90' result."
+      },
+      "ProspectiveInplayScorecard": {
+        "properties": {
+          "n_predictions": {
+            "type": "integer",
+            "title": "N Predictions"
+          },
+          "n_matches": {
+            "type": "integer",
+            "title": "N Matches"
+          },
+          "brier": {
+            "type": "number",
+            "title": "Brier"
+          },
+          "log_loss": {
+            "type": "number",
+            "title": "Log Loss"
+          },
+          "baseline_brier": {
+            "type": "number",
+            "title": "Baseline Brier"
+          },
+          "baseline_log_loss": {
+            "type": "number",
+            "title": "Baseline Log Loss"
+          },
+          "brier_gain_vs_baseline": {
+            "type": "number",
+            "title": "Brier Gain Vs Baseline"
+          },
+          "brier_gain_se": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brier Gain Se"
+          },
+          "by_minute": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ProspectiveInplayMetrics"
+            },
+            "type": "object",
+            "title": "By Minute"
+          }
+        },
+        "type": "object",
+        "required": [
+          "n_predictions",
+          "n_matches",
+          "brier",
+          "log_loss",
+          "baseline_brier",
+          "baseline_log_loss",
+          "brier_gain_vs_baseline",
+          "brier_gain_se",
+          "by_minute"
+        ],
+        "title": "ProspectiveInplayScorecard"
+      },
       "ProspectiveLedgerStatus": {
         "properties": {
           "database_connected": {
@@ -4969,6 +5088,11 @@
           "prediction_rows": {
             "type": "integer",
             "title": "Prediction Rows"
+          },
+          "inplay_rows": {
+            "type": "integer",
+            "title": "Inplay Rows",
+            "default": 0
           },
           "result_rows": {
             "type": "integer",
@@ -4998,6 +5122,7 @@
         "required": [
           "database_connected",
           "prediction_rows",
+          "inplay_rows",
           "result_rows",
           "last_sweep_utc",
           "last_sweep_counts"
@@ -5181,6 +5306,16 @@
             "type": "array",
             "title": "Model Versions"
           },
+          "inplay": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProspectiveInplayScorecard"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "ledger": {
             "$ref": "#/components/schemas/ProspectiveLedgerStatus"
           }
@@ -5199,10 +5334,11 @@
           "first_kickoff_utc",
           "last_kickoff_utc",
           "model_versions",
+          "inplay",
           "ledger"
         ],
         "title": "ProspectiveScorecardResponse",
-        "description": "Forward-in-time scorecard: overall metrics (absent until a logged prediction has a result), the same per\nprior source, and the ledger's state."
+        "description": "Forward-in-time scorecard: overall 0' metrics (absent until a logged prediction has a result), the same per\nprior source, the in-play predictions' metrics by minute, and the ledger's state."
       },
       "RemainingXG": {
         "properties": {
