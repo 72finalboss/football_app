@@ -405,6 +405,8 @@ def test_team_name_canonicalization_and_cluster_se() -> None:
     assert canonical_club_name("Manchester United FC") == "Man United"
     assert canonical_club_name("FC Internazionale Milano") == "Inter"
     assert canonical_club_name("Club Atlético de Madrid") == "Ath Madrid"
+    assert canonical_club_name("Deportivo") == canonical_club_name("RC Deportivo La Coruña") == "La Coruna"  # ESPN
+    assert canonical_club_name("Deportivo Alavés") == "Alaves"
     assert canonical_club_name("Paris Saint-Germain FC") == "Paris SG"
 
     # 2. Cluster-Robust SE paired Log-Loss difference
@@ -643,10 +645,19 @@ def test_strict_zero_betting_source_code_audit() -> None:
         ({}, "90'+7'", False),  # no period: the clock's notation decides
         ({}, "105'", True),
         ({}, "67'", False),
+        # a finished match's summary has no period and no clock: its status name tells
+        ({"type": {"name": "STATUS_FINAL_AET", "state": "post"}}, "", True),
+        ({"type": {"name": "STATUS_FINAL_PEN", "state": "post"}}, "", True),
+        ({"type": {"name": "STATUS_FULL_TIME", "state": "post"}}, "", False),
     ],
 )
 def test_espn_extra_time_is_read_from_the_feed(status: dict, clock: str, extra_time: bool) -> None:
     assert _espn_went_to_extra_time(status, clock) is extra_time
+
+
+def test_espn_extra_time_is_read_from_key_event_periods() -> None:
+    assert _espn_went_to_extra_time({}, "", max_event_period=4) is True
+    assert _espn_went_to_extra_time({}, "", max_event_period=2) is False
 
 
 def test_trajectory_accepts_zero_rate_and_rejects_invalid_ones() -> None:

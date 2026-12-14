@@ -211,7 +211,9 @@ class PreMatchPrior:
         a = away if isinstance(away, TeamRef) else TeamRef(away)
         if completed and not kickoff:
             return self.fallback(competition)
-        name_pairs = ((h.name, a.name), (h.alt_name or h.name, a.alt_name or a.name))
+        # every combination of the two teams' spellings: one may resolve only by its short name, the other only by
+        # its full one ("Jagiellonia" v "Crystal Palace", where "Jagiellonia Bialystok" and "C Palace" do not)
+        name_pairs = [(h_nm, a_nm) for h_nm in _spellings(h) for a_nm in _spellings(a)]
         if is_national_team_competition(competition):
             intl = await self.intl.get()
             for h_nm, a_nm in name_pairs:
@@ -322,6 +324,11 @@ def _international_lambdas(
     if pair is None:
         return None
     return round(pair[0], 2), round(pair[1], 2)
+
+
+def _spellings(team: TeamRef) -> list[str]:
+    """The team's distinct non-empty names, the display name first."""
+    return list(dict.fromkeys(n for n in (team.name, team.alt_name) if n))
 
 
 def _club_lambdas(

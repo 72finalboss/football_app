@@ -28,7 +28,7 @@ from app.engine.fitted_params import get_fitted_params
 from app.engine.trajectory import TrajectoryEngine
 from app.schemas.match_schema import TeamSeasonStatsInput
 from app.services.db_service import db_service
-from app.services.live_feed.espn import ESPN_SITE_BASE, fetch_league_standings_priors
+from app.services.live_feed.espn import ESPN_SITE_PATH, espn_get, fetch_league_standings_priors
 from app.services.prematch_prior import PreMatchPrior, PriorEstimate, TeamRef, fallback_lambdas, prematch_prior
 
 # ESPN soccer status names of a finished match. After extra time / penalties the reported score includes extra
@@ -287,7 +287,7 @@ class ProspectiveLedger:
     ) -> list[ScoreboardFixture]:
         async with sem:
             try:
-                resp = await client.get(f"{ESPN_SITE_BASE}/{slug}/scoreboard", params={"dates": day})
+                resp = await espn_get(client, f"{ESPN_SITE_PATH}/{slug}/scoreboard", params={"dates": day})
                 if resp.status_code != 200:
                     return []
                 return parse_scoreboard_events(slug, resp.json())

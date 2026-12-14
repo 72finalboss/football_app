@@ -19,7 +19,13 @@ from app.config import get_settings
 from app.engine.competitions import COMPETITIONS, football_data_org_code, slug_for_football_data_org
 from app.engine.fitted_params import default_added_time, get_fitted_params
 from app.schemas.match_schema import MatchStateSnapshot, MatchStatus
-from app.services.live_feed.fixture import ExternalFixtureData, FeedUnavailableError, abbr, competition_labels
+from app.services.live_feed.fixture import (
+    ExternalFixtureData,
+    FeedUnavailableError,
+    abbr,
+    competition_labels,
+    final_whistle,
+)
 from app.services.live_feed.provider import ProviderCapabilities
 from app.services.prematch_prior import PreMatchPrior, TeamRef, prematch_prior
 
@@ -100,6 +106,11 @@ def parse_football_data_match(m: dict[str, Any], now: datetime | None = None) ->
     else:
         minute = 0.0
     injury = m.get("injuryTime")
+    injury_min = int(injury) if isinstance(injury, int | float) and injury >= 0 else None
+    added = injury_min if injury_min is not None else default_added_time()
+    if status == "ft":
+        # the final whistle: the stoppage played when the feed gives it, else none left to play (the result stands)
+        minute, added = final_whistle(90, 90.0 + (injury_min or 0))
     comp = m.get("competition") or {}
     code = str(comp.get("code") or "")
     return {
@@ -111,7 +122,7 @@ def parse_football_data_match(m: dict[str, Any], now: datetime | None = None) ->
         "status": status,
         "minute": minute,
         "minute_estimated": estimated,
-        "added_time": int(injury) if isinstance(injury, int | float) and injury >= 0 else default_added_time(),
+        "added_time": added,
         "home_name": str(home.get("name")),
         "home_short_name": str(home.get("shortName") or home.get("name")),
         "home_tla": str(home.get("tla") or "")[:4].upper(),

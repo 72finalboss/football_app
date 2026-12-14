@@ -161,6 +161,15 @@ def test_finished_espn_matches_never_use_standings(index: ClubRatingsIndex) -> N
     assert club.source == "club_elo_glm" and club.lambda_away > club.lambda_home
 
 
+def test_each_team_may_resolve_by_a_different_spelling(index: ClubRatingsIndex) -> None:
+    """A feed names a team twice (short / full); one team may resolve only by its short name and the other only by
+    its full one (ESPN: "Jagiellonia" / "Jagiellonia Bialystok" v "C Palace" / "Crystal Palace")."""
+    home = TeamRef("Delta", alt_name="Delta Unknown Spelling", feed_id="1")
+    away = TeamRef("A Unknown", alt_name="Alpha", feed_id="2")
+    got = asyncio.run(PreMatchPrior.with_indexes(club=index).resolve("eng.1", home, away, "2023-07-01", completed=True))
+    assert got.source == "club_elo_glm"
+
+
 def test_statsbomb_fallback_uses_only_earlier_fixtures_of_the_competition() -> None:
     def _m(mid: int, d: str, h: str, a: str, hs: int, as_: int) -> dict:
         return {

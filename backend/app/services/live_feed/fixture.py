@@ -53,6 +53,14 @@ def competition_labels(slug: str | None, name: str) -> tuple[str, str]:
     return comp.labels if comp is not None and comp.labels else (name, name)
 
 
+def final_whistle(total_minutes: int, minute: float) -> tuple[float, int]:
+    """(minute, stoppage) of a finished match whose clock stopped at `minute`: never before the end of its length,
+    and the stoppage is what was played (none known: none), so the model has nothing left to play and the result
+    reads as settled."""
+    end = max(float(total_minutes), float(minute))
+    return end, int(round(end - total_minutes))
+
+
 def score_value(raw: Any) -> int:
     """A feed's score field as goals: digits only ("2", 2); anything else (missing, "", "1 (4)") counts as 0."""
     txt = str(raw if raw is not None else "").strip()

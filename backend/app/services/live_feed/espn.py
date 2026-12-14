@@ -30,12 +30,46 @@ from app.schemas.match_schema import (
     TeamSide,
 )
 from app.services.cache_service import cache_service
-from app.services.live_feed.fixture import ExternalFixtureData, FeedUnavailableError, abbr, score_value
+from app.services.live_feed.fixture import (
+    ExternalFixtureData,
+    FeedUnavailableError,
+    abbr,
+    final_whistle,
+    score_value,
+)
 from app.services.live_feed.provider import ProviderCapabilities
 from app.services.prematch_prior import PreMatchPrior, TeamRef, prematch_prior
 
-ESPN_SITE_BASE = "https://site.api.espn.com/apis/site/v2/sports/soccer"
-ESPN_STANDINGS_BASE = "https://site.api.espn.com/apis/v2/sports/soccer"
+# ESPN serves its public site API from two hosts, and some networks are refused by one (HTTP 403 Access Denied) while
+# the other answers: every request goes through `espn_get`, which falls back to the other host.
+ESPN_HOSTS: tuple[str, ...] = ("https://site.api.espn.com", "https://site.web.api.espn.com")
+ESPN_SITE_PATH = "/apis/site/v2/sports/soccer"
+ESPN_STANDINGS_PATH = "/apis/v2/sports/soccer"
+_HOST_REFUSED = frozenset({401, 403})
+_preferred_host = ESPN_HOSTS[0]
+
+
+async def espn_get(client: httpx.AsyncClient, path: str, params: dict[str, str] | None = None) -> httpx.Response:
+    """GET `path` (e.g. f"{ESPN_SITE_PATH}/eng.1/scoreboard") from ESPN: first from the host that last answered, then
+    from the other one when a host refuses this network (HTTP 401 / 403) or cannot be reached. Returns the last
+    answer (a refusal included, so callers can report it); raises the last network error when no host answered."""
+    global _preferred_host
+    answer: httpx.Response | None = None
+    error: httpx.HTTPError | None = None
+    for host in (_preferred_host, *(h for h in ESPN_HOSTS if h != _preferred_host)):
+        try:
+            resp = await client.get(f"{host}{path}", params=params)
+        except httpx.HTTPError as exc:
+            error = exc
+            continue
+        answer = resp
+        if resp.status_code not in _HOST_REFUSED:
+            _preferred_host = host
+            return resp
+    if answer is not None:
+        return answer
+    assert error is not None
+    raise error
 
 _COMP_LABELS_BY_SLUG: dict[str, tuple[str, str]] = {c.slug: c.labels for c in ESPN_SYNC_COMPETITIONS if c.labels}
 
@@ -64,13 +98,18 @@ def extract_espn_event_id(event_id_or_url: str) -> str | None:
     return None
 
 
-def _espn_went_to_extra_time(status_obj: dict[str, Any], display_clock: str) -> bool:
+def _espn_went_to_extra_time(status_obj: dict[str, Any], display_clock: str, max_event_period: int = 0) -> bool:
     """Whether an ESPN match is in (or went to) extra time, read from the feed itself: status.period 3-4 are the
-    extra-time halves and 5 the shootout. Without a period, the clock's own notation decides: regulation stoppage is
-    written "90'+5'", an extra-time minute as a plain number past 90 ("105'")."""
+    extra-time halves and 5 the shootout. A finished match's summary carries no period and no clock: its status
+    name (STATUS_FINAL_AET / STATUS_FINAL_PEN) or its key events' periods tell instead. Without any of these, the
+    clock's own notation decides: regulation stoppage is written "90'+5'", an extra-time minute as a plain number
+    past 90 ("105'")."""
     period = status_obj.get("period")
     if isinstance(period, int) and not isinstance(period, bool):
         return period >= 3
+    type_name = str((status_obj.get("type") or {}).get("name") or "").upper()
+    if type_name.endswith(("_AET", "_PEN")) or max_event_period >= 3:
+        return True
     clk = (display_clock or "").replace("'", "").strip()
     if "+" in clk:
         clk = clk.split("+", 1)[0]
@@ -98,6 +137,22 @@ def _parse_clock_minute(display_clock: str, status_state: str) -> tuple[float, i
     if status_state == "post":
         return 90.0, expected
     return 0.0, expected
+
+
+def _espn_state(status_obj: dict[str, Any]) -> str:
+    """ESPN's status state ("pre" / "in" / "post"). A match that ended without being played (postponed, cancelled:
+    state "post" with completed false) reads as not played yet, so it never shows as a finished 0-0."""
+    typ = status_obj.get("type") or {}
+    state = str(typ.get("state") or "pre").lower()
+    return "pre" if state == "post" and typ.get("completed") is False else state
+
+
+def _final_clock(display_clock: str, shown_minute: float, total_minutes: int, last_event_minute: float) -> tuple[float, int]:
+    """(minute, stoppage) where a finished match's clock stopped: the clock ESPN shows (a summary often shows none),
+    or its last key event (ESPN logs the final whistle, e.g. "End Regular Time", as one), never before the end of
+    regulation. The stoppage is what was played: the match is over, so no expected stoppage is left to come."""
+    shown = shown_minute if any(c.isdigit() for c in display_clock or "") else 0.0
+    return final_whistle(total_minutes, max(shown, last_event_minute))
 
 
 def _event_clock(display_clock: str) -> tuple[float, int]:
@@ -142,7 +197,7 @@ async def fetch_league_standings_priors(
 
     out: dict[str, TeamSeasonStatsInput] = {}
     try:
-        resp = await client.get(f"{ESPN_STANDINGS_BASE}/{league_slug}/standings")
+        resp = await espn_get(client, f"{ESPN_STANDINGS_PATH}/{league_slug}/standings")
         if resp.status_code == 200:
             payload = resp.json()
             children = payload.get("children") or [payload]
@@ -222,7 +277,7 @@ async def parse_espn_summary_payload(
     lg_vi, lg_en = _COMP_LABELS_BY_SLUG.get(slug, (f"{raw_lg_name} · ESPN", f"{raw_lg_name} · ESPN"))
 
     status_obj = comp.get("status") or {}
-    status_state = ((status_obj.get("type") or {}).get("state") or "pre").lower()
+    status_state = _espn_state(status_obj)
     disp_clock = str(status_obj.get("displayClock") or "")
     cur_min, added_t = _parse_clock_minute(disp_clock, status_state)
     m_status: MatchStatus = (
@@ -231,12 +286,15 @@ async def parse_espn_summary_payload(
 
     h_score = score_value(home_c.get("score"))
     a_score = score_value(away_c.get("score"))
-    total_mins = 120 if _espn_went_to_extra_time(status_obj, disp_clock) else 90
+    key_periods = [((k.get("period") or {}).get("number")) for k in summary.get("keyEvents") or []]
+    max_period = max((p for p in key_periods if isinstance(p, int) and not isinstance(p, bool)), default=0)
+    total_mins = 120 if _espn_went_to_extra_time(status_obj, disp_clock, max_period) else 90
 
     evs: list[MatchEvent] = []
     subs: list[dict[str, Any]] = []
     h_reds = 0
     a_reds = 0
+    last_key_minute = 0.0
 
     for idx, kev in enumerate(summary.get("keyEvents") or []):
         ktype = ((kev.get("type") or {}).get("text") or "").lower()
@@ -245,6 +303,8 @@ async def parse_espn_summary_payload(
         clk_disp = str((kev.get("clock") or {}).get("displayValue") or "")
         ev_min, ev_added = _event_clock(clk_disp)
         ev_min, ev_added = min(125.0, ev_min), min(25, ev_added)
+        if clk_disp:
+            last_key_minute = max(last_key_minute, effective_minute(ev_min, ev_added, total_mins))
 
         participants = kev.get("participants") or []
         p1_name = (
@@ -299,6 +359,9 @@ async def parse_espn_summary_payload(
                     "player_out": p2_name,
                 }
             )
+
+    if m_status == "ft":
+        cur_min, added_t = _final_clock(disp_clock, cur_min, total_mins, last_key_minute)
 
     box_teams = (summary.get("boxscore") or {}).get("teams") or []
 
@@ -464,7 +527,7 @@ async def fetch_espn_match_by_id_or_url(
 
     try:
         async with httpx.AsyncClient(timeout=6.0) as client:
-            resp = await client.get(f"{ESPN_SITE_BASE}/all/summary", params={"event": eid})
+            resp = await espn_get(client, f"{ESPN_SITE_PATH}/all/summary", params={"event": eid})
     except httpx.HTTPError as exc:
         raise FeedUnavailableError(f"ESPN could not be reached ({type(exc).__name__}).") from exc
     if resp.status_code in (401, 403, 429) or resp.status_code >= 500:
@@ -509,7 +572,7 @@ async def _espn_scoreboard_fixtures(
         async def _one(slug: str) -> None:
             async with sem:
                 try:
-                    resp = await client.get(f"{ESPN_SITE_BASE}/{slug}/scoreboard", params=params_sb)
+                    resp = await espn_get(client, f"{ESPN_SITE_PATH}/{slug}/scoreboard", params=params_sb)
                 except httpx.HTTPError:
                     codes.append(-1)
                     return
@@ -554,10 +617,13 @@ async def _espn_scoreboard_event(
     home_c = next((c for c in competitors if c.get("homeAway") == "home"), competitors[0])
     away_c = next((c for c in competitors if c.get("homeAway") == "away"), competitors[1])
 
-    status_type = ((comp.get("status") or {}).get("type") or {}).get("state", "pre")
+    status_type = _espn_state(comp.get("status") or {})
     disp_clock = str((comp.get("status") or {}).get("displayClock") or "0'")
     minute_val, added_t = _parse_clock_minute(disp_clock, status_type)
     m_status: MatchStatus = "live" if status_type == "in" else ("ft" if status_type == "post" else "pre_match")
+    total_mins = 120 if _espn_went_to_extra_time(comp.get("status") or {}, disp_clock) else 90
+    if m_status == "ft":
+        minute_val, added_t = _final_clock(disp_clock, minute_val, total_mins, 0.0)
 
     # Live matches: the full summary carries events, cards and rosters
     if m_status == "live":
@@ -617,6 +683,7 @@ async def _espn_scoreboard_event(
         home_short=(h_tm.get("abbreviation") or abbr(h_team))[:4].upper(),
         away_short=(a_tm.get("abbreviation") or abbr(a_team))[:4].upper(),
         current_minute=minute_val,
+        total_minutes=total_mins,
         added_time=added_t,
         status=m_status,
         lambda_home_pre=lam_h0,

@@ -84,6 +84,10 @@ def test_football_data_extra_time_uses_regular_time_score_and_skips_postponed() 
     p = fdp.parse_football_data_match(m, now=KICKOFF + timedelta(hours=3))
     assert p is not None and p["status"] == "ft" and p["knockout"] and p["league_slug"] == "uefa.champions"
     assert (p["state"].home_goals, p["state"].away_goals) == (1, 1)
+    # a finished match sits at its final whistle: nothing left to play, so the result reads as settled
+    assert (p["minute"], p["added_time"]) == (90.0, 0)
+    played = fdp.parse_football_data_match(_fd_match(status="FINISHED", injuryTime=6), now=KICKOFF + timedelta(hours=3))
+    assert played is not None and (played["minute"], played["added_time"]) == (96.0, 6)
     assert fdp.parse_football_data_match(_fd_match(status="POSTPONED")) is None
     assert fdp.parse_football_data_match(_fd_match(homeTeam={})) is None
 
@@ -117,12 +121,13 @@ def keys(monkeypatch: pytest.MonkeyPatch) -> Any:
 
 
 def test_espn_403_is_recorded_and_import_reports_it(monkeypatch: pytest.MonkeyPatch) -> None:
-    _mock_async_client(monkeypatch, lambda req: httpx.Response(403, text="<H1>Access Denied</H1>"))
+    seen = _mock_async_client(monkeypatch, lambda req: httpx.Response(403, text="<H1>Access Denied</H1>"))
     feed = LiveFeed([espn.EspnProvider(OFFLINE)])
     assert asyncio.run(feed.sync(["eng.1", "esp.1"])) == []
     assert "403" in (live_feed_status.last_error("espn") or "")
     with pytest.raises(FeedUnavailableError, match="403"):
         asyncio.run(feed.import_espn("704513"))
+    assert {r.url.host for r in seen} == {"site.api.espn.com", "site.web.api.espn.com"}  # both hosts were tried
     snap = live_feed_status.snapshot(live_matches=0)
     assert not snap.live_available and snap.hint_en and "FOOTBALL_DATA_API_TOKEN" in snap.hint_en
 
@@ -163,6 +168,7 @@ def test_api_football_adapter_refreshes_by_id(monkeypatch: pytest.MonkeyPatch, k
     _mock_async_client(monkeypatch, handler)
     ft, et = asyncio.run(afp.ApiFootballProvider(OFFLINE).refresh(["9", "10"]))
     assert (ft.match_id, ft.status, ft.state.home_goals, ft.league_slug) == ("ext-9", "ft", 2, "eng.1")
+    assert (ft.total_minutes, ft.current_minute, ft.added_time) == (90, 90.0, 0)  # the final whistle: settled
     assert (et.status, et.total_minutes, et.current_minute) == ("live", 120, 101.0)
 
 
@@ -202,6 +208,103 @@ def test_espn_events_sit_on_the_match_clock() -> None:
     assert reg is not None and reg.total_minutes == 90
     assert effective_minute(reg.events[1].minute, reg.events[1].added_minute, 90) == 93.0
     assert [score_value(v) for v in ("2", 2, None, "", "1 (4)")] == [2, 2, 0, 0, 0]
+
+
+def _espn_competitors() -> list[dict[str, Any]]:
+    return [
+        {"homeAway": "home", "score": "3", "team": {"id": "1", "displayName": "Home FC"}},
+        {"homeAway": "away", "score": "3", "team": {"id": "2", "displayName": "Away FC"}},
+    ]
+
+
+def _finished_summary(type_name: str, key_events: list[tuple[str, str, int]]) -> dict[str, Any]:
+    """A finished match's ESPN summary: like the real ones, its status has no period and no clock."""
+    return {
+        "header": {
+            "league": {"slug": "esp.1", "name": "LaLiga"},
+            "competitions": [{
+                "date": "2026-12-12T20:00Z",
+                "status": {"type": {"name": type_name, "state": "post", "completed": True}},
+                "competitors": _espn_competitors(),
+            }],
+        },
+        "keyEvents": [
+            {"type": {"text": kind}, "clock": {"displayValue": clock}, "period": {"number": period}}
+            for kind, clock, period in key_events
+        ],
+    }
+
+
+def test_a_finished_espn_summary_is_settled_where_the_match_ended() -> None:
+    """A finished import sits at its final whistle with the stoppage actually played, so nothing is left to play."""
+    reg = asyncio.run(espn.parse_espn_summary_payload("81", _finished_summary(
+        "STATUS_FULL_TIME", [("Goal", "30'", 1), ("Penalty - Scored", "90'+12'", 2), ("End Regular Time", "90'+15'", 2)]
+    ), {}, OFFLINE))
+    assert reg is not None and (reg.status, reg.total_minutes, reg.current_minute, reg.added_time) == ("ft", 90, 105.0, 15)
+
+    aet = asyncio.run(espn.parse_espn_summary_payload("82", _finished_summary(
+        "STATUS_FINAL_AET", [("Goal - Header", "119'", 4), ("End Extra Time", "120'+7'", 4)]
+    ), {}, OFFLINE))
+    assert aet is not None and (aet.total_minutes, aet.current_minute, aet.added_time) == (120, 127.0, 7)
+
+    pens = asyncio.run(espn.parse_espn_summary_payload("83", _finished_summary(
+        "STATUS_FINAL_PEN", [("End Extra Time", "120'+1'", 4), ("Start Shootout", "120'", 5), ("End Match", "120'", 5)]
+    ), {}, OFFLINE))
+    assert pens is not None and (pens.total_minutes, pens.current_minute, pens.added_time) == (120, 121.0, 1)
+
+    bare = asyncio.run(espn.parse_espn_summary_payload("84", _finished_summary("STATUS_FULL_TIME", []), {}, OFFLINE))
+    assert bare is not None and (bare.total_minutes, bare.current_minute, bare.added_time) == (90, 90.0, 0)
+
+    # and the engine reads the result as settled: 3-3 at the final whistle is a draw, not 86% of one
+    mgr = LiveMatchManager()
+    q = mgr._upsert_external_fixture(reg).to_full_state().current_query
+    assert q.phi_time == 0.0 and q.probabilities.draw == pytest.approx(1.0)
+
+
+def test_espn_scoreboard_reads_a_finished_match_clock_and_extra_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    def event(eid: str, status: dict[str, Any]) -> dict[str, Any]:
+        return {"id": eid, "competitions": [{"date": "2026-12-12T20:00Z", "status": status,
+                                             "competitors": _espn_competitors()}]}
+
+    board = {"events": [
+        event("91", {"displayClock": "90'+15'", "period": 2, "type": {"name": "STATUS_FULL_TIME", "state": "post"}}),
+        event("92", {"displayClock": "120'+7'", "period": 4, "type": {"name": "STATUS_FINAL_AET", "state": "post"}}),
+        event("93", {"displayClock": "0'", "period": 0, "type": {"name": "STATUS_SCHEDULED", "state": "pre"}}),
+        event("94", {"displayClock": "0'", "period": 0,
+                     "type": {"name": "STATUS_POSTPONED", "state": "post", "completed": False}}),
+    ]}
+    _mock_async_client(
+        monkeypatch, lambda req: httpx.Response(200, json=board if req.url.path.endswith("/scoreboard") else {})
+    )
+    got = {f.provider_match_id: f for f in asyncio.run(espn.EspnProvider(OFFLINE).list_fixtures(["esp.1"], None))}
+    assert (got["91"].total_minutes, got["91"].current_minute, got["91"].added_time) == (90, 105.0, 15)
+    assert (got["92"].total_minutes, got["92"].current_minute, got["92"].added_time) == (120, 127.0, 7)
+    assert (got["93"].status, got["93"].total_minutes, got["93"].current_minute) == ("pre_match", 90, 0.0)
+    # a postponed match is not a finished 0-0
+    assert (got["94"].status, got["94"].current_minute) == ("pre_match", 0.0)
+
+
+def test_espn_falls_back_to_its_other_host_when_one_refuses_this_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(espn, "_preferred_host", espn.ESPN_HOSTS[0])
+    board = {"events": [{"id": "95", "competitions": [{
+        "date": "2026-12-12T20:00Z", "competitors": _espn_competitors(),
+        "status": {"displayClock": "90'+4'", "period": 2, "type": {"name": "STATUS_FULL_TIME", "state": "post"}},
+    }]}]}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        if req.url.host == "site.api.espn.com":
+            return httpx.Response(403, text="<H1>Access Denied</H1>")
+        return httpx.Response(200, json=board if req.url.path.endswith("/scoreboard") else {})
+
+    seen = _mock_async_client(monkeypatch, handler)
+    feed = LiveFeed([espn.EspnProvider(OFFLINE)])
+    assert [f.provider_match_id for f in asyncio.run(feed.sync(["esp.1"]))] == ["95"]
+    assert live_feed_status.last_error("espn") is None
+    assert [r.url.host for r in seen][:2] == ["site.api.espn.com", "site.web.api.espn.com"]
+    # the host that answered is asked first from then on: no refused request per call
+    seen.clear()
+    asyncio.run(feed.sync(["esp.1"]))
+    assert seen and all(r.url.host == "site.web.api.espn.com" for r in seen)
 
 
 # ------------------------------------------------------------------ the LiveFeed orchestrator (fake adapters)

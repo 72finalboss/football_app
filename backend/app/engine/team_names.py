@@ -274,6 +274,11 @@ DEFAULT_TEAM_MAP: dict[str, str] = {
     "Deportivo Alaves": "Alaves",
     "Deportivo Alavés": "Alaves",
     "Alavés": "Alaves",
+    "Deportivo": "La Coruna",  # ESPN's name for Deportivo La Coruña (Alavés is "Alavés" there)
+    "Deportivo La Coruna": "La Coruna",
+    "Deportivo La Coruña": "La Coruna",
+    "RC Deportivo": "La Coruna",
+    "RC Deportivo La Coruña": "La Coruna",
     "Real Valladolid": "Valladolid",
     "Real Valladolid CF": "Valladolid",
     "Real Mallorca": "Mallorca",
@@ -294,6 +299,12 @@ DEFAULT_TEAM_MAP: dict[str, str] = {
     "Cádiz CF": "Cadiz",
     "Elche CF": "Elche",
     "Levante UD": "Levante",
+    # other leagues: ESPN names the learned aliases miss
+    "LASK Linz": "LASK",
+    "Union SG": "St. Gilloise",
+    "Union St.-Gilloise": "St. Gilloise",
+    "Union Saint-Gilloise": "St. Gilloise",
+    "Royale Union Saint-Gilloise": "St. Gilloise",
 }
 
 _LOWER_TEAM_MAP: dict[str, str] = {k.lower(): v for k, v in DEFAULT_TEAM_MAP.items()}
