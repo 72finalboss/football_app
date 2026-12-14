@@ -10,7 +10,10 @@ from typing import Any
 
 import httpx
 import pytest
+from fastapi.testclient import TestClient
 
+from app.main import app
+from app.schemas.analytics_schema import ProspectiveScorecardResponse
 from app.services import prospective_ledger as pl
 from app.services.db_service import DatabaseService, ProspectivePredictionRecord
 from app.services.prematch_prior import PreMatchPrior
@@ -134,6 +137,22 @@ def test_scorecard_math() -> None:
     assert card["n_matches"] == 3 and card["brier"] == pytest.approx(round(brier, 4))
     assert card["by_prior_source"]["club_elo_glm"]["n_matches"] == 2
     assert pl.score_prospective_pairs([{**pairs[0], "predicted_at": KICKOFF}]) == {"n_matches": 0}
+
+    # the API's response model takes both the empty card and a full one
+    ledger = {"database_connected": False, "prediction_rows": 3, "result_rows": 3, "last_sweep_counts": {}}
+    typed = ProspectiveScorecardResponse.model_validate({**card, "ledger": ledger})
+    assert typed.by_prior_source["fallback"].n_matches == 1 and typed.brier == card["brier"]
+    assert typed.first_kickoff_utc == KICKOFF and typed.model_versions == ["3.4.0"]
+    empty = ProspectiveScorecardResponse.model_validate({"n_matches": 0, "ledger": ledger})
+    assert empty.brier is None and empty.by_prior_source == {}
+
+
+def test_scorecard_endpoint_answers_without_a_ledger() -> None:
+    with TestClient(app) as client:
+        resp = client.get("/api/v1/model/prospective-scorecard")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["n_matches"] >= 0 and set(body["ledger"]) >= {"database_connected", "prediction_rows", "result_rows"}
 
 
 def test_sweep_logs_upcoming_fixtures_then_their_results(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

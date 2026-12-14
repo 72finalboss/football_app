@@ -376,6 +376,11 @@ class InternationalRatingsIndex:
                 return k_idx, False
         return None
 
+    def results_through(self, on_date: date | datetime | str) -> date | None:
+        """Date of the latest result strictly before `on_date`."""
+        i = int(np.searchsorted(self.d, _to_date(on_date).toordinal(), side="left"))
+        return date.fromordinal(int(self.d[i - 1])) if i > 0 else None
+
     def fixture_context(
         self, home: str, away: str, on_date: date | datetime | str
     ) -> tuple[date, HostSide | Literal["unknown"]]:

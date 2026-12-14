@@ -104,6 +104,19 @@ class SeasonFallbackFit(_Block):
     validation_logloss: dict[str, float]
 
 
+class ClubCupOnlyFit(_Block):
+    """Clubs from countries without league data, rated from their European cup results (club_ratings docstring)."""
+
+    adopted: bool  # False: such fixtures keep the fallback prior
+    l2_tau: float
+    country_tau: float
+    formula: str
+    coverage: dict[str, Any]
+    selection: dict[str, Any]
+    fresh_test: dict[str, Any]
+    country_offsets: dict[str, float]  # mu + epsilon per country, at the end of the data
+
+
 class ClubPriorFit(_Block):
     source: str
     divisions: tuple[str, ...]
@@ -125,6 +138,7 @@ class ClubPriorFit(_Block):
     cup_fresh_test: dict[str, Any]
     country_strength_offsets: dict[str, float]
     cross_league_note: str
+    cup_only: ClubCupOnlyFit | None = None  # absent from older fits: such clubs are not rated
 
 
 class MomentumScales(_Block):

@@ -175,13 +175,17 @@ def _knockout_cases() -> list[dict[str, Any]]:
         (_engine_input(1.45, 1.12, 90, "shot_counts"), 88.0, (2, 2, 1, 0), 5, {"enabled": True, "home_penalty_skill": 0.4}),
         (_engine_input(0.9, 1.6, 120, "none"), 105.0, (1, 1, 0, 0), 2, {"enabled": True}),
         (_engine_input(1.45, 1.12, 90, "none"), 60.0, (1, 0, 0, 0), 4, {"enabled": False}),
+        # second-half stoppage of a 90-minute knockout match: still regulation, extra time follows a level score
+        (_engine_input(1.45, 1.12, 90, "xg_feed"), 92.5, (1, 1, 0, 0), 5, {"enabled": True}),
     ]
     out: list[dict[str, Any]] = []
     for engine_in, minute, state, added, ko in specs:
         g_h, g_a, r_h, r_a = state
         q = _engine(engine_in).query(minute, g_h, g_a, r_h, r_a, added_time=added)
         cfg = KnockoutConfig(**ko)
-        res = evaluate_knockout_qualification(q, engine_in["lambda_home_pre"], engine_in["lambda_away_pre"], cfg)
+        res = evaluate_knockout_qualification(
+            q, engine_in["lambda_home_pre"], engine_in["lambda_away_pre"], cfg, total_minutes=engine_in["total_minutes"]
+        )
         out.append(
             {
                 "input": {
@@ -239,7 +243,7 @@ def _managed_match(spec: dict[str, Any]) -> ManagedMatch:
     override = spec["manual_state_override"]
     return ManagedMatch(
         match_id=spec["match_id"],
-        mode="custom",
+        mode=spec.get("mode", "custom"),
         league_vi="",
         league_en="",
         home_team=spec["home_team"],
@@ -270,6 +274,12 @@ def _match_cases() -> list[dict[str, Any]]:
         {"id": "e5", "minute": 90.0, "added_minute": 2, "type": "goal", "team": "home", "player": "M. Ruiz"},
         {"id": "e6", "minute": 90.0, "added_minute": 5, "type": "goal", "team": "away", "player": "late"},
     ]
+    et_events = [
+        {"id": "x1", "minute": 34.0, "added_minute": 0, "type": "goal", "team": "away", "player": "R. Lind"},
+        {"id": "x2", "minute": 90.0, "added_minute": 3, "type": "goal", "team": "home", "player": "J. Okafor"},
+        {"id": "x3", "minute": 96.0, "added_minute": 0, "type": "red_card", "team": "away", "player": "P. Duarte"},
+        {"id": "x4", "minute": 105.0, "added_minute": 1, "type": "goal", "team": "home", "player": "T. Silva"},
+    ]
     specs: list[tuple[dict[str, Any], list[dict[str, Any]]]] = [
         (
             {
@@ -291,6 +301,29 @@ def _match_cases() -> list[dict[str, Any]]:
                 "manual_state_override": {"home_goals": 1, "away_goals": 2, "home_reds": 0, "away_reds": 1},
             },
             [{"minute": 0.0}, {"minute": 30.0}, {"minute": 30.0, "home_reds": 1}, {"minute": 30.0, "home_goals": 4}],
+        ),
+        # replays: a real length and stoppage the model must not use before they are known (`ManagedMatch.clock_at`)
+        (
+            {
+                "match_id": "fixture-et-replay", "mode": "replay", "home_team": "Rivertown", "away_team": "Hillford",
+                "home_short": "RIV", "away_short": "HIL", "lambda_home_pre": 1.3, "lambda_away_pre": 1.2,
+                "current_minute": 100.0, "total_minutes": 120, "added_time": 2, "events": et_events,
+                "live_stats": LIVE_STATS_VARIANTS["xg_feed"].model_dump(mode="json"),  # type: ignore[union-attr]
+                "manual_state_override": None,
+            },
+            [{"minute": 0.0}, {"minute": 60.0}, {"minute": 90.0}, {"minute": 90.5}, {"minute": 97.0},
+             {"minute": 100.0}, {"minute": 80.0, "added_time": 6}],
+        ),
+        (
+            {
+                "match_id": "fixture-stoppage-replay", "mode": "replay", "home_team": "Rivertown",
+                "away_team": "Hillford", "home_short": "RIV", "away_short": "HIL", "lambda_home_pre": 1.45,
+                "lambda_away_pre": 1.12, "current_minute": 95.5, "total_minutes": 90, "added_time": 7,
+                "events": events[:5],
+                "live_stats": LIVE_STATS_VARIANTS["shot_counts"].model_dump(mode="json"),  # type: ignore[union-attr]
+                "manual_state_override": None,
+            },
+            [{"minute": 45.0}, {"minute": 88.0}, {"minute": 91.0}, {"minute": 94.0}, {"minute": 95.5}],
         ),
     ]
     mgr = LiveMatchManager()
@@ -314,6 +347,8 @@ def _match_cases() -> list[dict[str, Any]]:
                     "current_query": full.current_query.model_dump(mode="json"),
                     "state": full.match.state.model_dump(mode="json"),
                     "radar": full.match.radar.model_dump(mode="json"),
+                    # the summary's length and stoppage, as known now: what a frontend seed is built from
+                    "clock": {"total_minutes": full.match.total_minutes, "added_time": full.match.added_time},
                     "scrubs": scrub_out,
                 },
             }

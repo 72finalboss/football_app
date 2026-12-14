@@ -201,6 +201,7 @@ function createCustomMatch(req: CustomMatchCreateRequest): MatchFullStateRespons
       var_rollback_count: 0,
       last_var_notice_vi: "",
       last_var_notice_en: "",
+      prior: null,
     },
     allEvents: seedEvents,
     shots: [],

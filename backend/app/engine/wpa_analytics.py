@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from typing import Any
+
 from app.engine.fitted_params import default_added_time
 from app.engine.momentum import format_minute_label
 from app.engine.trajectory import TrajectoryEngine
@@ -13,6 +16,7 @@ def compute_shot_execution_wpa(
     engine: TrajectoryEngine,
     shot: ShotEvent,
     added_time: int,
+    view: dict[str, Any] | None = None,
 ) -> tuple[float, float]:
     """
     Compute exact counterfactual shot WPA using `TrajectoryEngine`:
@@ -23,8 +27,12 @@ def compute_shot_execution_wpa(
       - Execution WPA if Miss:  -q * Delta P_goal
     Satisfies exact zero-mean martingale identity: q*(1-q)*Delta P + (1-q)*(-q*Delta P) == 0.
 
+    `view`: the `engine.query` arguments known at the shot's minute (match length, stoppage, live statistics);
+    without it, the engine's own and `added_time`.
+
     Returns (execution_wpa, full_goal_swing_if_scored).
     """
+    kw = view if view is not None else {"added_time": added_time}
     st_pre = engine.infer_state_at_minute(shot.minute, inclusive=False)
     # Also exclude any goal at exact same timestamp belonging to this shot
     q_no_goal = engine.query(
@@ -33,7 +41,7 @@ def compute_shot_execution_wpa(
         away_goals=st_pre.away_goals,
         home_reds=st_pre.home_reds,
         away_reds=st_pre.away_reds,
-        added_time=added_time,
+        **kw,
     )
     q_if_goal = engine.query(
         minute=shot.minute,
@@ -41,7 +49,7 @@ def compute_shot_execution_wpa(
         away_goals=st_pre.away_goals + (1 if shot.team == "away" else 0),
         home_reds=st_pre.home_reds,
         away_reds=st_pre.away_reds,
-        added_time=added_time,
+        **kw,
     )
     if shot.team == "home":
         delta_p_goal = max(0.0, q_if_goal.probabilities.home_win - q_no_goal.probabilities.home_win)
@@ -63,10 +71,12 @@ def compute_player_wpa_leaderboard(
     regular_minutes: int = 90,
     engine: TrajectoryEngine | None = None,
     added_time: int | None = None,
+    view_at: Callable[[float], dict[str, Any]] | None = None,
 ) -> tuple[list[PlayerWPAEntry], PlayerWPAEntry | None]:
     """
     Attribute exact Win-Probability Added (WPA) to each player from Goals, Red Cards,
-    and Counterfactual Shot WPA. Positive WPA benefits the player's own team.
+    and Counterfactual Shot WPA. Positive WPA benefits the player's own team. `view_at(t)`: the `engine.query`
+    arguments known at minute t (see `momentum.build_ribbon_and_markers`), for each shot at its own minute.
     """
     agg: dict[tuple[str, TeamSide], dict[str, object]] = {}
 
@@ -117,7 +127,10 @@ def compute_player_wpa_leaderboard(
 
         if engine is not None:
             exec_wpa, _goal_swing = compute_shot_execution_wpa(
-                engine, sh, added_time=default_added_time() if added_time is None else added_time
+                engine,
+                sh,
+                added_time=default_added_time() if added_time is None else added_time,
+                view=view_at(sh.minute) if view_at is not None else None,
             )
             sh.wpa_swing = round(exec_wpa, 5)
             if sh.outcome != "goal":

@@ -9,6 +9,7 @@ import type {
   LiveTacticalStats,
   MatchEvent,
   MatchStateSnapshot,
+  MatchSummary,
   TeamSeasonStatsInput,
   TeamSide,
 } from "@/types/match";
@@ -32,6 +33,8 @@ interface Case<I> {
 
 interface MatchSpec {
   match_id: string;
+  /** "custom" when absent */
+  mode?: MatchSummary["mode"];
   home_team: string;
   away_team: string;
   home_short: string;
@@ -44,6 +47,12 @@ interface MatchSpec {
   events: (Omit<MatchEvent, "detail_vi" | "detail_en"> & Partial<MatchEvent>)[];
   live_stats: LiveTacticalStats;
   manual_state_override: MatchStateSnapshot | null;
+}
+
+/** The summary's match length and stoppage, as the backend sends them (known at the current minute). */
+interface MatchClockJson {
+  total_minutes: number;
+  added_time: number;
 }
 
 interface Fixtures {
@@ -120,11 +129,11 @@ function expectParity(actual: unknown, expected: unknown): void {
   expect(differences(JSON.parse(JSON.stringify(actual)), expected).slice(0, 20)).toEqual([]);
 }
 
-function seedFromSpec(spec: MatchSpec): OfflineMatchSeed {
+function seedFromSpec(spec: MatchSpec, clock: MatchClockJson): OfflineMatchSeed {
   return {
     summary: {
       match_id: spec.match_id,
-      mode: "custom",
+      mode: spec.mode ?? "custom",
       league_vi: "",
       league_en: "",
       home_team: spec.home_team,
@@ -136,8 +145,8 @@ function seedFromSpec(spec: MatchSpec): OfflineMatchSeed {
       lambda_home_pre: spec.lambda_home_pre,
       lambda_away_pre: spec.lambda_away_pre,
       current_minute: spec.current_minute,
-      total_minutes: spec.total_minutes,
-      added_time: spec.added_time,
+      total_minutes: clock.total_minutes,
+      added_time: clock.added_time,
       status: "paused",
       playback_speed: 1,
       telemetry_source: "custom_xg",
@@ -157,6 +166,7 @@ function seedFromSpec(spec: MatchSpec): OfflineMatchSeed {
       var_rollback_count: 0,
       last_var_notice_vi: "",
       last_var_notice_en: "",
+      prior: null,
     },
     allEvents: spec.events.map((e) => ({ detail_vi: "", detail_en: "", ...e })),
     shots: [],
@@ -196,7 +206,10 @@ describe("offline engine parity with the Python engine", () => {
   it.each(fixtures.knockout.map((c, i) => [i, c] as const))("knockout case %i", (_i, c) => {
     const { engine, minute, state, added_time, knockout } = c.input;
     const q = trQuery(engineInputs(engine), minute, state, added_time);
-    expectParity(knockoutQualification(q, engine.lambda_home_pre, engine.lambda_away_pre, knockout), c.output);
+    expectParity(
+      knockoutQualification(q, engine.lambda_home_pre, engine.lambda_away_pre, knockout, engine.total_minutes),
+      c.output
+    );
   });
 
   it.each(fixtures.chain.map((c, i) => [i, c] as const))("chained What-If case %i", (_i, c) => {
@@ -217,9 +230,12 @@ describe("offline engine parity with the Python engine", () => {
   });
 
   it.each(fixtures.match.map((c, i) => [c.input.match_id, c] as const))("match %s", (_id, c) => {
-    const seed = seedFromSpec(c.input);
+    const expected = c.output as {
+      clock: MatchClockJson;
+      scrubs: { params: TrajectoryQueryParams; output: unknown }[];
+    } & Record<string, unknown>;
+    const seed = seedFromSpec(c.input, expected.clock);
     const full = buildFullState(seed);
-    const expected = c.output as { scrubs: { params: TrajectoryQueryParams; output: unknown }[] } & Record<string, unknown>;
     expectParity(
       {
         events: full.events,
@@ -228,6 +244,7 @@ describe("offline engine parity with the Python engine", () => {
         current_query: full.current_query,
         state: full.match.state,
         radar: full.match.radar,
+        clock: { total_minutes: full.match.total_minutes, added_time: full.match.added_time },
         scrubs: expected.scrubs.map((s) => ({ params: s.params, output: queryAtMinute(seed, s.params) })),
       },
       expected

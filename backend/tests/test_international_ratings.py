@@ -179,6 +179,8 @@ def test_prior_prefers_national_ratings_only_when_loaded(index: InternationalRat
         prior.resolve("uefa.nations", spain, san_marino, "2022-06-01", neutral=False, standings=standings)
     )
     assert with_intl.source == "intl_elo_glm" and with_intl.lambda_home > 2.0 * with_intl.lambda_away
+    assert with_intl.results_through == index.results_through("2022-06-01") and with_intl.cup_results_through is None
+    assert with_intl.results_through is not None and with_intl.results_through < date(2022, 6, 1)
     # club competitions never consult national-team ratings
     club = asyncio.run(prior.resolve("eng.1", spain, san_marino, standings=standings))
     assert club == without

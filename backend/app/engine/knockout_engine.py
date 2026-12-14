@@ -18,12 +18,14 @@ def evaluate_knockout_qualification(
     knockout_config: KnockoutConfig,
     roster: list[PlayerProfile] | None = None,
     shootout_takers_override: dict[str, list[str]] | None = None,
+    total_minutes: int = 90,
 ) -> KnockoutQualificationResult:
     """
     Compute exact To-Qualify probabilities across:
       1. Direct qualification within 90'+ regular time (including 1st-leg aggregate if 2-leg)
       2. Extra Time (30 minutes) modeled via Dixon-Coles Poisson with red-card & Bayesian carry-over
       3. Exact 5-Taker + GK Save% + Sudden-Death Markov Penalty Shootout when tied after Extra Time
+    `total_minutes`: the match length `query_result` was computed with (120 once extra time is being played).
     """
     et_factor = get_fitted_params().extra_time_intensity_factor
 
@@ -53,9 +55,9 @@ def evaluate_knockout_qualification(
     tie_90 = float(mat[agg_diff == 0].sum())
     away_90 = float(mat[agg_diff < 0].sum())
 
-    # A 120-minute trajectory (the match has gone to extra time) already covers ET in score_matrix_11x11, at every
-    # minute; a 90-minute one, stoppage time included, ends at full time, so a tie still plays ET
-    already_in_et = query_result.total_minutes >= 120
+    # A 120-minute match length (the match has gone to extra time) means score_matrix_11x11 already covers ET, at
+    # every minute; a 90-minute one, stoppage time included, ends at full time, so a tie still plays ET
+    already_in_et = total_minutes >= 120
     if already_in_et:
         home_et = 0.0
         away_et = 0.0

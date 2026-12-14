@@ -1,9 +1,9 @@
 """Pydantic v2 schemas for matches, exact scoreline predictions, season priors, rosters, and importers."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, PrivateAttr
 
 from app.engine.fitted_params import default_added_time
 from app.schemas.base import ApiModel
@@ -14,6 +14,9 @@ TeamSide = Literal["home", "away"]
 MatchStatus = Literal["pre_match", "live", "paused", "ft"]
 ShotOutcome = Literal["goal", "saved", "blocked", "off_target"]
 PlayerPosition = Literal["GK", "DF", "MF", "FW"]
+# where a match's pre-match goal rates came from (club_cup_only: a club from a country without league data, rated
+# from its European cup results)
+PriorSource = Literal["intl_elo_glm", "club_elo_glm", "club_cup_only", "standings", "season_history", "fallback"]
 
 
 class MatchEvent(ApiModel):
@@ -135,6 +138,16 @@ class TrajectoryQueryResult(ApiModel):
     score_matrix_11x11: list[list[float]]
     top_exact_scores: list[ExactScoreProbability]
     scoreline_prediction: ScorelinePredictionSummary | None = None
+    # the engine's unrounded remaining rates (`remaining_xg` is rounded for display); not part of the response
+    _exact_remaining_xg: tuple[float, float] | None = PrivateAttr(default=None)
+
+    @property
+    def exact_remaining_xg(self) -> tuple[float, float]:
+        """(home, away) remaining expected goals as the engine computed them, so a recomputation from this result
+        (Coach Lab baseline, swaps) reproduces its probabilities; the rounded values for a result read from JSON."""
+        if self._exact_remaining_xg is not None:
+            return self._exact_remaining_xg
+        return self.remaining_xg.home, self.remaining_xg.away
 
 
 class RibbonPoint(ApiModel):
@@ -195,6 +208,16 @@ class TeamSeasonStatsInput(ApiModel):
     goals_against: float | None = Field(default=None, ge=0.0, le=250.0)
 
 
+class PreMatchPriorInfo(ApiModel):
+    """Where a match's pre-match goal rates came from and how recent that data is."""
+
+    source: PriorSource
+    # the latest result before kick-off in the ratings data the prior used (None: the source has no dated results)
+    results_through: date | None = None
+    # European cup fixtures: the latest cup result before kick-off (cup data is published later than league data)
+    cup_results_through: date | None = None
+
+
 class MatchSummary(ApiModel):
     """Match card summary displayed in the Lobby and Match Header."""
 
@@ -230,6 +253,7 @@ class MatchSummary(ApiModel):
     var_rollback_count: int = Field(default=0, ge=0)
     last_var_notice_vi: str = ""
     last_var_notice_en: str = ""
+    prior: PreMatchPriorInfo | None = None  # None: rates set by hand (custom matches) or a bundled replay
 
 
 class MatchFullStateResponse(ApiModel):

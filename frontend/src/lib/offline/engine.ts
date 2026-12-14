@@ -25,6 +25,27 @@ const SHARES_5M: number[] = CAL.time_intensity_5min_shares;
 const SHARES_5M_TOTAL = SHARES_5M.reduce((a, b) => a + b, 0);
 const CALIBRATED_RHO: number = CAL.dixon_coles_rho;
 export const DEFAULT_ADDED_TIME = pyRound(CAL.mean_stoppage_2h_min);
+
+/** The summary fields `clockAt` reads: as the backend sends them, the length and stoppage known now. */
+export interface MatchClock {
+  mode: string;
+  current_minute: number;
+  total_minutes: number;
+  added_time: number;
+}
+
+/**
+ * backend ManagedMatch.clock_at, from what the summary says now: [match length, stoppage] as known at `minute`.
+ * From the current minute on, and for a custom match, the summary's own; before it, regulation until the clock is
+ * past 90' of a match now in extra time, and the expected stoppage, at least as long as the clock had run past the
+ * period end. (The backend also gives the real stoppage at or after a replay's final whistle; the summary at the
+ * current minute already carries it.)
+ */
+export function clockAt(s: MatchClock, minute: number): [number, number] {
+  if (s.mode === "custom" || minute >= s.current_minute - 1e-9) return [s.total_minutes, s.added_time];
+  const total = s.total_minutes > 90 && minute > 90 ? s.total_minutes : 90;
+  return [total, minute > total ? Math.max(DEFAULT_ADDED_TIME, Math.floor(minute - total) + 1) : DEFAULT_ADDED_TIME];
+}
 export const GLOBAL_GOALS: [number, number] = [
   CAL.club_prior.season_fallback.global_home_goals,
   CAL.club_prior.season_fallback.global_away_goals,
@@ -444,6 +465,14 @@ function remainingExpectedGoals(
   };
 }
 
+// TrajectoryQueryResult.exact_remaining_xg: the unrounded remaining rates of each query result this engine built
+const EXACT_REMAINING_XG = new WeakMap<TrajectoryQueryResult, [number, number]>();
+
+/** (home, away) remaining expected goals as computed (the result's `remaining_xg` is rounded for display). */
+export function exactRemainingXg(q: TrajectoryQueryResult): [number, number] {
+  return EXACT_REMAINING_XG.get(q) ?? [q.remaining_xg.home, q.remaining_xg.away];
+}
+
 /** backend TrajectoryEngine.query with an explicit match state. */
 export function trQuery(eng: EngineInputs, minute: number, state: MatchStateSnapshot, addedTime = 0): TrajectoryQueryResult {
   const t = Math.max(0, minute);
@@ -463,7 +492,7 @@ export function trQuery(eng: EngineInputs, minute: number, state: MatchStateSnap
   const elapsedH = useStats ? stats.home_xg : (1 - phi) * eng.lambdaHomePre;
   const elapsedA = useStats ? stats.away_xg : (1 - phi) * eng.lambdaAwayPre;
 
-  return {
+  const result: TrajectoryQueryResult = {
     minute: pyRound(t, 2),
     added_time: Math.max(0, Math.trunc(addedTime)),
     total_minutes: Math.trunc(eng.totalMinutes),
@@ -477,6 +506,8 @@ export function trQuery(eng: EngineInputs, minute: number, state: MatchStateSnap
     top_exact_scores: top,
     scoreline_prediction: scorelinePrediction(matrix, st.home_goals, st.away_goals, lamH, lamA, elapsedH, elapsedA),
   };
+  EXACT_REMAINING_XG.set(result, [lamH, lamA]);
+  return result;
 }
 
 /** backend TrajectoryEngine.hold_score_survival_probability: P(no goal by either side in [start, end]). */
@@ -633,7 +664,8 @@ export function knockoutQualification(
   q: TrajectoryQueryResult,
   lambdaHomePre: number,
   lambdaAwayPre: number,
-  ko: KnockoutConfig
+  ko: KnockoutConfig,
+  totalMinutes = 90
 ): KnockoutQualificationResult {
   const etFactor = CAL.extra_time_intensity_factor;
   const flH = ko.is_two_leg ? ko.first_leg_home_goals : 0;
@@ -675,8 +707,9 @@ export function knockoutQualification(
       else away90 += mat[i][j];
     }
   }
-  // a 120-minute trajectory already covers extra time (see knockout_engine.py); a 90-minute one, stoppage included, does not
-  const alreadyInEt = q.total_minutes >= 120;
+  // a 120-minute match length already covers extra time (see knockout_engine.py); a 90-minute one, stoppage
+  // included, does not
+  const alreadyInEt = totalMinutes >= 120;
   let homeEt = 0;
   let awayEt = 0;
   let pens = tie90;

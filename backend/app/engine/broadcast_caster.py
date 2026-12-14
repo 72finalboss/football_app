@@ -60,8 +60,12 @@ def compute_next_goal_swing(
     hq_if_h: float | None = None
     hq_if_a: float | None = None
     if ko_cfg.enabled:
-        ko_h = evaluate_knockout_qualification(q_if_h, engine.lambda_home_pre, engine.lambda_away_pre, ko_cfg)
-        ko_a = evaluate_knockout_qualification(q_if_a, engine.lambda_home_pre, engine.lambda_away_pre, ko_cfg)
+        ko_h = evaluate_knockout_qualification(
+            q_if_h, engine.lambda_home_pre, engine.lambda_away_pre, ko_cfg, total_minutes=engine.total_minutes
+        )
+        ko_a = evaluate_knockout_qualification(
+            q_if_a, engine.lambda_home_pre, engine.lambda_away_pre, ko_cfg, total_minutes=engine.total_minutes
+        )
         hq_if_h = round(ko_h.home_qualify_prob, 4)
         hq_if_a = round(ko_a.home_qualify_prob, 4)
 

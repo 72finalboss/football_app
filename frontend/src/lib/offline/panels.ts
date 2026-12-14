@@ -31,6 +31,8 @@ import {
   POSTURE_SAMPLE_MINUTES,
   XG_FAST_DECAY_MIN,
   bayesianMultipliers,
+  clockAt,
+  exactRemainingXg,
   knockoutQualification,
   phiTime,
   pyRound,
@@ -105,12 +107,16 @@ function goalThreat(totalMinutes: number, q: TrajectoryQueryResult): GoalThreatO
 
 // backend live_feed_ingestor.ManagedMatch._compute_radar
 export function computeRadar(
-  summary: Pick<MatchSummary, "home_short" | "away_short" | "current_minute" | "total_minutes" | "added_time" | "knockout">,
+  summary: Pick<
+    MatchSummary,
+    "mode" | "home_short" | "away_short" | "current_minute" | "total_minutes" | "added_time" | "knockout"
+  >,
   eng: EngineInputs,
   q: TrajectoryQueryResult
 ): MatchRadarSummary {
   const zero: MatchStateSnapshot = { home_goals: 0, away_goals: 0, home_reds: 0, away_reds: 0 };
-  const pre = trQuery({ ...eng, liveStats: null }, 0, zero, summary.added_time);
+  const [preTotal, preAdded] = clockAt(summary, 0);
+  const pre = trQuery({ ...eng, liveStats: null, totalMinutes: preTotal }, 0, zero, preAdded);
   const favHome = pre.probabilities.home_win >= pre.probabilities.away_win;
   const favPre = favHome ? pre.probabilities.home_win : pre.probabilities.away_win;
   const favNow = favHome ? q.probabilities.home_win : q.probabilities.away_win;
@@ -296,7 +302,7 @@ export function buildAnalytics(
 
   // No line-up offline: no player-level features (the shoot-out uses the fitted average kick)
   const roster: PlayerProfile[] = [];
-  const ko = knockoutQualification(q, match.lambda_home_pre, match.lambda_away_pre, match.knockout);
+  const ko = knockoutQualification(q, match.lambda_home_pre, match.lambda_away_pre, match.knockout, match.total_minutes);
 
   const dh = (multH - 1) * 100;
   const da = (multA - 1) * 100;
@@ -351,8 +357,9 @@ export function buildCoachLab(
   const eng = engineOf(match);
 
   const evalAt = (qBase: TrajectoryQueryResult, attM: number, defM: number) => {
-    const lh = qBase.remaining_xg.home * (focusSide === "home" ? attM : defM);
-    const la = qBase.remaining_xg.away * (focusSide === "home" ? defM : attM);
+    const [remH, remA] = exactRemainingXg(qBase);
+    const lh = remH * (focusSide === "home" ? attM : defM);
+    const la = remA * (focusSide === "home" ? defM : attM);
     const st = qBase.state;
     const { matrix: mat, probabilities: p } = scoreMatrixFromRates(
       lh,
@@ -385,7 +392,8 @@ export function buildCoachLab(
         sim,
         match.lambda_home_pre * (focusSide === "home" ? attM : defM),
         match.lambda_away_pre * (focusSide === "home" ? defM : attM),
-        ko
+        ko,
+        match.total_minutes
       );
       qualP = focusSide === "home" ? res.home_qualify_prob : res.away_qualify_prob;
     }
@@ -509,7 +517,11 @@ export function buildBroadcastDesk(fullState: MatchFullStateResponse, shots: Sho
   const aSw = Number(((qA.probabilities.away_win - current_query.probabilities.away_win) * 100).toFixed(1));
   // backend broadcast_caster.compute_next_goal_swing: home Qualify% after either next goal, knockout matches only
   const homeQualify = (q: TrajectoryQueryResult) =>
-    pyRound(knockoutQualification(q, match.lambda_home_pre, match.lambda_away_pre, match.knockout).home_qualify_prob, 4);
+    pyRound(
+      knockoutQualification(q, match.lambda_home_pre, match.lambda_away_pre, match.knockout, match.total_minutes)
+        .home_qualify_prob,
+      4
+    );
   const qualifyIfH = match.knockout.enabled ? homeQualify(qH) : null;
   const qualifyIfA = match.knockout.enabled ? homeQualify(qA) : null;
   const analytics = buildAnalytics(match, markers, current_query, shots);

@@ -11,6 +11,7 @@ import {
   Plus,
   Search,
   SlidersHorizontal,
+  Target,
   Tv,
 } from "lucide-react";
 import { ModelCalibrationModal } from "@/components/analytics/ModelCalibrationModal";
@@ -26,6 +27,7 @@ import {
 import { PwaInstallBanner } from "@/components/pwa/PwaInstallBanner";
 import { fetchLiveFeedStatus, fetchMatchList } from "@/lib/apiClient";
 import { t } from "@/lib/i18n";
+import { CALIBRATED } from "@/lib/offline/engine";
 import { formatMinuteDisplay } from "@/lib/probabilityFormatters";
 import { useMatchStore } from "@/store/useMatchStore";
 import type { LiveFeedStatus } from "@/types/match";
@@ -305,7 +307,9 @@ export default function LobbyPage() {
                         <Award className="w-3.5 h-3.5 text-emerald-400" />
                         <span>{copy.calibrationBtn}</span>
                       </span>
-                      <span className="font-mono text-[10px] text-[#646B78]">AUC 0.77</span>
+                      <span className="font-mono text-[10px] text-[#646B78]">
+                        AUC {CALIBRATED.backtest_metrics.macro_roc_auc_overall.toFixed(2)}
+                      </span>
                     </button>
 
                     <Link
@@ -317,6 +321,19 @@ export default function LobbyPage() {
                       <span className="inline-flex items-center gap-2 font-medium">
                         <Tv className="w-3.5 h-3.5 text-[#9CA3AF]" />
                         <span>{copy.broadcastStudioBtn}</span>
+                      </span>
+                      <ArrowUpRight className="w-3.5 h-3.5 text-[#646B78]" />
+                    </Link>
+
+                    <Link
+                      href="/scorecard"
+                      id="lobby-scorecard-link"
+                      onClick={() => setToolsOpen(false)}
+                      className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-left text-xs text-[#E5E7EB] hover:bg-white/[0.06] transition"
+                    >
+                      <span className="inline-flex items-center gap-2 font-medium">
+                        <Target className="w-3.5 h-3.5 text-[#9CA3AF]" />
+                        <span>{lang === "vi" ? "Bảng điểm dự báo" : "Prospective scorecard"}</span>
                       </span>
                       <ArrowUpRight className="w-3.5 h-3.5 text-[#646B78]" />
                     </Link>
@@ -677,6 +694,9 @@ export default function LobbyPage() {
           </button>
           <Link href="/broadcast" className="hover:text-[#F5F6F8] transition-colors">
             OBS Studio
+          </Link>
+          <Link href="/scorecard" className="hover:text-[#F5F6F8] transition-colors">
+            {lang === "vi" ? "Bảng điểm dự báo" : "Scorecard"}
           </Link>
           <a
             href="/downloads/football-live-prob.apk"

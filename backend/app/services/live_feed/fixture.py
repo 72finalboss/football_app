@@ -6,7 +6,14 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.engine.competitions import by_slug
-from app.schemas.match_schema import LiveTacticalStats, MatchEvent, MatchStateSnapshot, MatchStatus, PlayerProfile
+from app.schemas.match_schema import (
+    LiveTacticalStats,
+    MatchEvent,
+    MatchStateSnapshot,
+    MatchStatus,
+    PlayerProfile,
+    PreMatchPriorInfo,
+)
 from app.services.prematch_prior import fallback_lambdas
 
 
@@ -28,6 +35,7 @@ class ExternalFixtureData:
     total_minutes: int = 90
     lambda_home_pre: float = field(default_factory=lambda: fallback_lambdas()[0])
     lambda_away_pre: float = field(default_factory=lambda: fallback_lambdas()[1])
+    prior: PreMatchPriorInfo | None = None
     events: list[MatchEvent] = field(default_factory=list)
     live_stats: LiveTacticalStats = field(default_factory=LiveTacticalStats)
     roster: list[PlayerProfile] = field(default_factory=list)
@@ -51,6 +59,14 @@ def competition_labels(slug: str | None, name: str) -> tuple[str, str]:
     """(Vietnamese, English) league label: the competition table's, else the feed's own competition name."""
     comp = by_slug(slug)
     return comp.labels if comp is not None and comp.labels else (name, name)
+
+
+def final_whistle(total_minutes: int, minute: float) -> tuple[float, int]:
+    """(minute, stoppage) of a finished match whose clock stopped at `minute`: never before the end of its length,
+    and the stoppage is what was played (none known: none), so the model has nothing left to play and the result
+    reads as settled."""
+    end = max(float(total_minutes), float(minute))
+    return end, int(round(end - total_minutes))
 
 
 def score_value(raw: Any) -> int:

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from fastapi import APIRouter, HTTPException, Query
 
 from app.engine.fitted_params import get_fitted_params
@@ -18,6 +16,7 @@ from app.schemas.analytics_schema import (
     MatchAnalyticsResponse,
     ModelCalibrationReport,
     PlayerSwapRecommendation,
+    ProspectiveScorecardResponse,
     RosterUpdateRequest,
     ShotLogCreateRequest,
     SwapSimulateRequest,
@@ -69,8 +68,8 @@ async def get_model_calibration_report() -> ModelCalibrationReport:
     )
 
 
-@router.get("/model/prospective-scorecard")
-async def get_prospective_scorecard() -> dict[str, Any]:
+@router.get("/model/prospective-scorecard", response_model=ProspectiveScorecardResponse)
+async def get_prospective_scorecard() -> ProspectiveScorecardResponse:
     """Forward-in-time accuracy: 0' predictions logged before kick-off, scored against the 90' result."""
     pairs = await db_service.load_prospective_pairs()
     n_pred, n_res = await db_service.count_prospective_rows()
@@ -82,7 +81,7 @@ async def get_prospective_scorecard() -> dict[str, Any]:
         "last_sweep_utc": prospective_ledger.last_sweep_utc.isoformat() if prospective_ledger.last_sweep_utc else None,
         "last_sweep_counts": prospective_ledger.last_sweep_counts,
     }
-    return card
+    return ProspectiveScorecardResponse.model_validate(card)
 
 
 @router.get("/matches/{match_id}/analytics", response_model=MatchAnalyticsResponse)

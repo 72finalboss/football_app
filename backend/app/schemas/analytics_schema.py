@@ -1,5 +1,6 @@
 """Pydantic v2 schemas for Coach's Tactical Lab, Real Roster Swaps, Geometric Shot Logger, 5-Taker Shootout & Calibration."""
 
+from datetime import datetime
 from typing import Literal
 
 from pydantic import Field
@@ -479,3 +480,43 @@ class ModelCalibrationReport(ApiModel):
     checkpoint_accuracy: list[CheckpointAccuracyItem] = Field(default_factory=list)
     reliability_bins: list[CalibrationReliabilityBin] = Field(default_factory=list)
     formation_postures: dict[str, dict[str, float]] = Field(default_factory=dict)
+
+
+class ProspectiveMetrics(ApiModel):
+    """1X2 accuracy of pre-match predictions logged before kick-off, against the 90' result."""
+
+    n_matches: int
+    brier: float
+    log_loss: float
+    rps: float
+    baseline_brier: float  # the league-average probabilities logged with each prediction
+    baseline_log_loss: float
+    brier_gain_vs_baseline: float  # baseline Brier - model Brier (positive = the model is better)
+    brier_gain_se: float | None = None  # None below two matches
+
+
+class ProspectiveLedgerStatus(ApiModel):
+    database_connected: bool
+    prediction_rows: int
+    result_rows: int
+    last_sweep_utc: datetime | None = None
+    last_sweep_counts: dict[str, int] = Field(default_factory=dict)
+
+
+class ProspectiveScorecardResponse(ApiModel):
+    """Forward-in-time scorecard: overall metrics (absent until a logged prediction has a result), the same per
+    prior source, and the ledger's state."""
+
+    n_matches: int
+    brier: float | None = None
+    log_loss: float | None = None
+    rps: float | None = None
+    baseline_brier: float | None = None
+    baseline_log_loss: float | None = None
+    brier_gain_vs_baseline: float | None = None
+    brier_gain_se: float | None = None
+    by_prior_source: dict[str, ProspectiveMetrics] = Field(default_factory=dict)
+    first_kickoff_utc: datetime | None = None
+    last_kickoff_utc: datetime | None = None
+    model_versions: list[str] = Field(default_factory=list)
+    ledger: ProspectiveLedgerStatus

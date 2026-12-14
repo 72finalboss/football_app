@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from typing import Any
+
 from app.engine.trajectory import TrajectoryEngine
 from app.schemas.match_schema import (
     EventTimelineMarker,
@@ -26,12 +29,31 @@ def build_ribbon_and_markers(
     away_team: str,
     added_time: int = 0,
     current_override: MatchStateSnapshot | None = None,
+    view_at: Callable[[float], dict[str, Any]] | None = None,
 ) -> tuple[list[RibbonPoint], list[EventTimelineMarker]]:
     """
     Generate minute-by-minute Live Probability Ribbon from 0' -> current_minute,
     inserting exact pre-event / post-event vertical jump points for every Goal and Red Card.
+
+    `view_at(t)` gives the `engine.query` arguments (match length, stoppage, live statistics) known at minute t, so
+    each past point shows what the model said then, not a past minute re-read with what is known now; without it
+    every point uses the engine's statistics and length and `added_time`.
     """
     end_min = max(0.0, current_minute)
+
+    views: dict[float, dict[str, Any]] = {}
+
+    def view(t: float) -> dict[str, Any]:
+        if view_at is None:
+            return {"added_time": added_time}
+        hit = views.get(t)
+        if hit is None:
+            hit = views[t] = view_at(t)
+        return hit
+
+    def label(t: float) -> str:
+        return format_minute_label(t, int(view(t).get("total_minutes") or engine.total_minutes))
+
     sorted_events: list[MatchEvent] = [
         ev
         for ev in sorted(engine.events, key=lambda e: e.minute + e.added_minute)
@@ -71,12 +93,12 @@ def build_ribbon_and_markers(
                 away_goals=running_a_goals,
                 home_reds=running_h_reds,
                 away_reds=running_a_reds,
-                added_time=added_time,
+                **view(t),
             )
             ribbon.append(
                 RibbonPoint(
                     minute=round(t, 2),
-                    label=format_minute_label(t, engine.total_minutes),
+                    label=label(t),
                     home_win=q.probabilities.home_win,
                     draw=q.probabilities.draw,
                     away_win=q.probabilities.away_win,
@@ -95,12 +117,12 @@ def build_ribbon_and_markers(
             away_goals=running_a_goals,
             home_reds=running_h_reds,
             away_reds=running_a_reds,
-            added_time=added_time,
+            **view(t),
         )
         ribbon.append(
             RibbonPoint(
                 minute=round(max(0.0, t - 0.01), 2),
-                label=format_minute_label(t, engine.total_minutes),
+                label=label(t),
                 home_win=q_before.probabilities.home_win,
                 draw=q_before.probabilities.draw,
                 away_win=q_before.probabilities.away_win,
@@ -118,7 +140,7 @@ def build_ribbon_and_markers(
                 away_goals=running_a_goals,
                 home_reds=running_h_reds,
                 away_reds=running_a_reds,
-                added_time=added_time,
+                **view(t),
             )
             if ev.type == "goal":
                 if ev.team == "home":
@@ -137,7 +159,7 @@ def build_ribbon_and_markers(
                 away_goals=running_a_goals,
                 home_reds=running_h_reds,
                 away_reds=running_a_reds,
-                added_time=added_time,
+                **view(t),
             )
 
             h_swing = round(
@@ -149,7 +171,7 @@ def build_ribbon_and_markers(
                 6,
             )
             score_str = f"{running_h_goals}-{running_a_goals}"
-            min_lbl = format_minute_label(t, engine.total_minutes)
+            min_lbl = label(t)
             team_name = home_team if ev.team == "home" else away_team
             player_str = f" {ev.player}" if ev.player else f" ({team_name})"
             icon = "⚽" if ev.type == "goal" else "🟥"
@@ -200,12 +222,12 @@ def build_ribbon_and_markers(
             away_goals=running_a_goals,
             home_reds=running_h_reds,
             away_reds=running_a_reds,
-            added_time=added_time,
+            **view(t),
         )
         ribbon.append(
             RibbonPoint(
                 minute=round(t, 2),
-                label=format_minute_label(t, engine.total_minutes),
+                label=label(t),
                 home_win=q_after.probabilities.home_win,
                 draw=q_after.probabilities.draw,
                 away_win=q_after.probabilities.away_win,

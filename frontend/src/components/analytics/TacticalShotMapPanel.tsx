@@ -9,6 +9,7 @@ import {
   SPRING_SNAPPY,
 } from "@/components/motion/MotionPrimitives";
 import { postLiveTacticalStats, postPitchShot, previewShotXg } from "@/lib/apiClient";
+import { CALIBRATED } from "@/lib/offline/engine";
 import { formatMinuteDisplay, formatSignedDelta } from "@/lib/probabilityFormatters";
 import { useMatchStore } from "@/store/useMatchStore";
 import type {
@@ -140,7 +141,9 @@ export function TacticalShotMapPanel({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#646B78]">
-              StatsBomb Shot Telemetry · Logistic Geometry (ROC-AUC 0.741 · PR-AUC 0.231)
+              StatsBomb Shot Telemetry · Logistic Geometry (ROC-AUC{" "}
+              {CALIBRATED.shot_xg_logistic.out_of_sample_roc_auc.toFixed(3)} · PR-AUC{" "}
+              {CALIBRATED.shot_xg_logistic.out_of_sample_pr_auc.toFixed(3)})
             </p>
             <h2 className="text-base sm:text-lg font-semibold tracking-tight text-[#F5F6F8] mt-0.5">
               {lang === "vi"

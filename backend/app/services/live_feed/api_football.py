@@ -17,7 +17,13 @@ from app.config import get_settings
 from app.engine.competitions import slug_for_api_football
 from app.engine.fitted_params import default_added_time
 from app.schemas.match_schema import MatchStateSnapshot, MatchStatus
-from app.services.live_feed.fixture import ExternalFixtureData, FeedUnavailableError, abbr, competition_labels
+from app.services.live_feed.fixture import (
+    ExternalFixtureData,
+    FeedUnavailableError,
+    abbr,
+    competition_labels,
+    final_whistle,
+)
 from app.services.live_feed.provider import ProviderCapabilities
 from app.services.prematch_prior import PreMatchPrior, prematch_prior
 
@@ -59,13 +65,18 @@ async def api_football_fixture(item: dict[str, Any], prior: PreMatchPrior | None
     short = str(status_info.get("short") or "LIVE").upper()
     status = _status(short)
     extra = status_info.get("extra")
-    lam_h0, lam_a0 = (
-        await (prior or prematch_prior()).resolve(
-            slug or None, h_name, a_name, _iso_day(fix.get("date")), completed=status == "ft"
-        )
-    ).lambdas
+    est = await (prior or prematch_prior()).resolve(
+        slug or None, h_name, a_name, _iso_day(fix.get("date")), completed=status == "ft"
+    )
+    lam_h0, lam_a0 = est.lambdas
     league_vi, league_en = competition_labels(slug, str(league.get("name") or "Football"))
     home_goals, away_goals = goals.get("home"), goals.get("away")
+    total = 120 if short in _EXTRA_TIME else 90
+    minute = float(status_info.get("elapsed") or 0)
+    added = int(extra) if isinstance(extra, int) and extra >= 0 else default_added_time()
+    if status == "ft":
+        # the final whistle: the stoppage played when the feed gives it, else none left to play (the result stands)
+        minute, added = final_whistle(total, minute + (extra if isinstance(extra, int) and extra >= 0 else 0))
     return ExternalFixtureData(
         match_id=f"ext-{fid}",
         league_vi=league_vi,
@@ -74,16 +85,17 @@ async def api_football_fixture(item: dict[str, Any], prior: PreMatchPrior | None
         away_team=a_name,
         home_short=abbr(h_name),
         away_short=abbr(a_name),
-        current_minute=float(status_info.get("elapsed") or 0),
-        added_time=int(extra) if isinstance(extra, int) and extra >= 0 else default_added_time(),
+        current_minute=minute,
+        added_time=added,
         status=status,
         state=MatchStateSnapshot(
             home_goals=home_goals if isinstance(home_goals, int) else 0,
             away_goals=away_goals if isinstance(away_goals, int) else 0,
         ),
         league_slug=slug,
-        total_minutes=120 if short in _EXTRA_TIME else 90,
+        total_minutes=total,
         lambda_home_pre=lam_h0,
+        prior=est.info(),
         lambda_away_pre=lam_a0,
         provider=PROVIDER,
         provider_match_id=fid,
