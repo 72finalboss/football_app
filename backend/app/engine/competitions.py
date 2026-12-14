@@ -10,6 +10,10 @@ division, and the national-team rule (`is_national_team_competition`) for intern
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal
+
+# How the import dialog groups the ESPN-synced competitions
+SyncGroup = Literal["top5", "euro_club", "cups_global", "americas_asia", "intl"]
 
 
 @dataclass(frozen=True)
@@ -23,6 +27,7 @@ class Competition:
     api_football: int | None = None
     statsbomb: int | None = None
     openfootball: tuple[str, str] | None = None  # (league code, league name) in openfootball/football.json
+    sync_group: SyncGroup | None = None  # the import dialog's group for an ESPN-synced competition
 
     @property
     def league_division(self) -> str | None:
@@ -33,6 +38,13 @@ class Competition:
     def labels(self) -> tuple[str, str] | None:
         return (self.label_vi, self.label_en) if self.label_vi and self.label_en else None
 
+    @property
+    def names(self) -> tuple[str, str] | None:
+        """(vi, en) competition names without the feed suffix, for pickers."""
+        if self.labels is None:
+            return None
+        return self.labels[0].removesuffix(" · ESPN"), self.labels[1].removesuffix(" · ESPN")
+
 
 def _c(slug: str, vi: str | None = None, en: str | None = None, **kw: object) -> Competition:
     return Competition(slug, vi, en, **kw)  # type: ignore[arg-type]
@@ -40,49 +52,49 @@ def _c(slug: str, vi: str | None = None, en: str | None = None, **kw: object) ->
 
 # Order: the ESPN sync list order (Big-5 first), then the competitions only other sources carry.
 COMPETITIONS: tuple[Competition, ...] = (
-    _c("eng.1", "Ngoại Hạng Anh · ESPN", "Premier League · ESPN", division="E0", football_data_org="PL",
+    _c("eng.1", "Ngoại Hạng Anh · ESPN", "Premier League · ESPN", sync_group="top5", division="E0", football_data_org="PL",
        api_football=39, statsbomb=2, openfootball=("en.1", "Premier League")),
-    _c("esp.1", "La Liga · ESPN", "La Liga · ESPN", division="SP1", football_data_org="PD", api_football=140,
+    _c("esp.1", "La Liga · ESPN", "La Liga · ESPN", sync_group="top5", division="SP1", football_data_org="PD", api_football=140,
        statsbomb=11, openfootball=("es.1", "La Liga")),
-    _c("ita.1", "Serie A · ESPN", "Serie A · ESPN", division="I1", football_data_org="SA", api_football=135,
+    _c("ita.1", "Serie A · ESPN", "Serie A · ESPN", sync_group="top5", division="I1", football_data_org="SA", api_football=135,
        statsbomb=12, openfootball=("it.1", "Serie A")),
-    _c("ger.1", "Bundesliga · ESPN", "Bundesliga · ESPN", division="D1", football_data_org="BL1", api_football=78,
+    _c("ger.1", "Bundesliga · ESPN", "Bundesliga · ESPN", sync_group="top5", division="D1", football_data_org="BL1", api_football=78,
        statsbomb=9, openfootball=("de.1", "1. Bundesliga")),
-    _c("fra.1", "Ligue 1 · ESPN", "Ligue 1 · ESPN", division="F1", football_data_org="FL1", api_football=61,
+    _c("fra.1", "Ligue 1 · ESPN", "Ligue 1 · ESPN", sync_group="top5", division="F1", football_data_org="FL1", api_football=61,
        statsbomb=7, openfootball=("fr.1", "Ligue 1")),
-    _c("ned.1", "Eredivisie · ESPN", "Eredivisie · ESPN", division="N1", football_data_org="DED", api_football=88),
-    _c("por.1", "Primeira Liga · ESPN", "Primeira Liga · ESPN", division="P1", football_data_org="PPL",
+    _c("ned.1", "Eredivisie · ESPN", "Eredivisie · ESPN", sync_group="euro_club", division="N1", football_data_org="DED", api_football=88),
+    _c("por.1", "Primeira Liga · ESPN", "Primeira Liga · ESPN", sync_group="euro_club", division="P1", football_data_org="PPL",
        api_football=94),
-    _c("eng.2", "EFL Championship · ESPN", "EFL Championship · ESPN", division="E1", football_data_org="ELC",
+    _c("eng.2", "EFL Championship · ESPN", "EFL Championship · ESPN", sync_group="euro_club", division="E1", football_data_org="ELC",
        api_football=40),
-    _c("sco.1", "VĐQG Scotland · ESPN", "Scottish Premiership · ESPN", division="SC0", api_football=179),
-    _c("bel.1", "VĐQG Bỉ · ESPN", "Belgian Pro League · ESPN", division="B1", api_football=144),
-    _c("tur.1", "Süper Lig · ESPN", "Turkish Süper Lig · ESPN", division="T1", api_football=203),
-    _c("uefa.champions", "UEFA Champions League · ESPN", "UEFA Champions League · ESPN", division="UCL",
+    _c("sco.1", "VĐQG Scotland · ESPN", "Scottish Premiership · ESPN", sync_group="euro_club", division="SC0", api_football=179),
+    _c("bel.1", "VĐQG Bỉ · ESPN", "Belgian Pro League · ESPN", sync_group="euro_club", division="B1", api_football=144),
+    _c("tur.1", "Süper Lig · ESPN", "Turkish Süper Lig · ESPN", sync_group="euro_club", division="T1", api_football=203),
+    _c("uefa.champions", "UEFA Champions League · ESPN", "UEFA Champions League · ESPN", sync_group="cups_global", division="UCL",
        cross_league=True, football_data_org="CL", api_football=2, statsbomb=16),
-    _c("uefa.europa", "UEFA Europa League · ESPN", "UEFA Europa League · ESPN", division="UEL", cross_league=True,
+    _c("uefa.europa", "UEFA Europa League · ESPN", "UEFA Europa League · ESPN", sync_group="cups_global", division="UEL", cross_league=True,
        api_football=3, statsbomb=35),
-    _c("uefa.europa.conf", "UEFA Conference League · ESPN", "UEFA Conference League · ESPN", division="UECL",
+    _c("uefa.europa.conf", "UEFA Conference League · ESPN", "UEFA Conference League · ESPN", sync_group="cups_global", division="UECL",
        cross_league=True, api_football=848),
-    _c("conmebol.libertadores", "Copa Libertadores · ESPN", "Copa Libertadores · ESPN", football_data_org="CLI"),
-    _c("conmebol.sudamericana", "Copa Sudamericana · ESPN", "Copa Sudamericana · ESPN"),
-    _c("afc.champions", "AFC Champions League · ESPN", "AFC Champions League · ESPN"),
-    _c("concacaf.champions", "Concacaf Champions · ESPN", "Concacaf Champions Cup · ESPN"),
-    _c("fifa.cwc", "FIFA Club World Cup · ESPN", "FIFA Club World Cup · ESPN", cross_league=True),
-    _c("usa.1", "MLS · ESPN", "MLS · ESPN", division="USA", api_football=253, statsbomb=44),
-    _c("mex.1", "Liga MX · ESPN", "Liga MX · ESPN", division="MEX", api_football=262),
-    _c("bra.1", "Brasileirão Série A · ESPN", "Brasileirão Série A · ESPN", division="BRA", football_data_org="BSA",
+    _c("conmebol.libertadores", "Copa Libertadores · ESPN", "Copa Libertadores · ESPN", sync_group="cups_global", football_data_org="CLI"),
+    _c("conmebol.sudamericana", "Copa Sudamericana · ESPN", "Copa Sudamericana · ESPN", sync_group="cups_global"),
+    _c("afc.champions", "AFC Champions League · ESPN", "AFC Champions League · ESPN", sync_group="cups_global"),
+    _c("concacaf.champions", "Concacaf Champions · ESPN", "Concacaf Champions Cup · ESPN", sync_group="cups_global"),
+    _c("fifa.cwc", "FIFA Club World Cup · ESPN", "FIFA Club World Cup · ESPN", sync_group="cups_global", cross_league=True),
+    _c("usa.1", "MLS · ESPN", "MLS · ESPN", sync_group="americas_asia", division="USA", api_football=253, statsbomb=44),
+    _c("mex.1", "Liga MX · ESPN", "Liga MX · ESPN", sync_group="americas_asia", division="MEX", api_football=262),
+    _c("bra.1", "Brasileirão Série A · ESPN", "Brasileirão Série A · ESPN", sync_group="americas_asia", division="BRA", football_data_org="BSA",
        api_football=71),
-    _c("arg.1", "VĐQG Argentina · ESPN", "Argentine Liga Profesional · ESPN", division="ARG", api_football=128),
-    _c("jpn.1", "J.League · ESPN", "J1 League · ESPN", division="JPN", api_football=98),
-    _c("ksa.1", "Saudi Pro League · ESPN", "Saudi Pro League · ESPN"),
-    _c("aus.1", "A-League · ESPN", "A-League Men · ESPN"),
-    _c("uefa.euro", "UEFA Euro · ESPN", "UEFA Euro · ESPN", football_data_org="EC", api_football=4, statsbomb=55),
-    _c("conmebol.america", "Copa América · ESPN", "Copa América · ESPN", api_football=9, statsbomb=223),
-    _c("uefa.nations", "UEFA Nations League · ESPN", "UEFA Nations League · ESPN", api_football=5),
-    _c("fifa.worldq.uefa", "Vòng Loại World Cup (UEFA)", "World Cup Qualifiers (UEFA)"),
-    _c("fifa.worldq.conmebol", "Vòng Loại World Cup (Nam Mỹ)", "World Cup Qualifiers (CONMEBOL)"),
-    _c("fifa.friendly", "Giao Hữu Quốc Tế · ESPN", "International Friendlies · ESPN", api_football=10),
+    _c("arg.1", "VĐQG Argentina · ESPN", "Argentine Liga Profesional · ESPN", sync_group="americas_asia", division="ARG", api_football=128),
+    _c("jpn.1", "J.League · ESPN", "J1 League · ESPN", sync_group="americas_asia", division="JPN", api_football=98),
+    _c("ksa.1", "Saudi Pro League · ESPN", "Saudi Pro League · ESPN", sync_group="americas_asia"),
+    _c("aus.1", "A-League · ESPN", "A-League Men · ESPN", sync_group="americas_asia"),
+    _c("uefa.euro", "UEFA Euro · ESPN", "UEFA Euro · ESPN", sync_group="intl", football_data_org="EC", api_football=4, statsbomb=55),
+    _c("conmebol.america", "Copa América · ESPN", "Copa América · ESPN", sync_group="intl", api_football=9, statsbomb=223),
+    _c("uefa.nations", "UEFA Nations League · ESPN", "UEFA Nations League · ESPN", sync_group="intl", api_football=5),
+    _c("fifa.worldq.uefa", "Vòng Loại World Cup (UEFA)", "World Cup Qualifiers (UEFA)", sync_group="intl"),
+    _c("fifa.worldq.conmebol", "Vòng Loại World Cup (Nam Mỹ)", "World Cup Qualifiers (CONMEBOL)", sync_group="intl"),
+    _c("fifa.friendly", "Giao Hữu Quốc Tế · ESPN", "International Friendlies · ESPN", sync_group="intl", api_football=10),
     # not synced from ESPN
     _c("fifa.world", football_data_org="WC", api_football=1, statsbomb=43),
     _c("caf.nations", statsbomb=1267),

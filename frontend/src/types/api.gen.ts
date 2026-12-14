@@ -35,7 +35,7 @@ export interface paths {
         put?: never;
         /**
          * Sync External Live Matches
-         * @description Sync real fixtures across 32 global leagues/tournaments (Top 5, UCL, UEL, Americas, Asia, Internationals) & optional date.
+         * @description Sync real fixtures from the ESPN-synced competitions (GET /live-feed/competitions lists them) & an optional date.
          */
         post: operations["sync_external_live_matches_api_v1_matches_sync_external_post"];
         delete?: never;
@@ -76,6 +76,26 @@ export interface paths {
          * @description Which live-score providers work right now, and what to do when none does.
          */
         get: operations["get_live_feed_status_api_v1_live_feed_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/live-feed/competitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Sync Competitions
+         * @description The competitions the ESPN sync can follow, with the import dialog's group and the default selection.
+         */
+        get: operations["get_sync_competitions_api_v1_live_feed_competitions_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2697,6 +2717,25 @@ export interface components {
             apply_to_match?: boolean;
         };
         /**
+         * SyncCompetition
+         * @description One competition the ESPN sync can follow, from the backend's competition table.
+         */
+        SyncCompetition: {
+            /** Slug */
+            slug: string;
+            /** Name Vi */
+            name_vi: string;
+            /** Name En */
+            name_en: string;
+            /**
+             * Group
+             * @enum {string}
+             */
+            group: "top5" | "euro_club" | "cups_global" | "americas_asia" | "intl";
+            /** Default Selected */
+            default_selected: boolean;
+        };
+        /**
          * TacticalPostureOption
          * @description Evaluated tactical posture showing exact Win%, Clean Sheet%, Conceding Risk & Qualify% tradeoffs.
          */
@@ -3074,6 +3113,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LiveFeedStatus"];
+                };
+            };
+        };
+    };
+    get_sync_competitions_api_v1_live_feed_competitions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncCompetition"][];
                 };
             };
         };

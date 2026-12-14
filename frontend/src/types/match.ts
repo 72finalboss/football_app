@@ -23,6 +23,7 @@ export type EventTimelineMarker = Schemas["EventTimelineMarker"];
 export type TeamSeasonStatsInput = Schemas["TeamSeasonStatsInput"];
 export type LiveFeedProviderStatus = Schemas["LiveFeedProviderStatus"];
 export type LiveFeedStatus = Schemas["LiveFeedStatus"];
+export type SyncCompetition = Schemas["SyncCompetition"];
 export type MatchSummary = Schemas["MatchSummary"];
 export type PreMatchPriorInfo = Schemas["PreMatchPriorInfo"];
 export type MatchFullStateResponse = Schemas["MatchFullStateResponse"];

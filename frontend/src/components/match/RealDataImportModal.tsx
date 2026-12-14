@@ -14,54 +14,18 @@ import {
   fetchLiveFeedStatus,
   fetchStatsBombCatalog,
   fetchStatsBombCompetitions,
+  fetchSyncCompetitions,
   importEspnMatch,
   importStatsBombMatch,
   syncExternalMatches,
 } from "@/lib/apiClient";
 import { useMatchStore } from "@/store/useMatchStore";
-import type { StatsBombCatalogEntry, StatsBombSeasonEntry } from "@/types/match";
+import type { StatsBombCatalogEntry, StatsBombSeasonEntry, SyncCompetition } from "@/types/match";
 
 interface RealDataImportModalProps {
   open: boolean;
   onClose: () => void;
 }
-
-type CompGroup = "top5" | "euro_club" | "cups_global" | "americas_asia" | "intl";
-
-const ESPN_COMP_OPTIONS: { slug: string; label: string; group: CompGroup }[] = [
-  { slug: "eng.1", label: "Premier League", group: "top5" },
-  { slug: "esp.1", label: "La Liga", group: "top5" },
-  { slug: "ita.1", label: "Serie A", group: "top5" },
-  { slug: "ger.1", label: "Bundesliga", group: "top5" },
-  { slug: "fra.1", label: "Ligue 1", group: "top5" },
-  { slug: "uefa.champions", label: "UEFA Champions League", group: "cups_global" },
-  { slug: "uefa.europa", label: "UEFA Europa League", group: "cups_global" },
-  { slug: "uefa.europa.conf", label: "UEFA Conference League", group: "cups_global" },
-  { slug: "ned.1", label: "Eredivisie", group: "euro_club" },
-  { slug: "por.1", label: "Primeira Liga", group: "euro_club" },
-  { slug: "eng.2", label: "EFL Championship", group: "euro_club" },
-  { slug: "sco.1", label: "Scottish Premiership", group: "euro_club" },
-  { slug: "bel.1", label: "Belgian Pro League", group: "euro_club" },
-  { slug: "tur.1", label: "Turkish Süper Lig", group: "euro_club" },
-  { slug: "conmebol.libertadores", label: "Copa Libertadores", group: "cups_global" },
-  { slug: "conmebol.sudamericana", label: "Copa Sudamericana", group: "cups_global" },
-  { slug: "afc.champions", label: "AFC Champions League", group: "cups_global" },
-  { slug: "concacaf.champions", label: "Concacaf Champions Cup", group: "cups_global" },
-  { slug: "fifa.cwc", label: "FIFA Club World Cup", group: "cups_global" },
-  { slug: "usa.1", label: "MLS (USA)", group: "americas_asia" },
-  { slug: "mex.1", label: "Liga MX", group: "americas_asia" },
-  { slug: "bra.1", label: "Brasileirão Série A", group: "americas_asia" },
-  { slug: "arg.1", label: "Argentine Liga Prof.", group: "americas_asia" },
-  { slug: "jpn.1", label: "J1 League (Japan)", group: "americas_asia" },
-  { slug: "ksa.1", label: "Saudi Pro League", group: "americas_asia" },
-  { slug: "aus.1", label: "A-League Men", group: "americas_asia" },
-  { slug: "uefa.euro", label: "UEFA Euro", group: "intl" },
-  { slug: "conmebol.america", label: "Copa América", group: "intl" },
-  { slug: "uefa.nations", label: "UEFA Nations League", group: "intl" },
-  { slug: "fifa.worldq.uefa", label: "WC Qualifiers (UEFA)", group: "intl" },
-  { slug: "fifa.worldq.conmebol", label: "WC Qualifiers (CONMEBOL)", group: "intl" },
-  { slug: "fifa.friendly", label: "International Friendlies", group: "intl" },
-];
 
 export function RealDataImportModal({ open, onClose }: RealDataImportModalProps) {
   const router = useRouter();
@@ -71,14 +35,10 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
 
   const [tab, setTab] = useState<"espn_url" | "multi_sync" | "statsbomb">("espn_url");
   const [espnInput, setEspnInput] = useState("");
-  const [selectedSlugs, setSelectedSlugs] = useState<string[]>([
-    "eng.1",
-    "uefa.champions",
-    "uefa.europa",
-    "esp.1",
-    "ita.1",
-    "ger.1",
-  ]);
+  // the competitions come from the backend's competition table; null selection = its default selection
+  const [competitions, setCompetitions] = useState<SyncCompetition[] | null>(null);
+  const [compsFailed, setCompsFailed] = useState(false);
+  const [selectedSlugs, setSelectedSlugs] = useState<string[] | null>(null);
   const [espnFilter, setEspnFilter] = useState("");
   const [matchDate, setMatchDate] = useState("");
 
@@ -138,19 +98,35 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
     };
   }, [open, tab, sbSeasonKey, sbSeasons]);
 
+  useEffect(() => {
+    if (!open || competitions) return;
+    let active = true;
+    void fetchSyncCompetitions().then((items) => {
+      if (!active) return;
+      if (items) setCompetitions(items);
+      else setCompsFailed(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, [open, competitions]);
+
+  const comps = competitions ?? [];
+  const nLabel = competitions ? `${competitions.length} ` : "";
+  const compName = (c: SyncCompetition) => (lang === "vi" ? c.name_vi : c.name_en);
+  const selected = selectedSlugs ?? comps.filter((c) => c.default_selected).map((c) => c.slug);
+  const pick = (keep: (c: SyncCompetition) => boolean) => setSelectedSlugs(comps.filter(keep).map((c) => c.slug));
+
   const toggleSlug = (slug: string) => {
-    setSelectedSlugs((prev) =>
-      prev.includes(slug) ? prev.filter((s) => s !== slug) : [...prev, slug]
-    );
+    setSelectedSlugs(selected.includes(slug) ? selected.filter((s) => s !== slug) : [...selected, slug]);
   };
 
   const filteredEspnComps = useMemo(() => {
+    const all = competitions ?? [];
     const q = espnFilter.trim().toLowerCase();
-    if (!q) return ESPN_COMP_OPTIONS;
-    return ESPN_COMP_OPTIONS.filter(
-      (c) => c.label.toLowerCase().includes(q) || c.slug.toLowerCase().includes(q)
-    );
-  }, [espnFilter]);
+    if (!q) return all;
+    return all.filter((c) => `${c.name_en} ${c.name_vi} ${c.slug}`.toLowerCase().includes(q));
+  }, [espnFilter, competitions]);
 
   const handleImportEspn = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -184,7 +160,7 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
     try {
       const ymd = matchDate ? matchDate.replace(/-/g, "") : undefined;
       const res = await syncExternalMatches({
-        leagues: selectedSlugs.length > 0 ? selectedSlugs : undefined,
+        leagues: selected.length > 0 ? selected : undefined,
         date: ymd,
       });
       if (!res.data) {
@@ -249,7 +225,7 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
     {
       id: "multi_sync",
       domId: "import-tab-multi-sync",
-      label: lang === "vi" ? "32 Giải & Ngày" : "32 Leagues & Date",
+      label: lang === "vi" ? `${nLabel}Giải & Ngày` : `${nLabel}Leagues & Date`,
       icon: <Globe className="w-3.5 h-3.5" />,
     },
     {
@@ -272,8 +248,8 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
             </h2>
             <p className="text-xs text-[#9CA3AF] mt-1">
               {lang === "vi"
-                ? "32 giải đấu ESPN toàn cầu (polling 20s) + kho Hudl/StatsBomb 80 mùa giải (3,961 trận đấu)."
-                : "32 global ESPN competitions (20s live polling) + 80 Hudl/StatsBomb Open Data seasons (3,961 matches)."}
+                ? `${nLabel}giải đấu ESPN toàn cầu (polling 20s) + kho Hudl/StatsBomb 80 mùa giải (3,961 trận đấu).`
+                : `${nLabel}global ESPN competitions (20s live polling) + 80 Hudl/StatsBomb Open Data seasons (3,961 matches).`}
             </p>
           </div>
           <button
@@ -393,7 +369,7 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
                     id="espn-league-search"
                     value={espnFilter}
                     onChange={(e) => setEspnFilter(e.target.value)}
-                    placeholder={lang === "vi" ? "Lọc trong 32 giải đấu..." : "Search 32 leagues..."}
+                    placeholder={lang === "vi" ? `Lọc trong ${nLabel}giải đấu...` : `Search ${nLabel}leagues...`}
                     className="w-full rounded-xl pl-8 pr-3 py-1.5 bg-[#090A0C] border border-white/[0.1] text-[#F5F6F8] placeholder:text-[#646B78] focus:outline-none focus:border-white/30"
                   />
                 </div>
@@ -401,15 +377,7 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
                   <button
                     type="button"
                     onClick={() =>
-                      setSelectedSlugs([
-                        "eng.1",
-                        "uefa.champions",
-                        "uefa.europa",
-                        "esp.1",
-                        "ita.1",
-                        "ger.1",
-                        "fra.1",
-                      ])
+                      pick((c) => c.group === "top5" || c.slug === "uefa.champions" || c.slug === "uefa.europa")
                     }
                     className="px-2.5 py-1 rounded-full btn-editorial-ghost"
                   >
@@ -418,11 +386,8 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
                   <button
                     type="button"
                     onClick={() =>
-                      setSelectedSlugs(
-                        ESPN_COMP_OPTIONS.filter(
-                          (c) => c.group === "top5" || c.group === "euro_club" || c.slug.startsWith("uefa.")
-                        ).map((c) => c.slug)
-                      )
+                      // European club competitions only (uefa.euro / uefa.nations are national-team ones)
+                      pick((c) => c.group === "top5" || c.group === "euro_club" || (c.group === "cups_global" && c.slug.startsWith("uefa.")))
                     }
                     className="px-2.5 py-1 rounded-full btn-editorial-ghost"
                   >
@@ -430,28 +395,35 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
                   </button>
                   <button
                     type="button"
-                    onClick={() =>
-                      setSelectedSlugs(
-                        ESPN_COMP_OPTIONS.filter((c) => c.group === "americas_asia").map((c) => c.slug)
-                      )
-                    }
+                    onClick={() => pick((c) => c.group === "americas_asia")}
                     className="px-2.5 py-1 rounded-full btn-editorial-ghost"
                   >
                     MLS / LatAm / Asia
                   </button>
                   <button
                     type="button"
-                    onClick={() => setSelectedSlugs(ESPN_COMP_OPTIONS.map((c) => c.slug))}
+                    onClick={() => pick(() => true)}
                     className="px-2.5 py-1 rounded-full btn-editorial-ghost text-emerald-400"
                   >
-                    All 32
+                    {`All ${nLabel}`.trim()}
                   </button>
                 </div>
               </div>
 
               <div className="max-h-56 overflow-y-auto pr-1 grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {!competitions && (
+                  <p className="col-span-full text-[#646B78] py-2">
+                    {compsFailed
+                      ? lang === "vi"
+                        ? "Không tải được danh sách giải: máy chủ không phản hồi."
+                        : "Competition list unavailable: the backend did not answer."
+                      : lang === "vi"
+                      ? "Đang tải danh sách giải..."
+                      : "Loading competitions..."}
+                  </p>
+                )}
                 {filteredEspnComps.map((c) => {
-                  const checked = selectedSlugs.includes(c.slug);
+                  const checked = selected.includes(c.slug);
                   return (
                     <button
                       key={c.slug}
@@ -469,7 +441,7 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
                             checked ? "bg-emerald-400" : "bg-white/20"
                           }`}
                         />
-                        <span className="truncate">{c.label}</span>
+                        <span className="truncate">{compName(c)}</span>
                       </span>
                     </button>
                   );
@@ -501,8 +473,8 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
                 <RefreshCw className={`w-3.5 h-3.5 ${busy ? "animate-spin" : ""}`} />
                 <span>
                   {lang === "vi"
-                    ? `Đồng bộ ${selectedSlugs.length} giải đấu vào sảnh`
-                    : `Sync ${selectedSlugs.length} Competitions to Lobby`}
+                    ? `Đồng bộ ${selected.length} giải đấu vào sảnh`
+                    : `Sync ${selected.length} Competitions to Lobby`}
                 </span>
               </button>
             </motion.div>

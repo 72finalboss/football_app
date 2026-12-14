@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Body, HTTPException, Query
 
+from app.engine.competitions import DEFAULT_SYNC_SLUGS, ESPN_SYNC_COMPETITIONS
 from app.engine.strength_model import compute_lambdas_from_season_stats
 from app.schemas.match_schema import (
     CustomMatchCreateRequest,
@@ -17,6 +18,7 @@ from app.schemas.match_schema import (
     StatsBombCatalogEntry,
     StatsBombImportRequest,
     StatsBombSeasonEntry,
+    SyncCompetition,
     TeamPresetEntry,
     TeamStrengthConvertRequest,
     TeamStrengthConvertResponse,
@@ -42,7 +44,7 @@ async def list_matches() -> list[MatchSummary]:
 async def sync_external_live_matches(
     payload: ExternalSyncRequest | None = Body(default=None),
 ) -> list[MatchSummary]:
-    """Sync real fixtures across 32 global leagues/tournaments (Top 5, UCL, UEL, Americas, Asia, Internationals) & optional date."""
+    """Sync real fixtures from the ESPN-synced competitions (GET /live-feed/competitions lists them) & an optional date."""
     return await live_match_manager.sync_external_matches(payload)
 
 
@@ -65,6 +67,19 @@ async def import_espn_match_by_id_or_url(payload: ESPNImportRequest) -> MatchFul
 async def get_live_feed_status() -> LiveFeedStatus:
     """Which live-score providers work right now, and what to do when none does."""
     return live_feed_status.snapshot(live_match_manager.live_match_count())
+
+
+@router.get("/live-feed/competitions", response_model=list[SyncCompetition])
+async def get_sync_competitions() -> list[SyncCompetition]:
+    """The competitions the ESPN sync can follow, with the import dialog's group and the default selection."""
+    return [
+        SyncCompetition(
+            slug=c.slug, name_vi=c.names[0], name_en=c.names[1], group=c.sync_group,
+            default_selected=c.slug in DEFAULT_SYNC_SLUGS,
+        )
+        for c in ESPN_SYNC_COMPETITIONS
+        if c.names and c.sync_group
+    ]
 
 
 @router.get("/statsbomb/competitions", response_model=list[StatsBombSeasonEntry])

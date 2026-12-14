@@ -38,7 +38,7 @@
           "matches"
         ],
         "summary": "Sync External Live Matches",
-        "description": "Sync real fixtures across 32 global leagues/tournaments (Top 5, UCL, UEL, Americas, Asia, Internationals) & optional date.",
+        "description": "Sync real fixtures from the ESPN-synced competitions (GET /live-feed/competitions lists them) & an optional date.",
         "operationId": "sync_external_live_matches_api_v1_matches_sync_external_post",
         "requestBody": {
           "content": {
@@ -142,6 +142,32 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LiveFeedStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/live-feed/competitions": {
+      "get": {
+        "tags": [
+          "matches"
+        ],
+        "summary": "Get Sync Competitions",
+        "description": "The competitions the ESPN sync can follow, with the import dialog's group and the default selection.",
+        "operationId": "get_sync_competitions_api_v1_live_feed_competitions_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SyncCompetition"
+                  },
+                  "type": "array",
+                  "title": "Response Get Sync Competitions Api V1 Live Feed Competitions Get"
                 }
               }
             }
@@ -5953,6 +5979,47 @@
         ],
         "title": "SwapSimulateRequest",
         "description": "Simulate (and optionally commit) a specific Starter Out -> Bench Player In swap."
+      },
+      "SyncCompetition": {
+        "properties": {
+          "slug": {
+            "type": "string",
+            "title": "Slug"
+          },
+          "name_vi": {
+            "type": "string",
+            "title": "Name Vi"
+          },
+          "name_en": {
+            "type": "string",
+            "title": "Name En"
+          },
+          "group": {
+            "type": "string",
+            "enum": [
+              "top5",
+              "euro_club",
+              "cups_global",
+              "americas_asia",
+              "intl"
+            ],
+            "title": "Group"
+          },
+          "default_selected": {
+            "type": "boolean",
+            "title": "Default Selected"
+          }
+        },
+        "type": "object",
+        "required": [
+          "slug",
+          "name_vi",
+          "name_en",
+          "group",
+          "default_selected"
+        ],
+        "title": "SyncCompetition",
+        "description": "One competition the ESPN sync can follow, from the backend's competition table."
       },
       "TacticalPostureOption": {
         "properties": {
