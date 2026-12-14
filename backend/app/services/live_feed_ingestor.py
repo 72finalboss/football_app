@@ -66,6 +66,7 @@ from app.schemas.match_schema import (
     MatchStatus,
     MatchSummary,
     PlayerProfile,
+    PreMatchPriorInfo,
     RibbonPoint,
     StatsBombImportRequest,
     TeamSide,
@@ -234,6 +235,7 @@ class ManagedMatch:
     var_rollback_count: int = 0
     last_var_notice_vi: str = ""
     last_var_notice_en: str = ""
+    prior: PreMatchPriorInfo | None = None  # where lambda_*_pre came from (feeds and StatsBomb imports)
     # bumped by every change to the match (see __setattr__ / touch); the evaluated snapshot is cached per version
     version: int = field(default=0, init=False, repr=False, compare=False)
     _snapshot: EvaluatedSnapshot | None = field(default=None, init=False, repr=False, compare=False)
@@ -570,6 +572,7 @@ class ManagedMatch:
             var_rollback_count=self.var_rollback_count,
             last_var_notice_vi=self.last_var_notice_vi,
             last_var_notice_en=self.last_var_notice_en,
+            prior=self.prior,
         )
 
     def to_summary(self) -> MatchSummary:
@@ -777,6 +780,7 @@ def _managed_from_statsbomb_bundle(bundle: dict[str, Any], as_live: bool = False
         headline_vi=str(bundle.get("headline_vi") or ""),
         headline_en=str(bundle.get("headline_en") or ""),
         telemetry_source="statsbomb",
+        prior=PreMatchPriorInfo.model_validate(bundle["prior"]) if bundle.get("prior") else None,
         all_scripted_events=[MatchEvent(**ev) for ev in (bundle.get("events") or [])],
         all_scripted_shots=[ShotEvent(**sh) for sh in (bundle.get("shots") or [])],
         base_roster=[PlayerProfile(**pl) for pl in (bundle.get("roster") or [])],
@@ -1432,6 +1436,7 @@ class LiveMatchManager:
             away_short=ext.away_short,
             lambda_home_pre=ext.lambda_home_pre,
             lambda_away_pre=ext.lambda_away_pre,
+            prior=ext.prior,
             current_minute=ext.current_minute,
             initial_minute=ext.current_minute,
             total_minutes=ext.total_minutes,

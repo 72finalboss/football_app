@@ -65,11 +65,10 @@ async def api_football_fixture(item: dict[str, Any], prior: PreMatchPrior | None
     short = str(status_info.get("short") or "LIVE").upper()
     status = _status(short)
     extra = status_info.get("extra")
-    lam_h0, lam_a0 = (
-        await (prior or prematch_prior()).resolve(
-            slug or None, h_name, a_name, _iso_day(fix.get("date")), completed=status == "ft"
-        )
-    ).lambdas
+    est = await (prior or prematch_prior()).resolve(
+        slug or None, h_name, a_name, _iso_day(fix.get("date")), completed=status == "ft"
+    )
+    lam_h0, lam_a0 = est.lambdas
     league_vi, league_en = competition_labels(slug, str(league.get("name") or "Football"))
     home_goals, away_goals = goals.get("home"), goals.get("away")
     total = 120 if short in _EXTRA_TIME else 90
@@ -96,6 +95,7 @@ async def api_football_fixture(item: dict[str, Any], prior: PreMatchPrior | None
         league_slug=slug,
         total_minutes=total,
         lambda_home_pre=lam_h0,
+        prior=est.info(),
         lambda_away_pre=lam_a0,
         provider=PROVIDER,
         provider_match_id=fid,

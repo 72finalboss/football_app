@@ -180,15 +180,14 @@ async def fetch_football_data_matches(
 async def football_data_fixture(parsed: dict[str, Any], prior: PreMatchPrior | None = None) -> ExternalFixtureData:
     """A parsed football-data.org match (`parse_football_data_match`) -> ExternalFixtureData."""
     slug = parsed["league_slug"]
-    lam_h0, lam_a0 = (
-        await (prior or prematch_prior()).resolve(
-            slug or None,
-            TeamRef(parsed["home_name"], parsed["home_short_name"]),
-            TeamRef(parsed["away_name"], parsed["away_short_name"]),
-            parsed["kickoff"].date().isoformat(),
-            completed=parsed["status"] == "ft",
-        )
-    ).lambdas
+    est = await (prior or prematch_prior()).resolve(
+        slug or None,
+        TeamRef(parsed["home_name"], parsed["home_short_name"]),
+        TeamRef(parsed["away_name"], parsed["away_short_name"]),
+        parsed["kickoff"].date().isoformat(),
+        completed=parsed["status"] == "ft",
+    )
+    lam_h0, lam_a0 = est.lambdas
     league_vi, league_en = competition_labels(slug, parsed["competition_name"])
     return ExternalFixtureData(
         match_id=f"fd-{parsed['id']}",
@@ -204,6 +203,7 @@ async def football_data_fixture(parsed: dict[str, Any], prior: PreMatchPrior | N
         state=parsed["state"],
         league_slug=slug,
         lambda_home_pre=lam_h0,
+        prior=est.info(),
         lambda_away_pre=lam_a0,
         knockout_enabled=parsed["knockout"],
         provider=PROVIDER,

@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Generic, Literal, TypeVar
+from typing import Any, Generic, TypeVar
 
 import httpx
 
@@ -44,6 +44,7 @@ from app.engine.club_ratings import (
     CupFixture,
     SeasonFallbackConfig,
     football_data_url,
+    is_cup,
     is_cup_only_team,
     openfootball_cup_url,
     parse_football_data_csv,
@@ -68,10 +69,7 @@ from app.engine.international_ratings import (
 )
 from app.engine.strength_model import compute_lambdas_from_season_stats
 from app.engine.team_names import canonical_club_name
-from app.schemas.match_schema import TeamSeasonStatsInput
-
-# club_cup_only: a European cup fixture with a club from a country without league data (rated from cup results)
-PriorSource = Literal["intl_elo_glm", "club_elo_glm", "club_cup_only", "standings", "season_history", "fallback"]
+from app.schemas.match_schema import PreMatchPriorInfo, PriorSource, TeamSeasonStatsInput
 
 _DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 ALIASES_PATH = _DATA_DIR / "club_name_aliases.json"
@@ -87,10 +85,17 @@ class PriorEstimate:
     lambda_home: float
     lambda_away: float
     source: PriorSource
+    results_through: date | None = None  # latest result before kick-off in the data this source used
+    cup_results_through: date | None = None  # European cup fixtures: latest cup result before kick-off
 
     @property
     def lambdas(self) -> tuple[float, float]:
         return self.lambda_home, self.lambda_away
+
+    def info(self) -> PreMatchPriorInfo:
+        return PreMatchPriorInfo(
+            source=self.source, results_through=self.results_through, cup_results_through=self.cup_results_through
+        )
 
 
 @dataclass(frozen=True)
@@ -219,17 +224,17 @@ class PreMatchPrior:
         if is_national_team_competition(competition):
             intl = await self.intl.get()
             for h_nm, a_nm in _name_pairs(h, a):
-                pair = _international_lambdas(intl, h_nm, a_nm, kickoff, neutral, competition)
-                if pair is not None:
-                    return PriorEstimate(*pair, "intl_elo_glm")
+                est = _international_prior(intl, h_nm, a_nm, kickoff, neutral, competition)
+                if est is not None:
+                    return est
         elif is_club_rating_competition(competition):
             club = await self.club.get()
             # clubs: the longer spelling first, since a short name can belong to another club ("Sparta" is Sparta
             # Rotterdam in the league data; "Sparta Prague" the Czech club of a European cup fixture)
             for h_nm, a_nm in _name_pairs(h, a, longest_first=True):
-                got = _club_lambdas(club, h_nm, a_nm, kickoff, neutral, competition)
-                if got is not None:
-                    return PriorEstimate(*got)
+                est = _club_prior(club, h_nm, a_nm, kickoff, neutral, competition)
+                if est is not None:
+                    return est
         if not completed and standings:
             h_st = _standings_row(standings, h)
             a_st = _standings_row(standings, a)
@@ -254,9 +259,9 @@ class PreMatchPrior:
         """
         comp = by_statsbomb(competition_id)
         if comp is not None and is_national_team_competition(comp.slug) and match_date:
-            pair = _international_lambdas(await self.intl.get(), home, away, match_date, None, comp.slug)
-            if pair is not None:
-                return PriorEstimate(*pair, "intl_elo_glm")
+            est = _international_prior(await self.intl.get(), home, away, match_date, None, comp.slug)
+            if est is not None:
+                return est
         hit = self._statsbomb_club_priors().get(str(int(statsbomb_match_id)))
         if hit:
             return PriorEstimate(round(float(hit[0]), 2), round(float(hit[1]), 2), "club_elo_glm")
@@ -279,7 +284,8 @@ class PreMatchPrior:
                 )
             )
         lh, la = season_walkforward_lambdas(history, home, away, kickoff, cfg)
-        return PriorEstimate(round(lh, 2), round(la, 2), "season_history")
+        through = max((row[0] for row in history if row[0] < kickoff), default=None)
+        return PriorEstimate(round(lh, 2), round(la, 2), "season_history", through)
 
 
 def _iso_date(raw: Any) -> date | None:
@@ -297,14 +303,14 @@ def _standings_row(standings: Mapping[str, TeamSeasonStatsInput], team: TeamRef)
     )
 
 
-def _international_lambdas(
+def _international_prior(
     index: InternationalRatingsIndex | None,
     home: str,
     away: str,
     kickoff: date | datetime | str | None,
     neutral: bool | None,
     competition: str | None,
-) -> tuple[float, float] | None:
+) -> PriorEstimate | None:
     """Venue: the results dataset's own record wins for already-played fixtures; otherwise the feed's neutral flag;
     otherwise major finals are treated as neutral and every other international as a true home match."""
     if index is None:
@@ -323,11 +329,12 @@ def _international_lambdas(
         else:
             host = None if major else "home"
         pair = index.predict_lambdas(home, away, cutoff, host=host, major=major)
+        through = index.results_through(cutoff)
     except Exception:
         return None
     if pair is None:
         return None
-    return round(pair[0], 2), round(pair[1], 2)
+    return PriorEstimate(round(pair[0], 2), round(pair[1], 2), "intl_elo_glm", through)
 
 
 def _spellings(team: TeamRef, *, longest_first: bool = False) -> list[str]:
@@ -344,18 +351,18 @@ def _name_pairs(home: TeamRef, away: TeamRef, *, longest_first: bool = False) ->
     ]
 
 
-def _club_lambdas(
+def _club_prior(
     index: ClubRatingsIndex | None,
     home: str,
     away: str,
     kickoff: date | datetime | str | None,
     neutral: bool | None,
     competition: str | None,
-) -> tuple[float, float, PriorSource] | None:
+) -> PriorEstimate | None:
     """Domestic competitions pin the fixture to its division (and the clubs to that country); European cups use the
     cup's scoring bases and the league-strength offsets learned from earlier cup results (when the calibration
-    enables them), treating the match as neutral only when the feed flags a neutral venue (finals). Returns
-    (λ_H, λ_A, source): club_cup_only when a club is rated from its cup results alone."""
+    enables them), treating the match as neutral only when the feed flags a neutral venue (finals). Source
+    club_cup_only when a club is rated from its cup results alone."""
     if index is None:
         return None
     division = club_division(competition)
@@ -366,12 +373,14 @@ def _club_lambdas(
         if h_id is None or a_id is None:
             return None
         pair = index.predict_ids(h_id, a_id, on_date, neutral=bool(neutral), division=division)
+        through = index.results_through(on_date)
+        cup_through = index.results_through(on_date, cups=True) if is_cup(division) else None
     except Exception:
         return None
     if pair is None:
         return None
     source: PriorSource = "club_cup_only" if is_cup_only_team(h_id) or is_cup_only_team(a_id) else "club_elo_glm"
-    return round(pair[0], 2), round(pair[1], 2), source
+    return PriorEstimate(round(pair[0], 2), round(pair[1], 2), source, through, cup_through)
 
 
 # ---------------------------------------------------------------- default loaders

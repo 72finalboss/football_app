@@ -24,6 +24,7 @@ export type TeamSeasonStatsInput = Schemas["TeamSeasonStatsInput"];
 export type LiveFeedProviderStatus = Schemas["LiveFeedProviderStatus"];
 export type LiveFeedStatus = Schemas["LiveFeedStatus"];
 export type MatchSummary = Schemas["MatchSummary"];
+export type PreMatchPriorInfo = Schemas["PreMatchPriorInfo"];
 export type MatchFullStateResponse = Schemas["MatchFullStateResponse"];
 export type CustomMatchCreateRequest = Schemas["CustomMatchCreateRequest"];
 export type TeamStrengthConvertResponse = Schemas["TeamStrengthConvertResponse"];

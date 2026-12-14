@@ -6,7 +6,14 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.engine.competitions import by_slug
-from app.schemas.match_schema import LiveTacticalStats, MatchEvent, MatchStateSnapshot, MatchStatus, PlayerProfile
+from app.schemas.match_schema import (
+    LiveTacticalStats,
+    MatchEvent,
+    MatchStateSnapshot,
+    MatchStatus,
+    PlayerProfile,
+    PreMatchPriorInfo,
+)
 from app.services.prematch_prior import fallback_lambdas
 
 
@@ -28,6 +35,7 @@ class ExternalFixtureData:
     total_minutes: int = 90
     lambda_home_pre: float = field(default_factory=lambda: fallback_lambdas()[0])
     lambda_away_pre: float = field(default_factory=lambda: fallback_lambdas()[1])
+    prior: PreMatchPriorInfo | None = None
     events: list[MatchEvent] = field(default_factory=list)
     live_stats: LiveTacticalStats = field(default_factory=LiveTacticalStats)
     roster: list[PlayerProfile] = field(default_factory=list)

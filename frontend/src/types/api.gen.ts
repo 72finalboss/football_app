@@ -1822,6 +1822,7 @@ export interface components {
              * @default
              */
             last_var_notice_en: string;
+            prior: components["schemas"]["PreMatchPriorInfo"] | null;
         };
         /**
          * ModelCalibrationReport
@@ -2272,6 +2273,21 @@ export interface components {
              * @default
              */
             peak_moment_en: string;
+        };
+        /**
+         * PreMatchPriorInfo
+         * @description Where a match's pre-match goal rates came from and how recent that data is.
+         */
+        PreMatchPriorInfo: {
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "intl_elo_glm" | "club_elo_glm" | "club_cup_only" | "standings" | "season_history" | "fallback";
+            /** Results Through */
+            results_through: string | null;
+            /** Cup Results Through */
+            cup_results_through: string | null;
         };
         /**
          * RemainingXG

@@ -189,6 +189,7 @@ def test_statsbomb_fallback_uses_only_earlier_fixtures_of_the_competition() -> N
     a = asyncio.run(prior.resolve_statsbomb(5, 37, earlier + [target], "Reds", "Blues", "2019-01-19"))
     b = asyncio.run(prior.resolve_statsbomb(5, 37, earlier + [target] + later, "Reds", "Blues", "2019-01-19"))
     assert a == b and a.source == "season_history" and a.lambda_home > a.lambda_away
+    assert a.results_through == date(2019, 1, 12)  # the latest earlier fixture of the competition-season
 
 
 # ----------------------------------------------------------------------------------------------- European cups
@@ -609,6 +610,14 @@ def test_cup_only_clubs_resolve_from_feed_spellings() -> None:
     est = asyncio.run(prior.resolve("uefa.champions", TeamRef("Sparta", alt_name="Sparta Prague"), "Arsenal", "2022-10-01"))
     want = idx.predict_ids("CZE/sparta praha", "ENG/Arsenal", "2022-10-01", division="UCL")
     assert want is not None and est.lambdas == (round(want[0], 2), round(want[1], 2))
+    # how recent the data is: the latest league result and (European cups only) the latest cup result before kick-off
+    assert (est.results_through, est.cup_results_through) == (d, d + timedelta(days=5))
+    est = asyncio.run(prior.resolve("uefa.champions", "Slavia Prague", "Arsenal", d + timedelta(days=3)))
+    assert est.cup_results_through == d + timedelta(days=2)  # the kick-off day's own results are not "before"
+    assert est.info().model_dump() == {
+        "source": "club_cup_only", "results_through": d, "cup_results_through": d + timedelta(days=2)
+    }
+    assert idx.results_through(d) is None and idx.results_through(d, cups=True) is None
 
 
 def test_cup_only_config_round_trips_from_fitted_params(fitted_block: Callable[..., Any]) -> None:

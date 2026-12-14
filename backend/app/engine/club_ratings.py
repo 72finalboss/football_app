@@ -1168,6 +1168,12 @@ class ClubRatingsIndex:
                 return k_idx, False
         return None
 
+    def results_through(self, on_date: date | datetime | str, *, cups: bool = False) -> date | None:
+        """Date of the latest league result (or European cup result, `cups=True`) strictly before `on_date`."""
+        d = self.d[self.cup_row] if cups else self.d[~self.cup_row]
+        i = int(np.searchsorted(d, _to_date(on_date).toordinal(), side="left"))
+        return date.fromordinal(int(d[i - 1])) if i > 0 else None
+
     def predict_ids(
         self,
         home_id: str,

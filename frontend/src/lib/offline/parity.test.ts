@@ -166,6 +166,7 @@ function seedFromSpec(spec: MatchSpec, clock: MatchClockJson): OfflineMatchSeed 
       var_rollback_count: 0,
       last_var_notice_vi: "",
       last_var_notice_en: "",
+      prior: null,
     },
     allEvents: spec.events.map((e) => ({ detail_vi: "", detail_en: "", ...e })),
     shots: [],

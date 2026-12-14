@@ -401,3 +401,10 @@ def test_a_feed_fixture_loads_the_ratings_it_needs_without_a_warm_up() -> None:
     assert loads == [1]  # loaded on demand, once
     assert (fx.lambda_home_pre, fx.lambda_away_pre) != fallback_lambdas("eng.1")
     assert fx.lambda_home_pre > fx.lambda_away_pre  # Arsenal (strong) at home to Chelsea (weak)
+    # where the rates came from travels with the fixture onto the match summary
+    assert fx.prior is not None and fx.prior.source == "club_elo_glm"
+    assert fx.prior.results_through == max(r.match_date for r in rows) and fx.prior.cup_results_through is None
+    mgr = LiveMatchManager()
+    mgr._upsert_external_fixture(fx)
+    managed = mgr.get_match(fx.match_id)
+    assert managed is not None and managed.to_summary().prior == fx.prior

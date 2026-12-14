@@ -388,17 +388,16 @@ async def parse_espn_summary_payload(
     # ESPN summaries carry no xG: it stays 0 and the engine uses the fitted shot-count proxy
     # (calibrated `shot_count_xg_proxy`) from the shot / on-target counts instead.
 
-    lam_h0, lam_a0 = (
-        await (prior or prematch_prior()).resolve(
-            slug,
-            TeamRef(h_name, h_tm.get("shortDisplayName"), h_id),
-            TeamRef(a_name, a_tm.get("shortDisplayName"), a_id),
-            _espn_date(comp.get("date")),
-            neutral=comp.get("neutralSite") if isinstance(comp.get("neutralSite"), bool) else None,
-            completed=status_state == "post",
-            standings=standings,
-        )
-    ).lambdas
+    est = await (prior or prematch_prior()).resolve(
+        slug,
+        TeamRef(h_name, h_tm.get("shortDisplayName"), h_id),
+        TeamRef(a_name, a_tm.get("shortDisplayName"), a_id),
+        _espn_date(comp.get("date")),
+        neutral=comp.get("neutralSite") if isinstance(comp.get("neutralSite"), bool) else None,
+        completed=status_state == "post",
+        standings=standings,
+    )
+    lam_h0, lam_a0 = est.lambdas
 
     roster_out: list[PlayerProfile] = []
     for r_group in summary.get("rosters") or []:
@@ -473,6 +472,7 @@ async def parse_espn_summary_payload(
             away_reds=a_reds,
         ),
         lambda_home_pre=lam_h0,
+        prior=est.info(),
         lambda_away_pre=lam_a0,
         events=evs,
         live_stats=LiveTacticalStats(
@@ -638,17 +638,16 @@ async def _espn_scoreboard_event(
     a_tm = away_c.get("team") or {}
     h_team = h_tm.get("shortDisplayName") or h_tm.get("displayName") or "Home"
     a_team = a_tm.get("shortDisplayName") or a_tm.get("displayName") or "Away"
-    lam_h0, lam_a0 = (
-        await (prior or prematch_prior()).resolve(
-            slug,
-            TeamRef(h_team, h_tm.get("displayName"), str(h_tm.get("id") or "")),
-            TeamRef(a_team, a_tm.get("displayName"), str(a_tm.get("id") or "")),
-            _espn_date(comp.get("date") or event.get("date")),
-            neutral=comp.get("neutralSite") if isinstance(comp.get("neutralSite"), bool) else None,
-            completed=status_type == "post",
-            standings=standings,
-        )
-    ).lambdas
+    est = await (prior or prematch_prior()).resolve(
+        slug,
+        TeamRef(h_team, h_tm.get("displayName"), str(h_tm.get("id") or "")),
+        TeamRef(a_team, a_tm.get("displayName"), str(a_tm.get("id") or "")),
+        _espn_date(comp.get("date") or event.get("date")),
+        neutral=comp.get("neutralSite") if isinstance(comp.get("neutralSite"), bool) else None,
+        completed=status_type == "post",
+        standings=standings,
+    )
+    lam_h0, lam_a0 = est.lambdas
 
     def _stat(comp_obj: dict[str, Any], name: str) -> float | None:
         for st in comp_obj.get("statistics") or []:
@@ -687,6 +686,7 @@ async def _espn_scoreboard_event(
         added_time=added_t,
         status=m_status,
         lambda_home_pre=lam_h0,
+        prior=est.info(),
         lambda_away_pre=lam_a0,
         state=MatchStateSnapshot(
             home_goals=score_value(home_c.get("score")),

@@ -248,11 +248,10 @@ async def fetch_or_build_statsbomb_bundle(
         stage = ""
 
     comp_label = await _resolve_sb_comp_label(competition_id, season_id)
-    lam_h_pre, lam_a_pre = (
-        await (prior or prematch_prior()).resolve_statsbomb(
-            statsbomb_match_id, competition_id, matches_list, h_name, a_name, m_date
-        )
-    ).lambdas
+    sb_prior = await (prior or prematch_prior()).resolve_statsbomb(
+        statsbomb_match_id, competition_id, matches_list, h_name, a_name, m_date
+    )
+    lam_h_pre, lam_a_pre = sb_prior.lambdas
 
     starters_set: dict[str, set[str]] = {h_name: set(), a_name: set()}
     for e in evs:
@@ -308,6 +307,7 @@ async def fetch_or_build_statsbomb_bundle(
         "away_team": a_name,
         "lambda_home_pre": lam_h_pre,
         "lambda_away_pre": lam_a_pre,
+        "prior": sb_prior.info().model_dump(mode="json"),
         "initial_minute": float(initial_minute) if initial_minute is not None else 65.0,
         "headline_vi": f"Dữ liệu sự kiện StatsBomb thực tế ({len(feed.shots)} cú sút, {len(roster_list)} cầu thủ)",
         "headline_en": f"Official StatsBomb event stream ({len(feed.shots)} real shots, {len(roster_list)} players)",

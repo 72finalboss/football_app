@@ -24,6 +24,7 @@ import {
 } from "@/components/motion/MotionPrimitives";
 import { postLiveMatchEvent, postVarRollback } from "@/lib/apiClient";
 import { t } from "@/lib/i18n";
+import { isWeakPrior, priorTagText, priorTagTitle } from "@/lib/priorProvenance";
 import { formatMinuteDisplay, formatPct } from "@/lib/probabilityFormatters";
 import { useMatchStore } from "@/store/useMatchStore";
 import type {
@@ -165,6 +166,21 @@ export function MatchHeader({
                 : "SYNC"}
             </span>
           </span>
+
+          {match.prior && (
+            <span
+              id="prior-source-tag"
+              title={priorTagTitle(match.prior, lang)}
+              className={`hidden sm:inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded border font-mono text-[10px] min-w-0 ${
+                isWeakPrior(match.prior)
+                  ? "border-amber-400/30 bg-amber-500/10 text-amber-300"
+                  : "border-white/[0.08] bg-white/[0.03] text-[#9CA3AF]"
+              }`}
+            >
+              <span className="text-[#646B78] shrink-0">{lang === "vi" ? "TIỀN TRẬN" : "PRIOR"}</span>
+              <span className="truncate">{priorTagText(match.prior, lang)}</span>
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
