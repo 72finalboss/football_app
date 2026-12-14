@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">LiveProb Football</string>
+    <string name="title_activity_main">LiveProb Football</string>
+    <string name="package_name">com.finalboss72.footballprob</string>
+    <string name="custom_url_scheme">com.finalboss72.footballprob</string>
+</resources>

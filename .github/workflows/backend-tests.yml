@@ -1,0 +1,58 @@
+name: Backend tests (incl. leakage canaries)
+
+on:
+  # the offline engine's copy of the fitted parameters and its golden fixtures are checked by tests/test_offline_fixtures.py;
+  # frontend/openapi.json (the source of the generated TS types) by scripts/export_openapi.py --check
+  push:
+    branches: [main, "feat/**", "refactor/**"]
+    paths: ["backend/**", "frontend/openapi.json", "frontend/src/lib/offline/calibrated_params.json", "frontend/src/lib/offline/__fixtures__/**", ".github/workflows/backend-tests.yml"]
+  pull_request:
+    branches: [main]
+    paths: ["backend/**", "frontend/openapi.json", "frontend/src/lib/offline/calibrated_params.json", "frontend/src/lib/offline/__fixtures__/**", ".github/workflows/backend-tests.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Ruff
+        run: ruff check .
+
+      - name: OpenAPI schema is current (frontend/openapi.json)
+        env:
+          ENABLE_PROSPECTIVE_LEDGER: "false"
+          ENABLE_LIVE_AUTO_SYNC: "false"
+        run: python scripts/export_openapi.py --check
+
+      - name: Leakage canaries (fail fast)
+        env:
+          ENABLE_PROSPECTIVE_LEDGER: "false"
+          ENABLE_LIVE_AUTO_SYNC: "false"
+        run: python -m pytest -q tests/test_leakage_canaries.py tests/test_prospective_ledger.py
+
+      - name: Full test suite
+        env:
+          ENABLE_PROSPECTIVE_LEDGER: "false"
+          ENABLE_LIVE_AUTO_SYNC: "false"
+        run: python -m pytest -q
