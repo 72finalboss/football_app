@@ -1,0 +1,231 @@
+// Replays the backend fixtures (backend/scripts/sync_offline_engine.py) through the offline engine: every number
+// must match the Python engine within 1e-6, every string exactly.
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import type {
+  ChainedScenarioStep,
+  KnockoutConfig,
+  LiveTacticalStats,
+  MatchEvent,
+  MatchStateSnapshot,
+  TeamSeasonStatsInput,
+  TeamSide,
+} from "@/types/match";
+import { convertSeasonStats, knockoutQualification, shotGeometryXg, trQuery, type EngineInputs } from "./engine";
+import { buildFullState, queryAtMinute, type OfflineMatchSeed, type TrajectoryQueryParams } from "./match";
+import { runChainedWhatIf } from "./whatIf";
+
+const TOLERANCE = 1e-6;
+
+interface EngineJson {
+  lambda_home_pre: number;
+  lambda_away_pre: number;
+  total_minutes: number;
+  live_stats: LiveTacticalStats | null;
+}
+
+interface Case<I> {
+  input: I;
+  output: unknown;
+}
+
+interface MatchSpec {
+  match_id: string;
+  home_team: string;
+  away_team: string;
+  home_short: string;
+  away_short: string;
+  lambda_home_pre: number;
+  lambda_away_pre: number;
+  current_minute: number;
+  total_minutes: number;
+  added_time: number;
+  events: (Omit<MatchEvent, "detail_vi" | "detail_en"> & Partial<MatchEvent>)[];
+  live_stats: LiveTacticalStats;
+  manual_state_override: MatchStateSnapshot | null;
+}
+
+interface Fixtures {
+  query: Case<{ engine: EngineJson; minute: number; state: MatchStateSnapshot; added_time: number }>[];
+  shot_xg: Case<{
+    x: number;
+    y: number;
+    team: TeamSide;
+    is_header: boolean;
+    is_set_piece: boolean;
+    is_penalty: boolean;
+    under_pressure: boolean;
+  }>[];
+  strength: Case<{ home: TeamSeasonStatsInput; away: TeamSeasonStatsInput }>[];
+  knockout: Case<{
+    engine: EngineJson;
+    minute: number;
+    state: MatchStateSnapshot;
+    added_time: number;
+    knockout: KnockoutConfig;
+  }>[];
+  chain: Case<{
+    engine: EngineJson;
+    current_minute: number;
+    state: MatchStateSnapshot;
+    added_time: number;
+    home_team: string;
+    away_team: string;
+    steps: ChainedScenarioStep[];
+  }>[];
+  match: Case<MatchSpec>[];
+}
+
+const fixtures = JSON.parse(
+  readFileSync(fileURLToPath(new URL("./__fixtures__/engine.json", import.meta.url)), "utf-8")
+) as Fixtures;
+
+function engineInputs(e: EngineJson): EngineInputs {
+  return {
+    lambdaHomePre: e.lambda_home_pre,
+    lambdaAwayPre: e.lambda_away_pre,
+    totalMinutes: e.total_minutes,
+    liveStats: e.live_stats,
+  };
+}
+
+/** Paths where `actual` differs from `expected` (numbers within TOLERANCE, everything else exactly, same keys). */
+function differences(actual: unknown, expected: unknown, path = "$"): string[] {
+  if (typeof expected === "number") {
+    return typeof actual === "number" && Math.abs(actual - expected) <= TOLERANCE
+      ? []
+      : [`${path}: ${String(actual)} != ${expected}`];
+  }
+  if (expected === null || typeof expected !== "object") {
+    return actual === expected ? [] : [`${path}: ${JSON.stringify(actual)} != ${JSON.stringify(expected)}`];
+  }
+  if (Array.isArray(expected)) {
+    if (!Array.isArray(actual)) return [`${path}: not an array`];
+    if (actual.length !== expected.length) return [`${path}: length ${actual.length} != ${expected.length}`];
+    return expected.flatMap((v, i) => differences(actual[i], v, `${path}[${i}]`));
+  }
+  if (actual === null || typeof actual !== "object" || Array.isArray(actual)) return [`${path}: not an object`];
+  const act = actual as Record<string, unknown>;
+  const exp = expected as Record<string, unknown>;
+  const keys = new Set([...Object.keys(exp), ...Object.keys(act)]);
+  return [...keys].flatMap((k) => {
+    if (!(k in exp)) return act[k] === undefined ? [] : [`${path}.${k}: unexpected key`];
+    if (!(k in act)) return [`${path}.${k}: missing`];
+    return differences(act[k], exp[k], `${path}.${k}`);
+  });
+}
+
+function expectParity(actual: unknown, expected: unknown): void {
+  expect(differences(JSON.parse(JSON.stringify(actual)), expected).slice(0, 20)).toEqual([]);
+}
+
+function seedFromSpec(spec: MatchSpec): OfflineMatchSeed {
+  return {
+    summary: {
+      match_id: spec.match_id,
+      mode: "custom",
+      league_vi: "",
+      league_en: "",
+      home_team: spec.home_team,
+      away_team: spec.away_team,
+      home_short: spec.home_short,
+      away_short: spec.away_short,
+      home_color: "#10B981",
+      away_color: "#F97316",
+      lambda_home_pre: spec.lambda_home_pre,
+      lambda_away_pre: spec.lambda_away_pre,
+      current_minute: spec.current_minute,
+      total_minutes: spec.total_minutes,
+      added_time: spec.added_time,
+      status: "paused",
+      playback_speed: 1,
+      telemetry_source: "custom_xg",
+      headline_vi: "",
+      headline_en: "",
+      live_stats: spec.live_stats,
+      knockout: {
+        enabled: false,
+        is_two_leg: false,
+        first_leg_home_goals: 0,
+        first_leg_away_goals: 0,
+        home_penalty_skill: 0.5,
+      },
+      radar: { upset_score: 0, late_goal_tension_10m: 0, tactical_surge_mult: 1, tactical_surge_team: "", tags: [] },
+    },
+    allEvents: spec.events.map((e) => ({ detail_vi: "", detail_en: "", ...e })),
+    shots: [],
+    manualStateOverride: spec.manual_state_override,
+  };
+}
+
+describe("offline engine parity with the Python engine", () => {
+  it("has fixtures for every section", () => {
+    for (const section of ["query", "shot_xg", "strength", "knockout", "chain", "match"] as const) {
+      expect(fixtures[section].length).toBeGreaterThan(0);
+    }
+  });
+
+  it.each(fixtures.query.map((c, i) => [i, c] as const))("tr.query case %i", (_i, c) => {
+    const { engine, minute, state, added_time } = c.input;
+    expectParity(trQuery(engineInputs(engine), minute, state, added_time), c.output);
+  });
+
+  it.each(fixtures.shot_xg.map((c, i) => [i, c] as const))("shot xG case %i", (_i, c) => {
+    const { x, y, team, is_header, is_set_piece, is_penalty, under_pressure } = c.input;
+    expectParity(
+      shotGeometryXg(x, y, team, {
+        isHeader: is_header,
+        isSetPiece: is_set_piece,
+        isPenalty: is_penalty,
+        underPressure: under_pressure,
+      }),
+      c.output
+    );
+  });
+
+  it.each(fixtures.strength.map((c, i) => [i, c] as const))("season-stats strength case %i", (_i, c) => {
+    expectParity(convertSeasonStats(c.input.home, c.input.away), c.output);
+  });
+
+  it.each(fixtures.knockout.map((c, i) => [i, c] as const))("knockout case %i", (_i, c) => {
+    const { engine, minute, state, added_time, knockout } = c.input;
+    const q = trQuery(engineInputs(engine), minute, state, added_time);
+    expectParity(knockoutQualification(q, engine.lambda_home_pre, engine.lambda_away_pre, knockout), c.output);
+  });
+
+  it.each(fixtures.chain.map((c, i) => [i, c] as const))("chained What-If case %i", (_i, c) => {
+    const { engine, current_minute, state, added_time, home_team, away_team, steps } = c.input;
+    const res = runChainedWhatIf(
+      {
+        engine: engineInputs(engine),
+        currentMinute: current_minute,
+        state,
+        homeTeam: home_team,
+        awayTeam: away_team,
+        addedTime: added_time,
+      },
+      steps,
+      "en"
+    );
+    expectParity(res, c.output);
+  });
+
+  it.each(fixtures.match.map((c, i) => [c.input.match_id, c] as const))("match %s", (_id, c) => {
+    const seed = seedFromSpec(c.input);
+    const full = buildFullState(seed);
+    const expected = c.output as { scrubs: { params: TrajectoryQueryParams; output: unknown }[] } & Record<string, unknown>;
+    expectParity(
+      {
+        events: full.events,
+        markers: full.markers,
+        ribbon: full.ribbon,
+        current_query: full.current_query,
+        state: full.match.state,
+        radar: full.match.radar,
+        scrubs: expected.scrubs.map((s) => ({ params: s.params, output: queryAtMinute(seed, s.params) })),
+      },
+      expected
+    );
+  });
+});

@@ -96,9 +96,11 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
   useEffect(() => {
     if (!open || mode !== "season") return;
     let active = true;
-    void fetchTeamPresets(presetSeason).then((items) => {
-      if (active) setClubPresets(items);
-    });
+    void fetchTeamPresets(presetSeason)
+      .then((items) => {
+        if (active) setClubPresets(items);
+      })
+      .catch((err: unknown) => console.warn("Team presets failed to load.", err));
     return () => {
       active = false;
     };
@@ -128,9 +130,11 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
       void convertTeamSeasonStats(
         toSeasonStats(homeMP, homeGF, homeGA),
         toSeasonStats(awayMP, awayGF, awayGA)
-      ).then((res) => {
-        if (active) setSolvedStrength(res);
-      });
+      )
+        .then((res) => {
+          if (active) setSolvedStrength(res);
+        })
+        .catch((err: unknown) => console.warn("Season-stats strength conversion failed.", err));
     }
     return () => {
       active = false;
@@ -187,6 +191,8 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
       setFullState(created);
       onClose();
       router.push(`/match/custom?id=${encodeURIComponent(created.match.match_id)}`);
+    } catch (err) {
+      console.warn("Custom match creation failed.", err);
     } finally {
       setSubmitting(false);
     }

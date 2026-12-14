@@ -63,10 +63,14 @@ export default function LobbyPage() {
   useEffect(() => {
     let active = true;
     const load = async () => {
-      const res = await fetchMatchList();
-      if (!active) return;
-      setMatches(res.matches);
-      setOffline(res.offline);
+      try {
+        const res = await fetchMatchList();
+        if (!active) return;
+        setMatches(res.matches);
+        setOffline(res.offline);
+      } catch (err) {
+        console.warn("Match list refresh failed; keeping the previous list.", err);
+      }
     };
     const loadStatus = async () => {
       const st = await fetchLiveFeedStatus();

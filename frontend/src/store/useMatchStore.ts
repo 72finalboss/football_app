@@ -12,7 +12,22 @@ import type {
   TrajectoryQueryResult,
   WhatIfSimulationResponse,
 } from "@/types/match";
-import { localTrQuery } from "@/lib/localEngineFallback";
+import { fetchTrajectoryQuery } from "@/lib/apiClient";
+
+const SCRUB_DEBOUNCE_MS = 80;
+
+// The scrubber fires on every pointer move: one request in flight at a time, the latest minute wins
+let scrubTimer: ReturnType<typeof setTimeout> | null = null;
+let scrubAbort: AbortController | null = null;
+let scrubSeq = 0;
+
+function cancelScrubQuery(): void {
+  scrubSeq += 1;
+  if (scrubTimer !== null) clearTimeout(scrubTimer);
+  scrubTimer = null;
+  scrubAbort?.abort();
+  scrubAbort = null;
+}
 
 export type HeatmapZoom = "11x11" | "6x6";
 export type HeatmapDisplayMode = "live" | "whatif" | "delta";
@@ -84,6 +99,7 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
   setFullState: (state) => {
     const prevId = get().fullState?.match.match_id;
     if (prevId && prevId !== state.match.match_id) {
+      cancelScrubQuery();
       set({
         fullState: state,
         workspaceTab: "overview",
@@ -125,45 +141,30 @@ export const useMatchStore = create<MatchStoreState>((set, get) => ({
   scrubbedMinute: null,
   scrubbedQuery: null,
   setScrubbedMinute: (minute) => {
+    cancelScrubQuery();
     const fs = get().fullState;
     if (minute === null || !fs) {
       set({ scrubbedMinute: null, scrubbedQuery: null });
       return;
     }
-    let hG = 0;
-    let aG = 0;
-    let hR = 0;
-    let aR = 0;
-    for (const ev of fs.events) {
-      if (ev.minute + ev.added_minute <= minute + 1e-6) {
-        if (ev.type === "goal") {
-          if (ev.team === "home") hG++;
-          else aG++;
-        } else {
-          if (ev.team === "home") hR++;
-          else aR++;
-        }
-      }
-    }
-    if (fs.events.length === 0 && Math.abs(minute - fs.match.current_minute) < 1e-3) {
-      hG = fs.match.state.home_goals;
-      aG = fs.match.state.away_goals;
-      hR = fs.match.state.home_reds;
-      aR = fs.match.state.away_reds;
-    }
-    const q = localTrQuery({
-      minute,
-      lambdaHomePre: fs.match.lambda_home_pre,
-      lambdaAwayPre: fs.match.lambda_away_pre,
-      homeGoals: hG,
-      awayGoals: aG,
-      homeReds: hR,
-      awayReds: aR,
-      totalMinutes: fs.match.total_minutes,
-      addedTime: fs.match.added_time,
-      liveStats: fs.match.live_stats,
-    });
-    set({ scrubbedMinute: minute, scrubbedQuery: q });
+    // the previous query stays on screen until the new minute's arrives
+    set({ scrubbedMinute: minute });
+    const seq = scrubSeq;
+    scrubTimer = setTimeout(() => {
+      scrubTimer = null;
+      const ctrl = new AbortController();
+      scrubAbort = ctrl;
+      fetchTrajectoryQuery(fs, { minute }, ctrl.signal)
+        .then((q) => {
+          if (seq === scrubSeq) set({ scrubbedQuery: q });
+        })
+        .catch((err: unknown) => {
+          if (seq === scrubSeq) console.warn("Trajectory query failed; keeping the previous scrub result.", err);
+        })
+        .finally(() => {
+          if (scrubAbort === ctrl) scrubAbort = null;
+        });
+    }, SCRUB_DEBOUNCE_MS);
   },
 
   activeWhatIf: null,
