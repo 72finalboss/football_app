@@ -27,6 +27,7 @@ survival) and `kickoff_outcome_probs` (the pre-match prior fits' likelihood, bef
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -44,6 +45,16 @@ MATRIX_DIM = 11  # final scores 0..10 per side, 10 = 10+
 MAX_REMAINING_GOALS = 22  # remaining goals per side on the Dixon-Coles grid before folding into MATRIX_DIM
 _KS = np.arange(MAX_REMAINING_GOALS + 1, dtype=np.float64)
 _LOG_FACT = gammaln(_KS + 1.0)
+_PMF_OF_ZERO_RATE = (_KS == 0).astype(np.float64)  # all mass on 0 goals
+# _FOLD_BY_GOALS[g]: (11, 23) 0/1 map from k remaining goals to final score min(10, g + k), for current goals g = 0..10
+# (more than 10 folds like 10)
+_FOLD_BY_GOALS = (
+    np.minimum(MATRIX_DIM - 1, np.arange(MATRIX_DIM)[:, None, None] + np.arange(MAX_REMAINING_GOALS + 1)[None, None, :])
+    == np.arange(MATRIX_DIM)[None, :, None]
+).astype(np.float64)
+_TEMPERATURE_KNOTS = (15.0, 45.0, 75.0)  # 0'-30' / 30'-60' / 60'-90'+ bucket mid-points (stretched for 120 minutes)
+for _table in (_KS, _LOG_FACT, _PMF_OF_ZERO_RATE, _FOLD_BY_GOALS):
+    _table.setflags(write=False)
 # Final score of k goals from 0-0 (10+ folded into 10) and the outcome each (home k, away k) cell of the remaining-goals
 # grid lands in: (3, 23, 23) masks for home win / draw / away win.
 _KICKOFF_FINAL = np.minimum(MATRIX_DIM - 1, np.arange(MAX_REMAINING_GOALS + 1))
@@ -124,6 +135,19 @@ class Rates:
     live_away: Any
 
 
+@functools.lru_cache(maxsize=64)
+def _share_curve(shares_5m: tuple[float, ...], scale: float) -> tuple[np.ndarray, np.ndarray]:
+    """Regular time's 5-minute band edges (minutes) and the share of intensity still to come at each edge: the
+    remaining share is linear inside a band, so it is `np.interp` over these (read-only; cached per curve)."""
+    shares = np.asarray(shares_5m, dtype=np.float64)
+    norm = shares / (float(shares.sum()) or 1.0)
+    edges = np.arange(len(shares) + 1, dtype=np.float64) * 5.0 * scale
+    to_come = np.append(np.cumsum(norm[::-1])[::-1], 0.0)
+    for a in (edges, to_come):
+        a.setflags(write=False)
+    return edges, to_come
+
+
 def remaining_share(
     minute: Any, total_minutes: int = 90, added_time: Any = 0, params: InPlayParams | None = None
 ) -> Any:
@@ -136,13 +160,7 @@ def remaining_share(
     extra = np.maximum(0.0, np.asarray(added_time, dtype=np.float64))
     full_end = reg_end + extra
     scale = reg_end / 90.0
-    shares = np.asarray(p.shares_5m, dtype=np.float64)
-    norm = shares / (float(shares.sum()) or 1.0)
-    b_start = np.arange(len(shares), dtype=np.float64) * 5.0 * scale
-    b_end = b_start + 5.0 * scale
-    tt = t[..., None]
-    band_left = np.where(tt < b_end, (b_end - np.maximum(tt, b_start)) / (b_end - b_start), 0.0)
-    remaining = np.sum(norm * band_left, axis=-1)
+    remaining = np.interp(t, *_share_curve(p.shares_5m, scale))
     stop = p.stoppage_2h_weight_per_min
     remaining = remaining + np.where(
         (extra > 0.0) & (t < full_end), stop * ((full_end - np.maximum(t, reg_end)) / scale), 0.0
@@ -155,14 +173,9 @@ def remaining_share(
 def temperature_at(minute: Any, total_minutes: int = 90, params: InPlayParams | None = None) -> Any:
     """Temperature T(t): the fitted 0'-30' / 30'-60' / 60'-90'+ values, linearly interpolated between the bucket
     mid-points (15', 45', 75'; stretched for a 120-minute match)."""
-    t0, t1, t2 = (params or fitted()).temperatures
     m = np.asarray(minute, dtype=np.float64) / (max(1.0, total_minutes) / 90.0)
-    temp = np.where(
-        m <= 15.0,
-        t0,
-        np.where(m <= 45.0, t0 + ((m - 15.0) / 30.0) * (t1 - t0), np.where(m <= 75.0, t1 + ((m - 45.0) / 30.0) * (t2 - t1), t2)),
-    )
-    return float(temp) if temp.ndim == 0 else temp
+    temp = np.interp(m, _TEMPERATURE_KNOTS, (params or fitted()).temperatures)
+    return float(temp) if np.ndim(temp) == 0 else temp
 
 
 def _late_share(minute: Any) -> Any:
@@ -199,16 +212,11 @@ def _red_card_factors(p: InPlayParams, home_reds: Any, away_reds: Any) -> tuple[
 def _game_state_factors(p: InPlayParams, goal_diff: Any, minute: Any) -> tuple[Any, Any]:
     """(home factor, away factor) for the goal difference (home - away)."""
     gs = p.game_state
-    diff = np.asarray(goal_diff)
     lr = _late_share(minute)
-    lead1 = np.exp(gs[0] * (1.0 - lr) + gs[1] * lr)
-    trail1 = np.exp(gs[2] + gs[3] * lr)
-    lead2 = np.exp(gs[4] + 0.0 * lr)
-    trail2 = np.exp(gs[5] + 0.0 * lr)
-    one = np.ones_like(lr)
-    home = np.where(diff == 0, one, np.where(diff == 1, lead1, np.where(diff == -1, trail1, np.where(diff >= 2, lead2, trail2))))
-    away = np.where(diff == 0, one, np.where(diff == -1, lead1, np.where(diff == 1, trail1, np.where(diff <= -2, lead2, trail2))))
-    return home, away
+    # each side's factor by the goal difference from its own view: <= -2, -1, 0, +1, >= +2
+    by_diff = (np.exp(gs[5]), np.exp(gs[2] + gs[3] * lr), 1.0, np.exp(gs[0] * (1.0 - lr) + gs[1] * lr), np.exp(gs[4]))
+    idx = (np.clip(np.asarray(goal_diff), -2, 2) + 2).astype(np.intp)
+    return np.choose(idx, by_diff), np.choose(4 - idx, by_diff)
 
 
 def _poisson_pmf(lam: np.ndarray) -> np.ndarray:
@@ -216,14 +224,16 @@ def _poisson_pmf(lam: np.ndarray) -> np.ndarray:
     lam = np.asarray(lam, dtype=np.float64)[:, None]
     safe = np.maximum(lam, 1e-300)
     pmf = np.exp(-lam + _KS * np.log(safe) - _LOG_FACT)
-    return np.where(lam <= 1e-12, (_KS == 0).astype(np.float64), pmf)
+    return np.where(lam <= 1e-12, _PMF_OF_ZERO_RATE, pmf)
 
 
 def _remaining_goal_grids(lam_home: np.ndarray, lam_away: np.ndarray, rho_eff: np.ndarray) -> np.ndarray:
     """(rows, 23, 23) Dixon-Coles joint distribution of the goals still to come, normalised."""
     lh = np.maximum(0.0, lam_home)
     la = np.maximum(0.0, lam_away)
-    grid = _poisson_pmf(lh)[:, :, None] * _poisson_pmf(la)[:, None, :]
+    n = lh.shape[0]
+    pmf = _poisson_pmf(np.concatenate([lh, la]))  # both sides in one pass
+    grid = pmf[:n, :, None] * pmf[n:, None, :]
     grid[:, 0, 0] *= np.maximum(0.0, 1.0 - lh * la * rho_eff)
     grid[:, 0, 1] *= np.maximum(0.0, 1.0 + lh * rho_eff)
     grid[:, 1, 0] *= np.maximum(0.0, 1.0 + la * rho_eff)
@@ -236,8 +246,7 @@ def _remaining_goal_grids(lam_home: np.ndarray, lam_away: np.ndarray, rho_eff: n
 
 def _fold(goals_now: np.ndarray) -> np.ndarray:
     """(rows, 11, 23) 0/1 map from remaining goals k to final score min(10, goals_now + k)."""
-    final = np.minimum(MATRIX_DIM - 1, np.asarray(goals_now, dtype=np.int64)[:, None] + _KS.astype(np.int64)[None, :])
-    return (final[:, None, :] == np.arange(MATRIX_DIM)[None, :, None]).astype(np.float64)
+    return _FOLD_BY_GOALS[np.clip(np.asarray(goals_now, dtype=np.int64), 0, MATRIX_DIM - 1)]
 
 
 def _scaled(mats: np.ndarray, temperature: np.ndarray) -> np.ndarray:
@@ -266,11 +275,13 @@ def score_matrices(
     n = lh.shape[0]
 
     def _rows(x: Any, dtype: Any = np.float64) -> np.ndarray:
-        return np.broadcast_to(np.asarray(x, dtype=dtype), (n,))
+        a = np.asarray(x, dtype=dtype)
+        return a if a.shape == (n,) else np.broadcast_to(a, (n,))
 
     la = _rows(lam_away_rem)
     grids = _remaining_goal_grids(lh, la, p.rho * _rows(intensity_share))
-    mats = np.einsum("nik,nkl,njl->nij", _fold(_rows(home_goals, np.int64)), grids, _fold(_rows(away_goals, np.int64)))
+    # fold_home @ grid @ fold_away^T: sum over remaining goals (k, l) landing on final score (i, j)
+    mats = _fold(_rows(home_goals, np.int64)) @ grids @ _fold(_rows(away_goals, np.int64)).transpose(0, 2, 1)
     total = mats.sum(axis=(1, 2))
     mats /= np.where(total > 0.0, total, 1.0)[:, None, None]
     return _scaled(mats, np.asarray(temperature_at(_rows(minute), total_minutes, p), dtype=np.float64))
