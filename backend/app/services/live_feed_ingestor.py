@@ -70,14 +70,7 @@ from app.schemas.match_schema import (
 )
 from app.services.cache_service import cache_service
 from app.services.db_service import _alert_to_schema, db_service
-from app.services.external_feed_adapter import (
-    ExternalFixtureData,
-    FeedUnavailableError,
-    fetch_espn_match_by_id_or_url,
-    fetch_external_live_fixtures,
-    fetch_football_data_fixtures,
-)
-from app.services.prematch_prior import prematch_prior
+from app.services.live_feed import ExternalFixtureData, LiveFeed
 from app.services.statsbomb_ingestor import (
     fetch_or_build_statsbomb_bundle,
     load_bundled_statsbomb_dicts,
@@ -736,9 +729,10 @@ def _seed_real_statsbomb_matches() -> list[ManagedMatch]:
 
 
 class LiveMatchManager:
-    """Central orchestrator for real StatsBomb telemetry, 20s Live ESPN Auto-Poller, Roster Swaps & Alerts."""
+    """Central orchestrator for real StatsBomb telemetry, the 20 s live-feed poller, Roster Swaps & Alerts."""
 
-    def __init__(self) -> None:
+    def __init__(self, feed: LiveFeed | None = None) -> None:
+        self.feed = feed or LiveFeed()
         self._matches: dict[str, ManagedMatch] = {m.match_id: m for m in _seed_real_statsbomb_matches()}
         self._subscribers: dict[str, set[SubscriberCallback]] = {}
         self._ticker_task: asyncio.Task[None] | None = None
@@ -1329,6 +1323,8 @@ class LiveMatchManager:
         return full
 
     def _upsert_external_fixture(self, ext: ExternalFixtureData) -> ManagedMatch:
+        caps = self.feed.capabilities(ext.provider)
+        src = caps.label
         existing = self._matches.get(ext.match_id)
         ko_cfg = existing.knockout_config if existing else KnockoutConfig(enabled=ext.knockout_enabled)
         var_count = existing.var_rollback_count if existing else 0
@@ -1348,11 +1344,11 @@ class LiveMatchManager:
                 kind_vi = "bàn thắng" if goal_reverted else "thẻ đỏ"
                 kind_en = "goal" if goal_reverted else "red card"
                 var_vi = (
-                    f"VAR đồng bộ ESPN ({ext.current_minute:.0f}'): hủy {kind_vi} — "
+                    f"VAR đồng bộ {src} ({ext.current_minute:.0f}'): hủy {kind_vi} — "
                     f"khôi phục trạng thái {ext.state.home_goals}–{ext.state.away_goals}."
                 )
                 var_en = (
-                    f"Live ESPN VAR Overturn ({ext.current_minute:.0f}'): disallowed {kind_en} — "
+                    f"Live {src} VAR Overturn ({ext.current_minute:.0f}'): disallowed {kind_en} — "
                     f"restored {ext.state.home_goals}–{ext.state.away_goals} cleanly."
                 )
 
@@ -1362,10 +1358,9 @@ class LiveMatchManager:
             or ext.live_stats.home_corners
             or ext.live_stats.away_corners
         )
-        src = {"football-data.org": "football-data.org", "api-football": "API-Football"}.get(ext.provider, "ESPN")
         lam_txt = f"λ₀=({ext.lambda_home_pre:.2f}, {ext.lambda_away_pre:.2f})"
-        scope_vi = " · chỉ tỉ số & thời gian" if ext.provider != "espn" else ""
-        scope_en = " · score & clock only" if ext.provider != "espn" else ""
+        scope_vi = "" if caps.full_detail else " · chỉ tỉ số & thời gian"
+        scope_en = "" if caps.full_detail else " · score & clock only"
         est_vi = " · phút ước tính từ giờ bóng lăn" if ext.minute_estimated else ""
         est_en = " · minute estimated from kick-off time" if ext.minute_estimated else ""
         hl_vi = (
@@ -1415,17 +1410,14 @@ class LiveMatchManager:
         return managed
 
     async def sync_external_matches(self, req: ExternalSyncRequest | None = None) -> list[MatchSummary]:
-        ext_list = await fetch_external_live_fixtures(
-            leagues=req.leagues if req else None,
-            date_yyyymmdd=req.date if req else None,
-        )
+        ext_list = await self.feed.sync(req.leagues if req else None, req.date if req else None)
         for ext in ext_list:
             self._upsert_external_fixture(ext)
         return self.list_summaries()
 
     async def import_espn_match(self, event_id_or_url: str) -> MatchFullStateResponse | None:
         """Import any match globally via ESPN Event ID or ESPN Match URL."""
-        ext = await fetch_espn_match_by_id_or_url(event_id_or_url, force_fresh=False)
+        ext = await self.feed.import_espn(event_id_or_url)
         if ext is None:
             return None
         managed = self._upsert_external_fixture(ext)
@@ -1448,23 +1440,12 @@ class LiveMatchManager:
         return managed.to_full_state()
 
     async def poll_live_external_matches_once(self) -> int:
-        """
-        Execute a single real-time refresh pass across all active LIVE ESPN matches (`force_fresh=True`),
-        recalculating Exact Scoreline Predictions and broadcasting updates over WebSocket.
-        """
-        updated: list[ExternalFixtureData] = []
+        """One refresh pass over every live feed match (one batch per provider), recalculating the predictions and
+        broadcasting the updates over WebSocket."""
         live = [m for m in list(self._matches.values()) if m.mode == "external" and m.status == "live"]
-        for match in live:
-            if match.provider == "espn" and match.espn_event_id:
-                try:
-                    fresh = await fetch_espn_match_by_id_or_url(match.espn_event_id, force_fresh=True)
-                except FeedUnavailableError:
-                    fresh = None
-                if fresh is not None:
-                    updated.append(fresh)
-        fd_ids = [m.provider_match_id for m in live if m.provider == "football-data.org" and m.provider_match_id]
-        if fd_ids:
-            updated.extend(await fetch_football_data_fixtures(ids=fd_ids) or [])
+        updated = await self.feed.refresh(
+            (m.provider, m.provider_match_id or (m.espn_event_id if m.provider == "espn" else "") or "") for m in live
+        )
         for fresh in updated:
             refreshed = self._upsert_external_fixture(fresh)
             await cache_service.delete_prefix(f"match_state_v3:{refreshed.match_id}")
@@ -1489,7 +1470,7 @@ class LiveMatchManager:
                 self.unsubscribe(match_id, cb)
 
     async def _espn_live_poll_loop(self) -> None:
-        """Refresh live feed matches every 20 s (ESPN summaries / one football-data.org request for all)."""
+        """Refresh live feed matches every 20 s (one batch per provider)."""
         while self._running:
             await asyncio.sleep(ESPN_LIVE_POLL_INTERVAL_SECONDS)
             try:
@@ -1502,7 +1483,7 @@ class LiveMatchManager:
         live matches appear without a manual sync."""
         settings = get_settings()
         try:
-            await prematch_prior().warm(DEFAULT_SYNC_SLUGS)
+            await self.feed.prior.warm(DEFAULT_SYNC_SLUGS)
         except Exception:
             logger.exception("prior index warm-up failed")
         while self._running:

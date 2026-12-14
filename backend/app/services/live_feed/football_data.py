@@ -1,4 +1,4 @@
-"""football-data.org v4 live-score provider (https://www.football-data.org/documentation/quickstart).
+"""football-data.org v4 adapter (https://www.football-data.org/documentation/quickstart).
 
 Used when FOOTBALL_DATA_API_TOKEN is set. One `/matches` request returns every fixture of the permitted competitions
 for a date range, so a sync costs a single request (free tier: 10 requests/minute). The free tier carries scores and
@@ -9,16 +9,19 @@ clock alone; nothing else is invented.
 from __future__ import annotations
 
 import logging
-from datetime import UTC, date, datetime
+from collections.abc import Sequence
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import httpx
 
 from app.config import get_settings
-from app.engine.competitions import slug_for_football_data_org
+from app.engine.competitions import COMPETITIONS, football_data_org_code, slug_for_football_data_org
 from app.engine.fitted_params import default_added_time, get_fitted_params
 from app.schemas.match_schema import MatchStateSnapshot, MatchStatus
-from app.services.live_feed_status import live_feed_status
+from app.services.live_feed.fixture import ExternalFixtureData, FeedUnavailableError, abbr, competition_labels
+from app.services.live_feed.provider import ProviderCapabilities
+from app.services.prematch_prior import PreMatchPrior, TeamRef, prematch_prior
 
 logger = logging.getLogger(__name__)
 
@@ -125,11 +128,12 @@ async def fetch_football_data_matches(
     date_to: date | None = None,
     codes: list[str] | None = None,
     ids: list[str] | None = None,
-) -> list[dict[str, Any]] | None:
-    """Raw matches from football-data.org (None when the token is missing or the request failed)."""
+) -> list[dict[str, Any]]:
+    """Raw matches from football-data.org; raises `FeedUnavailableError` when the token is missing or the request
+    failed."""
     settings = get_settings()
     if not settings.football_data_api_token:
-        return None
+        raise FeedUnavailableError("FOOTBALL_DATA_API_TOKEN is not set")
     params: dict[str, str] = {}
     if ids:
         params["ids"] = ",".join(ids)
@@ -148,19 +152,92 @@ async def fetch_football_data_matches(
                 headers={"X-Auth-Token": settings.football_data_api_token},
             )
     except httpx.HTTPError as exc:
-        live_feed_status.record_error(PROVIDER, f"network error: {type(exc).__name__}")
-        return None
+        raise FeedUnavailableError(f"network error: {type(exc).__name__}") from exc
     if resp.status_code != 200:
         try:
             detail = str(resp.json().get("message") or "")[:200]
         except ValueError:
             detail = ""
-        live_feed_status.record_error(PROVIDER, f"HTTP {resp.status_code} {detail}".strip())
-        return None
+        raise FeedUnavailableError(f"HTTP {resp.status_code} {detail}".strip())
     try:
         matches = list(resp.json().get("matches") or [])
-    except ValueError:
-        live_feed_status.record_error(PROVIDER, "invalid JSON")
-        return None
-    live_feed_status.record_ok(PROVIDER, len(matches))
+    except ValueError as exc:
+        raise FeedUnavailableError("invalid JSON") from exc
     return matches
+
+
+async def football_data_fixture(parsed: dict[str, Any], prior: PreMatchPrior | None = None) -> ExternalFixtureData:
+    """A parsed football-data.org match (`parse_football_data_match`) -> ExternalFixtureData."""
+    slug = parsed["league_slug"]
+    lam_h0, lam_a0 = (
+        await (prior or prematch_prior()).resolve(
+            slug or None,
+            TeamRef(parsed["home_name"], parsed["home_short_name"]),
+            TeamRef(parsed["away_name"], parsed["away_short_name"]),
+            parsed["kickoff"].date().isoformat(),
+            completed=parsed["status"] == "ft",
+        )
+    ).lambdas
+    league_vi, league_en = competition_labels(slug, parsed["competition_name"])
+    return ExternalFixtureData(
+        match_id=f"fd-{parsed['id']}",
+        league_vi=league_vi,
+        league_en=league_en,
+        home_team=parsed["home_short_name"],
+        away_team=parsed["away_short_name"],
+        home_short=parsed["home_tla"] or abbr(parsed["home_name"]),
+        away_short=parsed["away_tla"] or abbr(parsed["away_name"]),
+        current_minute=parsed["minute"],
+        added_time=parsed["added_time"],
+        status=parsed["status"],
+        state=parsed["state"],
+        league_slug=slug,
+        lambda_home_pre=lam_h0,
+        lambda_away_pre=lam_a0,
+        knockout_enabled=parsed["knockout"],
+        provider=PROVIDER,
+        provider_match_id=parsed["id"],
+        minute_estimated=parsed["minute_estimated"],
+    )
+
+
+class FootballDataProvider:
+    """football-data.org as a `LiveFeedProvider`: one request lists or refreshes every match it is asked for."""
+
+    name = PROVIDER
+    capabilities = ProviderCapabilities(
+        label="football-data.org",
+        full_detail=False,
+        competitions=frozenset(c.slug for c in COMPETITIONS if c.football_data_org),
+    )
+
+    def __init__(self, prior: PreMatchPrior | None = None) -> None:
+        self.prior = prior
+
+    def configured(self) -> bool:
+        return bool(get_settings().football_data_api_token)
+
+    async def _fixtures(self, raw: list[dict[str, Any]]) -> list[ExternalFixtureData]:
+        now = datetime.now(UTC)
+        out = []
+        for m in raw:
+            parsed = parse_football_data_match(m, now=now)
+            if parsed is not None:
+                out.append(await football_data_fixture(parsed, self.prior))
+        return out
+
+    async def list_fixtures(self, competitions: Sequence[str] | None, on: date | None) -> list[ExternalFixtureData]:
+        codes = None
+        if competitions:
+            codes = sorted({c for c in (football_data_org_code(s) for s in competitions) if c})
+            if not codes:
+                return []
+        raw = await fetch_football_data_matches(
+            date_from=on, date_to=(on + timedelta(days=1)) if on else None, codes=codes
+        )
+        return await self._fixtures(raw)
+
+    async def refresh(self, ids: Sequence[str]) -> list[ExternalFixtureData]:
+        if not ids or not self.configured():
+            return []
+        return await self._fixtures(await fetch_football_data_matches(ids=list(ids)))
