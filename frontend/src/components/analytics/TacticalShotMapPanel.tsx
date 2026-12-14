@@ -53,7 +53,7 @@ export function TacticalShotMapPanel({
     setDraftStats(analytics.live_stats);
   }, [analytics.live_stats]);
 
-  const sideRoster = (analytics.roster ?? []).filter(
+  const sideRoster = analytics.roster.filter(
     (p) => p.team === shotSide && p.is_on_pitch && p.position !== "GK"
   );
 
@@ -394,7 +394,7 @@ export function TacticalShotMapPanel({
                   </span>
                 )}
                 <span className="uppercase text-[10px] text-[#646B78]">
-                  {selectedShot.outcome} · {selectedShot.xg_source ?? "statsbomb"}
+                  {selectedShot.outcome} · {selectedShot.xg_source}
                 </span>
               </div>
             </motion.div>

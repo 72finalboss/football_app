@@ -1,13 +1,14 @@
 name: Backend tests (incl. leakage canaries)
 
 on:
-  # the offline engine's copy of the fitted parameters and its golden fixtures are checked by tests/test_offline_fixtures.py
+  # the offline engine's copy of the fitted parameters and its golden fixtures are checked by tests/test_offline_fixtures.py;
+  # frontend/openapi.json (the source of the generated TS types) by scripts/export_openapi.py --check
   push:
     branches: [main, "feat/**", "refactor/**"]
-    paths: ["backend/**", "frontend/src/lib/offline/calibrated_params.json", "frontend/src/lib/offline/__fixtures__/**", ".github/workflows/backend-tests.yml"]
+    paths: ["backend/**", "frontend/openapi.json", "frontend/src/lib/offline/calibrated_params.json", "frontend/src/lib/offline/__fixtures__/**", ".github/workflows/backend-tests.yml"]
   pull_request:
     branches: [main]
-    paths: ["backend/**", "frontend/src/lib/offline/calibrated_params.json", "frontend/src/lib/offline/__fixtures__/**", ".github/workflows/backend-tests.yml"]
+    paths: ["backend/**", "frontend/openapi.json", "frontend/src/lib/offline/calibrated_params.json", "frontend/src/lib/offline/__fixtures__/**", ".github/workflows/backend-tests.yml"]
   workflow_dispatch:
 
 permissions:
@@ -37,6 +38,12 @@ jobs:
 
       - name: Ruff
         run: ruff check .
+
+      - name: OpenAPI schema is current (frontend/openapi.json)
+        env:
+          ENABLE_PROSPECTIVE_LEDGER: "false"
+          ENABLE_LIVE_AUTO_SYNC: "false"
+        run: python scripts/export_openapi.py --check
 
       - name: Leakage canaries (fail fast)
         env:

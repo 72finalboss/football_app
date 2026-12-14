@@ -56,7 +56,7 @@ export function ExactScorelinePredictionCard({ data }: ExactScorelinePredictionC
   const { match } = data;
   const st = activeQuery.state;
   const best = sp.most_likely_score;
-  const labels = sp.grid_labels?.length === 6 ? sp.grid_labels : ["0", "1", "2", "3", "4", "5+"];
+  const labels = sp.grid_labels.length === 6 ? sp.grid_labels : ["0", "1", "2", "3", "4", "5+"];
   const maxTopProb = Math.max(0.05, ...sp.top_5_scores.map((s) => s.probability));
 
   const bestAccent =

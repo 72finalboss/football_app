@@ -1,9 +1,10 @@
 """Pydantic v2 schemas for Coach's Tactical Lab, Real Roster Swaps, Geometric Shot Logger, 5-Taker Shootout & Calibration."""
 
-from typing import Any, Literal
+from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
+from app.schemas.base import ApiModel
 from app.schemas.match_schema import (
     KnockoutConfig,
     LiveTacticalStats,
@@ -14,7 +15,7 @@ from app.schemas.match_schema import (
 )
 
 
-class ShotEvent(BaseModel):
+class ShotEvent(ApiModel):
     """Single pitch shot event with normalized (x, y) pitch coordinates, xG, geometry, and counterfactual WPA."""
 
     id: str
@@ -36,7 +37,7 @@ class ShotEvent(BaseModel):
     xg_source: str = "statsbomb"
 
 
-class ShotLogCreateRequest(BaseModel):
+class ShotLogCreateRequest(ApiModel):
     """Tap-on-Pitch Geometric Logistic Shot Logger request."""
 
     minute: float | None = Field(default=None, ge=0.0, le=128.0)
@@ -51,14 +52,14 @@ class ShotLogCreateRequest(BaseModel):
     under_pressure: bool = False
 
 
-class MomentumBarPoint(BaseModel):
+class MomentumBarPoint(ApiModel):
     """Minute-by-minute Event-Driven Attack Momentum bar (>0 Home dominance, <0 Away dominance)."""
 
     minute: int
     pressure: float = Field(..., ge=-100.0, le=100.0)
 
 
-class PlayerWPAEntry(BaseModel):
+class PlayerWPAEntry(ApiModel):
     """Player Win-Probability Added (WPA) leaderboard entry."""
 
     player: str
@@ -73,7 +74,7 @@ class PlayerWPAEntry(BaseModel):
     peak_moment_en: str = ""
 
 
-class PenaltyTakerEntry(BaseModel):
+class PenaltyTakerEntry(ApiModel):
     """Individual penalty shootout taker in the 5-kick Markov lineup."""
 
     order: int
@@ -83,7 +84,7 @@ class PenaltyTakerEntry(BaseModel):
     effective_conversion: float
 
 
-class PenaltyShootoutDetail(BaseModel):
+class PenaltyShootoutDetail(ApiModel):
     """Exact 5-Taker + GK Save% + Sudden-Death Markov Penalty Shootout breakdown."""
 
     home_shootout_win_prob: float
@@ -98,7 +99,7 @@ class PenaltyShootoutDetail(BaseModel):
     source: str = "markov_5taker"
 
 
-class KnockoutQualificationResult(BaseModel):
+class KnockoutQualificationResult(ApiModel):
     """Qualification probabilities across 90', Extra Time (30'), and 5-Taker Penalty Shootout."""
 
     enabled: bool = False
@@ -120,7 +121,7 @@ class KnockoutQualificationResult(BaseModel):
     shootout_detail: PenaltyShootoutDetail | None = None
 
 
-class BayesianAdjustmentSummary(BaseModel):
+class BayesianAdjustmentSummary(ApiModel):
     """Prior vs posterior team scoring rates from live in-play Bayesian updating."""
 
     lambda_home_prior: float
@@ -134,7 +135,7 @@ class BayesianAdjustmentSummary(BaseModel):
     signal_summary_en: str
 
 
-class GoalThreatOutlook(BaseModel):
+class GoalThreatOutlook(ApiModel):
     """Pure football immediate goal imminence & conceding risk for coaches and casters."""
 
     next_5m: float
@@ -152,7 +153,7 @@ class GoalThreatOutlook(BaseModel):
 PitchZoneKey = Literal["central_box", "left_channel", "right_channel", "long_range"]
 
 
-class PitchZoneMetric(BaseModel):
+class PitchZoneMetric(ApiModel):
     """Shot volume and xG concentration within one tactical pitch zone."""
 
     zone: PitchZoneKey
@@ -166,7 +167,7 @@ class PitchZoneMetric(BaseModel):
     away_share_pct: float = 0.0
 
 
-class TeamFinishingDiagnostic(BaseModel):
+class TeamFinishingDiagnostic(ApiModel):
     """Finishing clinicality (Goals - xG) and shot-quality metrics for a team."""
 
     team: TeamSide
@@ -182,7 +183,7 @@ class TeamFinishingDiagnostic(BaseModel):
     verdict_en: str
 
 
-class MatchAnalyticsResponse(BaseModel):
+class MatchAnalyticsResponse(ApiModel):
     """Complete tactical analytics payload: Momentum, Shot-Map, Pitch Zones, Finishing, Bayesian, WPA & Knockout."""
 
     match_id: str
@@ -204,7 +205,7 @@ class MatchAnalyticsResponse(BaseModel):
 PostureKey = Literal["low_block", "balanced", "high_press"]
 
 
-class TacticalPostureOption(BaseModel):
+class TacticalPostureOption(ApiModel):
     """Evaluated tactical posture showing exact Win%, Clean Sheet%, Conceding Risk & Qualify% tradeoffs."""
 
     posture: PostureKey
@@ -228,7 +229,7 @@ class TacticalPostureOption(BaseModel):
     rationale_en: str
 
 
-class SubstitutionImpactOption(BaseModel):
+class SubstitutionImpactOption(ApiModel):
     """Evaluated substitution impact card (backed by real Starter Out -> Sub In roster swaps)."""
 
     sub_key: str
@@ -245,7 +246,7 @@ class SubstitutionImpactOption(BaseModel):
     summary_en: str
 
 
-class PlayerSwapRecommendation(BaseModel):
+class PlayerSwapRecommendation(ApiModel):
     """Real player-for-player substitution recommendation using per-90 rates + fatigue decay."""
 
     swap_id: str
@@ -265,7 +266,7 @@ class PlayerSwapRecommendation(BaseModel):
     rationale_en: str
 
 
-class SwapSimulateRequest(BaseModel):
+class SwapSimulateRequest(ApiModel):
     """Simulate (and optionally commit) a specific Starter Out -> Bench Player In swap."""
 
     side: TeamSide = "home"
@@ -274,14 +275,14 @@ class SwapSimulateRequest(BaseModel):
     apply_to_match: bool = False
 
 
-class RosterUpdateRequest(BaseModel):
+class RosterUpdateRequest(ApiModel):
     """Update squad player profiles via structured JSON or CSV roster lines."""
 
     roster: list[PlayerProfile] | None = None
     csv_text: str | None = None
 
 
-class PivotMinutePoint(BaseModel):
+class PivotMinutePoint(ApiModel):
     """Projected win/qualify advantage of Low Block vs Balanced vs High Press at future match minutes."""
 
     minute: int
@@ -291,7 +292,7 @@ class PivotMinutePoint(BaseModel):
     optimal_posture: PostureKey
 
 
-class CoachDecisionLabResponse(BaseModel):
+class CoachDecisionLabResponse(ApiModel):
     """Coach's Sideline War Room: Calibrated Postures, Real Starter->Sub Swaps & Optimal Pivot-Minute Curve."""
 
     match_id: str
@@ -316,7 +317,7 @@ class CoachDecisionLabResponse(BaseModel):
     pivot_curve: list[PivotMinutePoint]
 
 
-class NextGoalSwingPreview(BaseModel):
+class NextGoalSwingPreview(ApiModel):
     """Instant broadcast preview of Win% and Qualify% swings if either team scores next right now."""
 
     baseline: MatchProbabilities
@@ -342,7 +343,7 @@ TalkingPointCategory = Literal[
 ]
 
 
-class CasterTalkingPoint(BaseModel):
+class CasterTalkingPoint(ApiModel):
     """Ready-to-read live broadcast talking point / on-air stat nugget (VI & EN)."""
 
     id: str
@@ -357,7 +358,7 @@ class CasterTalkingPoint(BaseModel):
     metric_highlight: str = ""
 
 
-class BroadcastCasterDeskResponse(BaseModel):
+class BroadcastCasterDeskResponse(ApiModel):
     """Live Broadcast & Commentary Desk payload + Halftime/Live Tactical Briefing."""
 
     match_id: str
@@ -384,7 +385,7 @@ AlertMetric = Literal[
 ]
 
 
-class AlertRuleCreateRequest(BaseModel):
+class AlertRuleCreateRequest(ApiModel):
     """Create a custom Coach/Caster live tactical threshold alert rule."""
 
     match_id: str
@@ -394,7 +395,7 @@ class AlertRuleCreateRequest(BaseModel):
     note: str = ""
 
 
-class AlertRuleResponse(BaseModel):
+class AlertRuleResponse(ApiModel):
     """Persisted Coach/Caster alert rule with live trigger status."""
 
     id: int
@@ -413,7 +414,7 @@ class KnockoutUpdateRequest(KnockoutConfig):
     """Request to configure knockout / 2-leg settings on an active match."""
 
 
-class CalibrationReliabilityBin(BaseModel):
+class CalibrationReliabilityBin(ApiModel):
     """Single probability decile bin in the out-of-sample reliability diagram."""
 
     bin_label: str
@@ -422,7 +423,7 @@ class CalibrationReliabilityBin(BaseModel):
     count: int
 
 
-class CheckpointAccuracyItem(BaseModel):
+class CheckpointAccuracyItem(ApiModel):
     """Exact scoreline & Brier accuracy at a specific match-minute checkpoint (0', 15', ..., 75')."""
 
     minute: int
@@ -432,11 +433,24 @@ class CheckpointAccuracyItem(BaseModel):
     brier: float
 
 
-class ModelCalibrationReport(BaseModel):
+class DatasetSummary(ApiModel):
+    """What the calibration was fitted on."""
+
+    source: str
+    competitions: list[str]
+    total_matches: int
+    train_matches: int
+    test_matches: int
+    total_shots_fitted: int
+    total_pitch_events: int
+    international_results_matches: int
+
+
+class ModelCalibrationReport(ApiModel):
     """Complete empirical StatsBomb calibration & out-of-sample Exact Scoreline validation report."""
 
     schema_version: str
-    dataset_summary: dict[str, Any]
+    dataset_summary: DatasetSummary
     dixon_coles_rho: float
     bayesian_prior_kappa: float
     extra_time_intensity_factor: float

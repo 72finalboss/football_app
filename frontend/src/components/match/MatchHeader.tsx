@@ -551,7 +551,7 @@ export function MatchHeader({
               <span className="w-1.5 h-2 rounded-[1px] bg-rose-500 inline-block" />
               <span>{match.away_short}</span>
             </button>
-            {(match.var_rollback_depth ?? 0) > 0 && (
+            {match.var_rollback_depth > 0 && (
               <button
                 type="button"
                 id="var-rollback-btn"

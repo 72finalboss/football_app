@@ -29,6 +29,7 @@ import {
   CALIBRATED_RHO,
   MOMENTUM_SCALES,
   POSTURE_MULTS,
+  POSTURE_SAMPLE_MINUTES,
   XG_FAST_DECAY_MIN,
   bayesianMultipliers,
   knockoutQualification,
@@ -105,7 +106,7 @@ function goalThreat(totalMinutes: number, q: TrajectoryQueryResult): GoalThreatO
 
 // backend live_feed_ingestor.ManagedMatch._compute_radar
 export function computeRadar(
-  summary: Omit<MatchSummary, "state" | "probabilities">,
+  summary: Pick<MatchSummary, "home_short" | "away_short" | "current_minute" | "total_minutes" | "added_time" | "knockout">,
   eng: EngineInputs,
   q: TrajectoryQueryResult
 ): MatchRadarSummary {
@@ -413,6 +414,7 @@ export function buildCoachLab(
       formation_hint,
       attack_mult: att,
       defense_mult: def,
+      sample_minutes: POSTURE_SAMPLE_MINUTES[posture] ?? 0,
       win_prob: Number(r.winP.toFixed(4)),
       draw_prob: Number(r.drawP.toFixed(4)),
       loss_prob: Number(r.lossP.toFixed(4)),
@@ -498,6 +500,11 @@ export function buildBroadcastDesk(fullState: MatchFullStateResponse, shots: Sho
   const qA = trQuery(eng, current_query.minute, { ...st, away_goals: st.away_goals + 1 }, match.added_time);
   const hSw = Number(((qH.probabilities.home_win - current_query.probabilities.home_win) * 100).toFixed(1));
   const aSw = Number(((qA.probabilities.away_win - current_query.probabilities.away_win) * 100).toFixed(1));
+  // backend broadcast_caster.compute_next_goal_swing: home Qualify% after either next goal, knockout matches only
+  const homeQualify = (q: TrajectoryQueryResult) =>
+    pyRound(knockoutQualification(q, match.lambda_home_pre, match.lambda_away_pre, match.knockout).home_qualify_prob, 4);
+  const qualifyIfH = match.knockout.enabled ? homeQualify(qH) : null;
+  const qualifyIfA = match.knockout.enabled ? homeQualify(qA) : null;
   const analytics = buildAnalytics(match, markers, current_query, shots);
   const coach = buildCoachLab(match, current_query, "home");
   const sp = current_query.scoreline_prediction;
@@ -558,6 +565,8 @@ export function buildBroadcastDesk(fullState: MatchFullStateResponse, shots: Sho
       if_away_scores: qA.probabilities,
       home_goal_swing_pct: hSw,
       away_goal_swing_pct: aSw,
+      home_qualify_if_home_scores: qualifyIfH,
+      home_qualify_if_away_scores: qualifyIfA,
       summary_vi: talking_points[0].script_vi,
       summary_en: talking_points[0].script_en,
     },

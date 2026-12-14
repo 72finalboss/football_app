@@ -33,6 +33,9 @@ export const MOMENTUM_SCALES = CAL.momentum_scales;
 export const POSTURE_MULTS: Partial<Record<PostureKey, [number, number]>> = Object.fromEntries(
   Object.entries(CAL.formation_postures).map(([k, v]) => [k, [v.attack_mult, v.defense_mult]])
 );
+export const POSTURE_SAMPLE_MINUTES: Partial<Record<PostureKey, number>> = Object.fromEntries(
+  Object.entries(CAL.formation_postures).map(([k, v]) => [k, v.sample_minutes])
+);
 const GAME_STATE: number[] = [
   CAL.game_state_params.lead1_early,
   CAL.game_state_params.lead1_counter_late,
@@ -171,11 +174,11 @@ export function bayesianMultipliers(
   const elapsed = 1 - phiTime(minute, totalMinutes, addedTime);
   const [xgH, xgA] = liveXgSignal(stats);
   const diffs = [
-    (stats.home_shots_10m ?? 0) - (stats.away_shots_10m ?? 0),
-    (stats.home_xg_5m_decay ?? 0) - (stats.away_xg_5m_decay ?? 0),
-    (stats.home_xg_15m_decay ?? 0) - (stats.away_xg_15m_decay ?? 0),
-    (stats.home_box_shots_15m ?? 0) - (stats.away_box_shots_15m ?? 0),
-    stats.home_field_tilt_15m !== undefined && stats.home_field_tilt_15m !== null ? stats.home_field_tilt_15m - 0.5 : 0,
+    stats.home_shots_10m - stats.away_shots_10m,
+    stats.home_xg_5m_decay - stats.away_xg_5m_decay,
+    stats.home_xg_15m_decay - stats.away_xg_15m_decay,
+    stats.home_box_shots_15m - stats.away_box_shots_15m,
+    stats.home_field_tilt_15m !== null ? stats.home_field_tilt_15m - 0.5 : 0,
   ];
   let tilt = 0;
   for (let i = 0; i < diffs.length; i++) tilt += MOMENTUM_WEIGHTS[i] * Math.tanh(diffs[i] / MOMENTUM_SCALE_LIST[i]);

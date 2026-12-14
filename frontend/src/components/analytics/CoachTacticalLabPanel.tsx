@@ -43,8 +43,8 @@ export function CoachTacticalLabPanel({
   const chartRef = useRef<HTMLDivElement | null>(null);
   const chartInst = useRef<echarts.ECharts | null>(null);
 
-  const onPitch = coachLab.on_pitch_roster ?? [];
-  const bench = coachLab.bench_roster ?? [];
+  const onPitch = coachLab.on_pitch_roster;
+  const bench = coachLab.bench_roster;
   const outfieldOnPitch = onPitch.filter((p) => p.position !== "GK");
   const outfieldBench = bench.filter((p) => p.position !== "GK");
   const isKo =
@@ -206,7 +206,7 @@ export function CoachTacticalLabPanel({
   };
 
   const gt = analytics.goal_threat;
-  const realSwaps = coachLab.player_swaps ?? [];
+  const realSwaps = coachLab.player_swaps;
 
   return (
     <div id="coach-tactical-lab-panel" className="space-y-7">
