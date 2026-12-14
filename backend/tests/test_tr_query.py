@@ -1,10 +1,11 @@
-"""Unit tests for TrajectoryEngine tr.query(minute), phi_time, red cards, ribbon, and team strength model."""
+"""Unit tests for TrajectoryEngine tr.query(minute), the remaining-intensity share phi, red cards, ribbon, and team strength model."""
 
 import time
 
 import pytest
 
-from app.engine.markov_red_card import ctmc_red_card_transition_matrix, phi_time
+from app.engine.inplay_model import remaining_share
+from app.engine.markov_red_card import ctmc_red_card_transition_matrix
 from app.engine.momentum import build_ghost_ribbon, build_ribbon_and_markers
 from app.engine.strength_model import compute_lambdas_from_season_stats
 from app.engine.trajectory import TrajectoryEngine
@@ -16,13 +17,13 @@ def test_phi_time_empirical_curve_landmarks() -> None:
 
     shares = get_fitted_params().time_intensity_15min_shares
     expected_2h_share = sum(shares[3:]) / sum(shares)
-    assert phi_time(0.0, 90, 0) == pytest.approx(1.0, abs=1e-9)
-    assert phi_time(45.0, 90, 0) == pytest.approx(expected_2h_share, abs=1e-6)
-    assert 0.50 <= phi_time(45.0, 90, 0) <= 0.65
-    assert phi_time(90.0, 90, 0) == pytest.approx(0.0, abs=1e-9)
+    assert remaining_share(0.0, 90, 0) == pytest.approx(1.0, abs=1e-9)
+    assert remaining_share(45.0, 90, 0) == pytest.approx(expected_2h_share, abs=1e-6)
+    assert 0.50 <= remaining_share(45.0, 90, 0) <= 0.65
+    assert remaining_share(90.0, 90, 0) == pytest.approx(0.0, abs=1e-9)
 
     # Strictly monotonically decreasing across minutes 0..94
-    values = [phi_time(float(m), 90, 4) for m in range(0, 95)]
+    values = [remaining_share(float(m), 90, 4) for m in range(0, 95)]
     for earlier, later in zip(values, values[1:], strict=False):
         assert earlier > later or later == 0.0
 

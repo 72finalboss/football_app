@@ -9,14 +9,10 @@ means are the fitted global home / away goal means.
 
 from __future__ import annotations
 
+from app.engine import inplay_model
 from app.engine.club_ratings import SeasonFallbackConfig, _SeasonStats
 from app.engine.fitted_params import get_fitted_params
-from app.engine.poisson_dixon_coles import remaining_goals_distribution
-from app.engine.score_matrix import (
-    aggregate_match_probabilities,
-    build_score_matrix_11x11,
-    extract_top_exact_scores,
-)
+from app.engine.score_matrix import aggregate_match_probabilities, extract_top_exact_scores
 from app.schemas.match_schema import TeamSeasonStatsInput, TeamStrengthConvertResponse
 
 
@@ -38,8 +34,8 @@ def compute_lambdas_from_season_stats(
     raw_h, raw_a = st.pair("home", "away", cfg.global_home_goals, cfg.global_away_goals, cfg.k_team, cfg.k_base)
     lam_h, lam_a = round(raw_h, 2), round(raw_a, 2)
 
-    delta_grid = remaining_goals_distribution(lam_h, lam_a, rho_effective=fp.dixon_coles_rho)
-    matrix = build_score_matrix_11x11(delta_grid, home_goals=0, away_goals=0)
+    # the kick-off matrix, exactly as tr.query(0') builds it for these rates
+    matrix = inplay_model.scenario_matrix(inplay_model.InPlayParams.from_fitted(fp), lam_h, lam_a, 0, 0, 1.0, 0.0)
     kickoff_probs = aggregate_match_probabilities(matrix)
     top_scores = extract_top_exact_scores(matrix, top_k=3)
     best_sc = top_scores[0] if top_scores else None

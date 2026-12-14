@@ -52,6 +52,7 @@ sys.path.insert(0, str(ROOT_DIR / "scripts"))
 
 import fit_and_backtest as fb  # noqa: E402
 
+from app.engine import inplay_model  # noqa: E402
 from app.engine.club_ratings import (  # noqa: E402
     MAIN_DIVISIONS,
     ClubPriorConfig,
@@ -381,7 +382,7 @@ class PoissonGoals:
 
     def predict_proba(self, X: np.ndarray) -> np.ndarray:
         Z = self.prep.transform(X)
-        return fb.dc_1x2_probs(self.mh.predict(Z), self.ma.predict(Z), self.rho)
+        return inplay_model.kickoff_outcome_probs(self.mh.predict(Z), self.ma.predict(Z), self.rho)
 
 
 class SklearnClassifier:
@@ -511,7 +512,7 @@ def main() -> None:
 
     X, S, y, yh, ya, day = data["X"], data["stack"], data["y"], data["yh"], data["ya"], data["day"]
     seasons = np.array([season_of(date.fromordinal(int(d))) for d in day])
-    app_p = fb.dc_1x2_probs(np.exp(S[:, 0]), np.exp(S[:, 1]), rho)
+    app_p = inplay_model.kickoff_outcome_probs(np.exp(S[:, 0]), np.exp(S[:, 1]), rho)
     tr = seasons < VAL_START.year
     va = (seasons >= VAL_START.year) & (seasons < TEST_START.year)
     te = seasons >= TEST_START.year

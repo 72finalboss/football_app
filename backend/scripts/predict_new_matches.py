@@ -35,6 +35,7 @@ sys.path.insert(0, str(ROOT_DIR / "scripts"))
 import compare_ml_algorithms as cmp  # noqa: E402
 import fit_and_backtest as fb  # noqa: E402
 
+from app.engine import inplay_model  # noqa: E402
 from app.engine.club_ratings import (  # noqa: E402
     EXTRA_LEAGUES,
     MAIN_DIVISIONS,
@@ -89,7 +90,7 @@ def main() -> None:
     ok = np.array([p is not None for p in preds])
     rated = [r for r, good in zip(new, ok, strict=True) if good]
     lam = np.array([p for p in preds if p is not None])
-    p_app = fb.dc_1x2_probs(lam[:, 0], lam[:, 1], rho)
+    p_app = inplay_model.kickoff_outcome_probs(lam[:, 0], lam[:, 1], rho)
     y = np.array([0 if r.home_score > r.away_score else (1 if r.home_score == r.away_score else 2) for r in rated])
     base = division_base_rates(idx, {r.division for r in rated})
     has_base = np.array([base[r.division] is not None for r in rated])
@@ -162,7 +163,7 @@ def main() -> None:
         )
         X, S, yy, dd = feats["X"], feats["stack"], feats["y"], feats["day"]
         tr, te = dd < CUTOFF.toordinal(), dd >= CUTOFF.toordinal()
-        p_app_ml = fb.dc_1x2_probs(np.exp(S[te, 0]), np.exp(S[te, 1]), rho)
+        p_app_ml = inplay_model.kickoff_outcome_probs(np.exp(S[te, 0]), np.exp(S[te, 1]), rho)
         block: dict[str, Any] = {"n": int(te.sum()), "app_prior": cmp.score(p_app_ml, yy[te])}
         od_ml = feats["odds"][te]
         h_ml = ~np.isnan(od_ml).any(axis=1)

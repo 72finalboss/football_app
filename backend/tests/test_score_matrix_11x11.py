@@ -1,14 +1,12 @@
 """Unit tests for 11x11 Exact Score Matrix invariants, feasibility mask, and tail folding."""
 
+import dataclasses
+
 import numpy as np
 import pytest
 
-from app.engine.poisson_dixon_coles import remaining_goals_distribution
-from app.engine.score_matrix import (
-    aggregate_match_probabilities,
-    build_score_matrix_11x11,
-    extract_top_exact_scores,
-)
+from app.engine import inplay_model
+from app.engine.score_matrix import aggregate_match_probabilities, extract_top_exact_scores
 from app.engine.trajectory import TrajectoryEngine
 
 
@@ -63,9 +61,9 @@ def test_score_matrix_11x11_dimensions_and_normalization(
 
 
 def test_tail_capping_at_boundary_10() -> None:
-    # Extreme high-scoring state (9-8 with substantial remaining xG) folds >=10 into index 10
-    delta_grid = remaining_goals_distribution(2.5, 2.0, rho_effective=-0.05)
-    mat = build_score_matrix_11x11(delta_grid, home_goals=9, away_goals=8)
+    # Extreme high-scoring state (9-8 with substantial remaining xG) folds >=10 into index 10 (no temperature scaling)
+    params = dataclasses.replace(inplay_model.fitted(), rho=-0.05, temperatures=(1.0, 1.0, 1.0))
+    mat = inplay_model.scenario_matrix(params, 2.5, 2.0, 9, 8, 1.0, 60.0)
     assert mat.shape == (11, 11)
     assert mat.sum() == pytest.approx(1.0, abs=1e-9)
     assert mat[10, 10] > 0.05

@@ -362,51 +362,6 @@ def multiclass_f1_and_auc(y_true: list[int], probs: np.ndarray) -> tuple[float, 
     return macro_f1, weighted_f1, macro_auc
 
 
-def poisson_dc_matrix(lam_h: float, lam_a: float, g_h: int, g_a: int, rho: float, max_g: int = 10) -> np.ndarray:
-    max_d = 18
-    facts = np.array([math.factorial(k) for k in range(max_d + 1)], dtype=np.float64)
-    ks = np.arange(max_d + 1, dtype=np.float64)
-    pmf_h = np.exp(-lam_h) * np.power(max(1e-9, lam_h), ks) / facts if lam_h > 1e-9 else np.eye(1, max_d + 1)[0]
-    pmf_a = np.exp(-lam_a) * np.power(max(1e-9, lam_a), ks) / facts if lam_a > 1e-9 else np.eye(1, max_d + 1)[0]
-    joint = np.outer(pmf_h, pmf_a)
-    if lam_h > 1e-9 or lam_a > 1e-9:
-        joint[0, 0] *= max(0.0, 1.0 - lam_h * lam_a * rho)
-        joint[0, 1] *= max(0.0, 1.0 + lam_h * rho)
-        joint[1, 0] *= max(0.0, 1.0 + lam_a * rho)
-        joint[1, 1] *= max(0.0, 1.0 - rho)
-    mat = np.zeros((max_g + 1, max_g + 1), dtype=np.float64)
-    fi = np.minimum(max_g, g_h + np.arange(max_d + 1))
-    fj = np.minimum(max_g, g_a + np.arange(max_d + 1))
-    im, jm = np.meshgrid(fi, fj, indexing="ij")
-    np.add.at(mat, (im, jm), joint)
-    tot = float(mat.sum())
-    if tot > 0:
-        mat /= tot
-    else:
-        mat[min(max_g, g_h), min(max_g, g_a)] = 1.0
-    return mat
-
-
-def dc_1x2_probs(lam_h: np.ndarray, lam_a: np.ndarray, rho: float) -> np.ndarray:
-    """Vectorized Dixon-Coles kick-off (H, D, A) probabilities on a 0..10 goal grid."""
-    ks = np.arange(11, dtype=np.float64)
-    log_fact = np.array([math.lgamma(k + 1.0) for k in range(11)], dtype=np.float64)
-    lh = np.maximum(1e-6, np.asarray(lam_h, dtype=np.float64))[:, None]
-    la = np.maximum(1e-6, np.asarray(lam_a, dtype=np.float64))[:, None]
-    grid = np.exp(-lh + ks[None, :] * np.log(lh) - log_fact[None, :])[:, :, None] * np.exp(
-        -la + ks[None, :] * np.log(la) - log_fact[None, :]
-    )[:, None, :]
-    lhv, lav = lh[:, 0], la[:, 0]
-    grid[:, 0, 0] *= np.maximum(0.0, 1.0 - lhv * lav * rho)
-    grid[:, 0, 1] *= np.maximum(0.0, 1.0 + lhv * rho)
-    grid[:, 1, 0] *= np.maximum(0.0, 1.0 + lav * rho)
-    grid[:, 1, 1] *= np.maximum(0.0, 1.0 - rho)
-    grid /= grid.sum(axis=(1, 2))[:, None, None]
-    tri_h = np.tril(np.ones((11, 11), dtype=bool), k=-1)
-    tri_a = np.triu(np.ones((11, 11), dtype=bool), k=1)
-    return np.stack([grid[:, tri_h].sum(axis=1), np.trace(grid, axis1=1, axis2=2), grid[:, tri_a].sum(axis=1)], axis=1)
-
-
 def ensure_cached_intl_results(client: httpx.Client) -> str:
     """Download the pinned full-international results CSV once into the local calibration cache."""
     if INTL_RESULTS_CACHE.exists():
@@ -614,7 +569,7 @@ def select_intl_blend_weight(
     ll_by_w: dict[str, float] = {}
     for w in np.linspace(0.0, 1.0, 11):
         lam = np.exp(w * np.log(lam_glm) + (1.0 - w) * np.log(lam_elo))
-        probs = dc_1x2_probs(lam[:, 0], lam[:, 1], rho)
+        probs = inplay_model.kickoff_outcome_probs(lam[:, 0], lam[:, 1], rho)
         ll_by_w[f"{w:.1f}"] = round(float(-np.mean(np.log(np.maximum(1e-9, probs[np.arange(len(y)), y])))), 5)
     best_w = float(min(ll_by_w, key=lambda k: ll_by_w[k]))
     return best_w, ll_by_w, len(rows)
@@ -647,7 +602,7 @@ def _profile_logloss(yh: np.ndarray, ya: np.ndarray, lh: np.ndarray, la: np.ndar
 
 
 def _ll_brier_1x2(yh: np.ndarray, ya: np.ndarray, lh: np.ndarray, la: np.ndarray, *, rho: float) -> tuple[float, float]:
-    probs = dc_1x2_probs(lh, la, rho)
+    probs = inplay_model.kickoff_outcome_probs(lh, la, rho)
     cls = np.where(yh > ya, 0, np.where(yh == ya, 1, 2))
     p_true = np.maximum(1e-9, probs[np.arange(len(cls)), cls])
     onehot = np.eye(3)[cls]
@@ -735,7 +690,7 @@ def _fit_poisson_offset(
 
 def _row_logloss(yh: np.ndarray, ya: np.ndarray, lh: np.ndarray, la: np.ndarray, *, rho: float) -> np.ndarray:
     cls = np.where(yh > ya, 0, np.where(yh == ya, 1, 2))
-    return -np.log(np.maximum(1e-9, dc_1x2_probs(lh, la, rho)[np.arange(len(cls)), cls]))
+    return -np.log(np.maximum(1e-9, inplay_model.kickoff_outcome_probs(lh, la, rho)[np.arange(len(cls)), cls]))
 
 
 def select_adjustments(
@@ -1386,8 +1341,8 @@ def club_fresh_test(index: ClubRatingsIndex, fallback: dict[str, Any], *, rho: f
         },
     }
     cls = np.where(yh > ya, 0, np.where(yh == ya, 1, 2))
-    ll_final = -np.log(np.maximum(1e-9, dc_1x2_probs(lh, la, rho)[np.arange(len(cls)), cls]))
-    ll_goals = -np.log(np.maximum(1e-9, dc_1x2_probs(lh_goals, la_goals, rho)[np.arange(len(cls)), cls]))
+    ll_final = -np.log(np.maximum(1e-9, inplay_model.kickoff_outcome_probs(lh, la, rho)[np.arange(len(cls)), cls]))
+    ll_goals = -np.log(np.maximum(1e-9, inplay_model.kickoff_outcome_probs(lh_goals, la_goals, rho)[np.arange(len(cls)), cls]))
     groups = [("all_divisions", np.ones(len(rows), dtype=bool)), ("big5_top_flights", big5)]
     if idx7.config.uses_shots:
         groups.append(("with_shot_ratings", has_shots))
@@ -1430,7 +1385,7 @@ def _per_match_logloss(rows: list[ClubResult], preds: list[tuple[float, float]],
     yh = np.array([r.home_score for r in rows], dtype=np.float64)
     ya = np.array([r.away_score for r in rows], dtype=np.float64)
     lam = np.array(preds, dtype=np.float64)
-    probs = dc_1x2_probs(lam[:, 0], lam[:, 1], rho)
+    probs = inplay_model.kickoff_outcome_probs(lam[:, 0], lam[:, 1], rho)
     cls = np.where(yh > ya, 0, np.where(yh == ya, 1, 2))
     return -np.log(np.maximum(1e-9, probs[np.arange(len(cls)), cls]))
 
@@ -2448,46 +2403,6 @@ def main() -> None:
     stop_2h_share = round(stop_2h_train / max(1.0, reg_tot_train + stop_2h_train), 4)
     stop_2h_weight_per_min = round((stop_2h_train / reg_tot_train) / max(1.0, mean_p2_extra), 5)
 
-    def _phi_rem(minute: float, added: float = 4.0) -> float:
-        if minute >= 90.0 + added:
-            return 0.0
-        if minute <= 0.0:
-            return 1.0
-        tot_5m = sum(shares_5m_rounded) or 1.0
-        tot_w = 1.0 + stop_2h_weight_per_min * added
-        rem = 0.0
-        for idx_b, sh_b in enumerate(shares_5m_rounded):
-            bs = idx_b * 5.0
-            be = (idx_b + 1) * 5.0
-            if minute < be:
-                rem += (sh_b / tot_5m) * ((be - max(minute, bs)) / 5.0)
-        if added > 0.0 and minute < 90.0 + added:
-            rem += stop_2h_weight_per_min * (90.0 + added - max(minute, 90.0))
-        return max(0.0, min(1.0, rem / tot_w))
-
-    def _interp_temp(minute: float, temps: tuple[float, float, float]) -> float:
-        t0, t1, t2 = temps
-        if minute <= 15.0:
-            return t0
-        if minute <= 45.0:
-            return t0 + ((minute - 15.0) / 30.0) * (t1 - t0)
-        if minute <= 75.0:
-            return t1 + ((minute - 45.0) / 30.0) * (t2 - t1)
-        return t2
-
-    def _apply_temp_11x11(mat: np.ndarray, temp: float) -> np.ndarray:
-        if abs(temp - 1.0) < 1e-4:
-            return mat
-        mask = mat > 0.0
-        if int(mask.sum()) <= 1:
-            return mat
-        out = np.zeros_like(mat)
-        out[mask] = np.power(mat[mask], 1.0 / temp)
-        s = float(out.sum())
-        if s > 0.0:
-            out /= s
-        return out
-
     # 8. 5-fold GroupKFold(match_id) fit on train_full_snaps only
     def _build_ck_rows(
         snaps_in: list[dict[str, Any]],
@@ -2619,11 +2534,6 @@ def main() -> None:
             [r[k_f] for r in train_rows],
             dtype=np.int64 if k_f in ("gh", "ga", "rh", "ra", "true_cls") else np.float64,
         )
-    tr_a["phi"] = np.array([_phi_rem(float(m), mean_p2_extra) for m in tr_a["minute"]], dtype=np.float64)
-    tr_a["pe"] = np.maximum(0.05, 1.0 - tr_a["phi"])
-    tr_a["gam_h"] = np.exp(-beta_self * tr_a["rh"] + beta_opp * tr_a["ra"])
-    tr_a["gam_a"] = np.exp(-beta_self * tr_a["ra"] + beta_opp * tr_a["rh"])
-    tr_a["el"] = 1.0 - tr_a["phi"]  # elapsed share of the match's expected goals
     tr_a["mom_d"] = np.stack(
         [
             tr_a["h_sh10"] - tr_a["a_sh10"],
@@ -2634,23 +2544,45 @@ def main() -> None:
         ],
         axis=1,
     )
-    tr_a["poss_e"] = (tr_a["poss_h"] - 50.0) / 100.0
     # tanh scales = spread of each momentum difference on the training minutes (standardisation, not a choice)
     in_play_rows = tr_a["minute"] > 0
     mom_scales = tuple(
         round(float(max(1e-6, np.std(tr_a["mom_d"][in_play_rows, j]))), 4) for j in range(tr_a["mom_d"].shape[1])
     )
 
+    def _inplay_params(x: np.ndarray, temps: tuple[float, float, float] = (1.0, 1.0, 1.0)) -> inplay_model.InPlayParams:
+        """The in-play model with this run's fitted pieces; x = [6 game-state effects, kappa, 5 momentum weights,
+        possession coef]. (Temperatures 1 = no scaling, until they are fitted.)"""
+        return inplay_model.InPlayParams(
+            rho=fitted_rho,
+            kappa=float(x[6]),
+            possession_coef=float(x[12]),
+            momentum_weights=tuple(float(v) for v in x[7:12]),
+            momentum_scales=mom_scales,
+            game_state=tuple(float(v) for v in x[:6]),
+            beta_self=beta_self,
+            beta_opp=beta_opp,
+            shares_5m=tuple(shares_5m_rounded),
+            stoppage_2h_weight_per_min=stop_2h_weight_per_min,
+            temperatures=temps,
+        )
+
+    neutral_x = np.array([0.0] * 6 + [1.0] + [0.0] * 6)
+    # every checkpoint is scored with the mean second-half stoppage of the training matches
+    tr_a["phi"] = np.asarray(
+        inplay_model.remaining_share(tr_a["minute"], 90, mean_p2_extra, _inplay_params(neutral_x)), dtype=np.float64
+    )
+
     def _vec_lambdas(idx: np.ndarray, x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        """x = [6 game-state effects, kappa, 5 momentum weights, possession coef] -> remaining-goal rates."""
-        gs_p, kap, mw, pc = x[:6], float(x[6]), x[7:12], float(x[12])
-        lh0, la0 = tr_a["lh0"][idx], tr_a["la0"][idx]
-        log_m = pc * tr_a["poss_e"][idx] + inplay_model.momentum_tilt(tr_a["mom_d"][idx], mw, mom_scales)
-        mult_h = inplay_model.live_factor(lh0, tr_a["h_xg"][idx], tr_a["el"][idx], kap, log_m)
-        mult_a = inplay_model.live_factor(la0, tr_a["a_xg"][idx], tr_a["el"][idx], kap, -log_m)
-        psi_h, psi_a = inplay_model.game_state_factors(tr_a["gh"][idx] - tr_a["ga"][idx], tr_a["minute"][idx], gs_p)
-        phi = tr_a["phi"][idx]
-        return lh0 * phi * tr_a["gam_h"][idx] * psi_h * mult_h, la0 * phi * tr_a["gam_a"][idx] * psi_a * mult_a
+        """Remaining-goal rates of the rows `idx` under parameters x (see `_inplay_params`)."""
+        r = inplay_model.rates(
+            _inplay_params(x),
+            tr_a["lh0"][idx], tr_a["la0"][idx], tr_a["minute"][idx],
+            tr_a["gh"][idx], tr_a["ga"][idx], tr_a["rh"][idx], tr_a["ra"][idx],
+            added_time=mean_p2_extra,
+            live=inplay_model.LiveEvidence(tr_a["h_xg"][idx], tr_a["a_xg"][idx], tr_a["poss_h"][idx], tr_a["mom_d"][idx]),
+        )
+        return r.home, r.away
 
     fold_xs: list[np.ndarray] = []
     for f_id in range(5):
@@ -2672,7 +2604,7 @@ def main() -> None:
 
         # Plain maximum likelihood from the neutral point (no effect, data weight 1); bounds only keep the optimiser
         # inside a numerically safe region and are reported below if any is reached
-        res_j = minimize(_obj_joint, np.array([0.0] * 6 + [1.0] + [0.0] * 6), method="L-BFGS-B", bounds=INPLAY_BOUNDS)
+        res_j = minimize(_obj_joint, neutral_x, method="L-BFGS-B", bounds=INPLAY_BOUNDS)
         fold_xs.append(res_j.x)
 
     mean_x = np.mean(fold_xs, axis=0)
@@ -2687,11 +2619,10 @@ def main() -> None:
     # Time-bucketed temperature scaling on the 11x11 score matrix, same 5 folds
     all_tr_idx = np.arange(len(train_rows))
     lh_tr_all, la_tr_all = _vec_lambdas(all_tr_idx, np.array([*best_gs, best_kappa, *best_mom_w, best_poss]))
-    raw_mats_tr = np.zeros((len(train_rows), 11, 11), dtype=np.float64)
-    for idx_r, r in enumerate(train_rows):
-        raw_mats_tr[idx_r] = poisson_dc_matrix(
-            float(lh_tr_all[idx_r]), float(la_tr_all[idx_r]), r["gh"], r["ga"], fitted_rho * float(tr_a["phi"][idx_r])
-        )
+    best_x = np.array([*best_gs, best_kappa, *best_mom_w, best_poss])
+    raw_mats_tr = inplay_model.score_matrices(
+        _inplay_params(best_x), lh_tr_all, la_tr_all, tr_a["gh"], tr_a["ga"], tr_a["phi"], tr_a["minute"]
+    )
     nz_mask = raw_mats_tr > 0.0
     log_mats = np.where(nz_mask, np.log(np.maximum(1e-18, raw_mats_tr)), -1e9)
     tri_h = np.tril(np.ones((11, 11), dtype=bool), k=-1)
@@ -2713,16 +2644,8 @@ def main() -> None:
             _lm_f: np.ndarray = lm_f,
             _nz_f: np.ndarray = nz_f,
         ) -> float:
-            t0, t1, t2 = float(x[0]), float(x[1]), float(x[2])
-            t_vec = np.where(
-                _mins_f <= 15.0,
-                t0,
-                np.where(
-                    _mins_f <= 45.0,
-                    t0 + ((_mins_f - 15.0) / 30.0) * (t1 - t0),
-                    np.where(_mins_f <= 75.0, t1 + ((_mins_f - 45.0) / 30.0) * (t2 - t1), t2),
-                ),
-            )
+            temps_x = (float(x[0]), float(x[1]), float(x[2]))
+            t_vec = np.asarray(inplay_model.temperature_at(_mins_f, 90, _inplay_params(best_x, temps_x)))
             sc = np.where(_nz_f, np.exp(_lm_f / t_vec[:, None, None]), 0.0)
             sc /= np.maximum(1e-12, sc.sum(axis=(1, 2)))[:, None, None]
             pr = np.stack([sc[:, tri_h].sum(axis=1), sc[:, tri_d].sum(axis=1), sc[:, tri_a].sum(axis=1)], axis=1)
@@ -2771,33 +2694,37 @@ def main() -> None:
         rows_eval = _build_ck_rows(snaps, (0, 15, 30, 45, 60, 75), prior_fn=prior_fn)
         pre_by_mid: dict[int, list[float]] = {}
 
-        for r in rows_eval:
+        # the served model with this run's fitted values, over every checkpoint at once
+        def _col(key: str) -> np.ndarray:
+            return np.array([r_c[key] for r_c in rows_eval], dtype=np.float64)
+
+        if rows_eval:
+            eval_rates, eval_mats = inplay_model.batch(
+                _inplay_params(best_x, best_temps),
+                _col("lh0"), _col("la0"), _col("minute"),
+                _col("gh").astype(np.int64), _col("ga").astype(np.int64),
+                _col("rh").astype(np.int64), _col("ra").astype(np.int64),
+                added_time=mean_p2_extra,
+                live=inplay_model.LiveEvidence(
+                    _col("h_xg"),
+                    _col("a_xg"),
+                    _col("poss_h"),
+                    np.stack(
+                        [_col("h_sh10") - _col("a_sh10"), _col("h_xg5") - _col("a_xg5"), _col("h_xg15") - _col("a_xg15"),
+                         _col("h_box15") - _col("a_box15"), _col("ft_15m") - 0.5],
+                        axis=1,
+                    ),
+                ),
+            )
+
+        for i_row, r in enumerate(rows_eval):
             ck_min = int(r["minute"])
-            lam_h0, lam_a0 = r["lh0"], r["la0"]
-            gh, ga, rh, ra = r["gh"], r["ga"], r["rh"], r["ra"]
+            gh, ga = r["gh"], r["ga"]
             ft_h, ft_a, true_cls = r["ft_h"], r["ft_a"], r["true_cls"]
             actual_1x2 = [1.0 if true_cls == 0 else 0.0, 1.0 if true_cls == 1 else 0.0, 1.0 if true_cls == 2 else 0.0]
 
-            phi = _phi_rem(float(ck_min), mean_p2_extra)
-            log_m = best_poss * (r["poss_h"] - 50.0) / 100.0 + float(
-                inplay_model.momentum_tilt(
-                    [r["h_sh10"] - r["a_sh10"], r["h_xg5"] - r["a_xg5"], r["h_xg15"] - r["a_xg15"],
-                     r["h_box15"] - r["a_box15"], r["ft_15m"] - 0.5],
-                    best_mom_w,
-                    mom_scales,
-                )
-            )
-            mult_h = float(inplay_model.live_factor(lam_h0, r["h_xg"], 1.0 - phi, best_kappa, log_m))
-            mult_a = float(inplay_model.live_factor(lam_a0, r["a_xg"], 1.0 - phi, best_kappa, -log_m))
-            gam_h = math.exp(-beta_self * rh + beta_opp * ra)
-            gam_a = math.exp(-beta_self * ra + beta_opp * rh)
-            psi_h_a, psi_a_a = inplay_model.game_state_factors(gh - ga, float(ck_min), best_gs)
-            psi_h, psi_a = float(psi_h_a), float(psi_a_a)
-
-            lh_rem = lam_h0 * phi * gam_h * psi_h * mult_h
-            la_rem = lam_a0 * phi * gam_a * psi_a * mult_a
-            mat = poisson_dc_matrix(lh_rem, la_rem, gh, ga, fitted_rho * phi)
-            mat = _apply_temp_11x11(mat, _interp_temp(float(ck_min), best_temps))
+            lh_rem, la_rem = float(eval_rates.home[i_row]), float(eval_rates.away[i_row])
+            mat = eval_mats[i_row]
 
             preds = [
                 float(np.tril(mat, k=-1).sum()),
