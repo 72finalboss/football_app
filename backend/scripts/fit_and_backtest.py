@@ -2404,33 +2404,17 @@ def main() -> None:
         f"{fatigue_fit['player_minutes']:,.0f} player-minutes)"
     )
 
-    # 7. Regularized Dixon-Coles rho by MLE over the train_full matches
+    # 7. Dixon-Coles rho by plain maximum likelihood over the train_full matches (no prior, no hand-set bounds:
+    # the search runs over the whole range where every tau stays positive)
     train_full_snaps = [s for s in match_snapshots if s["split"] == "train_full"]
-    train_pairs_for_rho = [(_match_priors(s), s["ft_h"], s["ft_a"]) for s in train_full_snaps]
-
-    def _dc_nll(rho_arr: np.ndarray) -> float:
-        r = float(rho_arr[0])
-        nll = 0.0
-        for (lh0, la0), gh, ga in train_pairs_for_rho:
-            p00 = math.exp(-lh0) * math.exp(-la0) * max(1e-6, 1.0 - lh0 * la0 * r)
-            if gh == 0 and ga == 0:
-                p = p00
-            elif gh == 0 and ga == 1:
-                p = math.exp(-lh0) * (math.exp(-la0) * la0) * max(1e-6, 1.0 + lh0 * r)
-            elif gh == 1 and ga == 0:
-                p = (math.exp(-lh0) * lh0) * math.exp(-la0) * max(1e-6, 1.0 + la0 * r)
-            elif gh == 1 and ga == 1:
-                p = (math.exp(-lh0) * lh0) * (math.exp(-la0) * la0) * max(1e-6, 1.0 - r)
-            else:
-                continue
-            nll -= math.log(max(1e-9, p))
-        # Gaussian prior on rho centred at -0.10 (sd 0.03)
-        nll += 0.5 * ((r - (-0.10)) / 0.03) ** 2
-        return nll
-
-    res_rho = minimize(_dc_nll, np.array([-0.10]), bounds=[(-0.18, -0.02)])
-    fitted_rho = round(float(res_rho.x[0]), 4)
-    print(f"4. Fitted Dixon-Coles rho={fitted_rho:.4f} over {len(train_full_snaps)} full train matches.")
+    rho_priors = np.array([_match_priors(s) for s in train_full_snaps], dtype=np.float64)
+    fitted_rho = fit_dc_rho(
+        np.array([s["ft_h"] for s in train_full_snaps]),
+        np.array([s["ft_a"] for s in train_full_snaps]),
+        rho_priors[:, 0],
+        rho_priors[:, 1],
+    )
+    print(f"4. Fitted Dixon-Coles rho={fitted_rho:.4f} (plain MLE) over {len(train_full_snaps)} full train matches.")
 
     # 4b. Empirical 18 x 5-minute goal curve with 45'+/90'+ stoppage, from train_full only
     bins_5m_with_1h = bins_5m_train.copy()

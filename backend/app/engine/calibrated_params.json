@@ -1659,9 +1659,9 @@
   "mean_stoppage_2h_min": 4.01,
   "stoppage_2h_weight_per_min": 0.01373,
   "extra_time_intensity_factor": 0.2936,
-  "dixon_coles_rho": -0.0759,
-  "bayesian_prior_kappa": 0.1096,
-  "possession_pace_coef": -0.524,
+  "dixon_coles_rho": -0.0498,
+  "bayesian_prior_kappa": 0.1147,
+  "possession_pace_coef": -0.5755,
   "momentum_scales": {
     "shots_10m": 1.9471,
     "xg_5m_decay": 0.1629,
@@ -1684,24 +1684,24 @@
     "first_kicker_win_rate": 0.4615
   },
   "game_state_params": {
-    "lead1_early": -0.4368,
-    "lead1_counter_late": -0.9256,
-    "trail1_base": -0.074,
-    "trail1_late": -0.0609,
-    "lead2plus": -0.1978,
-    "trail2plus": 0.1526
+    "lead1_early": -0.4139,
+    "lead1_counter_late": -0.916,
+    "trail1_base": -0.0686,
+    "trail1_late": -0.0655,
+    "lead2plus": -0.1998,
+    "trail2plus": 0.1536
   },
   "momentum_weights": {
-    "w_shots_10m": 0.0953,
-    "w_xg_5m_decay": -0.7011,
-    "w_xg_15m_decay": 0.4691,
-    "w_box_shots_15m": 0.2072,
-    "w_field_tilt_15m": 0.7648
+    "w_shots_10m": 0.0877,
+    "w_xg_5m_decay": -0.6828,
+    "w_xg_15m_decay": 0.4462,
+    "w_box_shots_15m": 0.2015,
+    "w_field_tilt_15m": 0.7551
   },
   "time_bucket_temperatures": {
-    "t_0_30": 0.9484,
-    "t_30_60": 0.9372,
-    "t_60_90p": 0.9575
+    "t_0_30": 0.9221,
+    "t_30_60": 0.9332,
+    "t_60_90p": 0.957
   },
   "player_position_baselines": {
     "DF": {
@@ -1723,7 +1723,7 @@
       "def_actions_per90": 6.56
     },
     "GK": {
-      "player_minutes": 34977.5,
+      "player_minutes": 34977.6,
       "players": 80,
       "xg_per90": 0.0002,
       "xg_prior_minutes": null,
@@ -1732,7 +1732,7 @@
       "def_actions_per90": 4.163
     },
     "MF": {
-      "player_minutes": 140984.8,
+      "player_minutes": 140984.9,
       "players": 957,
       "xg_per90": 0.1115,
       "xg_prior_minutes": 139.6,
@@ -1797,7 +1797,7 @@
     "weights": [
       -1.32703,
       -0.14044,
-      1.18295,
+      1.18294,
       0.11393,
       -1.27145,
       0.99437,
@@ -1814,8 +1814,8 @@
       "attack_mult": 0.9849,
       "defense_mult": 0.9994,
       "sample_minutes": 28638.9,
-      "attack_se": 0.0331,
-      "defense_se": 0.0304
+      "attack_se": 0.034,
+      "defense_se": 0.0319
     },
     "balanced": {
       "attack_mult": 1.0,
@@ -1825,181 +1825,181 @@
       "defense_se": 0.0
     },
     "high_press": {
-      "attack_mult": 1.0338,
+      "attack_mult": 1.0339,
       "defense_mult": 1.0151,
       "sample_minutes": 109010.3,
-      "attack_se": 0.0201,
-      "defense_se": 0.0197
+      "attack_se": 0.0193,
+      "defense_se": 0.0213
     }
   },
   "backtest_metrics": {
-    "multiclass_brier": 0.5135,
-    "multiclass_log_loss": 0.8473,
-    "rps_overall": 0.1484,
+    "multiclass_brier": 0.514,
+    "multiclass_log_loss": 0.8479,
+    "rps_overall": 0.1485,
     "rps_inplay": 0.1404,
-    "macro_f1_overall": 0.5769,
-    "weighted_f1_overall": 0.5747,
-    "macro_roc_auc_overall": 0.7868,
-    "macro_f1_inplay": 0.6047,
-    "macro_roc_auc_inplay": 0.804,
-    "calibration_ece": 0.0354,
+    "macro_f1_overall": 0.5734,
+    "weighted_f1_overall": 0.571,
+    "macro_roc_auc_overall": 0.7869,
+    "macro_f1_inplay": 0.601,
+    "macro_roc_auc_inplay": 0.8042,
+    "calibration_ece": 0.0374,
     "exact_score_top1_prematch_pct": 19.57,
-    "exact_score_top3_prematch_pct": 49.28,
+    "exact_score_top3_prematch_pct": 47.83,
     "goal_mae_prematch": 0.7947,
-    "exact_score_top1_inplay_pct": 31.59,
-    "exact_score_top3_inplay_pct": 67.1,
+    "exact_score_top1_inplay_pct": 31.45,
+    "exact_score_top3_inplay_pct": 66.96,
     "goal_mae_inplay": 0.611,
     "checkpoint_accuracy": [
       {
         "minute": 0,
         "top1_exact_pct": 19.57,
-        "top3_exact_pct": 49.28,
+        "top3_exact_pct": 47.83,
         "goal_mae": 0.7947,
-        "brier": 0.6127
+        "brier": 0.6143
       },
       {
         "minute": 15,
         "top1_exact_pct": 19.57,
         "top3_exact_pct": 50.0,
-        "goal_mae": 0.7566,
-        "brier": 0.593
+        "goal_mae": 0.7571,
+        "brier": 0.5935
       },
       {
         "minute": 30,
         "top1_exact_pct": 21.74,
-        "top3_exact_pct": 53.62,
-        "goal_mae": 0.7169,
-        "brier": 0.5504
+        "top3_exact_pct": 52.9,
+        "goal_mae": 0.7168,
+        "brier": 0.5508
       },
       {
         "minute": 45,
-        "top1_exact_pct": 26.81,
+        "top1_exact_pct": 26.09,
         "top3_exact_pct": 63.77,
-        "goal_mae": 0.6472,
-        "brier": 0.511
+        "goal_mae": 0.6469,
+        "brier": 0.5113
       },
       {
         "minute": 60,
         "top1_exact_pct": 37.68,
         "top3_exact_pct": 76.81,
-        "goal_mae": 0.5434,
-        "brier": 0.4252
+        "goal_mae": 0.5435,
+        "brier": 0.4253
       },
       {
         "minute": 75,
         "top1_exact_pct": 52.17,
         "top3_exact_pct": 91.3,
-        "goal_mae": 0.3907,
+        "goal_mae": 0.3909,
         "brier": 0.3887
       }
     ],
     "reliability_bins": [
       {
         "bin_label": "0\u201310%",
-        "predicted_mean": 0.0368,
+        "predicted_mean": 0.0365,
         "observed_freq": 0.0345,
         "count": 435
       },
       {
         "bin_label": "10\u201320%",
-        "predicted_mean": 0.1479,
-        "observed_freq": 0.1584,
-        "count": 404
+        "predicted_mean": 0.1481,
+        "observed_freq": 0.1589,
+        "count": 409
       },
       {
         "bin_label": "20\u201330%",
-        "predicted_mean": 0.2547,
-        "observed_freq": 0.2562,
-        "count": 484
+        "predicted_mean": 0.255,
+        "observed_freq": 0.2547,
+        "count": 483
       },
       {
         "bin_label": "30\u201340%",
-        "predicted_mean": 0.3438,
-        "observed_freq": 0.402,
-        "count": 408
+        "predicted_mean": 0.3439,
+        "observed_freq": 0.4079,
+        "count": 407
       },
       {
         "bin_label": "40\u201350%",
-        "predicted_mean": 0.4471,
-        "observed_freq": 0.5143,
-        "count": 210
+        "predicted_mean": 0.4481,
+        "observed_freq": 0.5194,
+        "count": 206
       },
       {
         "bin_label": "50\u201360%",
-        "predicted_mean": 0.5443,
-        "observed_freq": 0.4296,
-        "count": 142
+        "predicted_mean": 0.5445,
+        "observed_freq": 0.4214,
+        "count": 140
       },
       {
         "bin_label": "60\u201370%",
-        "predicted_mean": 0.6504,
-        "observed_freq": 0.5878,
-        "count": 131
+        "predicted_mean": 0.6509,
+        "observed_freq": 0.5865,
+        "count": 133
       },
       {
         "bin_label": "70\u201380%",
-        "predicted_mean": 0.7496,
-        "observed_freq": 0.7308,
-        "count": 78
+        "predicted_mean": 0.7499,
+        "observed_freq": 0.7143,
+        "count": 77
       },
       {
         "bin_label": "80\u201390%",
-        "predicted_mean": 0.8542,
+        "predicted_mean": 0.8532,
         "observed_freq": 0.6893,
         "count": 103
       },
       {
         "bin_label": "90\u2013100%",
-        "predicted_mean": 0.9647,
-        "observed_freq": 0.9775,
-        "count": 89
+        "predicted_mean": 0.9635,
+        "observed_freq": 0.978,
+        "count": 91
       }
     ],
     "prior_comparison": {
       "baseline": "average home / away goals, no team information",
       "prematch_brier_vs_base_rate_prior": {
         "n_matches": 138,
-        "brier_new": 0.6127,
-        "brier_base_rate_prior": 0.6772,
-        "diff": 0.0645,
-        "se": 0.0295,
-        "n_sd": 2.18
+        "brier_new": 0.6143,
+        "brier_base_rate_prior": 0.6787,
+        "diff": 0.0644,
+        "se": 0.0299,
+        "n_sd": 2.16
       },
       "base_rate_prior_checkpoint_brier": [
         {
           "minute": 0,
-          "brier": 0.6772
+          "brier": 0.6787
         },
         {
           "minute": 15,
-          "brier": 0.6364
+          "brier": 0.6366
         },
         {
           "minute": 30,
-          "brier": 0.5862
+          "brier": 0.5866
         },
         {
           "minute": 45,
-          "brier": 0.5454
+          "brier": 0.5458
         },
         {
           "minute": 60,
-          "brier": 0.4473
+          "brier": 0.4475
         },
         {
           "minute": 75,
-          "brier": 0.4027
+          "brier": 0.4026
         }
       ],
-      "base_rate_prior_multiclass_brier": 0.5492,
+      "base_rate_prior_multiclass_brier": 0.5496,
       "cluster_se_logloss_vs_base_rate_prior": {
         "n_rows": 828,
         "n_matches": 138,
-        "ll_model": 0.84735,
-        "ll_baseline": 0.9059,
-        "diff": 0.05855,
-        "se_cluster": 0.02794,
-        "n_sd": 2.095
+        "ll_model": 0.84791,
+        "ll_baseline": 0.90632,
+        "diff": 0.05841,
+        "se_cluster": 0.0281,
+        "n_sd": 2.079
       }
     }
   }

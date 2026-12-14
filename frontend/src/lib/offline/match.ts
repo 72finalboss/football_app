@@ -10,7 +10,7 @@ import type {
   ShotEvent,
   TrajectoryQueryResult,
 } from "@/types/match";
-import { formatMinuteLabel, pyFixed, pyRound, trQuery, type EngineInputs } from "./engine";
+import { clockAt, formatMinuteLabel, pyFixed, pyRound, trQuery, type EngineInputs } from "./engine";
 import { computeRadar } from "./panels";
 
 export interface OfflineMatchSeed {
@@ -110,29 +110,37 @@ function currentStateSnapshot(seed: OfflineMatchSeed): MatchStateSnapshot {
   return stateAt(seed, seed.summary.current_minute);
 }
 
-/** Mirror of LiveMatchManager.query_match_minute (the ribbon scrubber): given fields replace the state at `minute`. */
+/** backend ManagedMatch.live_stats_at: the stats now from the current minute on; before it, none (an offline seed
+ * has no logged shots or per-minute counts to rebuild earlier ones from). */
+function liveStatsAt(s: OfflineMatchSeed["summary"], minute: number) {
+  return minute >= s.current_minute - 1e-9 ? s.live_stats : null;
+}
+
+/** Mirror of LiveMatchManager.query_match_minute (the ribbon scrubber): given fields replace the state at `minute`;
+ * the match length, stoppage and live stats are those known at `minute`. */
 export function queryAtMinute(seed: OfflineMatchSeed, p: TrajectoryQueryParams): TrajectoryQueryResult {
-  const added = p.added_time ?? seed.summary.added_time;
+  const s = seed.summary;
+  const [total, added] = clockAt(s, p.minute);
   const given = definedOnly({
     home_goals: p.home_goals,
     away_goals: p.away_goals,
     home_reds: p.home_reds,
     away_reds: p.away_reds,
   });
-  return queryEngine(buildEngine(seed), p.minute, { ...stateAt(seed, p.minute), ...given }, added);
+  const eng = { ...buildEngine(seed), totalMinutes: total, liveStats: liveStatsAt(s, Math.min(p.minute, s.current_minute)) };
+  return queryEngine(eng, p.minute, { ...stateAt(seed, p.minute), ...given }, p.added_time ?? added);
 }
 
 function ribbonPoint(
   minute: number,
-  labelMinute: number,
-  totalMinutes: number,
+  label: string,
   q: TrajectoryQueryResult,
   st: MatchStateSnapshot,
   eventId: string | null = null
 ): RibbonPoint {
   return {
     minute: pyRound(minute, 2),
-    label: formatMinuteLabel(labelMinute, totalMinutes),
+    label,
     home_win: q.probabilities.home_win,
     draw: q.probabilities.draw,
     away_win: q.probabilities.away_win,
@@ -145,17 +153,23 @@ function ribbonPoint(
   };
 }
 
-// backend momentum.build_ribbon_and_markers
+// backend momentum.build_ribbon_and_markers with EvaluatedSnapshot.view_at: each point with the match length,
+// stoppage and live stats known at its minute
 function ribbonAndMarkers(
   eng: MatchEngine,
-  currentMinute: number,
+  summary: OfflineMatchSeed["summary"],
   homeTeam: string,
   awayTeam: string,
-  addedTime: number,
   currentOverride: MatchStateSnapshot | null
 ): { ribbon: RibbonPoint[]; markers: EventTimelineMarker[] } {
-  const total = eng.totalMinutes;
+  const currentMinute = summary.current_minute;
   const endMin = Math.max(0, currentMinute);
+  const viewAt = (t: number): { eng: MatchEngine; added: number } => {
+    if (Math.abs(t - currentMinute) < 0.005 + 1e-9) return { eng, added: summary.added_time };
+    const [total, added] = clockAt(summary, t);
+    return { eng: { ...eng, totalMinutes: total, liveStats: liveStatsAt(summary, t) }, added };
+  };
+  const labelAt = (t: number) => formatMinuteLabel(t, viewAt(t).eng.totalMinutes);
   const sortedEvents = [...eng.events]
     .sort((a, b) => a.minute + a.added_minute - (b.minute + b.added_minute))
     .filter((ev) => ev.minute + ev.added_minute <= endMin + 1e-9);
@@ -173,18 +187,21 @@ function ribbonAndMarkers(
   const ribbon: RibbonPoint[] = [];
   const markers: EventTimelineMarker[] = [];
   let st: MatchStateSnapshot = { home_goals: 0, away_goals: 0, home_reds: 0, away_reds: 0 };
-  const query = (t: number) => trQuery(eng, t, st, addedTime);
+  const query = (t: number) => {
+    const v = viewAt(t);
+    return trQuery(v.eng, t, st, v.added);
+  };
 
   for (const t of [...samples].sort((a, b) => a - b)) {
     const evsHere = byMinute.get(pyRound(t, 2)) ?? [];
     if (evsHere.length === 0) {
       // a custom match started mid-game without an event list: its entered score applies at the current minute
       if (currentOverride && Math.abs(t - endMin) <= 1e-6 && sortedEvents.length === 0) st = { ...currentOverride };
-      ribbon.push(ribbonPoint(t, t, total, query(t), st));
+      ribbon.push(ribbonPoint(t, labelAt(t), query(t), st));
       continue;
     }
 
-    ribbon.push(ribbonPoint(Math.max(0, t - 0.01), t, total, query(t), st));
+    ribbon.push(ribbonPoint(Math.max(0, t - 0.01), labelAt(t), query(t), st));
     for (const ev of evsHere) {
       const before = query(t);
       const next = { ...st };
@@ -200,7 +217,7 @@ function ribbonAndMarkers(
       const hSwing = pyRound(after.probabilities.home_win - before.probabilities.home_win, 6);
       const aSwing = pyRound(after.probabilities.away_win - before.probabilities.away_win, 6);
       const score = `${st.home_goals}-${st.away_goals}`;
-      const lbl = formatMinuteLabel(t, total);
+      const lbl = labelAt(t);
       const teamName = ev.team === "home" ? homeTeam : awayTeam;
       const player = ev.player ? ` ${ev.player}` : ` (${teamName})`;
       const icon = ev.type === "goal" ? "⚽" : "🟥";
@@ -222,7 +239,7 @@ function ribbonAndMarkers(
         summary_en: `${head}${teamName} win prob: ${shift}`,
       });
     }
-    ribbon.push(ribbonPoint(t, t, total, query(t), st, evsHere[evsHere.length - 1].id));
+    ribbon.push(ribbonPoint(t, labelAt(t), query(t), st, evsHere[evsHere.length - 1].id));
   }
   return { ribbon, markers };
 }
@@ -234,14 +251,7 @@ export function buildFullState(seed: OfflineMatchSeed): MatchFullStateResponse {
   const st = currentStateSnapshot(seed);
   const q = trQuery(eng, s.current_minute, st, s.added_time);
   const active = activeEvents(seed);
-  const { ribbon, markers } = ribbonAndMarkers(
-    eng,
-    s.current_minute,
-    s.home_team,
-    s.away_team,
-    s.added_time,
-    active.length === 0 ? st : null
-  );
+  const { ribbon, markers } = ribbonAndMarkers(eng, s, s.home_team, s.away_team, active.length === 0 ? st : null);
   const sp = q.scoreline_prediction;
   return {
     match: {

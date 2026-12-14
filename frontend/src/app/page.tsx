@@ -26,6 +26,7 @@ import {
 import { PwaInstallBanner } from "@/components/pwa/PwaInstallBanner";
 import { fetchLiveFeedStatus, fetchMatchList } from "@/lib/apiClient";
 import { t } from "@/lib/i18n";
+import { CALIBRATED } from "@/lib/offline/engine";
 import { formatMinuteDisplay } from "@/lib/probabilityFormatters";
 import { useMatchStore } from "@/store/useMatchStore";
 import type { LiveFeedStatus } from "@/types/match";
@@ -305,7 +306,9 @@ export default function LobbyPage() {
                         <Award className="w-3.5 h-3.5 text-emerald-400" />
                         <span>{copy.calibrationBtn}</span>
                       </span>
-                      <span className="font-mono text-[10px] text-[#646B78]">AUC 0.77</span>
+                      <span className="font-mono text-[10px] text-[#646B78]">
+                        AUC {CALIBRATED.backtest_metrics.macro_roc_auc_overall.toFixed(2)}
+                      </span>
                     </button>
 
                     <Link

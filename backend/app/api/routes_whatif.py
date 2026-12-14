@@ -39,7 +39,7 @@ async def simulate_what_if(
         away_team=match.away_team,
         home_short=match.home_short,
         away_short=match.away_short,
-        added_time=match.added_time,
+        added_time=snap.added_time,  # the stoppage known now (`ManagedMatch.clock_at`)
     )
 
     await db_service.log_what_if_query(
@@ -72,7 +72,7 @@ async def simulate_chained_what_if(
         current_state=current_state,
         home_team=match.home_team,
         away_team=match.away_team,
-        added_time=match.added_time,
+        added_time=snap.added_time,  # the stoppage known now (`ManagedMatch.clock_at`)
     )
     await db_service.log_what_if_query(
         match_id=match_id,

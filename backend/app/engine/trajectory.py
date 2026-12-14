@@ -64,12 +64,15 @@ class TrajectoryEngine:
         added_time: int = 0,
         use_live_stats: bool = True,
         live_stats_override: LiveTacticalStats | None = None,
+        total_minutes: int | None = None,
     ) -> tuple[inplay_model.Rates, np.ndarray]:
-        """Unrounded remaining rates and (11, 11) final-score matrix for an explicit state."""
+        """Unrounded remaining rates and (11, 11) final-score matrix for an explicit state (`total_minutes`: the match
+        length the model uses there, default the engine's)."""
         stats = live_stats_override if live_stats_override is not None else (self.live_stats if use_live_stats else None)
         return inplay_model.query(
             self.params, self.lambda_home_pre, self.lambda_away_pre, minute, home_goals, away_goals, home_reds,
-            away_reds, total_minutes=self.total_minutes, added_time=added_time, live=live_evidence(stats),
+            away_reds, total_minutes=self.total_minutes if total_minutes is None else max(1, int(total_minutes)),
+            added_time=added_time, live=live_evidence(stats),
         )
 
     def hold_score_survival_probability(
@@ -101,9 +104,11 @@ class TrajectoryEngine:
         top_k_scores: int = 5,
         use_live_stats: bool = True,
         live_stats_override: LiveTacticalStats | None = None,
+        total_minutes: int | None = None,
     ) -> TrajectoryQueryResult:
         """Win / draw / loss, the 11x11 final-score matrix and the scoreline prediction at `minute` (state inferred
-        from the timeline unless given)."""
+        from the timeline unless given; `total_minutes`: the match length the model uses there, default the
+        engine's)."""
         t = max(0.0, float(minute))
         inferred = self.infer_state_at_minute(t, inclusive=True)
 
@@ -114,7 +119,7 @@ class TrajectoryEngine:
 
         rates, matrix_11x11 = self.evaluate(
             t, g_h, g_a, r_h, r_a, added_time=added_time, use_live_stats=use_live_stats,
-            live_stats_override=live_stats_override,
+            live_stats_override=live_stats_override, total_minutes=total_minutes,
         )
         phi, lam_h, lam_a = rates.phi, rates.home, rates.away
         probs = aggregate_match_probabilities(matrix_11x11)
@@ -145,7 +150,7 @@ class TrajectoryEngine:
         result = TrajectoryQueryResult(
             minute=round(t, 2),
             added_time=max(0, int(added_time)),
-            total_minutes=self.total_minutes,
+            total_minutes=self.total_minutes if total_minutes is None else max(1, int(total_minutes)),
             phi_time=round(phi, 6),
             bayesian_multiplier_home=round(rates.live_home, 4),
             bayesian_multiplier_away=round(rates.live_away, 4),

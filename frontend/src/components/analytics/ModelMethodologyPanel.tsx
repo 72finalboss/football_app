@@ -5,11 +5,13 @@ import * as echarts from "echarts";
 import { motion } from "framer-motion";
 import { AnimatedNumber, SPRING_SNAPPY } from "@/components/motion/MotionPrimitives";
 import { fetchModelCalibration } from "@/lib/apiClient";
+import { CALIBRATED } from "@/lib/offline/engine";
 import { formatCount, formatMetric } from "@/lib/probabilityFormatters";
 import { useMatchStore } from "@/store/useMatchStore";
 import type { ModelCalibrationReport } from "@/types/match";
 
-const FALLBACK_TIME_SHARES = [12.78, 13.99, 16.9, 16.86, 16.61, 22.86];
+// before the report loads: the same fit's shares, from the synced copy of calibrated_params.json
+const FALLBACK_TIME_SHARES = CALIBRATED.time_intensity_15min_shares.map((s) => Number((s * 100).toFixed(2)));
 const BAND_WINDOWS = ["0–15'", "15–30'", "30–45'", "45–60'", "60–75'", "75–90'+"];
 
 /** Animated metric from the fitted report, or "—" while it hasn't loaded. */
@@ -175,7 +177,7 @@ export function ModelMethodologyPanel() {
       <section className="surface-card rounded-2xl p-5 sm:p-6 space-y-6">
         <div>
           <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#646B78]">
-            Out-of-Sample Validation · Train: {trainMatches} (Big-5 + WC18/22 + Euro20) → Test: {testMatches} Unseen (Euro/Copa 2024 + AFCON 2023 + UCL Finals)
+            Out-of-Sample Validation · Train: {trainMatches} (Big-5 15/16 + WC18/22 + Euro20 + Leverkusen 23/24 + Arsenal 03/04) → Test: {testMatches} Unseen (Euro/Copa 2024 + AFCON 2023 + UCL Finals)
           </p>
           <h2 className="text-base sm:text-lg font-semibold tracking-tight text-[#F5F6F8] mt-0.5">
             {vi

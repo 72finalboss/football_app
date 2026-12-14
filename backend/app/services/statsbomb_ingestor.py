@@ -294,9 +294,8 @@ async def fetch_or_build_statsbomb_bundle(
             )
 
     feed = parse_statsbomb_events(evs, h_name, a_name, f"sb-{statsbomb_match_id}")
-    has_et = feed.regulation_minutes == 120
-    shootout_takers = feed.shootout_takers
-    is_ko = has_et or bool(shootout_takers["home"]) or ("Final" in stage or "Round" in stage or "Quarter" in stage or "Semi" in stage)
+    # a knockout tie by its stage name alone: extra time or a shoot-out having been played is the match's outcome
+    is_ko = "Final" in stage or "Round" in stage or "Quarter" in stage or "Semi" in stage
     stage_lbl = f" · {stage}" if stage else ""
 
     return {

@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 
 from app.engine.bayesian_live_stats import live_evidence, momentum_diffs
+from app.engine.fitted_params import default_added_time
 from app.engine.match_timeline import (
     MatchTimeline,
     TimelineShot,
@@ -83,9 +84,12 @@ def test_scrubbed_query_uses_the_live_stats_at_that_minute() -> None:
     mgr._matches[mm.match_id] = mm
     q = asyncio.run(mgr.query_match_minute(mm.match_id, 60.0))
     assert q is not None
+    # at 60' the replay is not yet known to go to extra time, nor its stoppage
+    total_60, added_60 = mm.clock_at(60.0)
+    assert (total_60, added_60) == (90, default_added_time()) != (mm.total_minutes, mm.added_time)
     at_60 = TrajectoryEngine(
-        mm.lambda_home_pre, mm.lambda_away_pre, mm.total_minutes, mm.active_events_monotonic(), mm.live_stats_at(60.0)
-    ).query(60.0, added_time=mm.added_time)
+        mm.lambda_home_pre, mm.lambda_away_pre, total_60, mm.active_events_monotonic(), mm.live_stats_at(60.0)
+    ).query(60.0, added_time=added_60)
     assert q.probabilities == at_60.probabilities
     now = mm.build_engine().query(60.0, added_time=mm.added_time)
     assert q.bayesian_multiplier_home != now.bayesian_multiplier_home  # not the full-time statistics

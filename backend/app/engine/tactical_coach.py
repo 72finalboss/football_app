@@ -302,6 +302,7 @@ def _evaluate_modified_rates(
             engine.lambda_away_pre * (defense_mult if focus_side == "home" else attack_mult),
             knockout_config,
             roster=roster_override,
+            total_minutes=engine.total_minutes,
         )
         qual_p = ko_res.home_qualify_prob if focus_side == "home" else ko_res.away_qualify_prob
 

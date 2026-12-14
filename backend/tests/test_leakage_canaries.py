@@ -8,6 +8,10 @@ the ESPN adapter, `PreMatchPrior.resolve_statsbomb`, in-season fallback):
   * poison: appending absurd results (9-0 every few days) on or after kick-off must not move the prediction at all.
 If one of these fails, a code change has let future information into a prior.
 
+The in-play replays get the same two checks: poisoning everything after minute t (goals, shots, per-minute counts,
+substitutions, the match length and stoppage, the shoot-out takers) must not change anything shown at t, and the
+ribbon up to t must read the same whether the replay stands at t or at full time.
+
 Poison starts 2 days after kick-off: rows within ±1 day of kick-off are, by design, treated as the fixture itself
 (feeds disagree on the date around midnight); the cutoff already excludes them and their only use is the venue.
 """
@@ -31,8 +35,12 @@ from app.engine.club_ratings import (
     team_id,
 )
 from app.engine.international_ratings import InternationalRatingsIndex, InternationalResult
+from app.engine.match_timeline import effective_minute
+from app.schemas.match_schema import MatchEvent
 from app.services.live_feed.espn import parse_espn_summary_payload
+from app.services.live_feed_ingestor import LiveMatchManager, ManagedMatch, _managed_from_statsbomb_bundle
 from app.services.prematch_prior import PreMatchPrior, fallback_lambdas
+from app.services.statsbomb_ingestor import load_bundled_statsbomb_dicts
 
 _CLUBS = {"Alpha": 0.5, "Beta": 0.2, "Gamma": 0.0, "Delta": -0.2, "Epsilon": -0.45}
 _NATIONS = {"Spain": 0.65, "Turkey": 0.2, "Nigeria": 0.15, "Niger": -0.35, "San Marino": -1.1}
@@ -287,3 +295,84 @@ def test_cup_linked_index_ignores_poisoned_future_cup_results() -> None:
     assert clean.predict_ids(hid, aid, d + timedelta(days=100), division="UCL") != poisoned.predict_ids(
         hid, aid, d + timedelta(days=100), division="UCL"
     )  # ...and the poison really is visible once it is in the past
+
+
+# --- In-play replays: what is shown at minute t is a function of the match up to t only ---------------------------
+
+_REPLAYS = load_bundled_statsbomb_dicts()
+_REPLAY_IDS = [b["match_id"] for b in _REPLAYS]
+
+
+def _replay_at(bundle: dict[str, Any], minute: float | None = None) -> ManagedMatch:
+    mm = _managed_from_statsbomb_bundle(bundle)
+    mm.current_minute = float(mm.total_minutes + mm.added_time) if minute is None else minute
+    return mm
+
+
+def _shown_at(mm: ManagedMatch) -> dict[str, Any]:
+    """Everything the app shows for the match at its current minute, scrubbed queries up to it, and queries past it
+    (the API takes any minute: they must not know more than the current minute does)."""
+    mgr = LiveMatchManager()
+    mgr._matches[mm.match_id] = mm
+    t = mm.current_minute
+    minutes = (0.0, round(t / 2, 1), t, 95.0, 100.0, 118.0)
+    scrubs = [asyncio.run(mgr.query_match_minute(mm.match_id, m)) for m in minutes]
+    return {
+        "full": mm.to_full_state().model_dump(mode="json"),
+        "analytics": mm.to_analytics().model_dump(mode="json"),
+        "coach": mm.to_coach_lab("home").model_dump(mode="json"),
+        "scrubs": [q.model_dump(mode="json") for q in scrubs if q is not None],
+    }
+
+
+def _poison_future(mm: ManagedMatch) -> None:
+    """Rewrite everything after the current minute (the minute must be before 90', so that flipping the match length
+    moves no event that has already happened)."""
+    t = mm.current_minute
+    assert t < 90.0
+    nxt = float(math.floor(t) + 1)
+    past = [e for e in mm.all_scripted_events if effective_minute(e.minute, e.added_minute, mm.total_minutes) <= t]
+    mm.all_scripted_events = past + [
+        *(MatchEvent(id=f"poison-g{i}", minute=nxt + i, type="goal", team="away", player="Poison") for i in range(4)),
+        MatchEvent(id="poison-r", minute=nxt + 5, type="red_card", team="home", player="Poison"),
+    ]
+    template = mm.all_scripted_shots[0]
+    mm.all_scripted_shots = [s for s in mm.all_scripted_shots if s.minute <= t] + [
+        template.model_copy(update={"id": f"poison-s{i}", "minute": nxt + 0.5 * i, "team": "away", "xg": 0.9})
+        for i in range(12)
+    ]
+    poison_counts = {"h_passes": 0, "a_passes": 60, "h_f3": 0, "a_f3": 25, "h_cor": 0, "a_cor": 4}
+    mm.minute_telemetry = {k: v for k, v in mm.minute_telemetry.items() if int(k) <= math.floor(t)} | {
+        str(k): dict(poison_counts) for k in range(math.floor(t) + 1, 131)
+    }
+    starters = [p for p in mm.base_roster if p.team == "home" and p.is_starter]
+    bench = [p for p in mm.base_roster if p.team == "home" and not p.is_starter]
+    if starters and bench:
+        mm.substitutions = [s for s in mm.substitutions if float(s["minute"]) <= t] + [
+            {"minute": nxt, "team": "home", "player_out": starters[0].name, "player_in": bench[0].name}
+        ]
+    mm.total_minutes = 90 if mm.total_minutes > 90 else 120
+    mm.added_time += 6
+    names = [p.name for p in mm.base_roster]
+    mm.shootout_takers = {"home": names[:5][::-1], "away": names[-5:]}
+
+
+@pytest.mark.parametrize("minute", [30.0, 75.0, 89.5])
+@pytest.mark.parametrize("bundle", _REPLAYS, ids=_REPLAY_IDS)
+def test_replay_at_a_minute_ignores_the_poisoned_future(bundle: dict[str, Any], minute: float) -> None:
+    clean = _replay_at(bundle, minute)
+    poisoned = _replay_at(bundle, minute)
+    _poison_future(poisoned)
+    assert _shown_at(poisoned) == _shown_at(clean)
+
+
+@pytest.mark.parametrize("bundle", _REPLAYS, ids=_REPLAY_IDS)
+def test_replay_ribbon_is_never_rewritten_later(bundle: dict[str, Any]) -> None:
+    then, final = _replay_at(bundle, 60.0), _replay_at(bundle)
+    ribbon_then, markers_then = then.snapshot().ribbon_and_markers
+    ribbon_final, markers_final = final.snapshot().ribbon_and_markers
+    assert [p for p in ribbon_final if p.minute <= 60.0] == ribbon_then
+    assert markers_final[: len(markers_then)] == markers_then
+    # the match's real length and stoppage stay out of the summary until they are known
+    summary = then.to_summary()
+    assert (summary.total_minutes, summary.added_time) == then.clock_at(0.0)

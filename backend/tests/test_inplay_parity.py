@@ -36,17 +36,23 @@ def test_batch_equals_trajectory_engine_on_bundled_matches(bundle: dict[str, Any
         for reds in ((st.home_reds, st.away_reds), (st.home_reds + 1, st.away_reds), (st.home_reds, st.away_reds + 2)):
             rows.append({"engine": eng, "minute": minute, "g": (st.home_goals, st.away_goals), "r": reds})
 
+    all_evidence = [live_evidence(r["engine"].live_stats) for r in rows]
+    assert any(e is not None for e in all_evidence) and not all(e is not None for e in all_evidence)  # kick-off: none
+    # one batch per match length the engines use (a 120-minute match is modelled as 90 minutes until 90')
+    for total in sorted({r["engine"].total_minutes for r in rows}):
+        _assert_batch_equals_engine([r for r in rows if r["engine"].total_minutes == total], total, mm.added_time)
+
+
+def _assert_batch_equals_engine(rows: list[dict[str, Any]], total_minutes: int, added_time: int) -> None:
     def col(fn: Any, dtype: Any = np.float64) -> np.ndarray:
         return np.array([fn(r) for r in rows], dtype=dtype)
 
     evidence = [live_evidence(r["engine"].live_stats) for r in rows]
     present = np.array([e is not None for e in evidence])
-    assert present.any() and not present.all()  # kick-off rows have no live evidence, later rows do
 
     def ev(attr: str, empty: Any) -> np.ndarray:
         return np.array([getattr(e, attr) if e is not None else empty for e in evidence], dtype=np.float64)
 
-    eng0 = rows[0]["engine"]
     rates, mats = inplay_model.batch(
         inplay_model.fitted(),
         col(lambda r: r["engine"].lambda_home_pre),
@@ -56,8 +62,8 @@ def test_batch_equals_trajectory_engine_on_bundled_matches(bundle: dict[str, Any
         col(lambda r: r["g"][1], np.int64),
         col(lambda r: r["r"][0], np.int64),
         col(lambda r: r["r"][1], np.int64),
-        total_minutes=eng0.total_minutes,
-        added_time=mm.added_time,
+        total_minutes=total_minutes,
+        added_time=added_time,
         live=inplay_model.LiveEvidence(
             ev("xg_home", 0.0), ev("xg_away", 0.0), ev("possession_home", 50.0), ev("momentum_diffs", [0.0] * 5), present
         ),
@@ -65,12 +71,12 @@ def test_batch_equals_trajectory_engine_on_bundled_matches(bundle: dict[str, Any
 
     for i, r in enumerate(rows):
         eng = r["engine"]
-        one, mat = eng.evaluate(r["minute"], *r["g"], *r["r"], added_time=mm.added_time)
+        one, mat = eng.evaluate(r["minute"], *r["g"], *r["r"], added_time=added_time)
         got = (rates.phi[i], rates.home[i], rates.away[i], rates.live_home[i], rates.live_away[i])
         assert got == pytest.approx((one.phi, one.home, one.away, one.live_home, one.live_away), abs=1e-9, rel=0)
         np.testing.assert_allclose(mats[i], mat, rtol=0, atol=1e-9)
 
-        q = eng.query(r["minute"], *r["g"], *r["r"], added_time=mm.added_time)
+        q = eng.query(r["minute"], *r["g"], *r["r"], added_time=added_time)
         h, d, a = inplay_model.outcome_probs(mats[i])
         assert (q.probabilities.home_win, q.probabilities.draw, q.probabilities.away_win) == pytest.approx(
             (h, d, a), abs=2e-6

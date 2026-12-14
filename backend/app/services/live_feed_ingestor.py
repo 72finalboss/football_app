@@ -385,15 +385,52 @@ class ManagedMatch:
             self.all_scripted_events, self.all_scripted_shots, self.minute_telemetry, self.total_minutes
         )
 
-    def live_stats_at(self, minute: float) -> LiveTacticalStats:
-        """Live statistics at `minute`: the manual / feed stats when set, otherwise computed from the shots and
-        per-minute counts up to `minute`, as in the fit."""
-        if self.manual_stats_override is not None:
-            return self.manual_stats_override
-        return self.timeline().live_stats_at(minute)
+    def live_stats_at(self, minute: float, timeline: MatchTimeline | None = None) -> LiveTacticalStats | None:
+        """Live statistics as known at `minute`. From the current minute on: `current_live_stats()`. Before it:
+        computed from the shots and per-minute counts up to `minute`, as in the fit; None (no live update) for a
+        match with neither logged, whose manual / feed stats are the stats NOW and say nothing about an earlier
+        minute."""
+        if minute >= self.current_minute - 1e-9:
+            return self.current_live_stats()
+        if not self.all_scripted_shots and not self.minute_telemetry:
+            return None
+        return (timeline or self.timeline()).live_stats_at(minute)
 
     def current_live_stats(self) -> LiveTacticalStats:
-        return self.live_stats_at(self.current_minute)
+        """The live statistics now: the manual / feed stats when set, otherwise computed from the shots and
+        per-minute counts up to the current minute."""
+        if self.manual_stats_override is not None:
+            return self.manual_stats_override
+        return self.timeline().live_stats_at(self.current_minute)
+
+    def clock_at(self, minute: float) -> tuple[int, int]:
+        """(match length, stoppage) as known at `minute`: what the model may use there. A replay's `total_minutes`
+        and `added_time` describe the whole match (120 says it went to extra time; the stoppage is what was played),
+        so until they are known the model uses regulation and the calibrated expected stoppage: extra time once the
+        clock is past 90', a stoppage at least as long as the clock has already run past the period end, and the
+        real stoppage once the final whistle has gone. A minute after the current one knows only what is known now.
+        A feed match's figures are the feed's now (its earlier minutes follow the same rule); a custom match's are
+        the user's."""
+        t = float(minute)
+        if self.mode == "custom" or (self.mode == "external" and t >= self.current_minute - 1e-9):
+            return self.total_minutes, self.added_time
+        known = min(t, self.current_minute)
+        total = self.total_minutes if (self.total_minutes > 90 and known > 90.0) else 90
+        if known >= self.total_minutes + self.added_time - 1e-9:
+            return total, self.added_time
+        expected = default_added_time()
+        return total, (max(expected, math.floor(known - total) + 1) if known > total else expected)
+
+    def view_at(self, minute: float, timeline: MatchTimeline | None = None) -> dict[str, Any]:
+        """The `TrajectoryEngine.query` arguments known at `minute`: match length, stoppage, live statistics."""
+        total, added = self.clock_at(minute)
+        stats = self.live_stats_at(minute, timeline)
+        return {
+            "total_minutes": total,
+            "added_time": added,
+            "live_stats_override": stats,
+            "use_live_stats": stats is not None,
+        }
 
     def build_engine(
         self,
@@ -402,20 +439,25 @@ class ManagedMatch:
         stats_minute: float | None = None,
         live_stats: LiveTacticalStats | None = None,
         events: list[MatchEvent] | None = None,
+        clock_minute: float | None = None,
     ) -> TrajectoryEngine:
         """The match's engine; its live statistics are `live_stats` when given, else those at `stats_minute`
-        (default: the current minute); its events are `events` when given (the active ones, in clock order)."""
+        (default: the current minute); its events are `events` when given (the active ones, in clock order),
+        placed on the match's own clock; its length is the one known at `clock_minute` (default: the current
+        minute, see `clock_at`)."""
         if events is not None:
             raw_evs = events
         else:
             raw_evs = self.all_scripted_events if include_future_scripted else self.active_events_monotonic()
+        # placed with the real length first, so re-placing them with the model's (never longer) keeps them there
         evs = on_clock(raw_evs, self.total_minutes)
         t_stats = self.current_minute if stats_minute is None else stats_minute
         stats = live_stats if live_stats is not None else (self.live_stats_at(t_stats) if include_live_stats else None)
+        model_total, _ = self.clock_at(self.current_minute if clock_minute is None else clock_minute)
         return TrajectoryEngine(
             lambda_home_pre=self.lambda_home_pre * self.manual_rate_mult_home,
             lambda_away_pre=self.lambda_away_pre * self.manual_rate_mult_away,
-            total_minutes=self.total_minutes,
+            total_minutes=model_total,
             events=evs,
             live_stats=stats,
         )
@@ -441,13 +483,10 @@ class ManagedMatch:
     def current_state_snapshot(self) -> MatchStateSnapshot:
         return self.snapshot().state
 
-    def _compute_radar(
-        self,
-        eng: TrajectoryEngine,
-        cur_q: TrajectoryQueryResult,
-        ko_enabled: bool,
-    ) -> MatchRadarSummary:
-        pre_q = eng.query(0.0, 0, 0, 0, 0, added_time=self.added_time, use_live_stats=False)
+    def _compute_radar(self, snap: EvaluatedSnapshot, ko_enabled: bool) -> MatchRadarSummary:
+        eng, cur_q = snap.engine, snap.query
+        pre_total, pre_added = self.clock_at(0.0)
+        pre_q = eng.query(0.0, 0, 0, 0, 0, added_time=pre_added, use_live_stats=False, total_minutes=pre_total)
         fav_is_home = pre_q.probabilities.home_win >= pre_q.probabilities.away_win
         pre_p = pre_q.probabilities
         cur_p = cur_q.probabilities
@@ -460,7 +499,7 @@ class ManagedMatch:
         goal_threat = compute_goal_timing_threat(eng, cur_q)
         tension_10m = goal_threat.next_10m
         # an average 10 minutes of this match at kick-off (pre-match goals spread over the whole match length)
-        match_len = float(self.total_minutes + self.added_time)
+        match_len = float(snap.total_minutes + snap.added_time)
         avg_10m = 1.0 - math.exp(-(eng.lambda_home_pre + eng.lambda_away_pre) * 10.0 / match_len)
 
         mh = cur_q.bayesian_multiplier_home
@@ -477,7 +516,7 @@ class ManagedMatch:
             tags.append("knockout_2leg" if self.knockout_config.is_two_leg else "knockout")
         if dog_now > fav_now:
             tags.append("upset_alert")  # the pre-match underdog is now more likely to win
-        if tension_10m > avg_10m and self.current_minute < self.total_minutes + self.added_time:
+        if tension_10m > avg_10m and self.current_minute < snap.total_minutes + snap.added_time:
             tags.append("goal_tension")  # a goal in the next 10' is likelier than in an average 10'
         if surge_mult > 1.0 and (surge_team == self.home_short) != fav_is_home:
             tags.append("tactical_surge")  # live play has raised the pre-match underdog's scoring rate
@@ -493,8 +532,8 @@ class ManagedMatch:
         )
 
     def _build_summary(self, snap: EvaluatedSnapshot) -> MatchSummary:
-        eng, st, q = snap.engine, snap.state, snap.query
-        radar = self._compute_radar(eng, q, self.knockout_config.enabled)
+        st, q = snap.state, snap.query
+        radar = self._compute_radar(snap, self.knockout_config.enabled)
         sp = q.scoreline_prediction
         auto_poll = int(ESPN_LIVE_POLL_INTERVAL_SECONDS) if (self.mode == "external" and self.status == "live") else None
         return MatchSummary(
@@ -511,8 +550,9 @@ class ManagedMatch:
             lambda_home_pre=round(self.lambda_home_pre * self.manual_rate_mult_home, 3),
             lambda_away_pre=round(self.lambda_away_pre * self.manual_rate_mult_away, 3),
             current_minute=round(self.current_minute, 1),
-            total_minutes=self.total_minutes,
-            added_time=self.added_time,
+            # as known now (`clock_at`): a replay's real length and stoppage would give its end away
+            total_minutes=snap.total_minutes,
+            added_time=snap.added_time,
             status=self.status,
             playback_speed=self.playback_speed,
             state=st,
@@ -587,8 +627,10 @@ class EvaluatedSnapshot:
         self.minute = match.current_minute
         self.version = match.version
         self.events = match.active_events_monotonic()
-        self.live_stats = match.live_stats_at(self.minute)
-        self.engine = match.build_engine(live_stats=self.live_stats, events=self.events)
+        self.live_stats = match.current_live_stats()
+        # match length and stoppage as known at this minute (`ManagedMatch.clock_at`)
+        self.total_minutes, self.added_time = match.clock_at(self.minute)
+        self.engine = match.build_engine(live_stats=self.live_stats, events=self.events, clock_minute=self.minute)
         self.state = match.state_at(self.minute, self.engine)
         st = self.state
         self.query = self.engine.query(
@@ -597,9 +639,20 @@ class EvaluatedSnapshot:
             away_goals=st.away_goals,
             home_reds=st.home_reds,
             away_reds=st.away_reds,
-            added_time=match.added_time,
+            added_time=self.added_time,
         )
         self._coach: dict[str, CoachDecisionLabResponse] = {}
+
+    @cached_property
+    def _timeline(self) -> MatchTimeline:
+        return self.match.timeline()
+
+    def view_at(self, minute: float) -> dict[str, Any]:
+        """The `engine.query` arguments known at `minute` (`ManagedMatch.view_at`); at this snapshot's own minute,
+        exactly its engine's (the ribbon samples it rounded to 0.01')."""
+        if abs(minute - self.minute) < 0.005 + 1e-9:
+            return {"total_minutes": self.total_minutes, "added_time": self.added_time}
+        return self.match.view_at(minute, self._timeline)
 
     @cached_property
     def ribbon_and_markers(self) -> tuple[list[RibbonPoint], list[EventTimelineMarker]]:
@@ -609,8 +662,9 @@ class EvaluatedSnapshot:
             current_minute=self.minute,
             home_team=m.home_team,
             away_team=m.away_team,
-            added_time=m.added_time,
+            added_time=self.added_time,
             current_override=self.state if not self.events else None,
+            view_at=self.view_at,
         )
 
     @cached_property
@@ -631,8 +685,8 @@ class EvaluatedSnapshot:
             live_stats=stats,
             home_team=m.home_team,
             away_team=m.away_team,
-            total_minutes=m.total_minutes,
-            added_time=m.added_time,
+            total_minutes=self.total_minutes,
+            added_time=self.added_time,
         )
         goal_threat = compute_goal_timing_threat(eng, q)
         zones, home_fin, away_fin = compute_zone_and_finishing_diagnostics(shots, stats, st)
@@ -646,17 +700,21 @@ class EvaluatedSnapshot:
         board, mvp = compute_player_wpa_leaderboard(
             markers=markers,
             shots=shots,
-            regular_minutes=m.total_minutes,
+            regular_minutes=self.total_minutes,
             engine=eng,
-            added_time=m.added_time,
+            added_time=self.added_time,
+            view_at=self.view_at,
         )
+        # the real shoot-out takers only once the shoot-out is reached (the final whistle has gone)
+        shootout_reached = self.minute >= m.total_minutes + m.added_time - 1e-9
         ko = evaluate_knockout_qualification(
             q,
             lam_h_pre,
             lam_a_pre,
             m.knockout_config,
             roster=self.roster,
-            shootout_takers_override=m.shootout_takers or None,
+            shootout_takers_override=(m.shootout_takers or None) if shootout_reached else None,
+            total_minutes=self.total_minutes,
         )
         return MatchAnalyticsResponse(
             match_id=m.match_id,
@@ -850,8 +908,9 @@ class LiveMatchManager:
         match = self._matches.get(match_id)
         if match is None:
             return None
-        eff_added = added_time if added_time is not None else match.added_time
-        eng = match.build_engine(stats_minute=min(float(minute), match.current_minute))
+        # the match length and stoppage known at `minute`, not the replay's real ones
+        eff_added = added_time if added_time is not None else match.clock_at(float(minute))[1]
+        eng = match.build_engine(stats_minute=min(float(minute), match.current_minute), clock_minute=float(minute))
         st = match.state_at(float(minute), eng)
         return eng.query(
             minute=minute,
