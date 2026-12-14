@@ -320,6 +320,18 @@ def test_cup_slugs_map_to_cup_competitions(fitted_block: Callable[..., Any]) -> 
     assert cfg.elo_cup_k == 40.0 and math.isinf(cfg.glm_country_tau) and cfg.uses_cups
 
 
+@pytest.mark.parametrize("slug", ["eng.1", "club.friendly"])
+def test_one_unknown_club_sends_the_whole_fixture_to_the_fallback(index: ClubRatingsIndex, slug: str) -> None:
+    # Deliberate: a club with no results in the window is not rated, not even at its division mean. The fit tried
+    # that (min_matches = 0) and it lost on validation, so the known side's rating is not half-used either
+    prior = PreMatchPrior.with_indexes(club=index)
+    both = asyncio.run(prior.resolve(slug, "Alpha", "Delta", "2023-07-01", completed=True))
+    assert both.source == "club_elo_glm"  # the competition itself is rateable
+    est = asyncio.run(prior.resolve(slug, "Alpha", "Torreense", "2023-07-01", completed=True))
+    assert est.source == "fallback"
+    assert est.lambdas == fallback_lambdas(slug)
+
+
 # ------------------------------------------------------------------ shot-based form
 
 
