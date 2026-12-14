@@ -2794,6 +2794,11 @@ export interface components {
              * @default 0
              */
             added_time: number;
+            /**
+             * Total Minutes
+             * @default 90
+             */
+            total_minutes: number;
             /** Phi Time */
             phi_time: number;
             /**

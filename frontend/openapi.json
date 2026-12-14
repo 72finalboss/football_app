@@ -6027,6 +6027,11 @@
             "title": "Added Time",
             "default": 0
           },
+          "total_minutes": {
+            "type": "integer",
+            "title": "Total Minutes",
+            "default": 90
+          },
           "phi_time": {
             "type": "number",
             "maximum": 1.5,
@@ -6086,6 +6091,7 @@
         "required": [
           "minute",
           "added_time",
+          "total_minutes",
           "phi_time",
           "bayesian_multiplier_home",
           "bayesian_multiplier_away",
