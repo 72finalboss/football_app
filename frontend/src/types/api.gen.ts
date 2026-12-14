@@ -35,7 +35,7 @@ export interface paths {
         put?: never;
         /**
          * Sync External Live Matches
-         * @description Sync real fixtures across 32 global leagues/tournaments (Top 5, UCL, UEL, Americas, Asia, Internationals) & optional date.
+         * @description Sync real fixtures from the ESPN-synced competitions (GET /live-feed/competitions lists them) & an optional date.
          */
         post: operations["sync_external_live_matches_api_v1_matches_sync_external_post"];
         delete?: never;
@@ -76,6 +76,26 @@ export interface paths {
          * @description Which live-score providers work right now, and what to do when none does.
          */
         get: operations["get_live_feed_status_api_v1_live_feed_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/live-feed/competitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Sync Competitions
+         * @description The competitions the ESPN sync can follow, with the import dialog's group and the default selection.
+         */
+        get: operations["get_sync_competitions_api_v1_live_feed_competitions_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -333,7 +353,8 @@ export interface paths {
         };
         /**
          * Get Prospective Scorecard
-         * @description Forward-in-time accuracy: 0' predictions logged before kick-off, scored against the 90' result.
+         * @description Forward-in-time accuracy: 0' predictions logged before kick-off and in-play predictions logged during the
+         *     match, scored against the 90' result.
          */
         get: operations["get_prospective_scorecard_api_v1_model_prospective_scorecard_get"];
         put?: never;
@@ -1826,7 +1847,8 @@ export interface components {
         };
         /**
          * ModelCalibrationReport
-         * @description Complete empirical StatsBomb calibration & out-of-sample Exact Scoreline validation report.
+         * @description The fitted parameters and the holdout validation report (the 138-match holdout has been reused to compare
+         *     versions since v3, so its metrics are indicative; the prospective scorecard is the clean test).
          */
         ModelCalibrationReport: {
             /** Schema Version */
@@ -1844,15 +1866,9 @@ export interface components {
             shot_xg_brier: number;
             /** Shot Xg Roc Auc */
             shot_xg_roc_auc: number;
-            /**
-             * Shot Xg Pr Auc
-             * @default 0.2375
-             */
+            /** Shot Xg Pr Auc */
             shot_xg_pr_auc: number;
-            /**
-             * Shot Xg F1 Max
-             * @default 0.2829
-             */
+            /** Shot Xg F1 Max */
             shot_xg_f1_max: number;
             /** Penalty Conversion Rate */
             penalty_conversion_rate: number;
@@ -1860,45 +1876,21 @@ export interface components {
             multiclass_brier: number;
             /** Multiclass Log Loss */
             multiclass_log_loss: number;
-            /**
-             * Rps Overall
-             * @default 0.1557
-             */
+            /** Rps Overall */
             rps_overall: number;
-            /**
-             * Rps Inplay
-             * @default 0.1452
-             */
+            /** Rps Inplay */
             rps_inplay: number;
-            /**
-             * Macro F1 Overall
-             * @default 0.6041
-             */
+            /** Macro F1 Overall */
             macro_f1_overall: number;
-            /**
-             * Weighted F1 Overall
-             * @default 0.5988
-             */
+            /** Weighted F1 Overall */
             weighted_f1_overall: number;
-            /**
-             * Macro Roc Auc Overall
-             * @default 0.7847
-             */
+            /** Macro Roc Auc Overall */
             macro_roc_auc_overall: number;
-            /**
-             * Macro F1 Inplay
-             * @default 0.6445
-             */
+            /** Macro F1 Inplay */
             macro_f1_inplay: number;
-            /**
-             * Macro Roc Auc Inplay
-             * @default 0.8026
-             */
+            /** Macro Roc Auc Inplay */
             macro_roc_auc_inplay: number;
-            /**
-             * Calibration Ece
-             * @default 0.0459
-             */
+            /** Calibration Ece */
             calibration_ece: number;
             /** Exact Score Top1 Prematch Pct */
             exact_score_top1_prematch_pct: number;
@@ -2289,12 +2281,62 @@ export interface components {
             /** Cup Results Through */
             cup_results_through: string | null;
         };
+        /**
+         * ProspectiveInplayMetrics
+         * @description 1X2 accuracy of in-play predictions logged while the match was being played, against the 90' result.
+         */
+        ProspectiveInplayMetrics: {
+            /** N Predictions */
+            n_predictions: number;
+            /** N Matches */
+            n_matches: number;
+            /** Brier */
+            brier: number;
+            /** Log Loss */
+            log_loss: number;
+            /** Baseline Brier */
+            baseline_brier: number;
+            /** Baseline Log Loss */
+            baseline_log_loss: number;
+            /** Brier Gain Vs Baseline */
+            brier_gain_vs_baseline: number;
+            /** Brier Gain Se */
+            brier_gain_se: number | null;
+        };
+        /** ProspectiveInplayScorecard */
+        ProspectiveInplayScorecard: {
+            /** N Predictions */
+            n_predictions: number;
+            /** N Matches */
+            n_matches: number;
+            /** Brier */
+            brier: number;
+            /** Log Loss */
+            log_loss: number;
+            /** Baseline Brier */
+            baseline_brier: number;
+            /** Baseline Log Loss */
+            baseline_log_loss: number;
+            /** Brier Gain Vs Baseline */
+            brier_gain_vs_baseline: number;
+            /** Brier Gain Se */
+            brier_gain_se: number | null;
+            /** By Minute */
+            by_minute: {
+                [key: string]: components["schemas"]["ProspectiveInplayMetrics"];
+            };
+        };
         /** ProspectiveLedgerStatus */
         ProspectiveLedgerStatus: {
             /** Database Connected */
             database_connected: boolean;
             /** Prediction Rows */
             prediction_rows: number;
+            /**
+             * Inplay Rows
+             * @default 0
+             */
+            inplay_rows: number;
             /** Result Rows */
             result_rows: number;
             /** Last Sweep Utc */
@@ -2328,8 +2370,8 @@ export interface components {
         };
         /**
          * ProspectiveScorecardResponse
-         * @description Forward-in-time scorecard: overall metrics (absent until a logged prediction has a result), the same per
-         *     prior source, and the ledger's state.
+         * @description Forward-in-time scorecard: overall 0' metrics (absent until a logged prediction has a result), the same per
+         *     prior source, the in-play predictions' metrics by minute, and the ledger's state.
          */
         ProspectiveScorecardResponse: {
             /** N Matches */
@@ -2358,6 +2400,7 @@ export interface components {
             last_kickoff_utc: string | null;
             /** Model Versions */
             model_versions: string[];
+            inplay: components["schemas"]["ProspectiveInplayScorecard"] | null;
             ledger: components["schemas"]["ProspectiveLedgerStatus"];
         };
         /**
@@ -2724,6 +2767,25 @@ export interface components {
              * @default false
              */
             apply_to_match?: boolean;
+        };
+        /**
+         * SyncCompetition
+         * @description One competition the ESPN sync can follow, from the backend's competition table.
+         */
+        SyncCompetition: {
+            /** Slug */
+            slug: string;
+            /** Name Vi */
+            name_vi: string;
+            /** Name En */
+            name_en: string;
+            /**
+             * Group
+             * @enum {string}
+             */
+            group: "top5" | "euro_club" | "cups_global" | "americas_asia" | "intl";
+            /** Default Selected */
+            default_selected: boolean;
         };
         /**
          * TacticalPostureOption
@@ -3103,6 +3165,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LiveFeedStatus"];
+                };
+            };
+        };
+    };
+    get_sync_competitions_api_v1_live_feed_competitions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncCompetition"][];
                 };
             };
         };

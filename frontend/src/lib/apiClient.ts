@@ -11,6 +11,7 @@ import type {
   KnockoutConfig,
   Language,
   LiveFeedStatus,
+  SyncCompetition,
   LiveTacticalStats,
   MatchAnalyticsResponse,
   MatchFullStateResponse,
@@ -168,6 +169,15 @@ export async function fetchMatches(): Promise<MatchSummary[]> {
 export async function fetchLiveFeedStatus(): Promise<LiveFeedStatus | null> {
   try {
     return await fetchJsonWithTimeout<LiveFeedStatus>(`${API_BASE}/live-feed/status`);
+  } catch {
+    return null;
+  }
+}
+
+/** The competitions the ESPN sync can follow (the backend's competition table); null when the backend is unreachable. */
+export async function fetchSyncCompetitions(): Promise<SyncCompetition[] | null> {
+  try {
+    return await fetchJsonWithTimeout<SyncCompetition[]>(`${API_BASE}/live-feed/competitions`);
   } catch {
     return null;
   }

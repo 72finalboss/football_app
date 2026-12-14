@@ -23,6 +23,7 @@ export type EventTimelineMarker = Schemas["EventTimelineMarker"];
 export type TeamSeasonStatsInput = Schemas["TeamSeasonStatsInput"];
 export type LiveFeedProviderStatus = Schemas["LiveFeedProviderStatus"];
 export type LiveFeedStatus = Schemas["LiveFeedStatus"];
+export type SyncCompetition = Schemas["SyncCompetition"];
 export type MatchSummary = Schemas["MatchSummary"];
 export type PreMatchPriorInfo = Schemas["PreMatchPriorInfo"];
 export type MatchFullStateResponse = Schemas["MatchFullStateResponse"];
@@ -68,6 +69,7 @@ export type CalibrationReliabilityBin = Schemas["CalibrationReliabilityBin"];
 export type CheckpointAccuracyItem = Schemas["CheckpointAccuracyItem"];
 export type ModelCalibrationReport = Schemas["ModelCalibrationReport"];
 export type ProspectiveMetrics = Schemas["ProspectiveMetrics"];
+export type ProspectiveInplayMetrics = Schemas["ProspectiveInplayMetrics"];
 export type ProspectiveScorecardResponse = Schemas["ProspectiveScorecardResponse"];
 
 // Literal unions, read off the fields that carry them

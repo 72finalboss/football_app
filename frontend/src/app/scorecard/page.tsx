@@ -6,7 +6,7 @@ import { ArrowLeft, CheckCircle2, CircleAlert, RotateCcw } from "lucide-react";
 import { fetchProspectiveScorecard } from "@/lib/apiClient";
 import { priorSourceLabel } from "@/lib/priorProvenance";
 import { useMatchStore } from "@/store/useMatchStore";
-import type { Language, ProspectiveMetrics, ProspectiveScorecardResponse } from "@/types/match";
+import type { Language, ProspectiveInplayMetrics, ProspectiveMetrics, ProspectiveScorecardResponse } from "@/types/match";
 
 type LoadState =
   | { kind: "loading" }
@@ -90,6 +90,23 @@ function SourceRow({ source, m, lang }: { source: string; m: ProspectiveMetrics;
   );
 }
 
+function InplayRow({ label, m, strong = false }: { label: string; m: ProspectiveInplayMetrics; strong?: boolean }) {
+  return (
+    <tr className={`hairline-t ${strong ? "text-[#E5E7EB]" : ""}`}>
+      <td className="py-2.5 pr-4 font-sans whitespace-nowrap text-[#E5E7EB]">{label}</td>
+      <td className="py-2.5 px-3 text-right">{m.n_predictions}</td>
+      <td className="py-2.5 px-3 text-right">{m.n_matches}</td>
+      <td className="py-2.5 px-3 text-right text-[#F5F6F8]">{fmt(m.brier)}</td>
+      <td className="py-2.5 px-3 text-right">{fmt(m.baseline_brier)}</td>
+      <td className="py-2.5 px-3 text-right whitespace-nowrap">
+        {signed(m.brier_gain_vs_baseline)}
+        {m.brier_gain_se !== null && <span className="text-[#646B78]"> ± {fmt(m.brier_gain_se)}</span>}
+      </td>
+      <td className="py-2.5 pl-3 text-right">{fmt(m.log_loss)}</td>
+    </tr>
+  );
+}
+
 export default function ProspectiveScorecardPage() {
   const lang = useMatchStore((s) => s.lang);
   const vi = lang === "vi";
@@ -142,8 +159,8 @@ export default function ProspectiveScorecardPage() {
         </h1>
         <p className="text-sm text-[#9CA3AF] max-w-3xl">
           {vi
-            ? "Xác suất Thắng / Hòa / Thua trước trận được ghi lại trước giờ bóng lăn, rồi chấm theo kết quả 90 phút. So sánh với xác suất trung bình của giải được ghi cùng lúc. Điểm Brier, log-loss và RPS: càng thấp càng tốt."
-            : "Pre-match win / draw / loss probabilities logged before kick-off, scored against the 90-minute result and compared with the league-average probabilities logged alongside them. Brier, log-loss and RPS: lower is better."}
+            ? "Xác suất Thắng / Hòa / Thua trước trận được ghi lại trước giờ bóng lăn, và xác suất trong trận được ghi khi trận đang đá, rồi chấm theo kết quả 90 phút. So sánh với xác suất trung bình của giải được ghi cùng lúc. Điểm Brier, log-loss và RPS: càng thấp càng tốt."
+            : "Pre-match win / draw / loss probabilities logged before kick-off, and in-play ones logged while the match was being played, scored against the 90-minute result and compared with the league-average probabilities logged alongside them. Brier, log-loss and RPS: lower is better."}
         </p>
       </header>
 
@@ -243,6 +260,44 @@ function ScorecardBody({ card, lang }: { card: ProspectiveScorecardResponse; lan
       )}
 
       <section className="space-y-3">
+        <h2 className="text-sm font-medium text-[#F5F6F8]">{vi ? "Trong trận (trận đang đá)" : "In play (live matches)"}</h2>
+        <p className="text-xs text-[#9CA3AF] max-w-3xl">
+          {vi
+            ? "Tỉ lệ 1X2 ứng dụng hiển thị khi trận đang đá, ghi lại trước khi có kết quả (tối đa một lần mỗi 15 phút, chỉ trong 90 phút chính thức) và chấm theo kết quả sau 90'. Đây là phép thử trong trận sạch: bộ holdout 138 trận của bước hiệu chỉnh đã được dùng lại để so sánh các phiên bản. Mốc so sánh: cùng tỉ số, thẻ đỏ và thời gian với tỉ lệ bàn thắng trung bình giải."
+            : "The 1X2 the app showed while matches were being played, logged before the result existed (at most once per 15 minutes, regulation time only) and scored against the 90' result. This is the clean in-play test: the fit's 138-match holdout has been reused to compare versions. Baseline: the same score, red cards and clock with league-average scoring rates."}
+        </p>
+        {card.inplay ? (
+          <div className="surface-card rounded-2xl p-5 overflow-x-auto">
+            <table id="scorecard-inplay" className="w-full text-xs font-mono tabular-nums text-[#9CA3AF]">
+              <thead>
+                <tr className="text-[11px] font-sans text-[#646B78]">
+                  <th className="pb-2 pr-4 text-left font-normal">{vi ? "Phút" : "Minute"}</th>
+                  <th className="pb-2 px-3 text-right font-normal">{vi ? "Dự báo" : "Predictions"}</th>
+                  <th className="pb-2 px-3 text-right font-normal">{vi ? "Trận" : "Matches"}</th>
+                  <th className="pb-2 px-3 text-right font-normal">Brier</th>
+                  <th className="pb-2 px-3 text-right font-normal whitespace-nowrap">{vi ? "Brier mốc" : "Baseline Brier"}</th>
+                  <th className="pb-2 px-3 text-right font-normal whitespace-nowrap">{vi ? "Cải thiện ± SE" : "Gain ± SE"}</th>
+                  <th className="pb-2 pl-3 text-right font-normal">Log-loss</th>
+                </tr>
+              </thead>
+              <tbody>
+                {Object.entries(card.inplay.by_minute).map(([bucket, m]) => (
+                  <InplayRow key={bucket} label={`${bucket}'`} m={m} />
+                ))}
+                <InplayRow label={vi ? "Tất cả" : "All"} m={card.inplay} strong />
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div id="scorecard-inplay-empty" className="surface-card rounded-2xl p-6 text-sm text-[#9CA3AF]">
+            {vi
+              ? "Chưa có dự báo trong trận nào có kết quả. Dự báo được ghi khi ESPN báo một trận đang diễn ra."
+              : "No in-play prediction has a result yet. Predictions are logged while ESPN reports a match in play."}
+          </div>
+        )}
+      </section>
+
+      <section className="space-y-3">
         <h2 className="text-sm font-medium text-[#F5F6F8]">{vi ? "Sổ ghi dự báo" : "Prediction ledger"}</h2>
         <div className="surface-card rounded-2xl p-5 grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-2.5 text-xs">
           <div className="flex items-center justify-between gap-3">
@@ -263,6 +318,10 @@ function ScorecardBody({ card, lang }: { card: ProspectiveScorecardResponse; lan
           <div className="flex items-center justify-between gap-3">
             <span className="text-[#9CA3AF]">{vi ? "Dự báo đã ghi" : "Predictions logged"}</span>
             <span className="font-mono tabular-nums text-[#E5E7EB]">{ledger.prediction_rows}</span>
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-[#9CA3AF]">{vi ? "Dự báo trong trận đã ghi" : "In-play predictions logged"}</span>
+            <span className="font-mono tabular-nums text-[#E5E7EB]">{ledger.inplay_rows}</span>
           </div>
           <div className="flex items-center justify-between gap-3">
             <span className="text-[#9CA3AF]">{vi ? "Kết quả đã ghi" : "Results logged"}</span>

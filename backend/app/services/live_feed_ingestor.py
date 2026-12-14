@@ -75,6 +75,7 @@ from app.schemas.match_schema import (
 from app.services.cache_service import cache_service
 from app.services.db_service import _alert_to_schema, db_service
 from app.services.live_feed import ExternalFixtureData, LiveFeed
+from app.services.live_feed.provider import ProviderCapabilities
 from app.services.statsbomb_ingestor import (
     fetch_or_build_statsbomb_bundle,
     load_bundled_statsbomb_dicts,
@@ -802,6 +803,96 @@ def _seed_real_statsbomb_matches() -> list[ManagedMatch]:
     return [_managed_from_statsbomb_bundle(b, as_live=False) for b in load_bundled_statsbomb_dicts()]
 
 
+def managed_from_external(
+    ext: ExternalFixtureData, caps: ProviderCapabilities, existing: ManagedMatch | None = None
+) -> ManagedMatch:
+    """The managed match a feed fixture becomes (VAR notices carried over from `existing`, its previous version);
+    not registered anywhere: the lobby registers it, the prospective ledger only evaluates it."""
+    src = caps.label
+    ko_cfg = existing.knockout_config if existing else KnockoutConfig(enabled=ext.knockout_enabled)
+    var_count = existing.var_rollback_count if existing else 0
+    var_vi = existing.last_var_notice_vi if existing else ""
+    var_en = existing.last_var_notice_en if existing else ""
+
+    if existing is not None:
+        prev_st = existing.state_at(existing.current_minute)
+        goal_reverted = (
+            ext.state.home_goals < prev_st.home_goals or ext.state.away_goals < prev_st.away_goals
+        )
+        red_reverted = (
+            ext.state.home_reds < prev_st.home_reds or ext.state.away_reds < prev_st.away_reds
+        )
+        if goal_reverted or red_reverted:
+            var_count += 1
+            kind_vi = "bàn thắng" if goal_reverted else "thẻ đỏ"
+            kind_en = "goal" if goal_reverted else "red card"
+            var_vi = (
+                f"VAR đồng bộ {src} ({ext.current_minute:.0f}'): hủy {kind_vi} — "
+                f"khôi phục trạng thái {ext.state.home_goals}–{ext.state.away_goals}."
+            )
+            var_en = (
+                f"Live {src} VAR Overturn ({ext.current_minute:.0f}'): disallowed {kind_en} — "
+                f"restored {ext.state.home_goals}–{ext.state.away_goals} cleanly."
+            )
+
+    has_stats = bool(
+        ext.live_stats.home_shots
+        or ext.live_stats.away_shots
+        or ext.live_stats.home_corners
+        or ext.live_stats.away_corners
+    )
+    lam_txt = f"λ₀=({ext.lambda_home_pre:.2f}, {ext.lambda_away_pre:.2f})"
+    scope_vi = "" if caps.full_detail else " · chỉ tỉ số & thời gian"
+    scope_en = "" if caps.full_detail else " · score & clock only"
+    est_vi = " · phút ước tính từ giờ bóng lăn" if ext.minute_estimated else ""
+    est_en = " · minute estimated from kick-off time" if ext.minute_estimated else ""
+    hl_vi = (
+        f"Trực tiếp {src} (tự động cập nhật {int(ESPN_LIVE_POLL_INTERVAL_SECONDS)}s){scope_vi}{est_vi} · {lam_txt}"
+        if ext.status == "live"
+        else f"Dữ liệu thực tế {src}{scope_vi} · {lam_txt}"
+    )
+    hl_en = (
+        f"Live {src} (auto-refresh {int(ESPN_LIVE_POLL_INTERVAL_SECONDS)}s){scope_en}{est_en} · {lam_txt}"
+        if ext.status == "live"
+        else f"Real {src} match data{scope_en} · {lam_txt}"
+    )
+    managed = ManagedMatch(
+        match_id=ext.match_id,
+        mode="external",
+        espn_event_id=ext.espn_event_id,
+        provider=ext.provider,
+        provider_match_id=ext.provider_match_id,
+        telemetry_source=f"{ext.provider}_live" if ext.status == "live" else ext.provider,
+        league_vi=ext.league_vi,
+        league_en=ext.league_en,
+        home_team=ext.home_team,
+        away_team=ext.away_team,
+        home_short=ext.home_short,
+        away_short=ext.away_short,
+        lambda_home_pre=ext.lambda_home_pre,
+        lambda_away_pre=ext.lambda_away_pre,
+        prior=ext.prior,
+        current_minute=ext.current_minute,
+        initial_minute=ext.current_minute,
+        total_minutes=ext.total_minutes,
+        added_time=ext.added_time,
+        status=ext.status,
+        playback_speed=1.0,
+        headline_vi=hl_vi,
+        headline_en=hl_en,
+        all_scripted_events=ext.events,
+        base_roster=ext.roster if ext.roster else (existing.base_roster if existing else []),
+        substitutions=ext.substitutions if ext.substitutions else (existing.substitutions if existing else []),
+        manual_state_override=ext.state,
+        manual_stats_override=ext.live_stats if has_stats else None,
+        knockout_config=ko_cfg,
+        var_rollback_count=var_count,
+        last_var_notice_vi=var_vi,
+        last_var_notice_en=var_en,
+    )
+    return managed
+
+
 class LiveMatchManager:
     """Central orchestrator for real StatsBomb telemetry, the 20 s live-feed poller, Roster Swaps & Alerts."""
 
@@ -1371,90 +1462,7 @@ class LiveMatchManager:
         return full
 
     def _upsert_external_fixture(self, ext: ExternalFixtureData) -> ManagedMatch:
-        caps = self.feed.capabilities(ext.provider)
-        src = caps.label
-        existing = self._matches.get(ext.match_id)
-        ko_cfg = existing.knockout_config if existing else KnockoutConfig(enabled=ext.knockout_enabled)
-        var_count = existing.var_rollback_count if existing else 0
-        var_vi = existing.last_var_notice_vi if existing else ""
-        var_en = existing.last_var_notice_en if existing else ""
-
-        if existing is not None:
-            prev_st = existing.state_at(existing.current_minute)
-            goal_reverted = (
-                ext.state.home_goals < prev_st.home_goals or ext.state.away_goals < prev_st.away_goals
-            )
-            red_reverted = (
-                ext.state.home_reds < prev_st.home_reds or ext.state.away_reds < prev_st.away_reds
-            )
-            if goal_reverted or red_reverted:
-                var_count += 1
-                kind_vi = "bàn thắng" if goal_reverted else "thẻ đỏ"
-                kind_en = "goal" if goal_reverted else "red card"
-                var_vi = (
-                    f"VAR đồng bộ {src} ({ext.current_minute:.0f}'): hủy {kind_vi} — "
-                    f"khôi phục trạng thái {ext.state.home_goals}–{ext.state.away_goals}."
-                )
-                var_en = (
-                    f"Live {src} VAR Overturn ({ext.current_minute:.0f}'): disallowed {kind_en} — "
-                    f"restored {ext.state.home_goals}–{ext.state.away_goals} cleanly."
-                )
-
-        has_stats = bool(
-            ext.live_stats.home_shots
-            or ext.live_stats.away_shots
-            or ext.live_stats.home_corners
-            or ext.live_stats.away_corners
-        )
-        lam_txt = f"λ₀=({ext.lambda_home_pre:.2f}, {ext.lambda_away_pre:.2f})"
-        scope_vi = "" if caps.full_detail else " · chỉ tỉ số & thời gian"
-        scope_en = "" if caps.full_detail else " · score & clock only"
-        est_vi = " · phút ước tính từ giờ bóng lăn" if ext.minute_estimated else ""
-        est_en = " · minute estimated from kick-off time" if ext.minute_estimated else ""
-        hl_vi = (
-            f"Trực tiếp {src} (tự động cập nhật {int(ESPN_LIVE_POLL_INTERVAL_SECONDS)}s){scope_vi}{est_vi} · {lam_txt}"
-            if ext.status == "live"
-            else f"Dữ liệu thực tế {src}{scope_vi} · {lam_txt}"
-        )
-        hl_en = (
-            f"Live {src} (auto-refresh {int(ESPN_LIVE_POLL_INTERVAL_SECONDS)}s){scope_en}{est_en} · {lam_txt}"
-            if ext.status == "live"
-            else f"Real {src} match data{scope_en} · {lam_txt}"
-        )
-        managed = ManagedMatch(
-            match_id=ext.match_id,
-            mode="external",
-            espn_event_id=ext.espn_event_id,
-            provider=ext.provider,
-            provider_match_id=ext.provider_match_id,
-            telemetry_source=f"{ext.provider}_live" if ext.status == "live" else ext.provider,
-            league_vi=ext.league_vi,
-            league_en=ext.league_en,
-            home_team=ext.home_team,
-            away_team=ext.away_team,
-            home_short=ext.home_short,
-            away_short=ext.away_short,
-            lambda_home_pre=ext.lambda_home_pre,
-            lambda_away_pre=ext.lambda_away_pre,
-            prior=ext.prior,
-            current_minute=ext.current_minute,
-            initial_minute=ext.current_minute,
-            total_minutes=ext.total_minutes,
-            added_time=ext.added_time,
-            status=ext.status,
-            playback_speed=1.0,
-            headline_vi=hl_vi,
-            headline_en=hl_en,
-            all_scripted_events=ext.events,
-            base_roster=ext.roster if ext.roster else (existing.base_roster if existing else []),
-            substitutions=ext.substitutions if ext.substitutions else (existing.substitutions if existing else []),
-            manual_state_override=ext.state,
-            manual_stats_override=ext.live_stats if has_stats else None,
-            knockout_config=ko_cfg,
-            var_rollback_count=var_count,
-            last_var_notice_vi=var_vi,
-            last_var_notice_en=var_en,
-        )
+        managed = managed_from_external(ext, self.feed.capabilities(ext.provider), self._matches.get(ext.match_id))
         self._matches[ext.match_id] = managed
         return managed
 

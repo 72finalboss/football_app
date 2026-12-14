@@ -92,7 +92,7 @@ export function ModelMethodologyPanel() {
           ],
         },
         {
-          name: "StatsBomb Out-of-Sample",
+          name: "StatsBomb holdout",
           type: "line",
           symbol: "circle",
           symbolSize: 7,
@@ -173,11 +173,11 @@ export function ModelMethodologyPanel() {
 
   return (
     <div id="model-methodology-panel" className="space-y-7">
-      {/* 1. Overall Out-of-Sample Accuracy Summary */}
+      {/* 1. Overall holdout accuracy summary */}
       <section className="surface-card rounded-2xl p-5 sm:p-6 space-y-6">
         <div>
           <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#646B78]">
-            Out-of-Sample Validation · Train: {trainMatches} (Big-5 15/16 + WC18/22 + Euro20 + Leverkusen 23/24 + Arsenal 03/04) → Test: {testMatches} Unseen (Euro/Copa 2024 + AFCON 2023 + UCL Finals)
+            Holdout check · Train: {trainMatches} (Big-5 15/16 + WC18/22 + Euro20 + Leverkusen 23/24 + Arsenal 03/04) → Holdout: {testMatches} (Euro/Copa 2024 + AFCON 2023 + UCL Finals), reused since v3
           </p>
           <h2 className="text-base sm:text-lg font-semibold tracking-tight text-[#F5F6F8] mt-0.5">
             {vi
@@ -186,8 +186,8 @@ export function ModelMethodologyPanel() {
           </h2>
           <p className="text-xs text-[#9CA3AF] mt-1 leading-relaxed max-w-2xl">
             {vi
-              ? `Mọi tham số đều được huấn luyện trên ${totalMatches} trận đấu thực tế Hudl/StatsBomb Open Data (${totalShots} cú sút · ${totalEvents} sự kiện sân cỏ) và kiểm định độc lập ngoài mẫu.`
-              : `All parameters are fitted across ${totalMatches} real Hudl/StatsBomb Open Data matches (${totalShots} shots · ${totalEvents} pitch events) and validated strictly out-of-sample.`}
+              ? `Mọi tham số đều được huấn luyện trên ${totalMatches} trận đấu thực tế Hudl/StatsBomb Open Data (${totalShots} cú sút · ${totalEvents} sự kiện sân cỏ). Các chỉ số dưới đây đo trên ${testMatches} trận holdout đã được dùng để so sánh các phiên bản từ v3, nên chỉ mang tính tham khảo; phép thử sạch là bảng điểm dự báo trước trận (Scorecard).`
+              : `All parameters are fitted across ${totalMatches} real Hudl/StatsBomb Open Data matches (${totalShots} shots · ${totalEvents} pitch events). The metrics below come from ${testMatches} held-out matches that have been used to compare versions since v3, so they are indicative only; the clean test is the prospective Scorecard.`}
           </p>
         </div>
 
@@ -282,8 +282,8 @@ export function ModelMethodologyPanel() {
           <div className="md:col-span-6 space-y-2">
             <div className="text-xs font-medium text-[#D1D5DB]">
               {vi
-                ? `Đường cong độ tin cậy (Dự báo vs Thực tế — ${testMatches} trận Holdout)`
-                : `Out-of-Sample Reliability Diagram (${testMatches} Holdout Matches)`}
+                ? `Đường cong độ tin cậy (Dự báo vs Thực tế — ${testMatches} trận holdout, dùng lại từ v3)`
+                : `Reliability Diagram (${testMatches} holdout matches, reused since v3)`}
             </div>
             <div ref={chartRef} className="w-full h-56" />
           </div>

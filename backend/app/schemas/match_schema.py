@@ -5,6 +5,7 @@ from typing import Literal
 
 from pydantic import Field, PrivateAttr
 
+from app.engine.competitions import SyncGroup
 from app.engine.fitted_params import default_added_time
 from app.schemas.base import ApiModel
 
@@ -357,6 +358,16 @@ class LiveFeedStatus(ApiModel):
     live_matches: int = 0
     hint_en: str | None = None
     hint_vi: str | None = None
+
+
+class SyncCompetition(ApiModel):
+    """One competition the ESPN sync can follow, from the backend's competition table."""
+
+    slug: str
+    name_vi: str
+    name_en: str
+    group: SyncGroup
+    default_selected: bool
 
 
 class ESPNImportRequest(ApiModel):

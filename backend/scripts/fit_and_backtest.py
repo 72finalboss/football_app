@@ -190,10 +190,10 @@ FLAGSHIP_BUNDLES: list[dict[str, Any]] = [
         "comp_id": 55,
         "season_id": 282,
         "initial_minute": 70.0,
-        "league_vi": "UEFA Euro 2024 · Chung Kết (Dữ Liệu StatsBomb Thực)",
-        "league_en": "UEFA Euro 2024 · Final (Real StatsBomb Telemetry)",
-        "headline_vi": "Tây Ban Nha 1–0 Anh phút 70' (trước khi Palmer 73' & Oyarzabal 86' vào sân từ ghế dự bị ghi bàn!)",
-        "headline_en": "Spain 1–0 England at 70' — right before bench subs Cole Palmer (73') & Mikel Oyarzabal (86') strike!",
+        "league_vi": "UEFA Euro 2024 · Chung Kết (StatsBomb)",
+        "league_en": "UEFA Euro 2024 · Final (StatsBomb)",
+        "headline_vi": "Tây Ban Nha 1–0 Anh phút 70' (tọa độ cú sút & đội hình thực tế từ StatsBomb)",
+        "headline_en": "Spain 1–0 England at 70' (real StatsBomb shot coordinates & line-ups)",
         "knockout": {"enabled": True, "is_two_leg": False},
     },
     {
@@ -201,10 +201,10 @@ FLAGSHIP_BUNDLES: list[dict[str, Any]] = [
         "comp_id": 55,
         "season_id": 282,
         "initial_minute": 82.0,
-        "league_vi": "UEFA Euro 2024 · Tứ Kết Hiệp Phụ & Thẻ Đỏ (StatsBomb)",
-        "league_en": "UEFA Euro 2024 · Quarter-Final ET & Red Card (StatsBomb)",
-        "headline_vi": "Tây Ban Nha dẫn Đức 1–0 phút 82' trước bàn gỡ Wirtz 89', Hiệp phụ, bàn thắng Merino & thẻ đỏ Carvajal!",
-        "headline_en": "Spain 1–0 Germany at 82' before Wirtz's 89' equalizer, Extra Time, Merino's winner & Carvajal red card!",
+        "league_vi": "UEFA Euro 2024 · Tứ Kết (StatsBomb)",
+        "league_en": "UEFA Euro 2024 · Quarter-Final (StatsBomb)",
+        "headline_vi": "Tây Ban Nha 1–0 Đức phút 82' (tọa độ cú sút & đội hình thực tế từ StatsBomb)",
+        "headline_en": "Spain 1–0 Germany at 82' (real StatsBomb shot coordinates & line-ups)",
         "knockout": {"enabled": True, "is_two_leg": False},
     },
     {
@@ -212,10 +212,10 @@ FLAGSHIP_BUNDLES: list[dict[str, Any]] = [
         "comp_id": 43,
         "season_id": 106,
         "initial_minute": 78.0,
-        "league_vi": "World Cup 2022 · Chung Kết Lịch Sử 3–3 (StatsBomb)",
-        "league_en": "FIFA World Cup 2022 · Final 3–3 & Shootout (StatsBomb)",
-        "headline_vi": "Argentina dẫn Pháp 2–0 phút 78' ngay trước cú đúp của Mbappé, Hiệp phụ 3–3 & Loạt luân lưu!",
-        "headline_en": "Argentina 2–0 France at 78' right before Mbappé's brace, 3–3 Extra Time thriller & Penalty Shootout!",
+        "league_vi": "World Cup 2022 · Chung Kết (StatsBomb)",
+        "league_en": "FIFA World Cup 2022 · Final (StatsBomb)",
+        "headline_vi": "Argentina 2–0 Pháp phút 78' (tọa độ cú sút & đội hình thực tế từ StatsBomb)",
+        "headline_en": "Argentina 2–0 France at 78' (real StatsBomb shot coordinates & line-ups)",
         "knockout": {"enabled": True, "is_two_leg": False},
     },
     {
@@ -223,10 +223,10 @@ FLAGSHIP_BUNDLES: list[dict[str, Any]] = [
         "comp_id": 16,
         "season_id": 37,
         "initial_minute": 52.0,
-        "league_vi": "Champions League 2005 · Đêm Istanbul 3–3 (StatsBomb)",
-        "league_en": "Champions League 2005 Final · Miracle of Istanbul (StatsBomb)",
-        "headline_vi": "AC Milan dẫn Liverpool 3–0 phút 52' với tọa độ cú sút & đội hình thực tế từ StatsBomb!",
-        "headline_en": "AC Milan 3–0 Liverpool at 52' with real StatsBomb shot coordinates, lineups & shootout takers!",
+        "league_vi": "Champions League 2005 · Chung Kết (StatsBomb)",
+        "league_en": "Champions League 2005 · Final (StatsBomb)",
+        "headline_vi": "AC Milan 3–0 Liverpool phút 52' (tọa độ cú sút & đội hình thực tế từ StatsBomb)",
+        "headline_en": "AC Milan 3–0 Liverpool at 52' (real StatsBomb shot coordinates & line-ups)",
         "knockout": {"enabled": True, "is_two_leg": False},
     },
     {
@@ -234,10 +234,10 @@ FLAGSHIP_BUNDLES: list[dict[str, Any]] = [
         "comp_id": 16,
         "season_id": 1,
         "initial_minute": 60.0,
-        "league_vi": "Champions League 2018 · Siêu Dự Bị Gareth Bale (StatsBomb)",
-        "league_en": "Champions League 2018 Final · Bale Bench Impact (StatsBomb)",
-        "headline_vi": "Real Madrid 1–1 Liverpool phút 60' ngay khoảnh khắc HLV Zidane chuẩn bị tung Gareth Bale vào sân!",
-        "headline_en": "Real Madrid 1–1 Liverpool at 60' at the exact moment Gareth Bale prepares to enter off the bench!",
+        "league_vi": "Champions League 2018 · Chung Kết (StatsBomb)",
+        "league_en": "Champions League 2018 · Final (StatsBomb)",
+        "headline_vi": "Real Madrid 1–1 Liverpool phút 60' (tọa độ cú sút & đội hình thực tế từ StatsBomb)",
+        "headline_en": "Real Madrid 1–1 Liverpool at 60' (real StatsBomb shot coordinates & line-ups)",
         "knockout": {"enabled": True, "is_two_leg": False},
     },
 ]
@@ -2982,7 +2982,7 @@ def main() -> None:
         "cluster_se_logloss_vs_base_rate_prior": prior_vs_legacy_se,
     }
     print(
-        f"5. Out-of-Sample Holdout Validation ({len(test_snaps)} unseen matches, v3.4.0 kappa={best_kappa}):\n"
+        f"5. Holdout Validation ({len(test_snaps)} matches, reused to compare versions since v3: indicative), kappa={best_kappa}:\n"
         f"   Priors used: {dict(prior_sources)}\n"
         f"   0' Brier: leak-free team prior={prematch_prior_gain['brier_new']} vs base-rate prior="
         f"{prematch_prior_gain['brier_base_rate_prior']} -> diff={prematch_prior_gain['diff']:+.4f} +/- "

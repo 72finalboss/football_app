@@ -6,7 +6,7 @@ import json
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import Boolean, DateTime, Float, Integer, String, Text, select
+from sqlalchemy import Boolean, DateTime, Float, Integer, String, Text, UniqueConstraint, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -119,6 +119,39 @@ class ProspectiveResultRecord(Base):
     home_goals_90: Mapped[int | None] = mapped_column(Integer, nullable=True)
     away_goals_90: Mapped[int | None] = mapped_column(Integer, nullable=True)
     outcome: Mapped[int] = mapped_column(Integer)  # 0 home win, 1 draw, 2 away win (after 90')
+
+
+class ProspectiveInplayRecord(Base):
+    """Append-only in-play prediction of a live fixture, at most one per 15-minute bucket of regulation time, logged
+    while the match was being played (its result did not exist yet); scored against the 90' result."""
+
+    __tablename__ = "prospective_inplay"
+    __table_args__ = (UniqueConstraint("event_id", "minute_bucket", name="uq_prospective_inplay_bucket"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    event_id: Mapped[str] = mapped_column(String(64), index=True)
+    league_slug: Mapped[str] = mapped_column(String(48))
+    home_team: Mapped[str] = mapped_column(String(80))
+    away_team: Mapped[str] = mapped_column(String(80))
+    kickoff_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    predicted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    minute: Mapped[float] = mapped_column(Float)
+    minute_bucket: Mapped[int] = mapped_column(Integer)  # 0: 0-15', 1: 15-30', ... 5: 75-90'
+    home_goals: Mapped[int] = mapped_column(Integer)
+    away_goals: Mapped[int] = mapped_column(Integer)
+    home_reds: Mapped[int] = mapped_column(Integer)
+    away_reds: Mapped[int] = mapped_column(Integer)
+    lambda_home: Mapped[float] = mapped_column(Float)
+    lambda_away: Mapped[float] = mapped_column(Float)
+    p_home: Mapped[float] = mapped_column(Float)
+    p_draw: Mapped[float] = mapped_column(Float)
+    p_away: Mapped[float] = mapped_column(Float)
+    base_p_home: Mapped[float] = mapped_column(Float)
+    base_p_draw: Mapped[float] = mapped_column(Float)
+    base_p_away: Mapped[float] = mapped_column(Float)
+    live_stats_used: Mapped[bool] = mapped_column(Boolean)
+    prior_source: Mapped[str] = mapped_column(String(24))
+    model_version: Mapped[str] = mapped_column(String(16))
 
 
 def _as_utc(dt: datetime) -> datetime:
@@ -401,6 +434,67 @@ class DatabaseService:
             n_pred = len((await session.execute(select(ProspectivePredictionRecord.id))).all())
             n_res = len((await session.execute(select(ProspectiveResultRecord.event_id))).all())
         return n_pred, n_res
+
+    async def add_prospective_inplay(self, row: dict[str, Any]) -> bool:
+        """Append an in-play prediction; refused once the fixture has a result, kept only for the first sighting of
+        each (fixture, 15-minute bucket)."""
+        if not self._connected or self._session_factory is None:
+            return False
+        async with self._session_factory() as session:
+            if await session.get(ProspectiveResultRecord, row["event_id"]) is not None:
+                return False
+            taken = (
+                await session.execute(
+                    select(ProspectiveInplayRecord.id).where(
+                        ProspectiveInplayRecord.event_id == row["event_id"],
+                        ProspectiveInplayRecord.minute_bucket == row["minute_bucket"],
+                    )
+                )
+            ).first()
+            if taken is not None:
+                return False
+            session.add(ProspectiveInplayRecord(**row))
+            await session.commit()
+            return True
+
+    async def load_prospective_inplay_pairs(self) -> list[dict[str, Any]]:
+        """Each in-play prediction of a finished fixture logged strictly before its result was recorded."""
+        if not self._connected or self._session_factory is None:
+            return []
+        async with self._session_factory() as session:
+            results = {r.event_id: r for r in (await session.execute(select(ProspectiveResultRecord))).scalars().all()}
+            if not results:
+                return []
+            rows = (
+                await session.execute(
+                    select(ProspectiveInplayRecord).where(ProspectiveInplayRecord.event_id.in_(list(results)))
+                )
+            ).scalars().all()
+        pairs: list[dict[str, Any]] = []
+        for r in rows:
+            res = results[r.event_id]
+            if _as_utc(r.predicted_at) >= _as_utc(res.recorded_at):
+                continue
+            pairs.append(
+                {
+                    "event_id": r.event_id,
+                    "minute": r.minute,
+                    "minute_bucket": r.minute_bucket,
+                    "predicted_at": _as_utc(r.predicted_at),
+                    "result_recorded_at": _as_utc(res.recorded_at),
+                    "probs": (r.p_home, r.p_draw, r.p_away),
+                    "base_probs": (r.base_p_home, r.base_p_draw, r.base_p_away),
+                    "outcome": res.outcome,
+                    "model_version": r.model_version,
+                }
+            )
+        return pairs
+
+    async def count_prospective_inplay_rows(self) -> int:
+        if not self._connected or self._session_factory is None:
+            return 0
+        async with self._session_factory() as session:
+            return len((await session.execute(select(ProspectiveInplayRecord.id))).all())
 
     def health_status(self) -> dict[str, Any]:
         return {

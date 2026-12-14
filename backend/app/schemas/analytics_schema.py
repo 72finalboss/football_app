@@ -448,7 +448,8 @@ class DatasetSummary(ApiModel):
 
 
 class ModelCalibrationReport(ApiModel):
-    """Complete empirical StatsBomb calibration & out-of-sample Exact Scoreline validation report."""
+    """The fitted parameters and the holdout validation report (the 138-match holdout has been reused to compare
+    versions since v3, so its metrics are indicative; the prospective scorecard is the clean test)."""
 
     schema_version: str
     dataset_summary: DatasetSummary
@@ -458,19 +459,19 @@ class ModelCalibrationReport(ApiModel):
     time_intensity_15min_shares: list[float]
     shot_xg_brier: float
     shot_xg_roc_auc: float
-    shot_xg_pr_auc: float = 0.2375
-    shot_xg_f1_max: float = 0.2829
+    shot_xg_pr_auc: float
+    shot_xg_f1_max: float
     penalty_conversion_rate: float
     multiclass_brier: float
     multiclass_log_loss: float
-    rps_overall: float = 0.1557
-    rps_inplay: float = 0.1452
-    macro_f1_overall: float = 0.6041
-    weighted_f1_overall: float = 0.5988
-    macro_roc_auc_overall: float = 0.7847
-    macro_f1_inplay: float = 0.6445
-    macro_roc_auc_inplay: float = 0.8026
-    calibration_ece: float = 0.0459
+    rps_overall: float
+    rps_inplay: float
+    macro_f1_overall: float
+    weighted_f1_overall: float
+    macro_roc_auc_overall: float
+    macro_f1_inplay: float
+    macro_roc_auc_inplay: float
+    calibration_ece: float
     exact_score_top1_prematch_pct: float
     exact_score_top3_prematch_pct: float
     goal_mae_prematch: float
@@ -495,17 +496,35 @@ class ProspectiveMetrics(ApiModel):
     brier_gain_se: float | None = None  # None below two matches
 
 
+class ProspectiveInplayMetrics(ApiModel):
+    """1X2 accuracy of in-play predictions logged while the match was being played, against the 90' result."""
+
+    n_predictions: int
+    n_matches: int
+    brier: float
+    log_loss: float
+    baseline_brier: float  # the same state and clock with league-average pre-match rates, no live statistics
+    baseline_log_loss: float
+    brier_gain_vs_baseline: float  # baseline Brier - model Brier (positive = the model is better)
+    brier_gain_se: float | None = None  # clustered by match; None below two matches
+
+
+class ProspectiveInplayScorecard(ProspectiveInplayMetrics):
+    by_minute: dict[str, ProspectiveInplayMetrics] = Field(default_factory=dict)  # "0-15", "15-30", ... "75-90"
+
+
 class ProspectiveLedgerStatus(ApiModel):
     database_connected: bool
     prediction_rows: int
+    inplay_rows: int = 0
     result_rows: int
     last_sweep_utc: datetime | None = None
     last_sweep_counts: dict[str, int] = Field(default_factory=dict)
 
 
 class ProspectiveScorecardResponse(ApiModel):
-    """Forward-in-time scorecard: overall metrics (absent until a logged prediction has a result), the same per
-    prior source, and the ledger's state."""
+    """Forward-in-time scorecard: overall 0' metrics (absent until a logged prediction has a result), the same per
+    prior source, the in-play predictions' metrics by minute, and the ledger's state."""
 
     n_matches: int
     brier: float | None = None
@@ -519,4 +538,5 @@ class ProspectiveScorecardResponse(ApiModel):
     first_kickoff_utc: datetime | None = None
     last_kickoff_utc: datetime | None = None
     model_versions: list[str] = Field(default_factory=list)
+    inplay: ProspectiveInplayScorecard | None = None  # in-play predictions of live matches (None until one is scored)
     ledger: ProspectiveLedgerStatus

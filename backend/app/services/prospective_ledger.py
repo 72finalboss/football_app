@@ -1,4 +1,5 @@
-"""Prospective evaluation ledger: pre-match predictions are logged BEFORE kick-off and scored after full time.
+"""Prospective evaluation ledger: pre-match predictions are logged BEFORE kick-off, in-play ones WHILE the match is
+being played, and both are scored after full time.
 
 A backtest can only ever approximate "the model did not see the future": the future already exists on disk and can
 leak in through a cache, a tuned hyperparameter or a mis-dated row. Here it cannot: a prediction is stored only
@@ -8,14 +9,17 @@ forward-in-time accuracy of exactly what the app shows at 0'.
 
 Sweep: every `prospective_ledger_interval_seconds`, read the ESPN scoreboards of every supported competition for
 yesterday / today / tomorrow (UTC); log a prediction for each fixture not yet kicked off (deduplicated: a new row
-only when the prediction changes) and the 90' result of each finished one.
+only when the prediction changes), the app's in-play prediction of each fixture in play (regulation time only, at
+most one per 15-minute bucket) and the 90' result of each finished one.
+
+The in-play rows are the clean in-play test: the fit's 138-match holdout has been reused to compare versions.
 """
 
 from __future__ import annotations
 
 import asyncio
 import math
-from collections.abc import Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -36,6 +40,7 @@ from app.services.prematch_prior import PreMatchPrior, PriorEstimate, TeamRef, f
 FINAL_REGULATION_STATUSES = frozenset({"STATUS_FULL_TIME", "STATUS_FINAL"})
 FINAL_AFTER_EXTRA_TIME_STATUSES = frozenset({"STATUS_FINAL_AET", "STATUS_FINAL_PEN"})
 SWEEP_DAY_OFFSETS = (-1, 0, 1)
+INPLAY_BUCKET_MINUTES = 15.0
 _MAX_CONCURRENT_REQUESTS = 4
 
 
@@ -197,6 +202,106 @@ def build_prediction_row(fx: ScoreboardFixture, now: datetime, prior: PriorEstim
     }
 
 
+@dataclass(frozen=True)
+class InplayView:
+    """What the app shows for a live fixture at one moment: the minute, the match length and stoppage known then,
+    the state, its 1X2 and where its pre-match rates came from."""
+
+    minute: float
+    total_minutes: int
+    added_time: int
+    home_goals: int
+    away_goals: int
+    home_reds: int
+    away_reds: int
+    p_home: float
+    p_draw: float
+    p_away: float
+    lambda_home: float
+    lambda_away: float
+    prior_source: str
+    live_stats_used: bool
+
+
+async def evaluate_live_espn_event(event_id: str) -> InplayView | None:
+    """The app's evaluation of a live ESPN fixture right now: the lobby's own import and snapshot, without
+    registering the match. None unless the fixture is in play."""
+    from app.services.live_feed_ingestor import live_match_manager, managed_from_external  # import cycle
+
+    feed = live_match_manager.feed
+    ext = await feed.import_espn(event_id)
+    if ext is None or ext.status not in ("live", "paused"):
+        return None
+    match = managed_from_external(ext, feed.capabilities(ext.provider))
+    snap = match.snapshot()
+    st, pr = snap.state, snap.query.probabilities
+    return InplayView(
+        minute=float(snap.minute),
+        total_minutes=int(snap.total_minutes),
+        added_time=int(snap.added_time),
+        home_goals=st.home_goals,
+        away_goals=st.away_goals,
+        home_reds=st.home_reds,
+        away_reds=st.away_reds,
+        p_home=float(pr.home_win),
+        p_draw=float(pr.draw),
+        p_away=float(pr.away_win),
+        lambda_home=float(match.lambda_home_pre),
+        lambda_away=float(match.lambda_away_pre),
+        prior_source=match.prior.source if match.prior is not None else "fallback",
+        live_stats_used=match.manual_stats_override is not None,
+    )
+
+
+def inplay_baseline_probabilities(league_slug: str, view: InplayView) -> tuple[float, float, float]:
+    """The same state and clock with the league-average pre-match rates and no live statistics."""
+    lam_h, lam_a = fallback_lambdas(league_slug)
+    q = TrajectoryEngine(lambda_home_pre=lam_h, lambda_away_pre=lam_a).query(
+        minute=view.minute,
+        home_goals=view.home_goals,
+        away_goals=view.away_goals,
+        home_reds=view.home_reds,
+        away_reds=view.away_reds,
+        added_time=view.added_time,
+        use_live_stats=False,
+    )
+    pr = q.probabilities
+    return float(pr.home_win), float(pr.draw), float(pr.away_win)
+
+
+def build_inplay_row(fx: ScoreboardFixture, now: datetime, view: InplayView) -> dict[str, Any] | None:
+    """The in-play ledger row of a fixture in play at `now`; None outside regulation time of a 90-minute match (the
+    target is the 90' result: after 90' or once extra time is known, the app's 1X2 is about something else)."""
+    if fx.state != "in" or view.total_minutes != 90 or not 0.0 <= view.minute < 90.0:
+        return None
+    b_h, b_d, b_a = inplay_baseline_probabilities(fx.league_slug, view)
+    return {
+        "event_id": fx.event_id,
+        "league_slug": fx.league_slug,
+        "home_team": fx.home_name[:80],
+        "away_team": fx.away_name[:80],
+        "kickoff_utc": fx.kickoff_utc,
+        "predicted_at": now,
+        "minute": round(view.minute, 2),
+        "minute_bucket": int(view.minute // INPLAY_BUCKET_MINUTES),
+        "home_goals": view.home_goals,
+        "away_goals": view.away_goals,
+        "home_reds": view.home_reds,
+        "away_reds": view.away_reds,
+        "lambda_home": float(view.lambda_home),
+        "lambda_away": float(view.lambda_away),
+        "p_home": round(view.p_home, 6),
+        "p_draw": round(view.p_draw, 6),
+        "p_away": round(view.p_away, 6),
+        "base_p_home": round(b_h, 6),
+        "base_p_draw": round(b_d, 6),
+        "base_p_away": round(b_a, 6),
+        "live_stats_used": view.live_stats_used,
+        "prior_source": view.prior_source[:24],
+        "model_version": get_fitted_params().schema_version[:16],
+    }
+
+
 def build_result_row(fx: ScoreboardFixture, now: datetime) -> dict[str, Any] | None:
     res = regulation_result(fx)
     if res is None:
@@ -270,14 +375,54 @@ def score_prospective_pairs(pairs: Iterable[dict[str, Any]]) -> dict[str, Any]:
     return out
 
 
+def score_inplay_pairs(pairs: Iterable[dict[str, Any]]) -> dict[str, Any] | None:
+    """Brier / log-loss of the logged in-play predictions vs the league-average baseline, overall and per 15-minute
+    bucket. A match contributes up to six correlated predictions, so the gain's standard error is clustered by match
+    (per-match mean gain); within a bucket each match has one prediction. None until a prediction has a result."""
+    rows = [p for p in pairs if p["predicted_at"] < p["result_recorded_at"]]  # defence in depth
+    if not rows:
+        return None
+
+    def _metrics(sub: list[dict[str, Any]]) -> dict[str, Any]:
+        b_m = [_brier(r["probs"], r["outcome"]) for r in sub]
+        b_b = [_brier(r["base_probs"], r["outcome"]) for r in sub]
+        per_match: dict[str, list[float]] = {}
+        for r, bm, bb in zip(sub, b_m, b_b, strict=True):
+            per_match.setdefault(r["event_id"], []).append(bb - bm)
+        _, gain_se = _mean_se([sum(g) / len(g) for g in per_match.values()])
+        return {
+            "n_predictions": len(sub),
+            "n_matches": len(per_match),
+            "brier": round(sum(b_m) / len(sub), 4),
+            "log_loss": round(sum(_log_loss(r["probs"], r["outcome"]) for r in sub) / len(sub), 4),
+            "baseline_brier": round(sum(b_b) / len(sub), 4),
+            "baseline_log_loss": round(sum(_log_loss(r["base_probs"], r["outcome"]) for r in sub) / len(sub), 4),
+            "brier_gain_vs_baseline": round((sum(b_b) - sum(b_m)) / len(sub), 4),
+            "brier_gain_se": round(gain_se, 4) if math.isfinite(gain_se) else None,
+        }
+
+    out = _metrics(rows)
+    by_bucket: dict[int, list[dict[str, Any]]] = {}
+    for r in rows:
+        by_bucket.setdefault(int(r["minute_bucket"]), []).append(r)
+    w = int(INPLAY_BUCKET_MINUTES)
+    out["by_minute"] = {f"{k * w}-{(k + 1) * w}": _metrics(v) for k, v in sorted(by_bucket.items())}
+    return out
+
+
 # --------------------------------------------------------------------------------------------------- sweep
 
 
 class ProspectiveLedger:
     """Background sweeper that keeps the ledger filled; safe to run with the network or database unavailable."""
 
-    def __init__(self, prior: PreMatchPrior | None = None) -> None:
+    def __init__(
+        self,
+        prior: PreMatchPrior | None = None,
+        evaluate_live: Callable[[str], Awaitable[InplayView | None]] | None = None,
+    ) -> None:
         self.prior = prior  # None = the process-wide prior
+        self.evaluate_live = evaluate_live or evaluate_live_espn_event
         self._task: asyncio.Task[None] | None = None
         self.last_sweep_utc: datetime | None = None
         self.last_sweep_counts: dict[str, int] = {}
@@ -303,7 +448,7 @@ class ProspectiveLedger:
         slugs = slugs or [c.slug for c in ESPN_SYNC_COMPETITIONS]
         own_client = client is None
         client = client or httpx.AsyncClient(timeout=10.0, follow_redirects=True)
-        counts = {"fixtures": 0, "predictions_added": 0, "results_added": 0}
+        counts = {"fixtures": 0, "predictions_added": 0, "inplay_added": 0, "results_added": 0}
         try:
             prior = self.prior or prematch_prior()
             await prior.warm(slugs)
@@ -324,6 +469,15 @@ class ProspectiveLedger:
                     row = build_prediction_row(fx, t_now, estimate)
                     if row is not None and await db_service.add_prospective_prediction(row):
                         counts["predictions_added"] += 1
+                elif fx.state == "in":
+                    try:
+                        view = await self.evaluate_live(fx.event_id)
+                    except Exception:
+                        view = None
+                    t_now = now or datetime.now(UTC)
+                    inplay = build_inplay_row(fx, t_now, view) if view is not None else None
+                    if inplay is not None and await db_service.add_prospective_inplay(inplay):
+                        counts["inplay_added"] += 1
                 else:
                     res_row = build_result_row(fx, t_now)
                     if res_row is not None and await db_service.record_prospective_result(res_row):

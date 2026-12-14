@@ -20,10 +20,10 @@ SB_RAW_BASE = "https://raw.githubusercontent.com/hudl/open-data/master/data"
 
 FLAGSHIP_BUNDLE_ORDER: tuple[str, ...] = (
     "sb-3943043",  # UEFA Euro 2024 Final: Spain vs England
-    "sb-3942226",  # UEFA Euro 2024 QF: Spain vs Germany (ET + Red Card)
-    "sb-3869685",  # FIFA World Cup 2022 Final: Argentina vs France (3-3 + Shootout)
-    "sb-2302764",  # UEFA Champions League 2005 Final: AC Milan vs Liverpool (3-3)
-    "sb-18245",    # UEFA Champions League 2018 Final: Real Madrid vs Liverpool (Bale bench impact)
+    "sb-3942226",  # UEFA Euro 2024 QF: Spain vs Germany
+    "sb-3869685",  # FIFA World Cup 2022 Final: Argentina vs France
+    "sb-2302764",  # UEFA Champions League 2005 Final: AC Milan vs Liverpool
+    "sb-18245",    # UEFA Champions League 2018 Final: Real Madrid vs Liverpool
 )
 
 # Prioritized featured competition-seasons (shown first ahead of the remaining ~80 open-data seasons)
@@ -309,8 +309,8 @@ async def fetch_or_build_statsbomb_bundle(
         "lambda_away_pre": lam_a_pre,
         "prior": sb_prior.info().model_dump(mode="json"),
         "initial_minute": float(initial_minute) if initial_minute is not None else 65.0,
-        "headline_vi": f"Dữ liệu sự kiện StatsBomb thực tế ({len(feed.shots)} cú sút, {len(roster_list)} cầu thủ)",
-        "headline_en": f"Official StatsBomb event stream ({len(feed.shots)} real shots, {len(roster_list)} players)",
+        "headline_vi": "Dữ liệu sự kiện StatsBomb thực tế (cú sút, đội hình & thay người)",
+        "headline_en": "Official StatsBomb event stream (real shots, line-ups & substitutions)",
         "knockout": {"enabled": is_ko, "is_two_leg": False},
         "roster": roster_list,
         **feed.bundle_fields(),

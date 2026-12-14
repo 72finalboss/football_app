@@ -126,3 +126,15 @@ def test_websocket_live_stream_and_playback_controls() -> None:
             ws.send_json({"action": "reset"})
             reset_msg = ws.receive_json()
             assert reset_msg["match"]["current_minute"] == 78.0
+
+
+def test_sync_competitions_come_from_the_competition_table() -> None:
+    from app.engine.competitions import DEFAULT_SYNC_SLUGS, ESPN_SYNC_COMPETITIONS
+
+    with TestClient(app) as client:
+        rows = client.get("/api/v1/live-feed/competitions").json()
+    assert [r["slug"] for r in rows] == [c.slug for c in ESPN_SYNC_COMPETITIONS]  # every synced competition, in order
+    assert {r["slug"] for r in rows if r["default_selected"]} == set(DEFAULT_SYNC_SLUGS)
+    assert all(r["group"] for r in rows) and not any(r["name_en"].endswith("ESPN") or r["name_vi"].endswith("ESPN") for r in rows)
+    by_slug = {r["slug"]: r for r in rows}
+    assert by_slug["uefa.euro"]["group"] == "intl" and by_slug["uefa.champions"]["group"] == "cups_global"
