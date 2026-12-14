@@ -11,6 +11,7 @@ import {
   Plus,
   Search,
   SlidersHorizontal,
+  Target,
   Tv,
 } from "lucide-react";
 import { ModelCalibrationModal } from "@/components/analytics/ModelCalibrationModal";
@@ -320,6 +321,19 @@ export default function LobbyPage() {
                       <span className="inline-flex items-center gap-2 font-medium">
                         <Tv className="w-3.5 h-3.5 text-[#9CA3AF]" />
                         <span>{copy.broadcastStudioBtn}</span>
+                      </span>
+                      <ArrowUpRight className="w-3.5 h-3.5 text-[#646B78]" />
+                    </Link>
+
+                    <Link
+                      href="/scorecard"
+                      id="lobby-scorecard-link"
+                      onClick={() => setToolsOpen(false)}
+                      className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-left text-xs text-[#E5E7EB] hover:bg-white/[0.06] transition"
+                    >
+                      <span className="inline-flex items-center gap-2 font-medium">
+                        <Target className="w-3.5 h-3.5 text-[#9CA3AF]" />
+                        <span>{lang === "vi" ? "Bảng điểm dự báo" : "Prospective scorecard"}</span>
                       </span>
                       <ArrowUpRight className="w-3.5 h-3.5 text-[#646B78]" />
                     </Link>
@@ -680,6 +694,9 @@ export default function LobbyPage() {
           </button>
           <Link href="/broadcast" className="hover:text-[#F5F6F8] transition-colors">
             OBS Studio
+          </Link>
+          <Link href="/scorecard" className="hover:text-[#F5F6F8] transition-colors">
+            {lang === "vi" ? "Bảng điểm dự báo" : "Scorecard"}
           </Link>
           <a
             href="/downloads/football-live-prob.apk"

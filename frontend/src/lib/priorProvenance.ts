@@ -51,6 +51,11 @@ export function formatDataDate(iso: string, lang: Language): string {
   return lang === "vi" ? `${d}/${mo}/${y}` : `${Number(d)} ${MONTHS_EN[Number(mo) - 1]} ${y}`;
 }
 
+/** Short label of a prior source; a key the UI does not know (an older ledger row) is shown as stored. */
+export function priorSourceLabel(source: string, lang: Language): string {
+  return Object.hasOwn(LABELS, source) ? LABELS[source as PriorSource][lang] : source;
+}
+
 /** True when the rates carry no team-specific information. */
 export function isWeakPrior(prior: PreMatchPriorInfo): boolean {
   return prior.source === "fallback";
@@ -58,7 +63,7 @@ export function isWeakPrior(prior: PreMatchPriorInfo): boolean {
 
 /** Short tag: "club Elo×GLM · to 13 Dec 2026". */
 export function priorTagText(prior: PreMatchPriorInfo, lang: Language): string {
-  const label = LABELS[prior.source][lang];
+  const label = priorSourceLabel(prior.source, lang);
   if (!prior.results_through) return label;
   return `${label} · ${lang === "vi" ? "đến" : "to"} ${formatDataDate(prior.results_through, lang)}`;
 }

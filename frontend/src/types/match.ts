@@ -67,6 +67,8 @@ export type AlertRuleResponse = Schemas["AlertRuleResponse"];
 export type CalibrationReliabilityBin = Schemas["CalibrationReliabilityBin"];
 export type CheckpointAccuracyItem = Schemas["CheckpointAccuracyItem"];
 export type ModelCalibrationReport = Schemas["ModelCalibrationReport"];
+export type ProspectiveMetrics = Schemas["ProspectiveMetrics"];
+export type ProspectiveScorecardResponse = Schemas["ProspectiveScorecardResponse"];
 
 // Literal unions, read off the fields that carry them
 export type Language = WhatIfSimulationResponse["lang"];

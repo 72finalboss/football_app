@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDataDate, isWeakPrior, priorTagText, priorTagTitle } from "./priorProvenance";
+import { formatDataDate, isWeakPrior, priorSourceLabel, priorTagText, priorTagTitle } from "./priorProvenance";
 
 describe("prior provenance tag", () => {
   it("formats data dates per language", () => {
@@ -25,5 +25,10 @@ describe("prior provenance tag", () => {
     expect(priorTagTitle(prior, "vi").split("\n")).toHaveLength(1);
     expect(isWeakPrior(prior)).toBe(true);
     expect(isWeakPrior({ ...prior, source: "standings" })).toBe(false);
+  });
+
+  it("labels known sources and shows unknown ledger keys as stored", () => {
+    expect(priorSourceLabel("club_cup_only", "en")).toBe("cup-only rating");
+    expect(priorSourceLabel("legacy_source", "vi")).toBe("legacy_source");
   });
 });

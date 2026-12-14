@@ -17,6 +17,7 @@ import type {
   MatchSummary,
   ModelCalibrationReport,
   PlayerSwapRecommendation,
+  ProspectiveScorecardResponse,
   RosterUpdateRequest,
   ShotLogCreateRequest,
   StatsBombCatalogEntry,
@@ -276,6 +277,15 @@ export async function fetchModelCalibration(): Promise<ModelCalibrationReport> {
     () => fetchJsonWithTimeout<ModelCalibrationReport>(`${API_BASE}/model/calibration`),
     offlineAdapter.calibrationReport
   );
+}
+
+/** The forward-in-time scorecard. It lives in the backend's database: the offline engine has no equivalent. */
+export async function fetchProspectiveScorecard(): Promise<ApiResult<ProspectiveScorecardResponse>> {
+  try {
+    return { data: await fetchJsonWithTimeout<ProspectiveScorecardResponse>(`${API_BASE}/model/prospective-scorecard`) };
+  } catch (err) {
+    return { data: null, error: errorText(err) };
+  }
 }
 
 export async function fetchMatchFullState(matchId: string): Promise<MatchFullStateResponse | null> {

@@ -2289,6 +2289,77 @@ export interface components {
             /** Cup Results Through */
             cup_results_through: string | null;
         };
+        /** ProspectiveLedgerStatus */
+        ProspectiveLedgerStatus: {
+            /** Database Connected */
+            database_connected: boolean;
+            /** Prediction Rows */
+            prediction_rows: number;
+            /** Result Rows */
+            result_rows: number;
+            /** Last Sweep Utc */
+            last_sweep_utc: string | null;
+            /** Last Sweep Counts */
+            last_sweep_counts: {
+                [key: string]: number;
+            };
+        };
+        /**
+         * ProspectiveMetrics
+         * @description 1X2 accuracy of pre-match predictions logged before kick-off, against the 90' result.
+         */
+        ProspectiveMetrics: {
+            /** N Matches */
+            n_matches: number;
+            /** Brier */
+            brier: number;
+            /** Log Loss */
+            log_loss: number;
+            /** Rps */
+            rps: number;
+            /** Baseline Brier */
+            baseline_brier: number;
+            /** Baseline Log Loss */
+            baseline_log_loss: number;
+            /** Brier Gain Vs Baseline */
+            brier_gain_vs_baseline: number;
+            /** Brier Gain Se */
+            brier_gain_se: number | null;
+        };
+        /**
+         * ProspectiveScorecardResponse
+         * @description Forward-in-time scorecard: overall metrics (absent until a logged prediction has a result), the same per
+         *     prior source, and the ledger's state.
+         */
+        ProspectiveScorecardResponse: {
+            /** N Matches */
+            n_matches: number;
+            /** Brier */
+            brier: number | null;
+            /** Log Loss */
+            log_loss: number | null;
+            /** Rps */
+            rps: number | null;
+            /** Baseline Brier */
+            baseline_brier: number | null;
+            /** Baseline Log Loss */
+            baseline_log_loss: number | null;
+            /** Brier Gain Vs Baseline */
+            brier_gain_vs_baseline: number | null;
+            /** Brier Gain Se */
+            brier_gain_se: number | null;
+            /** By Prior Source */
+            by_prior_source: {
+                [key: string]: components["schemas"]["ProspectiveMetrics"];
+            };
+            /** First Kickoff Utc */
+            first_kickoff_utc: string | null;
+            /** Last Kickoff Utc */
+            last_kickoff_utc: string | null;
+            /** Model Versions */
+            model_versions: string[];
+            ledger: components["schemas"]["ProspectiveLedgerStatus"];
+        };
         /**
          * RemainingXG
          * @description Expected goals pair (Home, Away) for remaining or projected full-time totals.
@@ -3428,9 +3499,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ProspectiveScorecardResponse"];
                 };
             };
         };
