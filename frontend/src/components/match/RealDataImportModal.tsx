@@ -567,11 +567,8 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
                   >
                     <div className="min-w-0">
                       <div className="font-medium text-[#F5F6F8] truncate">
-                        {item.home_team}{" "}
-                        <span className="font-mono text-emerald-400 mx-1">
-                          {item.home_score}–{item.away_score}
-                        </span>{" "}
-                        {item.away_team}
+                        {/* no final score here: it would spoil the replay */}
+                        {item.home_team} <span className="text-[#646B78] mx-1">vs</span> {item.away_team}
                       </div>
                       <div className="text-[11px] text-[#646B78] mt-0.5">
                         {item.stage} · {item.match_date} · #{item.statsbomb_match_id}
