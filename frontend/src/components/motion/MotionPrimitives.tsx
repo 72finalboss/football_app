@@ -37,10 +37,7 @@ interface AnimatedNumberProps {
   className?: string;
 }
 
-/**
- * Tactile spring-interpolated numeric counter (percentages, xG, minutes).
- * Smoothly rolls toward each new target value without jarring jumps.
- */
+/** Spring-interpolated numeric counter (percentages, xG, minutes). */
 export function AnimatedNumber({
   value,
   decimals = 1,
@@ -71,9 +68,7 @@ interface ScoreDigitProps {
   className?: string;
 }
 
-/**
- * Vertical odometer flip digit for live match goals.
- */
+/** Vertical odometer flip digit for live match goals. */
 export function ScoreDigit({ value, className = "" }: ScoreDigitProps) {
   return (
     <span className={`relative inline-flex overflow-hidden h-[1.15em] items-center justify-center ${className}`}>
@@ -98,9 +93,7 @@ interface LivePulseWaveProps {
   tone?: "emerald" | "amber" | "rose";
 }
 
-/**
- * Subtle expanding shockwave ring triggered when a goal or red card fires.
- */
+/** Expanding ring triggered when a goal or red card fires. */
 export function LivePulseWave({ triggerKey, tone = "emerald" }: LivePulseWaveProps) {
   const ringColor =
     tone === "rose"
@@ -123,6 +116,17 @@ export function LivePulseWave({ triggerKey, tone = "emerald" }: LivePulseWavePro
   );
 }
 
+function useEscapeToClose(open: boolean, onClose: () => void) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+}
+
 interface MotionModalProps {
   open: boolean;
   onClose: () => void;
@@ -138,14 +142,7 @@ export function MotionModal({
   maxWidthClass = "max-w-2xl",
   children,
 }: MotionModalProps) {
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  useEscapeToClose(open, onClose);
 
   return (
     <AnimatePresence>
@@ -183,18 +180,9 @@ interface MotionSlideDrawerProps {
   children: React.ReactNode;
 }
 
-/**
- * Frosted glass slide-over drawer (right edge on desktop, bottom sheet on mobile).
- */
+/** Slide-over drawer: right edge on desktop, bottom sheet on mobile. */
 export function MotionSlideDrawer({ open, onClose, children }: MotionSlideDrawerProps) {
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  useEscapeToClose(open, onClose);
 
   return (
     <AnimatePresence>

@@ -136,7 +136,6 @@ export function TacticalShotMapPanel({
 
   return (
     <div className="space-y-7">
-      {/* 1. Obsidian Pitch xG Shot-Map + Tap-on-Pitch Geometric Logger */}
       <section className="surface-card rounded-2xl p-5 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -269,7 +268,7 @@ export function TacticalShotMapPanel({
           </svg>
         </div>
 
-        {/* Animated Tap-on-Pitch Geometric Controls */}
+        {/* Tap-on-pitch logger controls */}
         <AnimatePresence initial={false}>
           {tapLoggerEnabled && (
             <motion.div
@@ -403,7 +402,6 @@ export function TacticalShotMapPanel({
         </AnimatePresence>
       </section>
 
-      {/* 2. Empirical-Bayes Live Tactical Stats Updater */}
       <section className="surface-card rounded-2xl p-5 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
@@ -425,7 +423,7 @@ export function TacticalShotMapPanel({
           )}
         </div>
 
-        {/* 3-Column Flat Hairline Posterior Summary (Pro Telemetry) */}
+        {/* Posterior summary (pro metrics only) */}
         {showProMetrics && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 py-4 hairline-t hairline-b text-xs font-mono tabular-nums">
             <div>
@@ -457,7 +455,7 @@ export function TacticalShotMapPanel({
           </div>
         )}
 
-        {/* Minimalist Stat Adjuster Rows */}
+        {/* Stat adjuster rows */}
         <div className="space-y-3.5 text-xs">
           {[
             { label: lang === "vi" ? "Bàn thắng kỳ vọng (xG)" : "Live Expected Goals (xG)", hKey: "home_xg" as const, aKey: "away_xg" as const, step: 0.25, max: 10, fmt: (v: number) => v.toFixed(2) },
@@ -540,7 +538,6 @@ export function TacticalShotMapPanel({
         </div>
       </section>
 
-      {/* 3. Exact Counterfactual Player WPA Leaderboard */}
       <section className="surface-card rounded-2xl p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div>

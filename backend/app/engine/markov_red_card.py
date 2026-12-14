@@ -118,10 +118,10 @@ def red_card_multiplier(
       gamma_A = exp(-beta_self * r_A + beta_opp * r_H)
     """
     cal = get_calibrated_params()
-    b_self = float(cal["red_card_beta_self"]) if beta_self is None else float(beta_self)
-    b_opp = float(cal["red_card_beta_opp"]) if beta_opp is None else float(beta_opp)
-    r_h = max(0, int(home_reds))
-    r_a = max(0, int(away_reds))
+    b_self = float(cal["red_card_beta_self"]) if beta_self is None else beta_self
+    b_opp = float(cal["red_card_beta_opp"]) if beta_opp is None else beta_opp
+    r_h = max(0, home_reds)
+    r_a = max(0, away_reds)
     gamma_home = math.exp(-b_self * r_h + b_opp * r_a)
     gamma_away = math.exp(-b_self * r_a + b_opp * r_h)
     return gamma_home, gamma_away
@@ -136,7 +136,7 @@ def ctmc_red_card_transition_matrix(
     Continuous-Time Markov Chain (CTMC) transition matrix P(dt) = expm(Q * dt)
     over 4 dismissal states: (0,0), (1+,0), (0,1+), (1+,1+).
     """
-    dt = max(0.0, float(delta_minutes))
+    dt = max(0.0, delta_minutes)
     fit = get_calibrated_params().get("red_card_fit") or {}
     h_h = max(0.0, float(fit.get("hazard_home_per_min", 0.0)) if hazard_home_per_min is None else hazard_home_per_min)
     h_a = max(0.0, float(fit.get("hazard_away_per_min", 0.0)) if hazard_away_per_min is None else hazard_away_per_min)
@@ -165,7 +165,7 @@ def game_state_multiplier(
     to their late values (`lead1_counter_late`, `trail1_base + trail1_late`) at 90'; 2+-goal margins have constant
     effects (`lead2plus`, `trail2plus`). Signs and sizes are whatever the training matches show.
     """
-    diff = int(home_goals) - int(away_goals)
+    diff = home_goals - away_goals
     if diff == 0:
         return 1.0, 1.0
     gs = params_from_calibration(get_calibrated_params())["game_state"]

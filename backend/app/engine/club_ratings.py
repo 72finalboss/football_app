@@ -113,6 +113,7 @@ ESPN_SLUG_TO_CUP: dict[str, str] = {"uefa.champions": "UCL", "uefa.europa": "UEL
 def is_cup(division: str | None) -> bool:
     return division in CUP_COMPETITIONS
 
+
 ESPN_SLUG_TO_DIVISION: dict[str, str] = {
     "eng.1": "E0",
     "eng.2": "E1",
@@ -444,7 +445,7 @@ ADJUST_GROUPS = ("form", "promotion")  # coefficient pairs (own side, opponent s
 def shot_threshold(config: ClubPriorConfig) -> int:
     """Shot-recorded matches both clubs need in the window for the shot blend: the rating threshold, and never
     fewer than one (no shot data, no shot rating)."""
-    return max(1, int(config.min_matches))
+    return max(1, config.min_matches)
 
 
 class ClubInputs(NamedTuple):
@@ -739,9 +740,9 @@ class ClubRatingsIndex:
         """Apply matches [start, stop) chronologically to (ratings, latest league division per club)."""
         r, last_div = state
         cfg = self.config
-        hfa, k_f = float(cfg.elo_home_advantage), float(cfg.elo_k)
-        k_cup = float(cfg.elo_cup_k)
-        p_m = float(cfg.elo_margin_power)
+        hfa, k_f = cfg.elo_home_advantage, cfg.elo_k
+        k_cup = cfg.elo_cup_k
+        p_m = cfg.elo_margin_power
         for k_idx in range(start, stop):
             if self._l_cup[k_idx]:
                 self._elo_cup_update(r, k_idx, k_cup, hfa)
@@ -768,7 +769,7 @@ class ClubRatingsIndex:
         gh, ga = self._l_yh[k_idx], self._l_ya[k_idx]
         hfa_k = 0.0 if self._l_neutral[k_idx] else hfa
         we = 1.0 / (10.0 ** (-(r[h] - r[a] + hfa_k) / 400.0) + 1.0)
-        g = elo_margin_multiplier(gh - ga, float(self.config.elo_margin_power))
+        g = elo_margin_multiplier(gh - ga, self.config.elo_margin_power)
         w = 1.0 if gh > ga else (0.5 if gh == ga else 0.0)
         delta = k_cup * g * (w - we)
         r[h] += delta
@@ -830,7 +831,7 @@ class ClubRatingsIndex:
 
     # ------------------------------------------------------------------ GLM
     def _snap(self, end: int) -> int:
-        step = max(1, int(self.config.glm_refit_step_days))
+        step = max(1, self.config.glm_refit_step_days)
         return end - (end % step)  # never later than the requested cutoff
 
     def glm_before(self, as_of: date | datetime | str) -> ClubGLM:
@@ -844,17 +845,17 @@ class ClubRatingsIndex:
             self._glm_cache.move_to_end(end)
             return hit
         cfg = self.config
-        in_window = (self.d < end) & (self.d >= end - int(cfg.glm_window_days))
-        uses_cups = math.isfinite(float(cfg.glm_country_tau))
+        in_window = (self.d < end) & (self.d >= end - cfg.glm_window_days)
+        uses_cups = math.isfinite(cfg.glm_country_tau)
         # cup matches enter the GLM only with country offsets; neutral finals (a handful a year) are left to Elo
         sel = np.where(in_window & (~self.cup_row | (uses_cups & ~self.neutral_row)))[0]
         n_t, n_d = len(self.teams), len(self.divisions)
         n_c = len(self.countries) if uses_cups else 0
         hi, ai, di = self.hi[sel], self.ai[sel], self.di[sel]
         yh, ya = self.yh[sel], self.ya[sel]
-        w = np.power(0.5, (end - self.d[sel]) / float(cfg.glm_half_life_days))
-        tau = float(cfg.glm_l2_tau)
-        tau_c = float(cfg.glm_country_tau) if uses_cups else 0.0
+        w = np.power(0.5, (end - self.d[sel]) / cfg.glm_half_life_days)
+        tau = cfg.glm_l2_tau
+        tau_c = cfg.glm_country_tau if uses_cups else 0.0
         o_bh, o_ba, o_c = 2 * n_t, 2 * n_t + n_d, 2 * n_t + 2 * n_d
         cup_pos = np.where(self.cup_row[sel])[0] if uses_cups else np.zeros(0, dtype=np.int64)
         ch, ca = self.tcountry[hi[cup_pos]], self.tcountry[ai[cup_pos]]
@@ -899,7 +900,7 @@ class ClubRatingsIndex:
             self._shot_cache.move_to_end(end)
             return hit
         cfg = self.config
-        sel = np.where((self.d < end) & (self.d >= end - int(cfg.glm_window_days)) & self.shot_row)[0]
+        sel = np.where((self.d < end) & (self.d >= end - cfg.glm_window_days) & self.shot_row)[0]
         n_t, n_d = len(self.teams), len(self.divisions)
         hi, ai, di = self.hi[sel], self.ai[sel], self.di[sel]
         yh, ya = self.sh[sel], self.sa[sel]
@@ -914,8 +915,8 @@ class ClubRatingsIndex:
                 theta0[o_bh : o_bh + n_d] = math.log(max(float(yh.mean()), 0.1))
                 theta0[o_ba : o_ba + n_d] = math.log(max(float(ya.mean()), 0.1))
         if len(sel):
-            w = np.power(0.5, (end - self.d[sel]) / float(cfg.shot_half_life_days))
-            th = _fit_team_glm(hi, ai, di, yh, ya, w, n_t, n_d, float(cfg.shot_l2_tau), theta0, clip=(-3.0, 5.0))
+            w = np.power(0.5, (end - self.d[sel]) / cfg.shot_half_life_days)
+            th = _fit_team_glm(hi, ai, di, yh, ya, w, n_t, n_d, cfg.shot_l2_tau, theta0, clip=(-3.0, 5.0))
         else:
             th = theta0
         fit = ClubGLM(
@@ -958,7 +959,7 @@ class ClubRatingsIndex:
         self._team_history()
         lr, ld = self._t_lrows[t], self._t_ldays[t]
         j = int(np.searchsorted(ld, cutoff, side="left"))
-        n_form = int(self.config.form_matches if form_matches is None else form_matches)
+        n_form = self.config.form_matches if form_matches is None else form_matches
         last = lr[max(0, j - n_form) : j]
         if len(last):
             home = self.hi[last] == t
@@ -968,11 +969,11 @@ class ClubRatingsIndex:
         else:
             gf_dev = ga_dev = 0.0
         tier_now = float(self._div_tier[dv])
-        lo = int(np.searchsorted(ld, cutoff - int(self.config.glm_window_days), side="left"))
+        lo = int(np.searchsorted(ld, cutoff - self.config.glm_window_days, side="left"))
         win = lr[lo:j]
         tier_gap = 0.0
         if len(win) and not math.isnan(tier_now):
-            w = np.power(0.5, (cutoff - self.d[win]) / float(self.config.glm_half_life_days))
+            w = np.power(0.5, (cutoff - self.d[win]) / self.config.glm_half_life_days)
             tier_gap = float(np.sum(w * (self._div_tier[self.di[win]] - tier_now)) / np.sum(w))
         return ClubInputs(gf_dev, ga_dev, tier_gap)
 
@@ -1028,7 +1029,7 @@ class ClubRatingsIndex:
             neutral = neutral or bool(self.neutral_row[k_idx])
         hi_i, ai_i = self.tidx[home_id], self.tidx[away_id]
         glm = self.glm_before(cutoff)
-        if min(int(glm.n_in_window[hi_i]), int(glm.n_in_window[ai_i])) < int(self.config.min_matches):
+        if min(int(glm.n_in_window[hi_i]), int(glm.n_in_window[ai_i])) < self.config.min_matches:
             return None
         if is_cup(division) and not glm.uses_cups:
             division = None  # cup scoring bases are only fitted alongside country offsets
@@ -1046,15 +1047,15 @@ class ClubRatingsIndex:
             bh = ba = 0.5 * (bh + ba)
         state = self._elo_state_before(cutoff.toordinal())
         delta = (self._entry_rating(state, hi_i, dh) - self._entry_rating(state, ai_i, da)) / 400.0
-        c1, c2 = (float(c) for c in self.config.elo_lambda_coefs[:2])
-        w = float(self.config.blend_w_glm)
+        c1, c2 = self.config.elo_lambda_coefs[:2]
+        w = self.config.blend_w_glm
         c_h, c_a = int(self.tcountry[hi_i]), int(self.tcountry[ai_i])
         league = float(glm.country_delta[c_h] - glm.country_delta[c_a]) if c_h != c_a else 0.0
         shots = self.shots_before(cutoff) if c_h == c_a else None  # shot ratings live on one country's scale
         # a club with no shot-recorded match in the window has no shot rating, whatever the rating threshold
         if shots is not None and min(int(shots.n_in_window[hi_i]), int(shots.n_in_window[ai_i])) >= shot_threshold(self.config):
-            w_g, w_s, w_e = (float(x) for x in self.config.blend_with_shots)
-            s = float(self.config.shot_link)
+            w_g, w_s, w_e = self.config.blend_with_shots
+            s = self.config.shot_link
             s_h = s * (float(shots.att[hi_i]) + float(shots.dfn[ai_i]))
             s_a = s * (float(shots.att[ai_i]) + float(shots.dfn[hi_i]))
             g_h = float(glm.att[hi_i]) + float(glm.dfn[ai_i])
@@ -1227,10 +1228,7 @@ class _SeasonStats:
         def _def(t: Any) -> float:
             return (self.ga[t] + k_team * m) / (self.n[t] + k_team) / m
 
-        return (
-            mh * _att(h) * _def(a),
-            ma * _att(a) * _def(h),
-        )
+        return mh * _att(h) * _def(a), ma * _att(a) * _def(h)
 
 
 def season_walkforward_lambdas_series(

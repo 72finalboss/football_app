@@ -115,10 +115,8 @@ function BroadcastStudioContent() {
     setTimeout(() => setCopiedKey((p) => (p === key ? null : p)), 1800);
   };
 
-  const obsUrl =
-    typeof window !== "undefined"
-      ? `${window.location.origin}/broadcast?match=${encodeURIComponent(selectedId)}&theme=${theme}&pro=${effectiveShowPro ? "1" : "0"}&clean=1`
-      : `/broadcast?match=${encodeURIComponent(selectedId)}&theme=${theme}&pro=${effectiveShowPro ? "1" : "0"}&clean=1`;
+  const obsPath = `/broadcast?match=${encodeURIComponent(selectedId)}&theme=${theme}&pro=${effectiveShowPro ? "1" : "0"}&clean=1`;
+  const obsUrl = typeof window !== "undefined" ? `${window.location.origin}${obsPath}` : obsPath;
 
   const stageBgClass =
     theme === "chroma"
@@ -176,11 +174,7 @@ function BroadcastStudioContent() {
         : "emerald";
 
     const previewMostLikelyScore =
-      activeDemo === "home_goal"
-        ? `${dispHomeGoals}–${dispAwayGoals}`
-        : activeDemo === "away_goal"
-        ? `${dispHomeGoals}–${dispAwayGoals}`
-        : sp
+      activeDemo === "none" && sp
         ? sp.most_likely_score.score.replace("-", "–")
         : `${dispHomeGoals}–${dispAwayGoals}`;
 
@@ -192,7 +186,6 @@ function BroadcastStudioContent() {
         transition={SPRING_SMOOTH}
         className="w-full max-w-4xl mx-auto rounded-2xl overflow-hidden bg-[#0B0D11]/95 backdrop-blur-xl border border-white/[0.11] shadow-[0_24px_60px_-15px_rgba(0,0,0,0.88)]"
       >
-        {/* Top Broadcast Bar */}
         <div className="px-4 sm:px-5 py-2.5 bg-white/[0.025] border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-2 text-[11px]">
           <div className="flex items-center gap-2.5">
             <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.1] font-mono text-[10px] tracking-[0.14em] text-[#F5F6F8]">
@@ -226,10 +219,9 @@ function BroadcastStudioContent() {
           </div>
         </div>
 
-        {/* Score + Spring Animated Probability Wipe Strip */}
+        {/* Score and probability strip */}
         <div className="px-5 py-4 sm:px-6 sm:py-5 space-y-4">
           <div className="grid grid-cols-12 items-center gap-3">
-            {/* Home Identity */}
             <div className="col-span-4 flex items-center gap-3 min-w-0">
               <span className="px-2.5 py-1.5 rounded-xl bg-white/[0.04] border border-white/[0.10] font-mono font-semibold text-xs text-emerald-400 shrink-0">
                 {m.home_short}
@@ -257,7 +249,7 @@ function BroadcastStudioContent() {
               </div>
             </div>
 
-            {/* Center Sculptural Odometer Score Flip */}
+            {/* Score flip */}
             <div className="col-span-4 flex flex-col items-center justify-center">
               <div className="relative inline-flex items-center justify-center px-3 py-1">
                 <LivePulseWave
@@ -284,7 +276,6 @@ function BroadcastStudioContent() {
               )}
             </div>
 
-            {/* Away Identity */}
             <div className="col-span-4 flex items-center justify-end gap-3 min-w-0 text-right">
               <div className="min-w-0">
                 <div className="flex items-center justify-end gap-1.5">
@@ -313,7 +304,7 @@ function BroadcastStudioContent() {
             </div>
           </div>
 
-          {/* Animated Spring 1X2 Probability Wipe */}
+          {/* 1X2 probability wipe */}
           <div className="space-y-1.5">
             <div className="grid grid-cols-3 text-xs font-mono tabular-nums">
               <div className="text-emerald-400 font-semibold">
@@ -348,7 +339,7 @@ function BroadcastStudioContent() {
             </div>
           </div>
 
-          {/* Optional Caster Telemetry Row */}
+          {/* Optional caster row */}
           {(showNextGoal || showMvp) && (
             <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-white/[0.07] text-[11px] font-mono">
               {showNextGoal && (
@@ -382,7 +373,7 @@ function BroadcastStudioContent() {
           )}
         </div>
 
-        {/* Bottom On-Air Talking Point Ticker */}
+        {/* Talking point ticker */}
         <AnimatePresence mode="wait">
           {showTicker && topPoint && (
             <motion.div
@@ -416,7 +407,6 @@ function BroadcastStudioContent() {
 
   return (
     <main className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-6">
-      {/* Quiet Editorial Top Bar */}
       <header className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-white/[0.07]">
         <div className="flex items-start gap-3">
           <Link
@@ -444,7 +434,7 @@ function BroadcastStudioContent() {
           </div>
         </div>
 
-        {/* Simple | Pro + VI | EN Segmented Pills */}
+        {/* Simple | Pro and VI | EN toggles */}
         <div className="flex items-center gap-2">
           <div className="inline-flex items-center p-0.5 rounded-full bg-white/[0.03] border border-white/[0.08] text-xs">
             {(
@@ -504,7 +494,6 @@ function BroadcastStudioContent() {
         </div>
       </header>
 
-      {/* Studio Controls */}
       <section className="surface-card rounded-2xl p-5 space-y-5 text-xs">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <label className="space-y-1.5">
@@ -584,7 +573,7 @@ function BroadcastStudioContent() {
           </div>
         </div>
 
-        {/* Lower-Third Switches & Motion Preview Triggers */}
+        {/* Lower-third switches and demo triggers */}
         <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-white/[0.07]">
           <div className="flex flex-wrap items-center gap-4 text-[#D1D5DB]">
             <label className="inline-flex items-center gap-2 cursor-pointer">
@@ -660,14 +649,13 @@ function BroadcastStudioContent() {
         </div>
       </section>
 
-      {/* Live Preview Stage */}
       <section
         className={`rounded-2xl p-6 sm:p-10 border border-white/[0.08] transition-colors ${stageBgClass}`}
       >
         {renderLowerThird()}
       </section>
 
-      {/* Copyable Halftime & Live Coaching Briefing */}
+      {/* Copyable briefing */}
       {desk && (
         <section className="surface-card rounded-2xl p-5 sm:p-6 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">

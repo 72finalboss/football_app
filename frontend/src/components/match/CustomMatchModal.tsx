@@ -17,7 +17,11 @@ import {
 import { t } from "@/lib/i18n";
 import { formatPct } from "@/lib/probabilityFormatters";
 import { useMatchStore } from "@/store/useMatchStore";
-import type { TeamPresetEntry, TeamStrengthConvertResponse } from "@/types/match";
+import type {
+  TeamPresetEntry,
+  TeamSeasonStatsInput,
+  TeamStrengthConvertResponse,
+} from "@/types/match";
 
 interface CustomMatchModalProps {
   open: boolean;
@@ -40,6 +44,14 @@ away,Jude Bellingham,MF,true
 away,Kylian Mbappe,FW,true
 away,Luka Modric,MF,false
 away,Brahim Diaz,FW,false`;
+
+function toSeasonStats(mp: string, gf: string, ga: string): TeamSeasonStatsInput {
+  return {
+    matches_played: Math.max(0, Number(mp) || 0),
+    goals_for: gf !== "" ? Math.max(0, Number(gf)) : undefined,
+    goals_against: ga !== "" ? Math.max(0, Number(ga)) : undefined,
+  };
+}
 
 export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
   const router = useRouter();
@@ -114,16 +126,8 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
     let active = true;
     if (mode === "season") {
       void convertTeamSeasonStats(
-        {
-          matches_played: Math.max(0, Number(homeMP) || 0),
-          goals_for: homeGF !== "" ? Math.max(0, Number(homeGF)) : undefined,
-          goals_against: homeGA !== "" ? Math.max(0, Number(homeGA)) : undefined,
-        },
-        {
-          matches_played: Math.max(0, Number(awayMP) || 0),
-          goals_for: awayGF !== "" ? Math.max(0, Number(awayGF)) : undefined,
-          goals_against: awayGA !== "" ? Math.max(0, Number(awayGA)) : undefined,
-        }
+        toSeasonStats(homeMP, homeGF, homeGA),
+        toSeasonStats(awayMP, awayGF, awayGA)
       ).then((res) => {
         if (active) setSolvedStrength(res);
       });
@@ -154,16 +158,8 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
         league_en: league.trim() || "Custom Match Tracker",
         ...(mode === "season"
           ? {
-              home_season_stats: {
-                matches_played: Math.max(0, Number(homeMP) || 0),
-                goals_for: homeGF !== "" ? Math.max(0, Number(homeGF)) : undefined,
-                goals_against: homeGA !== "" ? Math.max(0, Number(homeGA)) : undefined,
-              },
-              away_season_stats: {
-                matches_played: Math.max(0, Number(awayMP) || 0),
-                goals_for: awayGF !== "" ? Math.max(0, Number(awayGF)) : undefined,
-                goals_against: awayGA !== "" ? Math.max(0, Number(awayGA)) : undefined,
-              },
+              home_season_stats: toSeasonStats(homeMP, homeGF, homeGA),
+              away_season_stats: toSeasonStats(awayMP, awayGF, awayGA),
             }
           : {
               // a blank / invalid entry is left out: the backend then uses the calibrated average goals
@@ -260,7 +256,6 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
             />
           </label>
 
-          {/* Sliding Prior Mode Switcher */}
           <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-white/[0.03] border border-white/[0.07]">
             {modeTabs.map((item) => {
               const active = mode === item.id;
@@ -454,7 +449,6 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
             )}
           </AnimatePresence>
 
-          {/* Current Match Clock & Score */}
           <div className="grid grid-cols-4 gap-2">
             {[
               { lbl: copy.currentMinuteLabel, val: initialMinute, set: setInitialMinute, max: 115, tone: "text-[#9CA3AF]" },
@@ -476,7 +470,6 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
             ))}
           </div>
 
-          {/* Collapsible CSV Squad Roster */}
           <div className="pt-2 hairline-t space-y-2">
             <div className="flex items-center justify-between">
               <button
@@ -524,7 +517,6 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
             </AnimatePresence>
           </div>
 
-          {/* Optional 2-Leg Knockout */}
           <div className="pt-2 hairline-t space-y-2.5">
             <label className="inline-flex items-center gap-2 text-[#D1D5DB] font-medium cursor-pointer">
               <input

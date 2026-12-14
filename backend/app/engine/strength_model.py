@@ -30,11 +30,11 @@ def compute_lambdas_from_season_stats(
 
     st = _SeasonStats()
     for key, rec in (("home", home_stats), ("away", away_stats)):
-        mp = int(rec.matches_played)
+        mp = rec.matches_played
         st.n[key] = mp
         # a missing total = an average record (attack / defence factor 1)
-        st.gf[key] = float(rec.goals_for) if rec.goals_for is not None else mp * m
-        st.ga[key] = float(rec.goals_against) if rec.goals_against is not None else mp * m
+        st.gf[key] = rec.goals_for if rec.goals_for is not None else mp * m
+        st.ga[key] = rec.goals_against if rec.goals_against is not None else mp * m
     raw_h, raw_a = st.pair("home", "away", cfg.global_home_goals, cfg.global_away_goals, cfg.k_team, cfg.k_base)
     lam_h, lam_a = round(raw_h, 2), round(raw_a, 2)
 

@@ -64,7 +64,7 @@ class TrajectoryEngine:
         self.beta_opp = float(cal["red_card_beta_opp"]) if beta_opp is None else float(beta_opp)
         self.live_stats = live_stats
         self.events: list[MatchEvent] = sorted(
-            list(events or []),
+            events or [],
             key=lambda e: (e.minute, e.added_minute),
         )
 

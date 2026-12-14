@@ -59,8 +59,6 @@ def _stoppage_means() -> tuple[float, float]:
     return float(p.get("mean_stoppage_1h_min", 0.0)), float(p.get("mean_stoppage_2h_min", 0.0))
 
 
-
-
 def parse_utc(raw: Any) -> datetime | None:
     try:
         return datetime.fromisoformat(str(raw).replace("Z", "+00:00")).astimezone(UTC)
@@ -124,7 +122,7 @@ def parse_football_data_match(m: dict[str, Any], now: datetime | None = None) ->
         "league_slug": FD_CODE_TO_SLUG.get(code, ""),
         "kickoff": kickoff,
         "status": status,
-        "minute": float(minute),
+        "minute": minute,
         "minute_estimated": estimated,
         "added_time": int(injury) if isinstance(injury, int | float) and injury >= 0 else default_added_time(),
         "home_name": str(home.get("name")),

@@ -114,7 +114,7 @@ export function PwaInstallBanner({ compact = false }: PwaInstallBannerProps) {
               <div className="space-y-1.5 leading-relaxed">
                 <p>
                   <strong className="text-[#F5F6F8]">
-                    {lang === "vi" ? "1. Native iOS .IPA: " : "1. Native iOS .IPA: "}
+                    1. Native iOS .IPA:{" "}
                   </strong>
                   {lang === "vi"
                     ? "Tải LiveProb-Football-iOS-unsigned.ipa từ GitHub Actions rồi ký & cài qua AltStore, SideStore, Sideloadly hoặc mở Xcode."
@@ -122,7 +122,7 @@ export function PwaInstallBanner({ compact = false }: PwaInstallBannerProps) {
                 </p>
                 <p>
                   <strong className="text-[#F5F6F8]">
-                    {lang === "vi" ? "2. Safari PWA: " : "2. Safari PWA: "}
+                    2. Safari PWA:{" "}
                   </strong>
                   {lang === "vi"
                     ? "Mở bằng Safari → Chia sẻ → Thêm vào màn hình chính để chạy toàn màn hình."

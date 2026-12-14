@@ -1,10 +1,9 @@
-"""StatsBomb / Hudl Open Data Scaled-Up MLE Calibration, Multi-Metric Backtest & Bundler.
+"""StatsBomb / Hudl Open Data calibration, backtest and bundler.
 
-Downloads real event & lineup streams from Hudl/StatsBomb Open Data across Big-5 domestic leagues
-and major international tournaments (2,212+ real matches, ~54,000+ shots, ~7.6M+ pitch events),
-streams each match memory-safely (<300 MB RAM), fits all quantitative sub-models via SciPy MLE /
-regularized logistic regression, evaluates strictly out-of-sample (Euro 2024 + Copa America 2024 +
-AFCON 2023 + UCL Finals) logging:
+Downloads event and lineup streams from Hudl/StatsBomb Open Data (Big-5 domestic leagues and major international
+tournaments), streams each match to keep memory low, fits all quantitative sub-models via SciPy MLE / regularized
+logistic regression, evaluates strictly out-of-sample (Euro 2024 + Copa America 2024 + AFCON 2023 + UCL Finals)
+and logs:
   - Exact Score Accuracy (Top-1 / Top-3 Pre-match & In-Play + Minute Checkpoints)
   - Goal MAE, 1X2 Multiclass Brier, Log-Loss, RPS (Ranked Probability Score), ECE
   - Macro F1, Weighted F1 & Macro OvR ROC-AUC (Overall & In-Play)
@@ -12,9 +11,10 @@ AFCON 2023 + UCL Finals) logging:
 National-team matches (World Cup, Euro, Copa América, AFCON) use leak-free pre-match priors from an
 Elo x time-decayed Poisson GLM blend over full-international results strictly before kickoff
 (`app/engine/international_ratings.py`); club matches keep the leave-one-out competition-season xG prior.
-and exports:
+
+Exports:
   1. `backend/app/engine/calibrated_params.json`
-  2. Full-fidelity flagship bundles under `backend/app/data/statsbomb_bundled/*.json`
+  2. Flagship bundles under `backend/app/data/statsbomb_bundled/*.json`
 """
 
 from __future__ import annotations
@@ -152,7 +152,7 @@ INTL_FRESH_TEST_END = "2026-12-01"
 
 # (competition_id, season_id, label, split: "train_full" | "train_shots" | "test_full")
 CORPUS_SEASONS: list[tuple[int, int, str, str]] = [
-    # --- Complete Multi-League & Tournament Training Set (~2,002 complete matches + 72 iconic club matches) ---
+    # training
     (2, 27, "Premier League 2015/2016", "train_full"),
     (11, 27, "La Liga 2015/2016", "train_full"),
     (12, 27, "Serie A 2015/2016", "train_full"),
@@ -163,7 +163,7 @@ CORPUS_SEASONS: list[tuple[int, int, str, str]] = [
     (43, 106, "FIFA World Cup 2022", "train_full"),
     (9, 281, "1. Bundesliga 2023/2024 (Bayer Leverkusen)", "train_shots"),
     (2, 44, "Premier League 2003/2004 (Arsenal Invincibles)", "train_shots"),
-    # --- Strict Out-of-Sample Holdout Test Set (138 unseen modern 2023-2024 + UCL Finals) ---
+    # holdout
     (55, 282, "UEFA Euro 2024", "test_full"),
     (223, 282, "CONMEBOL Copa America 2024", "test_full"),
     (1267, 107, "Africa Cup of Nations 2023", "test_full"),
@@ -1357,7 +1357,7 @@ def club_fresh_test(index: ClubRatingsIndex, fallback: dict[str, Any], *, rho: f
     rows, p, fb = all_rows[keep], parts_all.take(keep), fb_all[keep]
     comp = p.comp
     lh_goals, la_goals = (np.exp(x) for x in compose_club_log_lambdas(cfg, p, t_now, shots=False, adjust=False))
-    lh_noadj, la_noadj = (np.exp(x) for x in compose_club_log_lambdas(cfg, p, t_now, adjust=False))  # v3.7
+    lh_noadj, la_noadj = (np.exp(x) for x in compose_club_log_lambdas(cfg, p, t_now, adjust=False))
     lh, la = (np.exp(x) for x in compose_club_log_lambdas(cfg, p, t_now))
     has_shots = (p.sn >= shot_threshold(cfg)) if p.sn is not None else np.zeros(len(rows), dtype=bool)
     ablation: dict[str, tuple[np.ndarray, np.ndarray]] = {}
@@ -1723,7 +1723,7 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
     pass_h = np.zeros(105, dtype=np.int16)
     pass_a = np.zeros(105, dtype=np.int16)
 
-    # Player per-90 collection (used primarily when building flagship bundles cleanly)
+    # Player per-90 collection (flagship bundles and national-team / UCL matches)
     flagship_player_deltas: dict[str, dict[str, Any]] = defaultdict(
         lambda: {
             "mins": 0.0, "xg": 0.0, "xa": 0.0, "xg2": 0.0, "xa2": 0.0,
@@ -1760,7 +1760,7 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
         if period == 1:
             max_p1_min = max(max_p1_min, raw_t)
             p1_len = max(p1_len, raw_t)
-        # continuous elapsed playing time (first-half stoppage no longer overlaps the second half)
+        # continuous elapsed playing time (first-half stoppage does not overlap the second half)
         elapsed = raw_t if period == 1 else raw_t + (p1_len - 45.0)
         if track_fatigue and period <= 2 and "player" in e:
             pn_f = e["player"]["name"]
@@ -2098,8 +2098,8 @@ def main() -> None:
                     bins_5m_train += res["bins_5m"]
                     stop_1h_train += res["stop_1h_goals"]
                     stop_2h_train += res["stop_2h_goals"]
-                    p1_extras_train.append(float(res["p1_extra"]))
-                    p2_extras_train.append(float(res["p2_extra"]))
+                    p1_extras_train.append(res["p1_extra"])
+                    p2_extras_train.append(res["p2_extra"])
 
                 if split != "test_full":
                     # fitted quantities never see the holdout matches
@@ -2134,7 +2134,7 @@ def main() -> None:
     train_match_count = sum(1 for s in match_snapshots if s["split"] != "test_full")
     test_match_count = sum(1 for s in match_snapshots if s["split"] == "test_full")
 
-    # 3. Fit Geometric Shot xG Logistic Regression on Train (~50k+ shots) & Evaluate Strictly Out-of-Sample
+    # 3. Shot xG logistic regression fitted on train shots, scored on the holdout
     x_tr = np.array([r[0] for r in shot_rows_train], dtype=np.float64)
     y_tr = np.array([r[1] for r in shot_rows_train], dtype=np.float64)
     x_te = np.array([r[0] for r in shot_rows_test], dtype=np.float64)
@@ -2313,7 +2313,7 @@ def main() -> None:
     prior_sources: dict[str, int] = defaultdict(int)
 
     def _match_priors(sn: dict[str, Any]) -> tuple[float, float]:
-        """v3.4 pre-match prior, leak-free for every match: national-team or club Elo x GLM ratings built from results
+        """Pre-match prior, leak-free for every match: national-team or club Elo x GLM ratings built from results
         dated before kickoff; otherwise the in-competition walk-forward fallback (earlier dates only)."""
         mid = int(sn["mid"])
         hit = prior_cache.get(mid)
@@ -2406,7 +2406,7 @@ def main() -> None:
         f"{fatigue_fit['player_minutes']:,.0f} player-minutes)"
     )
 
-    # 7. Fit regularized Dixon-Coles rho via team-prior MLE over 2,002 train_full matches
+    # 7. Regularized Dixon-Coles rho by MLE over the train_full matches
     train_full_snaps = [s for s in match_snapshots if s["split"] == "train_full"]
     train_pairs_for_rho = [(_match_priors(s), s["ft_h"], s["ft_a"]) for s in train_full_snaps]
 
@@ -2426,7 +2426,7 @@ def main() -> None:
             else:
                 continue
             nll -= math.log(max(1e-9, p))
-        # Also penalize normalization sum residual across low scores
+        # Gaussian prior on rho centred at -0.10 (sd 0.03)
         nll += 0.5 * ((r - (-0.10)) / 0.03) ** 2
         return nll
 
@@ -2434,20 +2434,20 @@ def main() -> None:
     fitted_rho = round(float(res_rho.x[0]), 4)
     print(f"4. Fitted Dixon-Coles rho={fitted_rho:.4f} over {len(train_full_snaps)} full train matches.")
 
-    # 4b. Compute empirical 18x 5-minute + 45'+/90'+ stoppage curve strictly on train_full (zero test leakage)
+    # 4b. Empirical 18 x 5-minute goal curve with 45'+/90'+ stoppage, from train_full only
     bins_5m_with_1h = bins_5m_train.copy()
     bins_5m_with_1h[8] += stop_1h_train  # Fold 45'+ stoppage into 40'-45' so 0..90 weight == 1.0
     reg_tot_train = max(1.0, float(bins_5m_with_1h.sum()))
     shares_5m_raw = (bins_5m_with_1h / reg_tot_train).tolist()
-    shares_5m_rounded = [round(float(x), 5) for x in shares_5m_raw]
+    shares_5m_rounded = [round(x, 5) for x in shares_5m_raw]
     shares_15m_exact = [round(sum(shares_5m_rounded[i * 3 : (i + 1) * 3]), 5) for i in range(6)]
     mean_p1_extra = round(float(np.mean(p1_extras_train)) if p1_extras_train else 1.46, 2)
     mean_p2_extra = round(float(np.mean(p2_extras_train)) if p2_extras_train else 4.01, 2)
-    stop_1h_share = round(float(stop_1h_train / max(1.0, reg_tot_train + stop_2h_train)), 4)
-    stop_2h_share = round(float(stop_2h_train / max(1.0, reg_tot_train + stop_2h_train)), 4)
-    stop_2h_weight_per_min = round(float((stop_2h_train / reg_tot_train) / max(1.0, mean_p2_extra)), 5)
+    stop_1h_share = round(stop_1h_train / max(1.0, reg_tot_train + stop_2h_train), 4)
+    stop_2h_share = round(stop_2h_train / max(1.0, reg_tot_train + stop_2h_train), 4)
+    stop_2h_weight_per_min = round((stop_2h_train / reg_tot_train) / max(1.0, mean_p2_extra), 5)
 
-    def _phi_rem_v32(minute: float, added: float = 4.0) -> float:
+    def _phi_rem(minute: float, added: float = 4.0) -> float:
         if minute >= 90.0 + added:
             return 0.0
         if minute <= 0.0:
@@ -2487,7 +2487,7 @@ def main() -> None:
             out /= s
         return out
 
-    # 8. Pure NumPy/SciPy 5-Fold GroupKFold(match_id) Fitting strictly on train_full_snaps (ZERO test leakage)
+    # 8. 5-fold GroupKFold(match_id) fit on train_full_snaps only
     def _build_ck_rows(
         snaps_in: list[dict[str, Any]],
         checkpoints: tuple[int, ...],
@@ -2573,7 +2573,7 @@ def main() -> None:
     train_full_sorted = sorted(train_full_snaps, key=lambda s: int(s["mid"]))
     train_rows = _build_ck_rows(train_full_sorted, (0, 15, 30, 45, 60, 75, 85))
 
-    # Deterministic 5-fold GroupKFold split by match_id (pure NumPy, zero sklearn dependency)
+    # Deterministic 5-fold GroupKFold split by match_id
     unique_mids = sorted({r["mid"] for r in train_rows})
     mid_to_fold = {mid: idx % 5 for idx, mid in enumerate(unique_mids)}
     fold_ids = np.array([mid_to_fold[r["mid"]] for r in train_rows], dtype=np.int64)
@@ -2618,7 +2618,7 @@ def main() -> None:
             [r[k_f] for r in train_rows],
             dtype=np.int64 if k_f in ("gh", "ga", "rh", "ra", "true_cls") else np.float64,
         )
-    tr_a["phi"] = np.array([_phi_rem_v32(float(m), mean_p2_extra) for m in tr_a["minute"]], dtype=np.float64)
+    tr_a["phi"] = np.array([_phi_rem(float(m), mean_p2_extra) for m in tr_a["minute"]], dtype=np.float64)
     tr_a["pe"] = np.maximum(0.05, 1.0 - tr_a["phi"])
     tr_a["gam_h"] = np.exp(-beta_self * tr_a["rh"] + beta_opp * tr_a["ra"])
     tr_a["gam_a"] = np.exp(-beta_self * tr_a["ra"] + beta_opp * tr_a["rh"])
@@ -2683,7 +2683,7 @@ def main() -> None:
         i for i, (v, (lo, hi)) in enumerate(zip(mean_x, INPLAY_BOUNDS, strict=True)) if min(v - lo, hi - v) < 1e-3
     ]
 
-    # Fit Time-Bucketed Temperature Scaling via 5-fold GroupKFold(match_id) directly on the 11x11 matrix
+    # Time-bucketed temperature scaling on the 11x11 score matrix, same 5 folds
     all_tr_idx = np.arange(len(train_rows))
     lh_tr_all, la_tr_all = _vec_lambdas(all_tr_idx, np.array([*best_gs, best_kappa, *best_mom_w, best_poss]))
     raw_mats_tr = np.zeros((len(train_rows), 11, 11), dtype=np.float64)
@@ -2737,11 +2737,10 @@ def main() -> None:
         f"temps={best_temps} | parameters at an optimiser bound: {inplay_at_bound or 'none'}"
     )
 
-    # 8b. Out-of-Sample Validation across Euro 2024 + Copa America 2024 + AFCON 2023 + UCL Finals (138 unseen matches)
+    # 8b. Out-of-sample validation on the holdout matches (Euro 2024, Copa America 2024, AFCON 2023, UCL finals)
     def _eval_snapshots(
         snaps: list[dict[str, Any]],
         *,
-        mode: str = "v32",
         return_cluster_arrays: bool = False,
         prior_fn: Any = None,
     ) -> dict[str, Any]:
@@ -2778,7 +2777,7 @@ def main() -> None:
             ft_h, ft_a, true_cls = r["ft_h"], r["ft_a"], r["true_cls"]
             actual_1x2 = [1.0 if true_cls == 0 else 0.0, 1.0 if true_cls == 1 else 0.0, 1.0 if true_cls == 2 else 0.0]
 
-            phi = _phi_rem_v32(float(ck_min), mean_p2_extra)
+            phi = _phi_rem(float(ck_min), mean_p2_extra)
             log_m = best_poss * (r["poss_h"] - 50.0) / 100.0 + float(
                 inplay_model.momentum_tilt(
                     [r["h_sh10"] - r["a_sh10"], r["h_xg5"] - r["a_xg5"], r["h_xg15"] - r["a_xg15"],
@@ -2908,7 +2907,7 @@ def main() -> None:
         return out_dict
 
     test_snaps = [s for s in match_snapshots if s["split"] == "test_full"]
-    test_eval_v32 = _eval_snapshots(test_snaps, mode="v32", return_cluster_arrays=True)
+    test_eval = _eval_snapshots(test_snaps, return_cluster_arrays=True)
     # Same fitted in-play parameters with a no-information prior (average home / away goals of the fitted results):
     # isolates what the team-strength priors add
     def _base_rate_priors(sn: dict[str, Any]) -> tuple[float, float]:
@@ -2920,15 +2919,15 @@ def main() -> None:
         intl_index.d < date.fromisoformat(INTL_VALIDATION_END).toordinal()
     )
     intl_base_rates = (float(np.mean(intl_index.yh[intl_val_mask])), float(np.mean(intl_index.ya[intl_val_mask])))
-    test_eval_legacy = _eval_snapshots(test_snaps, mode="v32", return_cluster_arrays=True, prior_fn=_base_rate_priors)
-    cl_v32 = test_eval_v32.pop("_cluster")
+    test_eval_legacy = _eval_snapshots(test_snaps, return_cluster_arrays=True, prior_fn=_base_rate_priors)
+    cl_team = test_eval.pop("_cluster")
     cl_legacy = test_eval_legacy.pop("_cluster")
 
     inplay_vs_pre_se = clustered_logloss_diff(
-        cl_v32["mids_all"], cl_v32["y_true_all"], cl_v32["probs_all"], cl_v32["probs_pre"]
+        cl_team["mids_all"], cl_team["y_true_all"], cl_team["probs_all"], cl_team["probs_pre"]
     )
     prior_vs_legacy_se = clustered_logloss_diff(
-        cl_v32["mids_all"], cl_v32["y_true_all"], cl_v32["probs_all"], cl_legacy["probs_all"]
+        cl_team["mids_all"], cl_team["y_true_all"], cl_team["probs_all"], cl_legacy["probs_all"]
     )
 
     def _paired_brier_at(cl_new: dict[str, Any], cl_old: dict[str, Any], minute: int) -> dict[str, float | int]:
@@ -2949,8 +2948,7 @@ def main() -> None:
             "n_sd": round(float(d.mean() / se), 2) if se > 0 else 0.0,
         }
 
-    prematch_prior_gain = _paired_brier_at(cl_v32, cl_legacy, 0)
-    test_eval = test_eval_v32
+    prematch_prior_gain = _paired_brier_at(cl_team, cl_legacy, 0)
     test_eval["prior_comparison"] = {
         "baseline": "average home / away goals, no team information",
         "prematch_brier_vs_base_rate_prior": prematch_prior_gain,
@@ -3188,7 +3186,7 @@ def main() -> None:
     print(f"   Wrote {len(club_aliases)} club-name aliases and {len(sb_club_priors)} StatsBomb club priors to app/data/")
     print(f"6. Wrote calibrated parameters to {CALIBRATED_OUT}")
 
-    # 9. Re-export the 5 Full-Fidelity Flagship Bundles (streamed individually from local cache)
+    # 9. Re-export the flagship bundles from the local cache
     BUNDLED_DIR.mkdir(parents=True, exist_ok=True)
     snap_by_id = {s["mid"]: s for s in match_snapshots}
 

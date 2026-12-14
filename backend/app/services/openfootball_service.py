@@ -31,6 +31,7 @@ ESPN_TO_OPENFOOTBALL_LEAGUE: dict[str, str] = {
     "fra.1": "fr.1",
 }
 
+
 def _extract_completed_matches(
     matches: list[dict[str, Any]],
 ) -> list[tuple[str, str, str, int, int]]:
@@ -139,7 +140,6 @@ async def list_team_presets(
     except Exception:
         pass
 
-    # Sort globally by goal difference / league grouping so top contenders appear cleanly
     out.sort(key=lambda e: (e.league_code, -(e.goals_for - e.goals_against), e.team_name))
     if not out:
         return out  # source unreachable: no presets (never invented records), and nothing cached

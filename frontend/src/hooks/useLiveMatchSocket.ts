@@ -60,7 +60,7 @@ export function useLiveMatchSocket(matchId: string) {
         ws.onclose = () => {
           if (!active) return;
           setConnected(false);
-          // Fallback to smooth HTTP polling through Next.js /api/v1 proxy
+          // Socket dropped: fall back to HTTP polling through the /api/v1 proxy
           if (!pollInterval) {
             pollInterval = setInterval(async () => {
               const latest = await fetchMatchFullState(matchId);
@@ -72,7 +72,7 @@ export function useLiveMatchSocket(matchId: string) {
         setConnected(false);
       }
     } else {
-      // Remote port-proxied web mode or Capacitor mode: poll /api/v1 cleanly
+      // No socket URL (remote port-proxied web or Capacitor build): poll /api/v1
       pollInterval = setInterval(async () => {
         const latest = await fetchMatchFullState(matchId);
         if (active && latest) setFullState(latest);

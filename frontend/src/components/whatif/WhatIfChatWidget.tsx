@@ -178,7 +178,6 @@ export function WhatIfChatWidget({
 
   return (
     <aside className="flex flex-col gap-5 h-full">
-      {/* Header */}
       <div className="flex items-start justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
@@ -221,7 +220,6 @@ export function WhatIfChatWidget({
         </div>
       </div>
 
-      {/* Sliding 3-Mode Switcher */}
       <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-white/[0.03] border border-white/[0.07] text-[11px]">
         {modes.map((m) => {
           const active = tab === m.id;
@@ -358,7 +356,6 @@ export function WhatIfChatWidget({
         )}
       </AnimatePresence>
 
-      {/* Results Stream */}
       {tab !== "chain" && (
         <div className="space-y-3 overflow-y-auto max-h-[520px] pr-0.5">
           {whatIfHistory.length === 0 ? (

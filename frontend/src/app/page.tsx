@@ -104,13 +104,13 @@ export default function LobbyPage() {
   const radarHighlights = useMemo(() => {
     if (matches.length === 0) return null;
     const hottestTension = [...matches].sort(
-      (a, b) => (b.radar?.late_goal_tension_10m ?? 0) - (a.radar?.late_goal_tension_10m ?? 0)
+      (a, b) => b.radar.late_goal_tension_10m - a.radar.late_goal_tension_10m
     )[0];
     const biggestUpset = [...matches].sort(
-      (a, b) => (b.radar?.upset_score ?? 0) - (a.radar?.upset_score ?? 0)
+      (a, b) => b.radar.upset_score - a.radar.upset_score
     )[0];
     const topSurge = [...matches].sort(
-      (a, b) => (b.radar?.tactical_surge_mult ?? 1) - (a.radar?.tactical_surge_mult ?? 1)
+      (a, b) => b.radar.tactical_surge_mult - a.radar.tactical_surge_mult
     )[0];
     return { hottestTension, biggestUpset, topSurge };
   }, [matches]);
@@ -120,7 +120,7 @@ export default function LobbyPage() {
     return matches.filter((m) => {
       // "Live" means a real fixture in play right now, never a replay
       if (filter === "live" && !(m.mode === "external" && m.status === "live")) return false;
-      if (filter === "knockout" && !m.knockout?.enabled) return false;
+      if (filter === "knockout" && !m.knockout.enabled) return false;
       if (filter === "replay" && m.mode !== "replay") return false;
       if (filter === "custom" && m.mode !== "custom") return false;
       if (q) {
@@ -146,7 +146,6 @@ export default function LobbyPage() {
 
   return (
     <div className="min-h-screen flex flex-col">
-      {/* Quiet Sticky Top Navigation */}
       <nav className="sticky top-0 z-30 bg-[#090A0C]/80 backdrop-blur-xl hairline-b">
         <div className="max-w-[1120px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <Link href="/" className="flex items-center gap-2.5 group">
@@ -180,7 +179,7 @@ export default function LobbyPage() {
               <span>{lang === "vi" ? "Tự tạo" : "Custom"}</span>
             </button>
 
-            {/* Simple / Pro Specialist Telemetry Toggle */}
+            {/* Simple / Pro metrics toggle */}
             <div
               className="hidden md:inline-flex relative items-center rounded-full p-0.5 bg-white/[0.04] border border-white/[0.08]"
               role="group"
@@ -216,7 +215,7 @@ export default function LobbyPage() {
               })}
             </div>
 
-            {/* Sliding VI / EN Toggle */}
+            {/* VI / EN toggle */}
             <div
               className="relative inline-flex items-center rounded-full p-0.5 bg-white/[0.04] border border-white/[0.08]"
               role="group"
@@ -247,7 +246,7 @@ export default function LobbyPage() {
               })}
             </div>
 
-            {/* Quiet Animated Utilities Menu (Calibration, OBS Studio, Custom Mobile, APK/iOS) */}
+            {/* Tools menu */}
             <div className="relative" ref={toolsRef}>
               <button
                 type="button"
@@ -332,9 +331,7 @@ export default function LobbyPage() {
         </div>
       </nav>
 
-      {/* Main Centered Editorial Container */}
       <main className="max-w-[1120px] w-full mx-auto px-4 sm:px-6 py-10 sm:py-14 space-y-10 flex-1">
-        {/* Minimalist Hero Header */}
         <motion.header
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
@@ -382,7 +379,7 @@ export default function LobbyPage() {
           </div>
         )}
 
-        {/* Single-Line Editorial Live Insight Strip */}
+        {/* Match-day radar highlights */}
         {radarHighlights && (
           <motion.section
             id="match-day-radar-strip"
@@ -412,7 +409,7 @@ export default function LobbyPage() {
                 </span>
                 <span className="font-mono font-semibold text-amber-400">
                   <AnimatedNumber
-                    value={(radarHighlights.hottestTension.radar?.late_goal_tension_10m ?? 0) * 100}
+                    value={radarHighlights.hottestTension.radar.late_goal_tension_10m * 100}
                     decimals={0}
                     suffix="%"
                   />
@@ -435,14 +432,14 @@ export default function LobbyPage() {
                     : "Momentum"}
                 </span>
                 <span className="font-medium text-[#E5E7EB] group-hover:text-white">
-                  {radarHighlights.topSurge.radar?.tactical_surge_team ||
+                  {radarHighlights.topSurge.radar.tactical_surge_team ||
                     radarHighlights.topSurge.home_short}
                 </span>
                 {showProMetrics && (
                   <span className="font-mono font-semibold text-emerald-400">
                     ×
                     <AnimatedNumber
-                      value={radarHighlights.topSurge.radar?.tactical_surge_mult ?? 1}
+                      value={radarHighlights.topSurge.radar.tactical_surge_mult}
                       decimals={2}
                     />
                   </span>
@@ -464,7 +461,7 @@ export default function LobbyPage() {
                 </span>
                 <span className="font-mono font-semibold text-[#F5F6F8]">
                   <AnimatedNumber
-                    value={radarHighlights.biggestUpset.radar?.upset_score ?? 0}
+                    value={radarHighlights.biggestUpset.radar.upset_score}
                     decimals={0}
                   />
                   <span className="text-[#646B78]">/100</span>
@@ -474,7 +471,7 @@ export default function LobbyPage() {
           </motion.section>
         )}
 
-        {/* Sliding Underline Filter Bar + Minimalist Search */}
+        {/* Filters and search */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 hairline-b">
           <div className="flex items-center gap-5 overflow-x-auto no-scrollbar">
             {filterItems.map((f) => {
@@ -515,7 +512,7 @@ export default function LobbyPage() {
           </label>
         </div>
 
-        {/* Staggered Editorial Match Fixtures Grid */}
+        {/* Match cards */}
         <motion.section
           variants={staggerContainerVariants}
           initial="hidden"
@@ -525,10 +522,8 @@ export default function LobbyPage() {
           {filteredMatches.map((m) => {
             const statusLabel = m.auto_polling_seconds
               ? `LIVE · ${m.auto_polling_seconds}s`
-              : m.knockout?.enabled
-              ? lang === "vi"
-                ? "KNOCKOUT"
-                : "KNOCKOUT"
+              : m.knockout.enabled
+              ? "KNOCKOUT"
               : m.mode === "custom"
               ? "CUSTOM"
               : "STATSBOMB";
@@ -545,7 +540,6 @@ export default function LobbyPage() {
                   id={`match-card-${m.match_id}`}
                   className="group surface-card hover:border-white/[0.16] rounded-2xl p-5 sm:p-6 flex flex-col justify-between gap-6 transition-colors h-full"
                 >
-                  {/* Top Meta */}
                   <div className="flex items-center justify-between gap-3 text-[11px]">
                     <span className="text-[#9CA3AF] truncate">
                       {lang === "vi" ? m.league_vi : m.league_en}
@@ -563,7 +557,6 @@ export default function LobbyPage() {
                     </div>
                   </div>
 
-                  {/* Clean Editorial Scoreline Row */}
                   <div className="grid grid-cols-12 items-center gap-2">
                     <div className="col-span-5 min-w-0">
                       <div className="text-base sm:text-lg font-semibold tracking-tight text-[#F5F6F8] truncate">
@@ -571,7 +564,7 @@ export default function LobbyPage() {
                       </div>
                       {(showProMetrics || m.state.home_reds > 0) && (
                         <div className="mt-1 flex items-center gap-2 text-[11px] font-mono text-[#646B78] tabular-nums">
-                          {showProMetrics && <span>xG {m.live_stats?.home_xg?.toFixed(2) ?? "0.00"}</span>}
+                          {showProMetrics && <span>xG {m.live_stats.home_xg.toFixed(2)}</span>}
                           {m.state.home_reds > 0 && (
                             <span className="text-rose-400">RC ×{m.state.home_reds}</span>
                           )}
@@ -594,13 +587,13 @@ export default function LobbyPage() {
                           {m.state.away_reds > 0 && (
                             <span className="text-rose-400">RC ×{m.state.away_reds}</span>
                           )}
-                          {showProMetrics && <span>xG {m.live_stats?.away_xg?.toFixed(2) ?? "0.00"}</span>}
+                          {showProMetrics && <span>xG {m.live_stats.away_xg.toFixed(2)}</span>}
                         </div>
                       )}
                     </div>
                   </div>
 
-                  {/* Minimalist 2px Spring Probability Track */}
+                  {/* Win / draw / loss probabilities */}
                   <div className="space-y-2">
                     <div className="grid grid-cols-3 text-[11px] font-mono tabular-nums">
                       <span className="text-emerald-400">
@@ -635,7 +628,6 @@ export default function LobbyPage() {
                     </div>
                   </div>
 
-                  {/* Quiet Footer: #1 Exact Scoreline Forecast + Arrow Cue */}
                   <div className="pt-3.5 hairline-t flex items-center justify-between gap-2 text-xs">
                     <div className="flex items-center gap-3 font-mono text-[11px] tabular-nums">
                       {m.most_likely_score && (
@@ -650,7 +642,7 @@ export default function LobbyPage() {
                         </span>
                       )}
                       {/* a goal in the next 10 minutes is likelier than in an average 10 minutes of this match */}
-                      {(m.radar?.tags ?? []).includes("goal_tension") && (
+                      {m.radar.tags.includes("goal_tension") && (
                         <span className="text-amber-400/90">
                           10&apos; {Math.round(m.radar.late_goal_tension_10m * 100)}%
                         </span>
@@ -669,7 +661,6 @@ export default function LobbyPage() {
         </motion.section>
       </main>
 
-      {/* Quiet Editorial Footer */}
       <footer className="max-w-[1120px] w-full mx-auto px-4 sm:px-6 py-6 hairline-t flex flex-wrap items-center justify-between gap-3 text-[11px] text-[#646B78]">
         <span>LiveProb · Dixon-Coles · StatsBomb Open Data Calibration</span>
         <div className="flex items-center gap-4">
