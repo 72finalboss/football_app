@@ -23,8 +23,14 @@ jobs:
 
       - name: Install Frontend Dependencies & Export Static Bundle
         working-directory: frontend
+        env:
+          # the hosted backend (repository variable, e.g. https://owner-space.hf.space); unset = no backend
+          BACKEND_URL: ${{ vars.BACKEND_URL }}
         run: |
           npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+          if [ -n "$BACKEND_URL" ]; then
+            export NEXT_PUBLIC_API_URL="$BACKEND_URL" NEXT_PUBLIC_WS_URL="${BACKEND_URL/#http/ws}"
+          fi
           CAPACITOR_BUILD=true npm run build
           rm -rf out/downloads
 
