@@ -138,3 +138,19 @@ def test_sync_competitions_come_from_the_competition_table() -> None:
     assert all(r["group"] for r in rows) and not any(r["name_en"].endswith("ESPN") or r["name_vi"].endswith("ESPN") for r in rows)
     by_slug = {r["slug"]: r for r in rows}
     assert by_slug["uefa.euro"]["group"] == "intl" and by_slug["uefa.champions"]["group"] == "cups_global"
+
+
+def test_unhandled_errors_answer_json() -> None:
+    """The frontend reads a reply without JSON as 'no backend' (a proxy with nothing behind it), so a crash must not
+    answer plain text."""
+    from app.main import create_app
+
+    crashing = create_app()
+
+    @crashing.get("/api/v1/boom")
+    async def boom() -> None:
+        raise RuntimeError("boom")
+
+    res = TestClient(crashing, raise_server_exceptions=False).get("/api/v1/boom")  # no `with`: lifespan not started
+    assert res.status_code == 500 and res.headers["content-type"].startswith("application/json")
+    assert res.json() == {"detail": "Internal Server Error"}

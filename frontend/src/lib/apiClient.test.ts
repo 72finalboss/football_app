@@ -83,8 +83,19 @@ describe("backend / offline seam", () => {
     await expect(fetchMatchAnalytics(fs)).rejects.toMatchObject({ status: 404, message: "Match not found" });
     fetchMock.mockResolvedValueOnce(jsonResponse(500, { detail: "boom" }));
     await expect(fetchModelCalibration()).rejects.toBeInstanceOf(ApiError);
-    fetchMock.mockResolvedValueOnce(new Response("Internal Server Error", { status: 500 }));
+    fetchMock.mockResolvedValueOnce(jsonResponse(500, { detail: "Internal Server Error" }));
     await expect(fetchMatchList()).rejects.toMatchObject({ status: 500 });
+  });
+
+  it("treats an answer without JSON as no backend", async () => {
+    // the Next.js proxy when nothing listens on the backend port: a bare 500 with no content type
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 500 }));
+    expect(await fetchMatchList()).toMatchObject({ offline: true });
+    // a Capacitor app without a backend URL: its local server answers /api/v1/* with index.html
+    fetchMock.mockResolvedValueOnce(
+      new Response("<!DOCTYPE html><html></html>", { status: 200, headers: { "Content-Type": "text/html" } })
+    );
+    expect(await fetchMatchList()).toMatchObject({ offline: true });
   });
 
   it("does not fall back when the caller cancels the request", async () => {
