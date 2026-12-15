@@ -70,9 +70,9 @@ class LiveFeedStatusRegistry:
         )
         if not working and first_sync_pending:
             # the auto-sync loads the rating indexes before its first pass: nothing has failed yet
-            hint_en = "Loading today's fixtures: the first sync after the backend starts takes about a minute."
+            hint_en = "Loading today's fixtures: the first sync after the backend starts takes one to several minutes."
             hint_vi = (
-                "Đang tải lịch thi đấu hôm nay: lần đồng bộ đầu tiên sau khi backend khởi động mất khoảng một phút."
+                "Đang tải lịch thi đấu hôm nay: lần đồng bộ đầu tiên sau khi backend khởi động mất từ một đến vài phút."
             )
         elif not working:
             espn_err = self._state["espn"].last_error or ""
