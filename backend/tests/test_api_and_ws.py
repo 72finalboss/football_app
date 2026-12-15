@@ -7,6 +7,7 @@ from app.main import app
 
 def test_health_and_real_statsbomb_matches_endpoints() -> None:
     with TestClient(app) as client:
+        assert client.get("/").json()["docs"] == "/docs"  # the hosted URL opened in a browser
         health = client.get("/api/v1/health")
         assert health.status_code == 200
         h_data = health.json()

@@ -73,6 +73,11 @@ def create_app() -> FastAPI:
 
     health_engine = TrajectoryEngine()
 
+    @application.get("/", include_in_schema=False)
+    async def root() -> dict[str, str]:
+        """What someone opening the hosted URL in a browser sees, instead of a bare 404."""
+        return {"service": settings.app_name, "docs": "/docs", "health": "/api/v1/health"}
+
     @application.get("/api/v1/health", tags=["system"])
     async def health_check() -> dict[str, Any]:
         t0 = time.perf_counter()
