@@ -90,13 +90,19 @@ async function fetchJsonWithTimeout<T>(
     clearTimeout(timer);
     callerSignal?.removeEventListener("abort", forwardAbort);
   }
+  // The backend answers JSON only (errors too), so anything else came from something in front of it: the Next.js
+  // proxy's bare HTTP 500 when nothing listens on the backend port, or the index.html a Capacitor app serves for
+  // /api/v1 when it has no backend URL. Both mean no backend.
+  if (!res.headers.get("content-type")?.includes("json")) {
+    throw new ApiError(0, `No backend answered at ${API_BASE} (got HTTP ${res.status} without JSON).`);
+  }
   if (!res.ok) {
     let detail = `HTTP ${res.status}`;
     try {
       const body = (await res.json()) as { detail?: unknown };
       if (typeof body.detail === "string") detail = body.detail;
     } catch {
-      // non-JSON error body
+      // malformed JSON error body
     }
     throw new ApiError(res.status, detail);
   }
