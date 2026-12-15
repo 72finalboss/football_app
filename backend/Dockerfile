@@ -4,7 +4,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PORT=8000
 
-# Hosts such as Hugging Face Spaces run the container as uid 1000, and the app writes its SQLite database to /app
+# A non-root user (uid 1000, as some hosts require) that owns /app, where the app writes its SQLite database
 RUN useradd --create-home --uid 1000 app
 
 WORKDIR /app

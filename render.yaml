@@ -1,0 +1,17 @@
+# Render Blueprint: the backend as one free Docker web service (Dashboard > New > Blueprint > this repo).
+# Free instances: 0.1 CPU / 512 MB, spin down after 15 min without traffic (~1 min to wake), and the disk (SQLite) is
+# wiped on every restart. Provider keys (FOOTBALL_DATA_API_TOKEN, FOOTBALL_API_KEY) go in the service's Environment tab.
+services:
+  - type: web
+    name: liveprob-api
+    runtime: docker
+    plan: free
+    region: singapore
+    rootDir: backend  # Dockerfile and build context; only changes under backend/ redeploy
+    healthCheckPath: /api/v1/health
+    autoDeployTrigger: commit
+    envVars:
+      # the ledger scores logged predictions after full time: pointless on a disk wiped at every spin-down, and it
+      # costs CPU the free 0.1 CPU does not have
+      - key: ENABLE_PROSPECTIVE_LEDGER
+        value: "false"
