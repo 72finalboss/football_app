@@ -245,6 +245,12 @@ class MatchSummary(ApiModel):
     projected_final_goals: RemainingXG | None = None
     telemetry_source: str = "statsbomb"
     auto_polling_seconds: int | None = None
+    # live feed matches: seconds since the feed last answered, once that is longer than three polls (None: fresh)
+    feed_stale_seconds: int | None = None
+    # what the feed does not give, or what is going on (score & clock only, estimated minute, suspended, shoot-out,
+    # not updated): None when there is nothing to say
+    feed_note_vi: str | None = None
+    feed_note_en: str | None = None
     headline_vi: str = ""
     headline_en: str = ""
     live_stats: LiveTacticalStats = Field(default_factory=LiveTacticalStats)
@@ -358,6 +364,11 @@ class LiveFeedStatus(ApiModel):
     live_matches: int = 0
     hint_en: str | None = None
     hint_vi: str | None = None
+    # the live poller: how long its last pass took, how many passes it made, and how many took longer than its
+    # interval (so the next one started late)
+    last_poll_seconds: float | None = None
+    polls: int = 0
+    late_polls: int = 0
 
 
 class SyncCompetition(ApiModel):

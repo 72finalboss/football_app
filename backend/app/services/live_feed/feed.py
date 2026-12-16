@@ -3,6 +3,7 @@ provider's health in `live_feed_status` so the app can explain missing live data
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterable, Sequence
 from datetime import date, datetime, timedelta
 
@@ -118,24 +119,26 @@ class LiveFeed:
         return fixtures
 
     async def refresh(self, matches: Iterable[tuple[str, str]]) -> list[ExternalFixtureData]:
-        """Current state of `(provider, provider match id)` matches, one batch per provider."""
+        """Current state of `(provider, provider match id)` matches, one batch per provider, the providers at the
+        same time."""
         by_provider: dict[str, list[str]] = {}
         for provider, match_id in matches:
             if match_id:
                 by_provider.setdefault(provider, []).append(match_id)
-        out: list[ExternalFixtureData] = []
-        for p in self.providers:
-            ids = by_provider.get(p.name)
-            if not ids:
-                continue
+
+        async def one(p: LiveFeedProvider, ids: list[str]) -> list[ExternalFixtureData]:
             try:
                 got = await p.refresh(ids)
             except FeedUnavailableError as exc:
                 live_feed_status.record_error(p.name, str(exc))
-                continue
+                return []
             live_feed_status.record_ok(p.name, len(got))
-            out.extend(got)
-        return out
+            return got
+
+        batches = await asyncio.gather(
+            *(one(p, by_provider[p.name]) for p in self.providers if by_provider.get(p.name))
+        )
+        return [fx for batch in batches for fx in batch]
 
     async def import_espn(self, event_id_or_url: str) -> ExternalFixtureData | None:
         """Any ESPN match by event id or URL (None if ESPN has no such match); raises `FeedUnavailableError` when
