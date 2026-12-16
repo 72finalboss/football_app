@@ -61,15 +61,17 @@ def parse_utc(raw: Any) -> datetime | None:
 
 def estimate_minute(kickoff: datetime, now: datetime, paused: bool) -> float:
     """Match minute from the kick-off time when the feed gives no clock: first half runs from kick-off; the second
-    half starts after the mean first-half stoppage plus the 15-minute interval (Law 7). Marked as an estimate."""
+    half starts after the mean first-half stoppage plus the 15-minute interval (Law 7), and runs on until the feed
+    reports the match finished, to the 99th percentile of second-half stoppage at most (so a stale feed does not push
+    the clock on indefinitely). Marked as an estimate."""
     if paused:
         return 45.0
     elapsed = max(0.0, (now - kickoff).total_seconds() / 60.0)
-    stop_1h, stop_2h = _stoppage_means()
+    stop_1h, _stop_2h = _stoppage_means()
     if elapsed <= 45.0 + stop_1h:
         return min(45.0, elapsed)
     second = elapsed - stop_1h - HALF_TIME_INTERVAL_MIN
-    return max(45.0, min(90.0 + stop_2h, second))
+    return max(45.0, min(90.0 + get_fitted_params().stoppage_2h_remaining.p99_min, second))
 
 
 def _score_pair(score: dict[str, Any], key: str) -> tuple[int, int] | None:

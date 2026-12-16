@@ -193,7 +193,7 @@ def _view(minute: float = 47.3, total: int = 90, goals: tuple[int, int] = (1, 0)
     )
 
 
-def test_inplay_rows_only_in_regulation_time_of_a_live_fixture() -> None:
+def test_inplay_rows_in_regulation_time_and_its_stoppage_of_a_live_fixture() -> None:
     now = KICKOFF + timedelta(minutes=50)
     live = _fx(state="in", name="STATUS_SECOND_HALF", score=("1", "0"))
     row = pl.build_inplay_row(live, now, _view())
@@ -203,10 +203,13 @@ def test_inplay_rows_only_in_regulation_time_of_a_live_fixture() -> None:
     assert row["base_p_home"] > row["base_p_away"] and sum((row["base_p_home"], row["base_p_draw"], row["base_p_away"])) == pytest.approx(1.0, abs=1e-4)
     assert pl.build_inplay_row(_fx(), now, _view()) is None  # not in play
     assert pl.build_inplay_row(_fx(state="post", name="STATUS_FULL_TIME"), now, _view()) is None
-    assert pl.build_inplay_row(live, now, _view(minute=90.0)) is None  # the 90' result is (nearly) known
     assert pl.build_inplay_row(live, now, _view(minute=95.0, total=120)) is None  # extra time: a different target
     assert pl.build_inplay_row(live, now, _view(minute=0.0))["minute_bucket"] == 0  # type: ignore[index]
     assert pl.build_inplay_row(live, now, _view(minute=89.9))["minute_bucket"] == 5  # type: ignore[index]
+    # the second half's stoppage is one "90+" bucket: the minutes where a result could be shown as settled too early
+    for minute in (90.0, 94.0, 104.5):
+        assert pl.build_inplay_row(live, now, _view(minute=minute))["minute_bucket"] == pl.STOPPAGE_BUCKET  # type: ignore[index]
+    assert pl.inplay_bucket_label(pl.STOPPAGE_BUCKET) == "90+" and pl.inplay_bucket_label(5) == "75-90"
 
 
 def test_inplay_storage_one_row_per_bucket_and_none_after_the_result(tmp_path: Path) -> None:
@@ -249,6 +252,8 @@ def test_inplay_scorecard_clusters_the_standard_error_by_match() -> None:
     card = pl.score_inplay_pairs(pairs)
     assert card is not None and card["n_predictions"] == 3 and card["n_matches"] == 2
     assert set(card["by_minute"]) == {"15-30", "60-75"} and card["by_minute"]["15-30"]["n_matches"] == 2
+    with_stoppage = pl.score_inplay_pairs([*pairs, pair("a", pl.STOPPAGE_BUCKET, (0.97, 0.03, 0.0), 0)])
+    assert with_stoppage is not None and list(with_stoppage["by_minute"])[-1] == "90+"
     gains = {"a": [], "b": []}  # type: dict[str, list[float]]
     for p in pairs:
         gains[p["event_id"]].append(pl._brier(p["base_probs"], p["outcome"]) - pl._brier(p["probs"], p["outcome"]))

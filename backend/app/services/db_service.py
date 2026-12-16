@@ -122,8 +122,9 @@ class ProspectiveResultRecord(Base):
 
 
 class ProspectiveInplayRecord(Base):
-    """Append-only in-play prediction of a live fixture, at most one per 15-minute bucket of regulation time, logged
-    while the match was being played (its result did not exist yet); scored against the 90' result."""
+    """Append-only in-play prediction of a live fixture, at most one per 15-minute bucket of regulation time or its
+    stoppage ("90+"), logged while the match was being played (its result did not exist yet); scored against the 90'
+    result."""
 
     __tablename__ = "prospective_inplay"
     __table_args__ = (UniqueConstraint("event_id", "minute_bucket", name="uq_prospective_inplay_bucket"),)
@@ -136,7 +137,7 @@ class ProspectiveInplayRecord(Base):
     kickoff_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     predicted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     minute: Mapped[float] = mapped_column(Float)
-    minute_bucket: Mapped[int] = mapped_column(Integer)  # 0: 0-15', 1: 15-30', ... 5: 75-90'
+    minute_bucket: Mapped[int] = mapped_column(Integer)  # 0: 0-15', 1: 15-30', ... 5: 75-90', 6: 90+
     home_goals: Mapped[int] = mapped_column(Integer)
     away_goals: Mapped[int] = mapped_column(Integer)
     home_reds: Mapped[int] = mapped_column(Integer)

@@ -9,13 +9,36 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 FITTED_PARAMS_PATH = Path(__file__).resolve().parent / "calibrated_params.json"
 
 
 class _Block(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class StoppageRemaining(_Block):
+    """Second-half stoppage still to come once `played_min[k]` minutes of it have been played and the match is still
+    being played: the training matches' mean, made non-increasing in k (weights: `matches_still_playing`); past the
+    last grid minute the last value carries on. `p99_min`: the 99th percentile of the stoppage, the latest an
+    estimated clock runs to."""
+
+    played_min: tuple[float, ...]
+    expected_remaining_min: tuple[float, ...]
+    matches_still_playing: tuple[int, ...]
+    p99_min: float
+
+    @model_validator(mode="after")
+    def _check(self) -> StoppageRemaining:
+        played, remaining = self.played_min, self.expected_remaining_min
+        if not played or played[0] != 0 or len(remaining) != len(played) or len(self.matches_still_playing) != len(played):
+            raise ValueError("stoppage_2h_remaining: one value per played minute, starting at 0")
+        if any(b <= a for a, b in zip(played, played[1:], strict=False)):
+            raise ValueError("stoppage_2h_remaining: played minutes must increase")
+        if any(r <= 0 for r in remaining) or any(b > a for a, b in zip(remaining, remaining[1:], strict=False)):
+            raise ValueError("stoppage_2h_remaining: the time left must be positive and never grow")
+        return self
 
 
 class DatasetSummary(_Block):
@@ -286,6 +309,7 @@ class FittedParams(_Block):
     mean_stoppage_1h_min: float
     mean_stoppage_2h_min: float
     stoppage_2h_weight_per_min: float
+    stoppage_2h_remaining: StoppageRemaining
     extra_time_intensity_factor: float
     dixon_coles_rho: float
     bayesian_prior_kappa: float

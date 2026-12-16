@@ -9,8 +9,9 @@ forward-in-time accuracy of exactly what the app shows at 0'.
 
 Sweep: every `prospective_ledger_interval_seconds`, read the ESPN scoreboards of every supported competition for
 yesterday / today / tomorrow (UTC); log a prediction for each fixture not yet kicked off (deduplicated: a new row
-only when the prediction changes), the app's in-play prediction of each fixture in play (regulation time only, at
-most one per 15-minute bucket) and the 90' result of each finished one.
+only when the prediction changes), the app's in-play prediction of each fixture in play (regulation time and its
+stoppage, at most one per 15-minute bucket, all of the stoppage being one "90+" bucket) and the 90' result of each
+finished one.
 
 The in-play rows are the clean in-play test: the fit's 138-match holdout has been reused to compare versions.
 """
@@ -41,7 +42,13 @@ FINAL_REGULATION_STATUSES = frozenset({"STATUS_FULL_TIME", "STATUS_FINAL"})
 FINAL_AFTER_EXTRA_TIME_STATUSES = frozenset({"STATUS_FINAL_AET", "STATUS_FINAL_PEN"})
 SWEEP_DAY_OFFSETS = (-1, 0, 1)
 INPLAY_BUCKET_MINUTES = 15.0
+STOPPAGE_BUCKET = 6  # 0: 0-15', ... 5: 75-90', 6: the second half's stoppage ("90+")
 _MAX_CONCURRENT_REQUESTS = 4
+
+
+def inplay_bucket_label(bucket: int) -> str:
+    w = int(INPLAY_BUCKET_MINUTES)
+    return "90+" if bucket >= STOPPAGE_BUCKET else f"{bucket * w}-{(bucket + 1) * w}"
 
 
 @dataclass(frozen=True)
@@ -270,9 +277,10 @@ def inplay_baseline_probabilities(league_slug: str, view: InplayView) -> tuple[f
 
 
 def build_inplay_row(fx: ScoreboardFixture, now: datetime, view: InplayView) -> dict[str, Any] | None:
-    """The in-play ledger row of a fixture in play at `now`; None outside regulation time of a 90-minute match (the
-    target is the 90' result: after 90' or once extra time is known, the app's 1X2 is about something else)."""
-    if fx.state != "in" or view.total_minutes != 90 or not 0.0 <= view.minute < 90.0:
+    """The in-play ledger row of a fixture in play at `now`, in regulation time or its stoppage (all of the
+    stoppage is one "90+" bucket); None once extra time is known (the target is the 90' result, stoppage included:
+    in extra time the app's 1X2 is about something else)."""
+    if fx.state != "in" or view.total_minutes != 90 or view.minute < 0.0:
         return None
     b_h, b_d, b_a = inplay_baseline_probabilities(fx.league_slug, view)
     return {
@@ -283,7 +291,7 @@ def build_inplay_row(fx: ScoreboardFixture, now: datetime, view: InplayView) -> 
         "kickoff_utc": fx.kickoff_utc,
         "predicted_at": now,
         "minute": round(view.minute, 2),
-        "minute_bucket": int(view.minute // INPLAY_BUCKET_MINUTES),
+        "minute_bucket": min(STOPPAGE_BUCKET, int(view.minute // INPLAY_BUCKET_MINUTES)),
         "home_goals": view.home_goals,
         "away_goals": view.away_goals,
         "home_reds": view.home_reds,
@@ -377,8 +385,9 @@ def score_prospective_pairs(pairs: Iterable[dict[str, Any]]) -> dict[str, Any]:
 
 def score_inplay_pairs(pairs: Iterable[dict[str, Any]]) -> dict[str, Any] | None:
     """Brier / log-loss of the logged in-play predictions vs the league-average baseline, overall and per 15-minute
-    bucket. A match contributes up to six correlated predictions, so the gain's standard error is clustered by match
-    (per-match mean gain); within a bucket each match has one prediction. None until a prediction has a result."""
+    bucket and "90+". A match contributes up to seven correlated predictions, so the gain's standard error is
+    clustered by match (per-match mean gain); within a bucket each match has one prediction. None until a prediction
+    has a result."""
     rows = [p for p in pairs if p["predicted_at"] < p["result_recorded_at"]]  # defence in depth
     if not rows:
         return None
@@ -405,8 +414,7 @@ def score_inplay_pairs(pairs: Iterable[dict[str, Any]]) -> dict[str, Any] | None
     by_bucket: dict[int, list[dict[str, Any]]] = {}
     for r in rows:
         by_bucket.setdefault(int(r["minute_bucket"]), []).append(r)
-    w = int(INPLAY_BUCKET_MINUTES)
-    out["by_minute"] = {f"{k * w}-{(k + 1) * w}": _metrics(v) for k, v in sorted(by_bucket.items())}
+    out["by_minute"] = {inplay_bucket_label(k): _metrics(v) for k, v in sorted(by_bucket.items())}
     return out
 
 

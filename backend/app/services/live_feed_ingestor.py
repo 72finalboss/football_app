@@ -23,7 +23,7 @@ from app.engine.broadcast_caster import build_caster_desk
 from app.engine.competitions import DEFAULT_SYNC_SLUGS
 from app.engine.fitted_params import default_added_time, default_prematch_lambdas
 from app.engine.knockout_engine import evaluate_knockout_qualification
-from app.engine.match_timeline import MatchTimeline, effective_minute, on_clock
+from app.engine.match_timeline import MatchTimeline, effective_minute, expected_stoppage, on_clock
 from app.engine.momentum import build_ribbon_and_markers
 from app.engine.player_profiles import default_profile_fields
 from app.engine.shot_xg_model import compute_shot_geometry_and_xg
@@ -407,22 +407,29 @@ class ManagedMatch:
         return self.timeline().live_stats_at(self.current_minute)
 
     def clock_at(self, minute: float) -> tuple[int, int]:
-        """(match length, stoppage) as known at `minute`: what the model may use there. A replay's `total_minutes`
-        and `added_time` describe the whole match (120 says it went to extra time; the stoppage is what was played),
-        so until they are known the model uses regulation and the calibrated expected stoppage: extra time once the
-        clock is past 90', a stoppage at least as long as the clock has already run past the period end, and the
-        real stoppage once the final whistle has gone. A minute after the current one knows only what is known now.
-        A feed match's figures are the feed's now (its earlier minutes follow the same rule); a custom match's are
-        the user's."""
+        """(match length, stoppage) as known at `minute`: what the model may use there. A minute after the current
+        one knows only what is known now. While the match is still being played, the stoppage is the one rule of
+        `match_timeline.expected_stoppage`, which always ends after the minute: only a final whistle settles it.
+        - A replay's `total_minutes` and `added_time` describe the whole match (120 says it went to extra time; the
+          stoppage is what was played), so until they are known the model uses regulation (extra time once the clock
+          is past 90') and the expected stoppage, and the real stoppage once the final whistle has gone.
+        - A feed match at its current minute: the feed's length now; its stoppage figure is a lower bound, unless
+          the feed says the match is finished (then the feed's figures are the final whistle's). Its earlier minutes
+          use regulation or extra time as a replay's do, and always the expected stoppage: the feed's figure was not
+          the final one then (football-data.org's estimated clock runs past 90 + its figure).
+        - A custom match's figures are the user's."""
         t = float(minute)
-        if self.mode == "custom" or (self.mode == "external" and t >= self.current_minute - 1e-9):
+        if self.mode == "custom":
             return self.total_minutes, self.added_time
         known = min(t, self.current_minute)
+        if self.mode == "external" and t >= self.current_minute - 1e-9:
+            if self.status == "ft":
+                return self.total_minutes, self.added_time
+            return self.total_minutes, expected_stoppage(known, self.total_minutes, at_least=self.added_time)
         total = self.total_minutes if (self.total_minutes > 90 and known > 90.0) else 90
-        if known >= self.total_minutes + self.added_time - 1e-9:
+        if self.mode != "external" and known >= self.total_minutes + self.added_time - 1e-9:
             return total, self.added_time
-        expected = default_added_time()
-        return total, (max(expected, math.floor(known - total) + 1) if known > total else expected)
+        return total, expected_stoppage(known, total)
 
     def view_at(self, minute: float, timeline: MatchTimeline | None = None) -> dict[str, Any]:
         """The `TrajectoryEngine.query` arguments known at `minute`: match length, stoppage, live statistics."""

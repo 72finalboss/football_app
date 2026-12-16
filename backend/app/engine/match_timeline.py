@@ -7,6 +7,9 @@ Match clock (the one effective-minute rule): stoppage time before the final peri
 (45+2' -> 45'; in a 120-minute match also 90+3' -> 90' and 105+1' -> 105'); stoppage time in the final period runs on
 (90+3' -> 93', 120+2' -> 122'). An event is stored as (minute, added_minute); `effective_minute` places it.
 
+The final period's stoppage a match still being played is expected to have (`expected_stoppage`) is the one rule for
+feed matches and replays alike: it always ends after the current minute, so only a final whistle settles a result.
+
 Live statistics at minute t use only what had happened by t:
 - shots at or before t: xG, shots in the last 10', xG decayed with 5' and 15' time constants, box shots in the last 15'
   (StatsBomb's box: x >= 102 of 120, 18 <= y <= 62 of 80);
@@ -18,11 +21,13 @@ Live statistics at minute t use only what had happened by t:
 from __future__ import annotations
 
 import math
+from bisect import bisect_right
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from app.engine.fitted_params import default_added_time, get_fitted_params
 from app.schemas.analytics_schema import ShotEvent
 from app.schemas.match_schema import LiveTacticalStats, MatchEvent, MatchStateSnapshot, TeamSide
 
@@ -50,6 +55,35 @@ def field_tilt_share(home_entries: float, away_entries: float) -> float:
 def effective_minute(minute: float, added_minute: int, regulation_minutes: int) -> float:
     """Where an event stored as (minute, added_minute) sits on the match clock."""
     return float(minute) if minute < regulation_minutes else float(minute) + float(added_minute)
+
+
+def _interp(x: float, xs: Sequence[float], ys: Sequence[float]) -> float:
+    """Piecewise-linear y(x) through (xs, ys), flat beyond the ends (the offline engine computes it the same way)."""
+    if x <= xs[0]:
+        return float(ys[0])
+    if x >= xs[-1]:
+        return float(ys[-1])
+    j = bisect_right(xs, x) - 1
+    slope = (ys[j + 1] - ys[j]) / (xs[j + 1] - xs[j])
+    return slope * (x - xs[j]) + ys[j]
+
+
+def expected_stoppage(minute: float, regulation_minutes: int, at_least: int = 0) -> int:
+    """The final period's stoppage (whole minutes) expected at `minute` of a match still being played:
+    - before the period's end, the calibrated mean (`default_added_time`);
+    - once stoppage is under way, the stoppage played plus the fitted time still to come given that much played
+      (`stoppage_2h_remaining`, linear between whole minutes), rounded, and always ending after `minute`, so a match
+      still being played is never settled;
+    - at least `at_least`, a feed's own stoppage figure.
+    Extra time uses the second-half table too (no extra-time stoppage is fitted)."""
+    played = float(minute) - float(regulation_minutes)
+    if played < 0.0:
+        expected = default_added_time()
+    else:
+        table = get_fitted_params().stoppage_2h_remaining
+        remaining = _interp(played, table.played_min, table.expected_remaining_min)
+        expected = max(round(played + remaining), math.floor(played) + 1)
+    return max(int(expected), int(at_least))
 
 
 def on_clock(events: Iterable[MatchEvent], regulation_minutes: int) -> list[MatchEvent]:

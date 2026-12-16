@@ -412,6 +412,25 @@ def test_replay_at_a_minute_ignores_the_poisoned_future(bundle: dict[str, Any], 
     assert _shown_at(poisoned) == _shown_at(clean)
 
 
+_STOPPAGE_REPLAYS = [b for b in _REPLAYS if int(b["total_minutes"]) == 90 and int(b["added_time"]) >= 3]
+
+
+@pytest.mark.parametrize("bundle", _STOPPAGE_REPLAYS, ids=[b["match_id"] for b in _STOPPAGE_REPLAYS])
+def test_replay_in_stoppage_time_ignores_how_long_the_stoppage_really_ran(bundle: dict[str, Any]) -> None:
+    """Midway through the second half's stoppage the model expects more to come (`expected_stoppage`), never the
+    stoppage actually played nor what happens in it: the result is not settled before the real final whistle."""
+    t = 92.5
+    clean = _replay_at(bundle, t)
+    poisoned = _replay_at(bundle, t)
+    poisoned.added_time += 6
+    poisoned.all_scripted_events = [
+        *(e for e in poisoned.all_scripted_events if effective_minute(e.minute, e.added_minute, 90) <= t),
+        MatchEvent(id="poison-late", minute=90.0, added_minute=4, type="goal", team="away", player="Poison"),
+    ]
+    assert _shown_at(poisoned) == _shown_at(clean)
+    assert clean.snapshot().query.phi_time > 0
+
+
 @pytest.mark.parametrize("bundle", _REPLAYS, ids=_REPLAY_IDS)
 def test_replay_ribbon_is_never_rewritten_later(bundle: dict[str, Any]) -> None:
     then, final = _replay_at(bundle, 60.0), _replay_at(bundle)

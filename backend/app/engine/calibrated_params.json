@@ -1,5 +1,5 @@
 {
-  "schema_version": "3.4.0",
+  "schema_version": "3.5.0",
   "dataset_summary": {
     "source": "Hudl / StatsBomb Open Data (Official Event & Lineup Streams)",
     "competitions": [
@@ -1785,6 +1785,45 @@
   "mean_stoppage_1h_min": 1.47,
   "mean_stoppage_2h_min": 4.01,
   "stoppage_2h_weight_per_min": 0.01373,
+  "stoppage_2h_remaining": {
+    "played_min": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ],
+    "expected_remaining_min": [
+      4.016,
+      3.069,
+      2.129,
+      1.378,
+      1.183,
+      1.183,
+      1.183,
+      1.183,
+      1.183,
+      1.183
+    ],
+    "matches_still_playing": [
+      1728,
+      1704,
+      1659,
+      1428,
+      853,
+      350,
+      144,
+      66,
+      31,
+      22
+    ],
+    "p99_min": 9.74
+  },
   "extra_time_intensity_factor": 0.2936,
   "dixon_coles_rho": -0.0498,
   "bayesian_prior_kappa": 0.1142,
