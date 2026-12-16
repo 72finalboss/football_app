@@ -197,7 +197,7 @@ def test_inplay_rows_in_regulation_time_and_its_stoppage_of_a_live_fixture() -> 
     now = KICKOFF + timedelta(minutes=50)
     live = _fx(state="in", name="STATUS_SECOND_HALF", score=("1", "0"))
     row = pl.build_inplay_row(live, now, _view())
-    assert row is not None and row["minute_bucket"] == 3 and (row["home_goals"], row["away_goals"]) == (1, 0)
+    assert row is not None and row["minute_bucket"] == 9 and (row["home_goals"], row["away_goals"]) == (1, 0)
     assert (row["p_home"], row["p_draw"], row["p_away"]) == (0.6, 0.25, 0.15)
     # the baseline: the same state and clock with league-average rates (leading 1-0 after 47' is a home favourite)
     assert row["base_p_home"] > row["base_p_away"] and sum((row["base_p_home"], row["base_p_draw"], row["base_p_away"])) == pytest.approx(1.0, abs=1e-4)
@@ -205,11 +205,14 @@ def test_inplay_rows_in_regulation_time_and_its_stoppage_of_a_live_fixture() -> 
     assert pl.build_inplay_row(_fx(state="post", name="STATUS_FULL_TIME"), now, _view()) is None
     assert pl.build_inplay_row(live, now, _view(minute=95.0, total=120)) is None  # extra time: a different target
     assert pl.build_inplay_row(live, now, _view(minute=0.0))["minute_bucket"] == 0  # type: ignore[index]
-    assert pl.build_inplay_row(live, now, _view(minute=89.9))["minute_bucket"] == 5  # type: ignore[index]
+    assert pl.build_inplay_row(live, now, _view(minute=89.9))["minute_bucket"] == 17  # type: ignore[index]
     # the second half's stoppage is one "90+" bucket: the minutes where a result could be shown as settled too early
     for minute in (90.0, 94.0, 104.5):
         assert pl.build_inplay_row(live, now, _view(minute=minute))["minute_bucket"] == pl.STOPPAGE_BUCKET  # type: ignore[index]
-    assert pl.inplay_bucket_label(pl.STOPPAGE_BUCKET) == "90+" and pl.inplay_bucket_label(5) == "75-90"
+    assert pl.inplay_bucket_label(pl.STOPPAGE_BUCKET) == "90+" and pl.inplay_bucket_label(17) == "85-90"
+    assert [pl.report_group_label(m) for m in (0.0, 14.9, 47.3, 89.99, 90.0, 104.5)] == [
+        "0-15", "0-15", "45-60", "75-90", "90+", "90+"
+    ]
 
 
 def test_inplay_storage_one_row_per_bucket_and_none_after_the_result(tmp_path: Path) -> None:
@@ -219,7 +222,7 @@ def test_inplay_storage_one_row_per_bucket_and_none_after_the_result(tmp_path: P
     async def scenario() -> tuple[list[dict[str, Any]], int]:
         r1 = pl.build_inplay_row(live, KICKOFF + timedelta(minutes=50), _view(minute=47.3))
         assert r1 is not None and await db.add_prospective_inplay(r1)
-        assert not await db.add_prospective_inplay({**r1, "minute": 52.0, "p_home": 0.9})  # same bucket: first kept
+        assert not await db.add_prospective_inplay({**r1, "minute": 49.0, "p_home": 0.9})  # same bucket: first kept
         r2 = pl.build_inplay_row(live, KICKOFF + timedelta(minutes=80), _view(minute=77.0, p=(0.8, 0.15, 0.05)))
         assert r2 is not None and await db.add_prospective_inplay(r2)
         res = pl.build_result_row(_fx(state="post", name="STATUS_FULL_TIME", score=("1", "1")), KICKOFF + timedelta(hours=2))
@@ -229,13 +232,13 @@ def test_inplay_storage_one_row_per_bucket_and_none_after_the_result(tmp_path: P
         # a row that somehow got stored after the result (clock bug / manual insert) is ignored when pairing
         assert db._session_factory is not None
         async with db._session_factory() as session:
-            session.add(ProspectiveInplayRecord(**{**r3, "minute_bucket": 4, "predicted_at": KICKOFF + timedelta(hours=3)}))
+            session.add(ProspectiveInplayRecord(**{**r3, "minute_bucket": 12, "predicted_at": KICKOFF + timedelta(hours=3)}))
             await session.commit()
         return await db.load_prospective_inplay_pairs(), await db.count_prospective_inplay_rows()
 
     pairs, n_rows = asyncio.run(scenario())
     asyncio.run(db.close())
-    assert n_rows == 3 and sorted(p["minute_bucket"] for p in pairs) == [3, 5]
+    assert n_rows == 3 and sorted(p["minute_bucket"] for p in pairs) == [9, 15]
     assert all(p["outcome"] == 1 for p in pairs)
 
 
@@ -248,11 +251,12 @@ def test_inplay_scorecard_clusters_the_standard_error_by_match() -> None:
                 "result_recorded_at": t_res, "probs": probs, "base_probs": (0.4, 0.3, 0.3), "outcome": outcome,
                 "model_version": "3.4.0"}
 
+    # rows of the old 15-minute buckets: the scorecard groups by the stored minute, so they read the same
     pairs = [pair("a", 1, (0.7, 0.2, 0.1), 0), pair("a", 4, (0.9, 0.08, 0.02), 0), pair("b", 1, (0.3, 0.4, 0.3), 2)]
     card = pl.score_inplay_pairs(pairs)
     assert card is not None and card["n_predictions"] == 3 and card["n_matches"] == 2
     assert set(card["by_minute"]) == {"15-30", "60-75"} and card["by_minute"]["15-30"]["n_matches"] == 2
-    with_stoppage = pl.score_inplay_pairs([*pairs, pair("a", pl.STOPPAGE_BUCKET, (0.97, 0.03, 0.0), 0)])
+    with_stoppage = pl.score_inplay_pairs([*pairs, {**pair("a", 6, (0.97, 0.03, 0.0), 0), "minute": 93.0}])
     assert with_stoppage is not None and list(with_stoppage["by_minute"])[-1] == "90+"
     gains = {"a": [], "b": []}  # type: dict[str, list[float]]
     for p in pairs:
@@ -288,7 +292,7 @@ def test_sweep_logs_the_apps_inplay_prediction_of_live_fixtures(tmp_path: Path, 
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
             ledger = pl.ProspectiveLedger(prior=PreMatchPrior.offline(), evaluate_live=evaluate)
             out.append(await ledger.sweep_once(client=client, now=KICKOFF + timedelta(minutes=21), slugs=["ksa.1"]))
-            views["minute"] = 26.0  # same 15-30 bucket: not logged again
+            views["minute"] = 24.0  # same 20-25 bucket: not logged again
             out.append(await ledger.sweep_once(client=client, now=KICKOFF + timedelta(minutes=27), slugs=["ksa.1"]))
             views["minute"] = 64.0
             out.append(await ledger.sweep_once(client=client, now=KICKOFF + timedelta(minutes=80), slugs=["ksa.1"]))
@@ -338,3 +342,70 @@ def test_live_evaluation_is_the_lobbys_own_and_registers_nothing(monkeypatch: py
     assert view.prior_source == "club_elo_glm" and view.live_stats_used and view.lambda_home == 1.7
     status_now["s"] = "ft"
     assert asyncio.run(pl.evaluate_live_espn_event("701")) is None  # finished: nothing to log in play
+
+
+def test_the_poller_logs_every_followed_match_once_per_5_minute_bucket(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.config import get_settings
+    from app.services.live_feed import ExternalFixtureData, LiveFeed, ProviderCapabilities
+    from app.services.live_feed.provider import FixtureListing
+    from app.services.live_feed_ingestor import LiveMatchManager
+
+    db = _db(tmp_path)
+    monkeypatch.setattr(pl, "db_service", db)
+    monkeypatch.setattr(get_settings(), "enable_prospective_ledger", True)
+    ledger = pl.ProspectiveLedger(prior=PreMatchPrior.offline())
+    monkeypatch.setattr(pl, "prospective_ledger", ledger)
+
+    def fixture(provider: str, mid: str, minute: float, score: tuple[int, int], slug: str = "ksa.1") -> ExternalFixtureData:
+        from app.schemas.match_schema import MatchStateSnapshot
+
+        return ExternalFixtureData(
+            match_id=f"{provider}-{mid}", league_vi="L", league_en="L", home_team="Hilal", away_team="Nassr",
+            home_short="HIL", away_short="NAS", current_minute=minute, added_time=4, status="live",
+            state=MatchStateSnapshot(home_goals=score[0], away_goals=score[1]), lambda_home_pre=1.4,
+            lambda_away_pre=1.1, provider=provider, provider_match_id=mid, league_slug=slug, kickoff=KICKOFF,
+            espn_event_id=mid if provider == "espn" else None, events_known=provider == "espn",
+        )
+
+    class Feed:
+        def __init__(self, name: str, full: bool) -> None:
+            self.name, self.capabilities = name, ProviderCapabilities(name, full, frozenset({"ksa.1"}))
+            self.now: list[ExternalFixtureData] = []
+
+        def configured(self) -> bool:
+            return True
+
+        async def list_fixtures(self, competitions: Any, on: Any) -> FixtureListing:
+            return FixtureListing([])
+
+        async def refresh(self, ids: Any) -> list[ExternalFixtureData]:
+            return [f for f in self.now if f.provider_match_id in ids]
+
+    espn, fd = Feed("espn", True), Feed("football-data.org", False)
+    mgr = LiveMatchManager()
+    mgr.feed = LiveFeed([espn, fd])
+    mgr._upsert_external_fixture(fixture("espn", "701", 0.5, (0, 0)))
+    mgr._upsert_external_fixture(fixture("football-data.org", "9", 0.5, (0, 0)))  # no ESPN id: no result to score it
+    mgr._upsert_external_fixture(fixture("espn", "702", 0.5, (0, 0), "nor.1"))  # imported: the sweep never reads nor.1
+
+    async def polls() -> list[int]:
+        added = []
+        for minute, score in ((1.0, (0, 0)), (3.5, (0, 0)), (6.0, (1, 0)), (9.9, (1, 0)), (47.0, (1, 0)),
+                              (91.0, (1, 0)), (95.5, (1, 1))):
+            espn.now = [fixture("espn", "701", minute, score), fixture("espn", "702", minute, score, "nor.1")]
+            fd.now = [fixture("football-data.org", "9", minute, score)]
+            before = ledger.poller_rows_added
+            await mgr.poll_live_external_matches_once()
+            added.append(ledger.poller_rows_added - before)
+        return added
+
+    added = asyncio.run(polls())
+    minutes = asyncio.run(db.prospective_inplay_minutes())
+    asyncio.run(db.close())
+    assert added == [1, 0, 1, 0, 1, 1, 0]
+    assert sorted(m for _, m in minutes) == [1.0, 6.0, 47.0, 91.0] and {e for e, _ in minutes} == {"701"}
+    coverage = pl.inplay_coverage(m for _, m in minutes)
+    assert len(coverage) == 19 and (coverage["0-5"], coverage["5-10"], coverage["45-50"], coverage["90+"]) == (1, 1, 1, 1)
+    assert coverage["10-15"] == 0  # a gap shows

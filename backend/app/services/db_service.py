@@ -122,7 +122,7 @@ class ProspectiveResultRecord(Base):
 
 
 class ProspectiveInplayRecord(Base):
-    """Append-only in-play prediction of a live fixture, at most one per 15-minute bucket of regulation time or its
+    """Append-only in-play prediction of a live fixture, at most one per 5-minute bucket of regulation time or its
     stoppage ("90+"), logged while the match was being played (its result did not exist yet); scored against the 90'
     result."""
 
@@ -137,7 +137,8 @@ class ProspectiveInplayRecord(Base):
     kickoff_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     predicted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     minute: Mapped[float] = mapped_column(Float)
-    minute_bucket: Mapped[int] = mapped_column(Integer)  # 0: 0-15', 1: 15-30', ... 5: 75-90', 6: 90+
+    # 0: 0-5', 1: 5-10', ... 17: 85-90', 18: 90+ (rows before 2026-12-16: 15-minute buckets 0-6; read `minute`)
+    minute_bucket: Mapped[int] = mapped_column(Integer)
     home_goals: Mapped[int] = mapped_column(Integer)
     away_goals: Mapped[int] = mapped_column(Integer)
     home_reds: Mapped[int] = mapped_column(Integer)
@@ -438,7 +439,7 @@ class DatabaseService:
 
     async def add_prospective_inplay(self, row: dict[str, Any]) -> bool:
         """Append an in-play prediction; refused once the fixture has a result, kept only for the first sighting of
-        each (fixture, 15-minute bucket)."""
+        each (fixture, bucket)."""
         if not self._connected or self._session_factory is None:
             return False
         async with self._session_factory() as session:
@@ -496,6 +497,14 @@ class DatabaseService:
             return 0
         async with self._session_factory() as session:
             return len((await session.execute(select(ProspectiveInplayRecord.id))).all())
+
+    async def prospective_inplay_minutes(self) -> list[tuple[str, float]]:
+        """(event id, minute) of every in-play row: the ledger's coverage."""
+        if not self._connected or self._session_factory is None:
+            return []
+        async with self._session_factory() as session:
+            rows = await session.execute(select(ProspectiveInplayRecord.event_id, ProspectiveInplayRecord.minute))
+            return [(str(e), float(m)) for e, m in rows.all()]
 
     def health_status(self) -> dict[str, Any]:
         return {
