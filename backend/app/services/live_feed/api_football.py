@@ -23,8 +23,9 @@ from app.services.live_feed.fixture import (
     abbr,
     competition_labels,
     final_whistle,
+    parse_kickoff,
 )
-from app.services.live_feed.provider import ProviderCapabilities
+from app.services.live_feed.provider import FixtureListing, ProviderCapabilities
 from app.services.prematch_prior import PreMatchPrior, prematch_prior
 
 PROVIDER = "api-football"
@@ -99,6 +100,8 @@ async def api_football_fixture(item: dict[str, Any], prior: PreMatchPrior | None
         lambda_away_pre=lam_a0,
         provider=PROVIDER,
         provider_match_id=fid,
+        kickoff=parse_kickoff(fix.get("date")),
+        events_known=False,  # score and clock only
     )
 
 
@@ -136,8 +139,8 @@ class ApiFootballProvider:
                 out.append(fx)
         return out
 
-    async def list_fixtures(self, competitions: Sequence[str] | None, on: date | None) -> list[ExternalFixtureData]:
-        return await self._get({"live": "all"})
+    async def list_fixtures(self, competitions: Sequence[str] | None, on: date | None) -> FixtureListing:
+        return FixtureListing(await self._get({"live": "all"}))
 
     async def refresh(self, ids: Sequence[str]) -> list[ExternalFixtureData]:
         if not ids or not self.configured():

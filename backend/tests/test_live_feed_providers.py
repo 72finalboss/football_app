@@ -17,6 +17,7 @@ from app.services.live_feed import ExternalFixtureData, FeedUnavailableError, Li
 from app.services.live_feed import api_football as afp
 from app.services.live_feed import football_data as fdp
 from app.services.live_feed.fixture import score_value
+from app.services.live_feed.provider import FixtureListing
 from app.services.live_feed_ingestor import LiveMatchManager
 from app.services.live_feed_status import live_feed_status
 from app.services.prematch_prior import PreMatchPrior, RefreshingIndex, fallback_lambdas
@@ -71,7 +72,7 @@ def test_football_data_minute_estimate_follows_laws_of_the_game() -> None:
     assert p is not None and p["minute_estimated"] and p["minute"] == 30.0
 
 
-def test_football_data_extra_time_uses_regular_time_score_and_skips_postponed() -> None:
+def test_football_data_extra_time_is_a_120_minute_match_and_postponed_is_skipped() -> None:
     m = _fd_match(
         status="FINISHED",
         stage="QUARTER_FINALS",
@@ -86,9 +87,10 @@ def test_football_data_extra_time_uses_regular_time_score_and_skips_postponed() 
     )
     p = fdp.parse_football_data_match(m, now=KICKOFF + timedelta(hours=3))
     assert p is not None and p["status"] == "ft" and p["knockout"] and p["league_slug"] == "uefa.champions"
-    assert (p["state"].home_goals, p["state"].away_goals) == (1, 1)
+    # the score after extra time ('fullTime' also counts the shoot-out's penalties), in a 120-minute match
+    assert (p["state"].home_goals, p["state"].away_goals) == (1, 1) and p["total_minutes"] == 120
     # a finished match sits at its final whistle: nothing left to play, so the result reads as settled
-    assert (p["minute"], p["added_time"]) == (90.0, 0)
+    assert (p["minute"], p["added_time"]) == (120.0, 0)
     played = fdp.parse_football_data_match(_fd_match(status="FINISHED", injuryTime=6), now=KICKOFF + timedelta(hours=3))
     assert played is not None and (played["minute"], played["added_time"]) == (96.0, 6)
     assert fdp.parse_football_data_match(_fd_match(status="POSTPONED")) is None
@@ -143,12 +145,12 @@ def test_football_data_adapter_sends_the_token_and_asks_only_its_competitions(
         return httpx.Response(200, json={"matches": [_fd_match(minute=10)]})
 
     seen = _mock_async_client(monkeypatch, handler)
-    fixtures = asyncio.run(fdp.FootballDataProvider(OFFLINE).list_fixtures(["eng.1", "tur.1"], None))
+    fixtures = asyncio.run(fdp.FootballDataProvider(OFFLINE).list_fixtures(["eng.1", "tur.1"], None)).fixtures
     assert [f.match_id for f in fixtures] == ["fd-555001"] and seen[0].url.params["competitions"] == "PL"
     fx = fixtures[0]
     assert fx.status == "live" and fx.provider == "football-data.org" and fx.current_minute == 10.0
     assert fx.lambda_home_pre > 0 and fx.lambda_away_pre > 0
-    assert asyncio.run(fdp.FootballDataProvider(OFFLINE).list_fixtures(["tur.1"], None)) == []  # no request
+    assert asyncio.run(fdp.FootballDataProvider(OFFLINE).list_fixtures(["tur.1"], None)).fixtures == []  # no request
 
 
 def _af_item(fid: int, short: str, elapsed: int | None, goals: tuple[int, int]) -> dict[str, Any]:
@@ -279,7 +281,9 @@ def test_espn_scoreboard_reads_a_finished_match_clock_and_extra_time(monkeypatch
     _mock_async_client(
         monkeypatch, lambda req: httpx.Response(200, json=board if req.url.path.endswith("/scoreboard") else {})
     )
-    got = {f.provider_match_id: f for f in asyncio.run(espn.EspnProvider(OFFLINE).list_fixtures(["esp.1"], None))}
+    listing = asyncio.run(espn.EspnProvider(OFFLINE).list_fixtures(["esp.1"], None))
+    assert listing.answered == frozenset({"esp.1"})
+    got = {f.provider_match_id: f for f in listing.fixtures}
     assert (got["91"].total_minutes, got["91"].current_minute, got["91"].added_time) == (90, 105.0, 15)
     assert (got["92"].total_minutes, got["92"].current_minute, got["92"].added_time) == (120, 127.0, 7)
     assert (got["93"].status, got["93"].total_minutes, got["93"].current_minute) == ("pre_match", 90, 0.0)
@@ -316,20 +320,21 @@ def test_espn_falls_back_to_its_other_host_when_one_refuses_this_network(monkeyp
 class _FakeProvider:
     def __init__(
         self, name: str, caps: ProviderCapabilities, fixtures: list[ExternalFixtureData] | None = None,
-        error: str | None = None,
+        error: str | None = None, answered: frozenset[str] | None = None,
     ) -> None:
         self.name, self.capabilities, self.fixtures, self.error = name, caps, fixtures or [], error
+        self.answered = answered
         self.asked: list[Any] = []
         self.refreshed: list[list[str]] = []
 
     def configured(self) -> bool:
         return True
 
-    async def list_fixtures(self, competitions: Any, on: Any) -> list[ExternalFixtureData]:
+    async def list_fixtures(self, competitions: Any, on: Any) -> FixtureListing:
         self.asked.append(competitions)
         if self.error:
             raise FeedUnavailableError(self.error)
-        return self.fixtures
+        return FixtureListing(self.fixtures, self.answered)
 
     async def refresh(self, ids: Any) -> list[ExternalFixtureData]:
         self.refreshed.append(list(ids))
@@ -359,7 +364,7 @@ def test_live_feed_asks_each_competition_once_and_records_every_provider() -> No
     assert counts["football-data.org"] == (1, None) and counts["espn"][1] == "HTTP 403"
 
     asyncio.run(feed.sync())  # unfiltered sync of today: everything football-data carries, then the live-only provider
-    assert fd.asked[-1] is None and af.asked == [None]
+    assert fd.asked[-1] == ["eng.1"] and af.asked == [None]
     assert es.asked == [["tur.1"]]  # ESPN's only default (eng.1) is football-data's: not asked again
 
 

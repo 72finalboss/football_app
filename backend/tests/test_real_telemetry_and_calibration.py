@@ -31,6 +31,7 @@ from app.schemas.match_schema import (
 )
 from app.services.live_feed import ExternalFixtureData, LiveFeed, ProviderCapabilities
 from app.services.live_feed.espn import _espn_went_to_extra_time, extract_espn_event_id, parse_espn_summary_payload
+from app.services.live_feed.provider import FixtureListing
 from app.services.live_feed_ingestor import LiveMatchManager
 from app.services.prematch_prior import PreMatchPrior
 
@@ -290,8 +291,8 @@ def test_espn_id_extractor_summary_parser_and_20s_live_poller() -> None:
         def configured(self) -> bool:
             return True
 
-        async def list_fixtures(self, competitions: object, on: object) -> list[ExternalFixtureData]:
-            return []
+        async def list_fixtures(self, competitions: object, on: object) -> FixtureListing:
+            return FixtureListing([])
 
         async def refresh(self, ids: list[str]) -> list[ExternalFixtureData]:
             self.asked.append(list(ids))
