@@ -30,9 +30,10 @@ each fix will be proven.
   - PR I, the ledger on a hosted Postgres (item 11, fix 2): PR #26 (branch `fix/ledger-postgres`), stacked on PR #25.
   - PR J, the hosted ledger's database retried and the instance kept awake (item 11, fix 2): PR #27 (branch
     `fix/ledger-keep-awake`), stacked on PR #26.
-  - Still open: there is no football-data.org token here, so its extra-time, shoot-out and suspended statuses
-    (item 10) have not been checked against a real payload, and it is not known whether the Render service sets a
-    token (item 2).
+  - Still open: football-data.org's extra-time, shoot-out and suspended statuses (item 10) have not been checked
+    against a real payload, because there is no token here. The hosted service has none either: its
+    `/api/v1/live-feed/status` lists football-data.org and API-Football as not configured (2026-12-18). So it runs
+    on ESPN alone, and neither item 2's order nor these statuses come into play there until a token is added.
 - **Evidence:** every problem below was reproduced on the code and on the cached StatsBomb data before this plan was
   written. The numbers quoted come from those checks. The full test suite (225 tests) passes today and catches none of
   them.
@@ -301,7 +302,8 @@ When `FOOTBALL_DATA_API_TOKEN` is set:
 - The free tier has scores and status only. Red cards are always 0, there are no shot statistics, and the clock is
   estimated.
 
-The token is empty in `.env.example`. Check whether the Render service sets it.
+The token is empty in `.env.example`. The Render service does not set it either: on 2026-12-18 its
+`/api/v1/live-feed/status` listed football-data.org as not configured.
 
 ### Root cause
 
@@ -1145,8 +1147,10 @@ The owner chose the hosted service (Render) with an external Postgres on 2026-12
   This plan's PRs were merged into `deploy/hosted-backend`, whose `render.yaml` switches on
   `ENABLE_PROSPECTIVE_LEDGER` and `KEEP_AWAKE`. The hosted `/api/v1/health` reports the Postgres database connected
   and the pinger running. The first sweep logged 89 fixtures (67 predictions, 1 in play, 21 results).
-- **Still to do, by the owner:** Render deploys `deploy/hosted-backend` (draft PR #16). Once #15 and #16 are merged,
-  link the Render Blueprint to `main`.
+- **PRs #15 and #16 merged into `main` (2026-12-18).** `main` now has `render.yaml`, and its phone builds bake in
+  the hosted backend's address (repository variable `BACKEND_URL`).
+- **Still to do, by the owner:** link the Render Blueprint to `main`. Until then Render keeps deploying
+  `deploy/hosted-backend`, so that branch stays.
 
 ### Done when
 
