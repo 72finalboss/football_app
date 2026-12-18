@@ -63,7 +63,10 @@ def test_football_data_minute_estimate_follows_laws_of_the_game() -> None:
     # second half restarts after first-half stoppage + the 15-minute interval (Law 7)
     m = fdp.estimate_minute(KICKOFF, KICKOFF + timedelta(minutes=80), paused=False)
     assert m == pytest.approx(80 - stop_1h - 15.0)
-    assert fdp.estimate_minute(KICKOFF, KICKOFF + timedelta(minutes=300), paused=False) == pytest.approx(90 + stop_2h)
+    # the second half runs on until the feed says finished, to the 99th percentile of stoppage at most
+    assert fdp.estimate_minute(KICKOFF, KICKOFF + timedelta(minutes=111), paused=False) > 90 + stop_2h
+    p99 = fdp.get_fitted_params().stoppage_2h_remaining.p99_min
+    assert fdp.estimate_minute(KICKOFF, KICKOFF + timedelta(minutes=300), paused=False) == pytest.approx(90 + p99)
     p = fdp.parse_football_data_match(_fd_match(), now=KICKOFF + timedelta(minutes=30))
     assert p is not None and p["minute_estimated"] and p["minute"] == 30.0
 

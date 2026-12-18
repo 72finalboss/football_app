@@ -1266,6 +1266,39 @@ def fit_red_card_effects(snaps: list[dict[str, Any]], prior_fn: Any) -> dict[str
     }
 
 
+def _isotonic_non_increasing(values: Sequence[float], weights: Sequence[float]) -> list[float]:
+    """Weighted least-squares fit of `values` under the constraint that it never increases (pool adjacent
+    violators)."""
+    blocks: list[list[float]] = []  # [weighted mean, weight, number of values pooled]
+    for v, w in zip(values, weights, strict=True):
+        blocks.append([float(v), float(w), 1.0])
+        while len(blocks) > 1 and blocks[-2][0] < blocks[-1][0]:
+            m2, w2, n2 = blocks.pop()
+            m1, w1, n1 = blocks.pop()
+            blocks.append([(m1 * w1 + m2 * w2) / (w1 + w2), w1 + w2, n1 + n2])
+    return [m for m, _w, n in blocks for _ in range(int(n))]
+
+
+def fit_stoppage_remaining(stoppages: Sequence[float]) -> dict[str, Any]:
+    """Second-half stoppage still to come in a match still being played after k minutes of it, for k = 0, 1, ... up
+    to the 99th percentile of the stoppage: the mean of (stoppage - k) over the matches whose stoppage lasted longer
+    than k, made non-increasing in k by weighted isotonic regression (weights: those matches), so the time left never
+    grows as stoppage goes on. The app adds it to the stoppage already played (`match_timeline.expected_stoppage`);
+    an estimated clock runs to the 99th percentile at most."""
+    s = np.asarray(stoppages, dtype=np.float64)
+    p99 = float(np.percentile(s, 99))
+    played = list(range(int(math.floor(p99)) + 1))  # every k here has matches beyond it: k <= p99 < max
+    means = [float(np.mean(s[s > k] - k)) for k in played]
+    counts = [int(np.sum(s > k)) for k in played]
+    remaining = _isotonic_non_increasing(means, counts)
+    return {
+        "played_min": played,
+        "expected_remaining_min": [round(v, 3) for v in remaining],
+        "matches_still_playing": counts,
+        "p99_min": round(p99, 2),
+    }
+
+
 def fit_fatigue_curve(count: np.ndarray, expo: np.ndarray) -> dict[str, Any]:
     """Fit the engine's linear retention curve r(m) = 1 − slope·max(0, m − onset)/35 (m = minutes on the pitch) to
     outfield players' pressing rate, with elapsed-match-time 5' bins as nuisance (so substitutes coming on late
@@ -2566,6 +2599,12 @@ def main() -> None:
     stop_1h_share = round(stop_1h_train / max(1.0, reg_tot_train + stop_2h_train), 4)
     stop_2h_share = round(stop_2h_train / max(1.0, reg_tot_train + stop_2h_train), 4)
     stop_2h_weight_per_min = round((stop_2h_train / reg_tot_train) / max(1.0, mean_p2_extra), 5)
+    stoppage_remaining = fit_stoppage_remaining(p2_extras_train)
+    print(
+        f"4b. Second-half stoppage still to come after 0/2/4' played: "
+        f"{', '.join(str(v) for v in stoppage_remaining['expected_remaining_min'][:5:2])}' "
+        f"(99th percentile {stoppage_remaining['p99_min']}')."
+    )
 
     # 8. 5-fold GroupKFold(match_id) fit on train_full_snaps only
     def _build_ck_rows(
@@ -3043,7 +3082,7 @@ def main() -> None:
     )
 
     calibrated_payload = {
-        "schema_version": "3.4.0",
+        "schema_version": "3.5.0",
         "dataset_summary": {
             "source": "Hudl / StatsBomb Open Data (Official Event & Lineup Streams)",
             "competitions": [c[2] for c in CORPUS_SEASONS],
@@ -3165,6 +3204,7 @@ def main() -> None:
         "mean_stoppage_1h_min": mean_p1_extra,
         "mean_stoppage_2h_min": mean_p2_extra,
         "stoppage_2h_weight_per_min": stop_2h_weight_per_min,
+        "stoppage_2h_remaining": stoppage_remaining,
         "extra_time_intensity_factor": et_intensity_factor,
         "dixon_coles_rho": fitted_rho,
         "bayesian_prior_kappa": best_kappa,

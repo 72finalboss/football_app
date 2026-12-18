@@ -1,0 +1,784 @@
+# 07. Live Prediction Fix Plan
+
+How each problem found in the December 2026 review of the live predictions will be fixed, in what order, and how
+each fix will be proven.
+
+- **Written:** 2026-12-16, against `main` at `bc51e94`.
+- **Status:** item 1 implemented on branch `fix/live-stoppage-clock` (PR A, steps 1, 2, 3, 5 and 6; step 4 waits
+  for a captured live payload). Items 2–12 are plan only.
+- **Evidence:** every problem below was reproduced on the code and on the cached StatsBomb data before this plan was
+  written. The numbers quoted come from those checks. The full test suite (225 tests) passes today and catches none of
+  them.
+- **Second review (2026-12-16, same commit):** items 1–7 were re-checked against the code, and every number was
+  re-run; all of them still hold. Three statements were corrected:
+  - ESPN does not block this machine. Only `site.api.espn.com` refuses; `site.web.api.espn.com` answers.
+  - The stoppage table's "chance there is more" column was mislabelled.
+  - The API-Football clock was described too vaguely.
+  
+  Items 8–11 are new problems found in that review. The old item 8 (lower priority) is now item 12.
+
+---
+
+## Summary
+
+| # | Problem | Effect on users | Effort | PR |
+|---|---|---|---|---|
+| 1 | The app shows 100% while stoppage time is still being played | A result is shown as certain before the final whistle | Small | A |
+| 2 | football-data.org is preferred over ESPN and has no red cards or shots | A team down to ten men is priced as eleven | Small | A |
+| 3 | Late goals by the leading team are underestimated | Scorelines and total goals are off late in matches | Medium | D |
+| 4 | The reported accuracy uses data the live feeds don't have | The headline accuracy is better than what users get | Medium | C, D |
+| 5 | The tests don't match how the app is used | Bugs like 1 go unnoticed | Medium | C |
+| 6 | ESPN matches are refreshed one at a time | Updates lag on busy match days | Small | B |
+| 7 | The probability chart redraws its last point | The chart moves after the fact (by 0.5 points typically, 3 at most) | Small | B |
+| 8 | Score-only matches draw every past minute at 0-0 | The chart for football-data.org and API-Football matches is wrong, and its last point jumps by the whole effect of a goal (46 points in the check) | Small | B |
+| 9 | The 60-second sync overwrites newer or more detailed poll data | Red cards and goals briefly disappear, and false "VAR overturn" notices appear and stay | Small | A |
+| 10 | football-data.org extra time, shoot-outs and suspensions are dropped | The match freezes at its last poll (often 100%) until it is finished | Small | A |
+| 11 | The prospective ledger barely samples live matches and is off on the hosted service | The "only leak-proof measure" (items 1 and 5) collects almost nothing | Small | C |
+| 12 | Lower-priority items (no EDA, values set by hand, 13 shoot-outs, prior changing mid-match) | Small or unmeasured | Varies | E |
+
+### Order of work
+
+```mermaid
+flowchart LR
+    A["PR A\nBugs 1 + 2 + 9 + 10\n(+ halftime clock check,\nledger logs 90'+)"] --> B["PR B\nItems 6 + 7 + 8\n(parallel refresh,\nper-match history)"]
+    B --> C["PR C\nItems 5 + 11 + 4a\n(new holdouts, ledger,\nreport only)"]
+    C --> D["PR D\nItems 3 + 4b/4c\n(refit the in-play model)"]
+    D --> E["PR E\nItem 12\n(lower priority)"]
+```
+
+- **PR A comes first** because its bugs are small, visible to users today, and need no refit. Items 9 and 10 belong
+  there because they touch the same clock and fixture code, and share item 1's "the minute never goes backwards"
+  guard.
+- **PR B** puts items 7 and 8 together, because both are fixed by a per-match history carried from one poll to the
+  next. It is independent of C and D and could run in parallel with them.
+- **PR C comes before PR D** so that the refit is judged on a test that matches real use, not on the reused holdout.
+  PR C includes item 11 because the ledger needs time to collect data before it can judge the refit, so it should
+  start as early as possible.
+
+---
+
+## Rules for every PR
+
+These come from earlier leakage and calibration work in this repo. Breaking any of them has cost time before.
+
+1. **Write the failing test first.** Each bug gets a regression test that fails on `main` and passes with the fix.
+2. **Stay leak-free.** The model may only use what is known at the minute being predicted. That covers clock length,
+   stoppage, live stats and penalty takers. `tests/test_leakage_canaries.py` must stay green, and predictions that
+   should not change must stay bit-identical.
+3. **Keep tuning and test periods apart.** Settings are chosen only inside the tuning windows: clubs 2010-07 to
+   2015-07, internationals 2016-07 to 2023-01. The fresh-test windows are for reporting only.
+4. **Compare paired, with clustered standard errors.** Model versions are compared on the same matches. Standard
+   errors are clustered by match, because each match contributes several correlated snapshots.
+5. **The fit and the app compute the same thing.** Any change to `inplay_model.py` or to the clock rules is also made
+   in the offline TypeScript engine (`frontend/src/lib/offline/engine.ts`). Then run
+   `scripts/sync_offline_engine.py` and `npx vitest run`, which includes the parity tests. If a schema changes, run
+   `npm run gen:types`.
+6. **Refits regenerate everything they feed.** That means `calibrated_params.json`, the offline parameter copy and
+   fixtures, and the README tables. The full fit takes about 3 hours: run it with `python -u` in your own terminal.
+
+---
+
+## 1. 100% shown during stoppage time
+
+### What happens
+
+With the home team leading 1-0, the served path (`managed_from_external` then `EvaluatedSnapshot`) shows:
+
+| ESPN clock | Home win shown |
+|---|---|
+| 90' | 95.6% |
+| 90'+3' | 98.9% |
+| 90'+4' | **100%** |
+| 90'+6' | **100%** |
+
+The football-data.org path does the same thing. Its estimated clock stops at 94.01', so from about 111 minutes after
+kick-off it shows 100% until the feed marks the match as finished.
+
+### Root cause
+
+- **`app/services/live_feed/espn.py:120` (`_parse_clock_minute`).** For "90'+N'" it returns minute 90+N and expected
+  stoppage max(4, N). The N shown is stoppage already played, not the stoppage announced. So as soon as N reaches the
+  expected value, the model's match end equals the current minute.
+- **`app/services/live_feed_ingestor.py:409` (`ManagedMatch.clock_at`).** For a feed match at its current minute, it
+  returns the feed's (length, stoppage) unchanged. Replays use a safer rule (`floor(t - total) + 1`, so at least one
+  more minute), but feed matches skip it.
+- **`app/engine/inplay_model.py:151` (`remaining_share`).** It returns 0 once the minute reaches length + stoppage, so
+  no goals can come and the current score becomes certain.
+- **`app/services/live_feed/football_data.py:62` (`estimate_minute`).** The estimated clock is capped at
+  90 + 4.01 and the stoppage defaults to 4, so the cap lands exactly on the match end.
+- **`app/services/live_feed/api_football.py:75`.** This path has a different clock bug.
+  - It uses `elapsed` as the minute and `extra` as the stoppage, and never adds `extra` to the minute.
+  - If `elapsed` stops at 45 and 90 during stoppage (the reason the API has `extra`), the model's clock stands still
+    at 90' through the whole stoppage. If `extra` is also the stoppage played so far, the expected end moves later as
+    stoppage is played. So this path never reaches 100%, but its stoppage-time probabilities barely move.
+  - During first-half stoppage, the first half's `extra` is also used as the second half's stoppage.
+  - The API's documentation refuses automated access (HTTP 403), so the meaning of `extra` is unconfirmed. Capture
+    one live payload in stoppage time before fixing this. The fix belongs in the adapter, matching the ESPN path:
+    - at the end of the second half or of extra time (`elapsed` 90 or 120), minute = `elapsed + extra`, and `extra`
+      is the stoppage already played;
+    - in first-half stoppage, minute 45 and the default second-half stoppage.
+    
+    Then the central fix below applies to it as well.
+
+### Fix
+
+**Step 1: one clock rule for every live match.**
+Add a single function, for example `live_clock(minute, total_minutes, feed_added, status)`, in
+`app/engine/match_timeline.py` next to `effective_minute`. `ManagedMatch.clock_at` calls it for feed matches and for
+replays alike, so the two rules can no longer drift apart. The invariant: **while a match is live, its end is always
+after the current minute.**
+- Only a finished status (ESPN `post`, football-data.org `FINISHED`/`AWARDED`, API-Football `FT`/`AET`/`PEN`) ends a
+  match. These already go through `final_whistle`.
+- The same rule applies to extra time (120'+N) and, for safety, to first-half stoppage. First-half stoppage is
+  currently pinned to 45', so it can't trigger this bug.
+
+**Step 2: take the remaining stoppage from data instead of "+1 minute".**
+The fit already measures second-half stoppage on every training match, but only ships the mean. On the 1,730
+`train_full` matches:
+
+| Stoppage already played | Matches whose stoppage lasted longer than this | Expected stoppage still to come, if the match is still being played |
+|---|---|---|
+| 0' | 99.9% | 4.02' |
+| 2' | 95.9% | 2.13' |
+| 3' | 82.5% | 1.38' |
+| 4' | 49.3% | 1.08' |
+| 5' | 20.2% | 1.17' |
+| 6' | 8.3% | 1.37' |
+
+- The middle column is a share of all matches, not a probability for a live match. A match that is still being
+  played at 90'+4' has, by definition, not ended yet. What the model needs is the last column. (The table was
+  re-run on 2026-12-16 with the same result: mean 4.01', 99th percentile 9.74', maximum 13.8'.)
+- The fit will ship this table (stoppage still to come, given what has been played) in `calibrated_params.json`.
+  `live_clock` sets the stoppage to the stoppage already played plus the expected remainder.
+- This replaces the hand-set "+1" in `clock_at`, in line with the v3.9 rule that every setting is fitted.
+- A later refinement could average the remaining-goal share over the whole stoppage distribution instead of using its
+  expected value.
+- **Caveat on the data's age:** these matches are mostly from 2015/16 to 2022, when the mean was 4.0'. Stoppage has
+  been longer since 2022/23. Item 12 refits the table on recent matches. Until then, the table is still far better
+  than ending the match early. Recent ESPN matches point the same way. The 27 Champions League and Europa League
+  matches of 9–10 December 2026 ended between 90'+2' and 90'+13', with a mean of 90'+4.5'. The shown minute is
+  rounded down, so the true mean is about half a minute longer.
+
+**Step 3: the football-data.org estimated clock.**
+Let the estimate keep running past 94.01' until the feed reports the match finished. Step 1 keeps the probabilities
+below 100% meanwhile. Optionally cap the estimate at 90 + the 99th-percentile stoppage (9.7') so a stale feed doesn't
+push the clock indefinitely. The headline already says "minute estimated from kick-off time". The statuses this
+path does not handle at all (extra time, shoot-outs, suspensions, the break before extra time) are item 10.
+
+**Step 4: halftime and other clocks with no number (needs checking first).**
+- `_parse_clock_minute("HT", "in")` returns minute **0.0**.
+- `_upsert_external_fixture` (`live_feed_ingestor.py:1464`) replaces the match without checking that the minute did
+  not go backwards.
+- So if ESPN ever sends a clock with no number while the match is live, the model re-prices the match as if at
+  kick-off with the current score. With a 1-0 lead, the home win shown drops from 71.3% at 45'+2' to 64.1% at "HT".
+- **This is not confirmed.** No live halftime payload has been seen yet. ESPN does not block this machine: only
+  `site.api.espn.com` answers 403, and `espn_get` falls back to `site.web.api.espn.com`, which answers (checked
+  2026-12-16). So capture a payload locally during any live match's halftime. ESPN's finished matches show where the
+  `status` fields can help and where they can't:
+  - `status.clock` stops at 5400 s (90:00) while the shown clock reads 90'+7'. So it can stand in for the minute only
+    when the clock shows no number; it cannot replace the stoppage shown in "90'+N'".
+  - A summary of a finished match has only `status.type`: no clock and no period.
+
+  Then:
+  - parse ESPN's `status.clock` (seconds) and `status.type.name` (`STATUS_HALFTIME` means 45') when the clock shows
+    no number;
+  - never let a live match's minute decrease between polls. The same guard fixes the rollbacks in item 9.
+
+**Step 5: let the prospective ledger see stoppage time.**
+`build_inplay_row` (`app/services/prospective_ledger.py:272`) drops every prediction at 90' or later, so the only
+leak-proof measure never sees the minutes where this bug happens. Log those minutes in a "90+" bucket. The target is
+unchanged: the 90-minute result, which includes stoppage. With today's 30-minute sweep, only about one match in six
+would ever be sampled during stoppage, so this step needs item 11 to be useful.
+
+**Step 6: mirror the change in the offline engine.**
+`frontend/src/lib/offline/engine.ts:45` copies `clock_at`, and `:139` copies `remaining_share`. Apply the same rule
+there, add the new parameter to the offline parameter copy, and regenerate the parity fixtures.
+
+### As implemented (branch `fix/live-stoppage-clock`)
+
+- **The rule** is `match_timeline.expected_stoppage(minute, regulation_minutes, at_least)`:
+  - before the period's end, the calibrated mean (4');
+  - once stoppage is under way, the stoppage played plus the fitted time still to come (linear between whole
+    minutes), rounded, never ending at or before the current minute;
+  - never less than `at_least`.
+  `ManagedMatch.clock_at` uses it for feed matches (the feed's figure is `at_least`; a finished status keeps the
+  feed's own figures) and for replays, until their real final whistle.
+- **The fitted table** is `stoppage_2h_remaining` in `calibrated_params.json` (schema 3.5.0), from
+  `fit_stoppage_remaining` in the fit script. The raw means rise again after 4' played (1.08' at 4', 1.37' at 6',
+  2.07' at 8', on ever fewer matches: 853, 144, 31), which would make the leader's win fall late in stoppage. The
+  fit therefore makes them non-increasing by weighted isotonic regression: 4.02, 3.07, 2.13, 1.38, then 1.18' from
+  4' played on. The table was written into today's parameters from the same 1,730 matches, without a full refit;
+  every other parameter is unchanged.
+- **football-data.org's estimated clock** now runs to 90 + 9.74' (the 99th percentile) instead of 94.01'.
+- **The ledger** logs the second half's stoppage as bucket 6, labelled "90+".
+- **What changed outside live stoppage:** nothing. Parity fixtures and leakage canaries are unchanged except a
+  replay scrubbed into stoppage, where the table replaces "+1 minute" (e.g. 90'+5.5' expects 7' of stoppage, not 6').
+- **Known limit:** stoppage is a whole number of minutes, so on a clock that runs in fractions (football-data.org's
+  estimate, a scrubbed replay) the expected end moves a minute at a time. Late in stoppage the leader's win ripples
+  by about ±0.4 pp around its plateau (a 1-0 lead: 98.5% to 99.3%) instead of rising smoothly to a false 100%.
+  Whole-minute clocks (ESPN, API-Football) are monotone. Removing the ripple needs fractional stoppage in the API
+  schemas.
+
+### Tests
+
+- **ESPN:** parametrised over "90'", "90'+3'", "90'+4'", "90'+9'", "45'+2'" and "120'+2'" (extra time), with state
+  `in`. Through `EvaluatedSnapshot`, every outcome that can still happen has 0 < p < 1, and the leader's win
+  probability never falls as stoppage goes on. With state `post`, the result is decided.
+- **football-data.org:** kick-off plus 100, 111, 120 and 130 minutes with status `IN_PLAY` is never 100%. `FINISHED`
+  is decided.
+- **API-Football:** `elapsed` 90 with `extra` 5, live, is not 100%.
+- **Invariant test:** a grid of minutes (0–130) × scores × statuses through the served path. Phi > 0 whenever the
+  status is live.
+- **Clock regression (Step 4):** a poll with clock "HT" after one at 44' keeps the minute at 45' or more.
+- **TypeScript:** a parity fixture case at 90'+4' and 90'+6'.
+
+### Done when
+
+- No live match shows 0% or 100% for an outcome that can still happen.
+- Replays and finished matches give bit-identical results, and the leakage canaries pass. (Exception by design: a
+  replay scrubbed into stoppage before its final whistle uses the fitted table instead of "+1 minute".)
+- The ledger reports a "90+" bucket.
+
+---
+
+## 2. football-data.org preferred over ESPN
+
+### What happens
+
+When `FOOTBALL_DATA_API_TOKEN` is set:
+- football-data.org lists the Premier League, La Liga, Serie A, Bundesliga, Ligue 1 and Champions League first.
+- ESPN is never asked about those competitions. A sync that names competitions loses ESPN for every competition
+  football-data.org carries, which also takes in the Championship, Eredivisie, Primeira Liga, Brasileirão,
+  Libertadores, World Cup and Euros.
+- The free tier has scores and status only. Red cards are always 0, there are no shot statistics, and the clock is
+  estimated.
+
+The token is empty in `.env.example`. Check whether the Render service sets it.
+
+### Root cause
+
+- **`app/services/live_feed/feed.py:28` (`LiveFeed`).** The default order is football-data.org, then API-Football,
+  then ESPN.
+- **`feed.py:79`.** `covered |= caps.competitions` marks every competition a provider *could* list as done once its
+  call succeeds, not the competitions it actually listed.
+- **`feed.py:65`.** football-data.org has `default_competitions = None`, so `pool is None` makes it list *everything
+  it carries*, ignoring `covered`. Simply moving ESPN first would therefore create duplicates.
+- **Duplicates are matched by exact lower-case names** (`(home, away)`). Providers spell clubs differently
+  ("Manchester United FC" vs "Manchester United"), so cross-provider duplicates slip through.
+- **`_espn_scoreboard_fixtures` raises only if every league fails.** If some leagues fail, they are still treated as
+  covered.
+
+### Fix
+
+1. **Order providers by detail:** ESPN (full detail), then football-data.org, then API-Football (both score and clock
+   only).
+2. **Track what actually succeeded.**
+   - `_espn_scoreboard_fixtures` returns the leagues that answered HTTP 200 alongside the fixtures.
+   - `LiveFeed.sync` adds only those leagues to `covered`, so a league ESPN failed on falls through to the next
+     provider.
+3. **Respect `covered` when a provider has no default list:**
+   `wanted = [s for s in caps.competitions if s not in covered]` instead of `None`.
+4. **Find duplicates by team identity, not spelling.** Resolve both teams with the same name resolution the
+   pre-match prior uses (`prematch_prior`'s `TeamRef` and the learned `club_name_aliases.json`), plus the kick-off
+   date ±1 day. Only if a name can't be resolved, fall back to the lower-cased name.
+5. **Switch a match to ESPN when ESPN comes back.**
+   - On each sync, if ESPN returns a fixture already tracked from a score-only provider, switch that match to ESPN.
+   - Keep `match_id` stable so WebSocket subscribers and the ribbon carry over.
+   - Then the next poll picks up the red cards and stats.
+6. **Score-only matches stay clearly labelled.** The "score & clock only" headline already exists. Add a note in the
+   match screen that red cards are not tracked for this source.
+
+### Tests
+
+Using fake providers in `tests/test_live_feed_providers.py`:
+- ESPN succeeds: football-data.org is not asked for those leagues, and no fixture is duplicated.
+- ESPN refuses (403): football-data.org covers the leagues.
+- ESPN fails for one league only: only that league falls through.
+- The same match under two spellings: listed once, from ESPN.
+- A match first seen from football-data.org, then from ESPN: same `match_id`, provider now `espn`, and a red card in
+  the ESPN payload reaches the model.
+
+### Done when
+
+With the token set and ESPN reachable, every live Big-5 and Champions League match comes from ESPN, including its red
+cards.
+
+---
+
+## 3. Late goals by the leading team underestimated
+
+### What happens
+
+Goals per team from a checkpoint to the end of the match, shipped model:
+
+| From | Team is | Predicted | Actual |
+|---|---|---|---|
+| 75' (training) | Leading | 0.258 | 0.356 ± 0.017 |
+| 75' (training) | Level | 0.306 | 0.271 ± 0.017 |
+| 75' (training) | Trailing | 0.260 | 0.268 ± 0.015 |
+| 60' (training) | Leading | 0.473 | 0.594 ± 0.024 |
+| 75' (holdout) | Leading | 0.232 | 0.357 |
+
+The shipped late-lead effect (`lead1_counter_late = -0.908`) cuts a team's scoring rate to 40% once it leads by one
+late in the match. The data says leaders score at about their normal rate.
+
+### Root cause
+
+- **The fit only scores win/draw/loss.** `_obj_joint` (`scripts/fit_and_backtest.py:2692`) minimises `_vec_dc_ll`
+  (`:2609`), which scores only the probability of the actual outcome class.
+- A leader's extra goal rarely changes the outcome (2-0 is still a win), so that objective barely constrains the
+  leader's scoring rate. The estimate is then free to absorb other misfit.
+- **Training snapshots stop at 85'** (`:2597`), so the minutes where game state matters most are thinly covered.
+
+**A naive fix doesn't help.** Refitting only the 6 game-state settings on goals improved exact-score log-loss on the
+holdout (2.129 → 2.106) but made win/draw/loss worse (0.848 → 0.853).
+
+### Fix
+
+1. **Fit on the whole final score.**
+   - Replace `_vec_dc_ll` with the log-likelihood of the actual final score, −log P(final_h, final_a | state), taken
+     from `inplay_model.score_matrices`. That is the same matrix the app serves, so the fit and the app stay the same.
+   - The final score contains the win/draw/loss outcome and the goal counts, so both are fitted at once.
+   - Keep the 5-fold cross-validation grouped by match.
+2. **Refit the temperature scaling.** Fit it on the same final-score likelihood, then check the win/draw/loss
+   calibration (ECE, reliability bins). If win/draw/loss calibration worsens beyond noise, keep a separate
+   win/draw/loss temperature step after the scoreline fit and report both.
+3. **Add late training snapshots** at 80', 88' and 90'+1 to 90'+5. At stoppage snapshots, use the known-at-the-time
+   clock from item 1, never the stoppage actually played (that would leak the outcome).
+4. **Revisit the game-state settings only if needed.** If the late-lead effect still lands on a bound or keeps a
+   large standard error after steps 1–3, test a simpler form: one leading and one trailing effect per time band (0–65'
+   and 65'–end), keeping the effect for a two-goal lead. Choose by cross-validation on the training matches only.
+5. **New diagnostics in the fit output and `calibrated_params.json`:**
+   - late-goal calibration (predicted vs actual by game state at 60', 75' and 85'), on the cross-validation folds and
+     each holdout;
+   - exact-score log-loss;
+   - over/under 2.5 goals log-loss.
+
+### Tests
+
+- A unit test that the fit objective uses the served `score_matrices`, so the fit and the app can't drift apart.
+- The existing parity and leakage tests after the refit.
+
+### Done when
+
+Judged mainly on the cross-validation folds and the new club holdout from item 5, since the old holdout has been
+reused:
+- win/draw/loss log-loss is no worse than shipped by more than one clustered standard error;
+- exact-score and over/under log-loss are better;
+- predicted late goals for each game state are within about one standard error of the actual.
+
+---
+
+## 4. Reported accuracy uses data the live feeds don't have
+
+### What happens
+
+Holdout log-loss, snapshots 0'–75', shipped model:
+
+| Inputs available | Log-loss | Gap to full data |
+|---|---|---|
+| Full StatsBomb data (what the README reports) | 0.8479 | — |
+| Full StatsBomb data without the five momentum inputs | 0.8504 | +0.0024 ± 0.0012 |
+| ESPN-like: shot counts and possession only | 0.8507 | +0.0027 ± 0.0017 |
+| Score, clock and red cards only (football-data.org, API-Football) | 0.8515 | +0.0035 ± 0.0021 |
+
+- The "without momentum" row was added in the second review. Nearly all of ESPN's gap (0.0024 of 0.0027) comes from
+  the missing momentum inputs. Replacing real xG with the shot-count estimate costs very little. So for ESPN, fix (c)
+  below matters more than (b).
+
+- The ESPN path never fills the five momentum fields (`espn.py:478`), so all five momentum inputs are exactly 0 there.
+  With StatsBomb data, 83% of snapshots have non-zero momentum.
+- xG on ESPN comes from the shot-count estimate (R² 0.55).
+
+### Root cause
+
+The in-play settings are fitted on StatsBomb snapshots, which have full shot data and per-minute pass counts. The live
+feeds have much less. The data-weight setting (`kappa`) and the possession coefficient were fitted alongside momentum
+inputs that are always 0 when served from ESPN. That is a training/serving mismatch, though a small one.
+
+### Fix
+
+- **(a) Report what users actually get (PR C).** Add the table above to the fit's backtest output, to
+  `calibrated_params.json` (`backtest_metrics.by_input_profile`) and to the README, so the headline accuracy matches
+  the feed in use.
+- **(b) Fit one parameter set per input level (PR D, with item 3).**
+  - Build training snapshots in three versions from the same StatsBomb timelines:
+    - `full`: StatsBomb data, or a custom match with logged shots;
+    - `counts`: ESPN-like, with the shot-count xG estimate and momentum 0;
+    - `score_only`.
+  - Fit the in-play settings for each version.
+  - At serve time, pick the version from what the match actually has (`ProviderCapabilities.full_detail` and which
+    stats are present).
+  - The parameter schema gains a `profiles` section, so the offline TypeScript engine and the parity fixtures must
+    follow (see the rules above).
+- **(c) Recover some momentum from the polls (PR B prepares it, PR D fits it).**
+  - Item 7's stats history stores ESPN's running shot totals at every poll.
+  - That gives shots in the last 10 minutes, and decayed xG from the shot-count estimate. Shots in the box and field
+    tilt stay unavailable.
+  - Fit the `counts` version with exactly these derived inputs, simulated from StatsBomb timelines sampled once a
+    minute.
+
+**Expected gain is small:** live stats are worth at most about 0.0035 log-loss on this holdout. (a) matters most; (b)
+and (c) remove the mismatch but won't move accuracy much.
+
+### Done when
+
+- The fit output and the README report accuracy per input level.
+- Each version's settings score no worse on their own inputs than the shipped settings.
+
+---
+
+## 5. Tests don't match how the app is used
+
+### What happens
+
+- 1,551 of the 1,730 in-play training matches (89.7%) are 2015/16 club games.
+- 135 of the 138 holdout matches are internationals, and the holdout is 37% draws vs 26% in training.
+- The holdout has been reused across versions, so it is no longer clean.
+- Holdout snapshots stop at 75' (`fit_and_backtest.py:2792`). Nothing tests 80', 85' or stoppage, which is exactly
+  where bug 1 happens.
+- The prospective ledger drops every prediction at 90' or later (see item 1, Step 5).
+
+### Fix
+
+1. **Extend the StatsBomb holdout snapshots** to 80', 85', 88' and 90'+1 to 90'+5, using the known-at-the-time clock
+   from item 1, never the stoppage actually played.
+2. **Add a recent club holdout.** The candidates in StatsBomb open data, with their limits:
+
+   | Season | Matches | Limit |
+   |---|---|---|
+   | Indian Super League 2021/22 | 115 (full season) | Not in football-data.co.uk, so the prior is the in-season fallback |
+   | La Liga 2016/17–2020/21 | about 170 | Barcelona's matches only |
+   | Ligue 1 2021/22–2022/23 | 58 | PSG's matches only |
+   | MLS 2023 | 6 | Too few |
+
+   None of these is a clean, representative recent club sample. Add them as a labelled, report-only holdout, broken
+   down by competition. They are never used for tuning.
+3. **Add a large holdout replayed from feed data** (the one that matches real use best):
+   - Finished ESPN matches 2024–26 have goal and red-card minutes, including stoppage. Replay each one minute by minute
+     with score, clock and red cards only. That is exactly the `score_only` path, over thousands of recent club
+     matches.
+   - ESPN answers this machine through `site.web.api.espn.com` (the main host refuses), so the payloads can be
+     collected locally and cached. In a check on 69 finished league and European-cup matches, the goals in each
+     summary's key events matched the final score every time. Own goals are credited to the team that benefits, and
+     a second yellow arrives as a single "Red Card". So the key events are a sound replay source.
+   - Alternative for internationals: martj42's `goalscorers.csv`, which has goal minutes. Check that it exists at the
+     pinned commit.
+4. **Let the prospective ledger log stoppage time** (item 1, Step 5). It is the only fully leak-proof measure: as it
+   collects data, it becomes the main yardstick. Today it can't play that role: it is off on the hosted service and
+   samples live matches only every 30 minutes (item 11).
+5. **Add regression tests for the live path:** item 1's invariant test, item 2's provider tests, item 6's timing test,
+   the ribbon-stability tests of items 7 and 8, item 9's sync-versus-poll tests and item 10's status tests. They run in
+   the existing `backend-tests.yml` workflow.
+
+### Done when
+
+The fit report includes the stoppage-time snapshots, the club holdout and (once collected) the feed-replay holdout,
+each with clustered standard errors, and none of them was used to choose a setting.
+
+---
+
+## 6. ESPN refresh can lag on busy days
+
+### What happens
+
+- `EspnProvider.refresh` (`espn.py:721`) fetches live matches one after another.
+- Each fetch can take up to 6 s, or 12 s when `espn_get` (`espn.py:52`) falls back to the second ESPN host.
+- The poll loop (`live_feed_ingestor.py:1529`) sleeps 20 s *then* polls. So the real gap between updates is 20 s plus
+  the time all fetches take: up to about two minutes with 10 slow matches.
+- Found in the second review:
+  - **Every refresh also asks for standings.** After each summary, `fetch_espn_match_by_id_or_url` asks for the
+    league's standings, which are cached for an hour, but only when the answer is non-empty (`espn.py:232`). ESPN
+    returns no standings for friendlies (`fifa.friendly`, checked 2026-12-16), nor for some cups. So every refresh
+    of such a match makes a second request, which can also take 6–12 s.
+  - **The 60-second auto-sync fetches every live match's summary again, one after another.** `_espn_scoreboard_fixtures`
+    runs the leagues in parallel, but within a league it awaits each live match in turn (`espn.py:590`). On a busy
+    day ESPN gets about four summary requests per live match per minute (three polls plus one sync), and the sync
+    itself can take tens of seconds (see item 9).
+  - **A match goes live only at the next sync.** The poller refreshes only matches already marked live, so a fixture
+    listed before kick-off goes live at the next auto-sync: up to 60 s plus the sync's own duration.
+  - **A match that stops updating is never flagged.** If a match's refresh keeps failing (no answer, a parse error, or
+    a status the adapter drops, as in item 10), the app keeps showing its last poll under the "auto-refresh 20s"
+    headline. Nothing tells the user it is stale.
+
+### Fix
+
+1. **Fetch in parallel, with a limit.** Use `asyncio.gather` with a semaphore of 6, the same pattern
+   `_espn_scoreboard_fixtures` already uses, and one shared `httpx.AsyncClient` so connections are reused.
+2. **Give each poll an overall deadline of about 15 s.** A match that hasn't answered is skipped this cycle and retried
+   on the next, so one slow match can't hold up the others.
+3. **Schedule by start time:** next poll = start of this poll + 20 s. If a poll overruns, start the next one
+   immediately instead of sleeping another 20 s.
+4. **Measure it.** Record each poll's duration and count late polls in `live_feed_status`, so the hosted service shows
+   when it is falling behind.
+5. **Show staleness per match.** Store the time of each match's last successful refresh. After two missed polls,
+   show "not updated for N min" instead of the auto-refresh headline.
+6. **Cache empty standings too** (for an hour, like non-empty ones), or skip standings on refresh: the pre-match prior
+   is already known by then (item 12).
+7. **Let the poller pick up kick-offs.** Also refresh fixtures marked `pre_match` whose kick-off time has passed, so a
+   match goes live at the next poll instead of the next sync.
+8. **Possible later step:** one scoreboard request per league returns the clock and score of all its matches. The
+   per-match summary would then only be needed when the score or cards change. First check whether the scoreboard's
+   `details` field lists red cards.
+
+### Tests
+
+- 10 fake matches that each take 3 s refresh in under 6 s.
+- One match that never answers doesn't delay the rest beyond the deadline.
+- An overrunning poll starts the next one without the extra 20 s sleep.
+- A friendly's standings are requested at most once an hour, not on every refresh.
+- A `pre_match` fixture whose kick-off has passed is refreshed by the next poll.
+- A match whose refresh fails twice in a row is marked stale.
+
+### Done when
+
+With 10 live matches, 95% of polls finish within about 20 s plus one request time.
+
+---
+
+## 7. Probability chart redraws its last point
+
+### What happens
+
+- For ESPN matches, every past minute on the chart is computed without stats, while the current minute uses ESPN's
+  box score (`ManagedMatch.live_stats_at`, `live_feed_ingestor.py:391`).
+- When the next poll arrives, the previous "current" point becomes a past point and is redrawn without stats.
+- On the holdout the shift is a median of 0.5 percentage points, 1.2 at the 90th percentile and 3.0 at most.
+
+### Root cause
+
+ESPN matches record neither shots nor per-minute counts, so `live_stats_at(t)` for an earlier t returns `None`. That
+is deliberate: it avoids leaking the current box score into the past. But it means the past and present are computed
+differently.
+
+### Fix
+
+1. **Keep a stats history per feed match.**
+   - On every poll, store (minute, ESPN's running stats) on the `ManagedMatch`.
+   - `live_stats_at(t)` returns the latest stats recorded at or before t. That is exactly what was known at t, so it
+     doesn't leak, and every point is computed the same way, now and later.
+   - This history is also what item 4(c) uses to recover momentum.
+2. **Carry the history across updates.** `_upsert_external_fixture` currently builds a fresh `ManagedMatch` on every
+   poll, so the history must be copied over from `existing`, as the VAR notices already are.
+3. **After a restart, tolerate a missing history.** Minutes before the first poll after a restart have no history.
+   Draw them without stats, as today. Persisting the history in the cache or database is optional.
+4. **Not chosen: storing the served probabilities.** Recording each served prediction and drawing past points from
+   that record would also stop the jump. But it would mix model versions after a redeploy, and it bypasses the
+   `view_at` design that the leakage fixes rely on. Use it only if the history approach proves too heavy.
+
+### Tests
+
+- Polls at 10', 20' and 30' with changing box scores: the chart point at 20' is identical before and after the 30'
+  poll.
+- **Leakage canary:** stats used at 20' never include anything from a later poll. It must fail if the old behaviour
+  is restored.
+
+### Done when
+
+Past chart points of a live ESPN match never change after they are drawn, and the canaries pass.
+
+---
+
+## 8. Score-only matches draw every past minute at 0-0
+
+### What happens
+
+- football-data.org and API-Football send the score but no goal events, so `ExternalFixtureData.events` is empty.
+  ESPN's scoreboard fallback (item 9) has the same gap.
+- The chart replays the events to know the score at each past minute (`build_ribbon_and_markers`,
+  `app/engine/momentum.py:84`). Only the current point gets the feed's score.
+- So every past point is drawn at 0-0, and at the next poll the previous current point is redrawn at 0-0 too.
+- **Check (served path, football-data.org, home 1-0 up after a 20' goal):** at the 60' poll, the 60' point shows home
+  win 76.2%. At the 61' poll, the same point is redrawn at 29.8%. Every point from 0' to 59' shows 0-0.
+- **The same cause reaches the chart scrubber.** `ManagedMatch.state_at` (`live_feed_ingestor.py:473`) returns the
+  feed's current score at any minute of a match with no events. So the scrubber (`GET /matches/{id}/query`, through
+  `query_match_minute`) prices an earlier minute with the current score. It disagrees with the chart, and it uses a
+  score from the future.
+
+### Fix
+
+1. **Derive events from the polls.** When a poll shows a higher score or more red cards than the previous one, add a
+   goal or red-card event for that side at that poll's minute, the first minute the app knew of it. That is what was
+   known at the time, so nothing leaks, and past points stay as they were drawn.
+2. **Carry them across polls.** Copy these events from `existing` in `managed_from_external`, in the same per-match
+   history as item 7's stats. If a later poll from the same source shows a lower score (a VAR reversal), drop the
+   latest derived event.
+3. **Real events win.** When ESPN takes over the match (item 2, fix 5), its key events replace the derived ones.
+4. **After a restart,** a match already in progress gets its derived events at the first poll's minute, and the
+   points before that are drawn as today.
+
+### Tests
+
+- Score-only match, polls at 60' (1-0) and 61': the 60' point is identical after both.
+- The scrubber at 10' of that match uses 0-0, not 1-0.
+- A reversal (1-0, then 0-0) removes the derived goal.
+
+### Done when
+
+For every provider, past chart points never change after they are drawn, and no earlier minute uses a later score.
+
+---
+
+## 9. The 60-second sync overwrites newer or more detailed poll data
+
+### What happens
+
+Two background loops write the same live matches:
+- the poller refreshes live matches every 20 s;
+- the auto-sync (`_auto_sync_loop`, `live_feed_ingestor.py:1538`) lists every fixture every 60 s, including live ones.
+  It replaces each tracked match with what it got (`sync_external_matches`, then `_upsert_external_fixture`,
+  `:1469`), without checking which data is newer or more detailed.
+
+This goes wrong in two ways. Both were reproduced through `managed_from_external`, with the home side 1-0 up and the
+away side down to ten men:
+- **Fallback without cards.** If ESPN's summary fails during a sync, `_espn_scoreboard_event` (`espn.py:629`) falls
+  back to the scoreboard entry, which has no red cards, key events or roster.
+  - The red card disappears until the next poll: home win 87.6% → 77.2%.
+  - A false notice appears: "VAR Overturn (62'): disallowed red card".
+  - The team names switch from ESPN's full names to its short names.
+- **Stale result.** A sync fetches every live summary first and updates the matches only at the end, which can take
+  many seconds (item 6). If a poll brings newer data in between, the sync rolls the match back:
+  - the minute goes backwards;
+  - a goal scored in between disappears: 87.6% → 50.4%;
+  - a false "VAR Overturn: disallowed goal" notice appears. It stays after the next poll restores the goal, because
+    notices are carried over from the previous version.
+
+### Fix
+
+1. **The poller owns the matches it follows.** For a match already tracked as live, the sync only changes the status
+   (for example, live to finished when a poll missed it). It doesn't replace the match's data.
+2. **Never replace detailed data with less.** Mark the scoreboard fallback as such on `ExternalFixtureData`. A
+   fallback fixture updates the score and clock only; events, cards and roster are kept from the previous version.
+3. **Never go backwards.** Ignore a fixture whose minute is earlier than the tracked one, unless its status changed.
+   This is the guard from item 1, Step 4.
+4. **Raise a VAR notice only for a real reversal:** the same source, at the same or a later minute, reporting a lower
+   score or fewer cards.
+
+### Tests
+
+- A live match with a red card, then a sync whose summary fails: the red card stays and no notice appears.
+- A poll at 62' (1-0), then a sync result from 60' (0-0): the match stays at 62' and 1-0, with no notice.
+- A real reversal (a later poll with a lower score) still shows the notice.
+
+### Done when
+
+Only a later poll from the same source can lower a live match's score, cards or minute.
+
+---
+
+## 10. football-data.org extra time, shoot-outs and suspensions are dropped
+
+### What happens
+
+- `_STATUS_MAP` (`football_data.py:37`) knows `SCHEDULED`, `TIMED`, `IN_PLAY`, `PAUSED`, `FINISHED` and `AWARDED`.
+  The v4 status list also has `EXTRA_TIME`, `PENALTY_SHOOTOUT` and `SUSPENDED`. (`POSTPONED` and `CANCELLED` are
+  rightly skipped.)
+- For those three statuses `parse_football_data_match` returns None (checked), so the match drops out of every
+  refresh and sync.
+- The app keeps showing its last poll as live until the feed reports the match finished. That is usually at the
+  capped 94.01' clock, so it shows 100% for the leader, or for the draw.
+- `PAUSED` is always read as half-time (45'). If football-data.org also uses it for the break before extra time, the
+  match is re-priced as if at 45'.
+- No football-data.org fixture is ever given a 120-minute length.
+- Once item 2 puts ESPN first, this only affects the fallback, but Champions League knockout ties do go to extra time.
+
+### Fix
+
+- **`EXTRA_TIME`:** live, 120 minutes, with the estimated clock continuing past 90' from the kick-off time. Cap it as
+  in item 1, Step 3.
+- **`PENALTY_SHOOTOUT`:** live at the end of extra time. The 120-minute score is settled, and the knockout shoot-out
+  model takes over.
+- **`SUSPENDED`:** kept live but frozen, and labelled as suspended (item 6's staleness note).
+- **`PAUSED`** more than about 100 minutes after kick-off: the break before extra time (90', 120-minute match), not
+  half-time.
+- Check each status against a recorded payload before relying on it.
+
+### Tests
+
+- `parse_football_data_match` for each status at several times after kick-off.
+- A match going `IN_PLAY` → `PAUSED` (before extra time) → `EXTRA_TIME` → `FINISHED` keeps updating, and its minute
+  never goes backwards.
+
+### Done when
+
+No football-data.org match that is still being played stops updating.
+
+---
+
+## 11. The prospective ledger barely samples live matches and is off on the hosted service
+
+### What happens
+
+- **It samples rarely.** The ledger sweeps every 30 minutes (`prospective_ledger_interval_seconds = 1800`,
+  `config.py:58`) and logs the in-play prediction of whatever is live at that moment, at most one row per 15-minute
+  bucket. So each match gets about three in-play rows, half the buckets stay empty, and only about one match in six
+  would be sampled during stoppage.
+- **It is off where the app is hosted.** The hosted service is on Render Free (`render.yaml` on the
+  `deploy/hosted-backend` branch), which sets `ENABLE_PROSPECTIVE_LEDGER=false`. Its disk, and with it the SQLite
+  database, is wiped at every restart and spin-down.
+- So the ledger runs only while a developer's machine runs the backend. Items 1 (Step 5) and 5 (fix 4) rely on it as
+  the clean yardstick, but today it has no steady source of data.
+
+### Fix
+
+1. **Sample live matches from the poller, not the sweep.** The poller already evaluates every followed live match
+   every 20 s. Log an in-play row from there, at most one per 5-minute bucket, plus the "90+" bucket. Rows stay
+   append-only. Keep the 30-minute sweep for pre-match predictions, results, and the competitions the app does not
+   follow.
+2. **Give the ledger a home that survives restarts.** Options:
+   - the developer machine, which reaches ESPN through the second host;
+   - a scheduled job, for example a GitHub Actions cron job every 10 minutes, that runs `sweep_once` and appends to a
+     file kept in the repository or in a release;
+   - an external database for the hosted service.
+   
+   Choose one in PR C: the refit in PR D needs months of rows.
+3. **Make its coverage visible.** Report the number of in-play rows per bucket next to the scorecard.
+
+### Done when
+
+Every followed live match is logged in every 5-minute bucket, including "90+", and the rows survive a restart.
+
+---
+
+## 12. Lower-priority items
+
+These matter much less than items 1–11 for live predictions.
+
+| Item | Plan |
+|---|---|
+| **No EDA** | Build a report from the cached data: goal timing, stoppage and goals per match, by competition and season; missing values per field (shot locations, shot counts in football-data.co.uk, unresolved team names); and the training vs holdout mix (club/international, draw share, priors used). Save it under `backend/reports/`. |
+| **Values set by hand** | Fit them or justify them: the xG model's regularisation (0.20) by cross-validation on training shots; the default location for shots with no coordinates (count them first, and drop the rows if there are few); the formation-to-posture and position lookup tables (or drop postures, since their effects are within about 1 standard error of balanced); and the snapshot minutes (covered by items 3 and 5). |
+| **13 shoot-outs** | martj42's international results repo has a `shootouts.csv` (winner and first shooter). Check it at the pinned commit and use it to fit the first-kicker advantage on hundreds of shoot-outs. Kick conversion can stay on StatsBomb kicks plus the in-match penalty rate. |
+| **Single-team seasons in training** | Leverkusen 2023/24 and Arsenal 2003/04 (both unbeaten title seasons) feed the xG model, the shot-count xG estimate and the penalty rate. Refit without them and report the difference; drop them if it is beyond noise. |
+| **Stoppage data is old** | The stoppage figures (mean 4.0') come mostly from 2015/16–2022 matches. Stoppage has been longer since 2022/23. Refit the stoppage table and goal-timing shares on recent matches: finished ESPN matches (final clocks) or the prospective ledger. |
+| **The pre-match prior can change mid-match** | A feed match's pre-match rates are worked out again on every poll: `managed_from_external` takes `lambda_*_pre` from the new fixture. They change without any match event when the rating index finishes loading after a cold start (fallback to rated). They also change when the hourly standings cache refreshes with other results from the same day (standings tier only), and when the match ends: a finished match never uses standings, so it drops from standings to the fallback. Each time, the live probability moves and the whole chart is redrawn. Fix: once a match has kicked off, keep the prior from `existing`. Allow only an upgrade from the fallback, and say so in the headline. |
+
+---
+
+## How the problems were verified
+
+The check scripts are throwaway files in the session scratchpad and may be cleaned up. They are easy to rebuild:
+
+- **Extracting snapshots (20 s):** `extract_compact_match` from `scripts/fit_and_backtest.py` over the `train_full`
+  and `test_full` seasons in the local StatsBomb cache.
+- **Pre-match priors:** built the way the fit builds them. Club priors are read from `["priors"]` in
+  `app/data/statsbomb_club_priors.json`. National teams use `InternationalPriorConfig.from_fitted` over the pinned
+  results CSV. The resulting holdout log-loss of 0.8479 matches `calibrated_params.json` exactly, which confirms the
+  check runs the same model as the fit.
+- **Input levels (item 4):** each snapshot's live stats were stripped to what each feed provides, then run through
+  `live_evidence`.
+- **Bug 1:** reproduced through `managed_from_external` and `EvaluatedSnapshot`, which is the path the app serves.
+
+Second review (2026-12-16):
+- **Numbers:** the earlier check scripts were re-run on the saved snapshots (`train_full` and `test_full`). Every
+  figure in items 1 and 3–7 came out the same. The full test suite still passes (225 tests).
+- **Items 8–10:** reproduced through `managed_from_external` and `EvaluatedSnapshot` with hand-built fixtures, the same
+  way as bug 1. For item 10, `parse_football_data_match` was also run once for each status.
+- **ESPN payloads:** read live from `site.web.api.espn.com`:
+  - the scoreboards of the default competitions (final clocks, and `status.clock` stopping at 5400 s);
+  - 69 finished match summaries (key-event types, own-goal teams, event goals against the final score);
+  - the standings of every default competition (empty for friendlies).
+- **Not yet confirmed:**
+  - ESPN's clock text at halftime (no match was live during the check);
+  - what API-Football puts in `extra` (its documentation refuses automated access);
+  - whether football-data.org uses `PAUSED` before extra time.
