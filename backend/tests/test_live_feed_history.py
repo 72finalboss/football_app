@@ -1,6 +1,8 @@
 """Live feed matches over time (plan 07, items 6, 7 and 8):
 - the poller refreshes in parallel within a deadline, on a start-to-start schedule, picks up kick-offs, and a match
   its feed stops answering for is flagged as not updated;
+- (item 6, fix 8) between summaries, a live ESPN match is brought up to date from its league's scoreboard while that
+  shows the same score and red cards;
 - every chart point is drawn from what was known at its minute (each poll's statistics, and the score each poll
   showed for feeds without events), so no point changes after it is drawn and no earlier minute sees a later one;
 - (item 12) once a match has kicked off its pre-match rates stay as they were, except an upgrade from the
@@ -23,6 +25,7 @@ from app.schemas.match_schema import (
     MatchEvent,
     MatchStateSnapshot,
     MatchStatus,
+    PlayerProfile,
     PreMatchPriorInfo,
     PriorSource,
 )
@@ -202,6 +205,160 @@ def test_a_stale_matchs_page_is_told_it_is_not_updated() -> None:
     m.fed_at -= 65
     asyncio.run(mgr.poll_live_external_matches_once())
     assert len(pushed) == 1 and pushed[0].match.feed_stale_seconds >= 60
+
+
+# --- item 6, fix 8: scoreboards between summaries -------------------------------------------------------------------
+
+
+def _board(
+    eid: str,
+    clock: str,
+    score: tuple[int, int] = (1, 0),
+    *,
+    state: str = "in",
+    reds: tuple[int, int] = (0, 0),
+    shots: tuple[int, int] = (7, 4),
+) -> dict[str, Any]:
+    """An ESPN scoreboard entry (the fields the live refresh reads), teams "10" (home) and "20" (away)."""
+
+    def side(where: str, tid: str, goals: int, n_shots: int) -> dict[str, Any]:
+        stats = {"possessionPct": "58.0" if where == "home" else "42.0", "totalShots": str(n_shots),
+                 "shotsOnTarget": str(n_shots // 2), "wonCorners": "3"}
+        return {"homeAway": where, "team": {"id": tid}, "score": str(goals),
+                "statistics": [{"name": k, "displayValue": v} for k, v in stats.items()]}
+
+    details = [{"type": {"text": "Yellow Card"}, "team": {"id": "10"}, "redCard": False}]
+    details += [{"type": {"text": "Red Card"}, "team": {"id": tid}, "redCard": True}
+                for tid, n in (("10", reds[0]), ("20", reds[1])) for _ in range(n)]
+    status = {"clock": 0.0, "displayClock": clock, "period": 2,
+              "type": {"name": "STATUS_SECOND_HALF", "state": state, "completed": state == "post"}}
+    return {"id": eid, "competitions": [{"status": status, "details": details,
+                                         "competitors": [side("home", "10", score[0], shots[0]),
+                                                         side("away", "20", score[1], shots[1])]}]}
+
+
+def _known_summary(eid: str = "1") -> ExternalFixtureData:
+    """A live summary at 50', 1-0, as the adapter remembers it."""
+    goal = MatchEvent(id=f"espn-{eid}-g-0", minute=30.0, type="goal", team="home", player="Scorer")
+    fx = replace(_fx("espn", 50.0, (1, 0), shots=(5, 3), events=[goal], mid=eid), league_slug="eng.1")
+    fx.roster = [
+        PlayerProfile(player_id="on", name="On", team="home", is_on_pitch=True, minutes_played=50.0, xg_per90=0.1,
+                      xa_per90=0.1, penalty_conversion=0.75, gk_penalty_save_pct=0.2),
+        PlayerProfile(player_id="bench", name="Bench", team="home", is_starter=False, is_on_pitch=False,
+                      minutes_played=0.0, xg_per90=0.1, xa_per90=0.1, penalty_conversion=0.75, gk_penalty_save_pct=0.2),
+    ]
+    espn._remember_live_summary(eid, fx)
+    return fx
+
+
+def _refresh_with(monkeypatch: pytest.MonkeyPatch, boards: Any, ids: list[str]) -> tuple[list[Any], list[str], list[str]]:
+    """EspnProvider.refresh against a fake ESPN: `boards` is the league scoreboard's events (or an HTTP status)."""
+    asked: list[str] = []
+    summaries: list[str] = []
+
+    async def fake_get(_client: Any, path: str, params: Any = None) -> httpx.Response:
+        asked.append(path)
+        if isinstance(boards, int):
+            return httpx.Response(boards)
+        return httpx.Response(200, json={"events": boards})
+
+    async def fake_summary(eid: str, **_kw: Any) -> ExternalFixtureData:
+        summaries.append(eid)
+        return _fx("espn", 61.0, (2, 0), mid=eid)
+
+    monkeypatch.setattr(espn, "espn_get", fake_get)
+    monkeypatch.setattr(espn, "fetch_espn_match_by_id_or_url", fake_summary)
+    got = asyncio.run(espn.EspnProvider().refresh(ids))
+    return got, asked, summaries
+
+
+def test_a_recent_live_summary_is_brought_up_to_date_from_the_scoreboard(monkeypatch: pytest.MonkeyPatch) -> None:
+    known = _known_summary()
+    got, asked, summaries = _refresh_with(monkeypatch, [_board("1", "58'"), _board("2", "12'")], ["1"])
+    assert summaries == [] and len(asked) == 1 and asked[0].endswith("/eng.1/scoreboard")
+    (fx,) = got
+    assert fx.current_minute == 58.0 and fx.events == known.events and fx.events_known
+    stats = fx.live_stats
+    assert (stats.home_shots, stats.away_shots, stats.home_sot, stats.home_possession, stats.home_corners) == (7, 4, 3, 58.0, 3)
+    assert [p.minutes_played for p in fx.roster] == [58.0, 0.0]  # on-pitch minutes move on with the clock
+    assert known.current_minute == 50.0 and known.roster[0].minutes_played == 50.0  # the remembered summary is kept
+    assert (fx.lambda_home_pre, fx.lambda_away_pre) == (known.lambda_home_pre, known.lambda_away_pre)
+
+
+@pytest.mark.parametrize(
+    "boards",
+    [
+        pytest.param([_board("1", "58'", (2, 0))], id="a goal"),
+        pytest.param([_board("1", "58'", reds=(0, 1))], id="a red card"),
+        pytest.param([_board("1", "FT", state="post")], id="the final whistle"),
+        pytest.param([_board("1", "")], id="no clock"),
+        pytest.param([_board("2", "58'")], id="not on the scoreboard"),
+        pytest.param(503, id="the scoreboard fails"),
+    ],
+)
+def test_the_summary_is_fetched_when_the_scoreboard_cannot_stand_in(monkeypatch: pytest.MonkeyPatch, boards: Any) -> None:
+    _known_summary()
+    got, asked, summaries = _refresh_with(monkeypatch, boards, ["1"])
+    assert summaries == ["1"] and len(asked) == 1 and got[0].current_minute == 61.0
+
+
+def test_a_summary_is_fetched_at_least_once_a_minute(monkeypatch: pytest.MonkeyPatch) -> None:
+    _known_summary()
+    espn._live_summaries["1"].fetched -= espn.LIVE_SUMMARY_MAX_AGE_SECONDS + 1  # substitutions only come with it
+    got, asked, summaries = _refresh_with(monkeypatch, [_board("1", "58'")], ["1"])
+    assert summaries == ["1"] and asked == []  # no recent summary in that league: no scoreboard request either
+
+
+def test_a_match_without_a_recent_summary_does_not_wait_for_the_scoreboards(monkeypatch: pytest.MonkeyPatch) -> None:
+    _known_summary("1")
+    fetched_at: dict[str, float] = {}
+
+    async def slow_board(_client: Any, path: str, params: Any = None) -> httpx.Response:
+        await asyncio.sleep(0.5)
+        return httpx.Response(200, json={"events": [_board("1", "58'")]})
+
+    async def fake_summary(eid: str, **_kw: Any) -> ExternalFixtureData:
+        fetched_at[eid] = time.perf_counter()
+        return _fx("espn", 20.0, mid=eid)
+
+    monkeypatch.setattr(espn, "espn_get", slow_board)
+    monkeypatch.setattr(espn, "fetch_espn_match_by_id_or_url", fake_summary)
+    started = time.perf_counter()
+    got = asyncio.run(espn.EspnProvider().refresh(["1", "40002"]))
+    assert sorted(f.current_minute for f in got) == [20.0, 58.0] and list(fetched_at) == ["40002"]
+    assert fetched_at["40002"] - started < 0.2
+
+
+def test_the_sync_reuses_a_recent_live_summary(monkeypatch: pytest.MonkeyPatch) -> None:
+    _known_summary()
+
+    async def no_summary(eid: str, **_kw: Any) -> ExternalFixtureData:
+        raise AssertionError("the summary was fetched again")
+
+    monkeypatch.setattr(espn, "fetch_espn_match_by_id_or_url", no_summary)
+    fx = asyncio.run(espn._espn_scoreboard_event(_board("1", "63'"), "eng.1", {}))
+    assert fx is not None and fx.current_minute == 63.0 and fx.events_known and len(fx.events) == 1
+
+
+def test_a_fetched_summary_is_remembered_while_the_match_is_live(monkeypatch: pytest.MonkeyPatch) -> None:
+    parsed = [_fx("espn", 50.0, mid="401877526"), _fx("espn", 90.0, status="ft", mid="401877526")]
+
+    async def fake_get(_client: Any, path: str, params: Any = None) -> httpx.Response:
+        return httpx.Response(200, json={"header": {"league": {"slug": "eng.1"}}})
+
+    async def no_standings(_client: Any, _slug: str) -> dict[str, Any]:
+        return {}
+
+    async def fake_parse(*_a: Any, **_kw: Any) -> ExternalFixtureData:
+        return parsed.pop(0)
+
+    monkeypatch.setattr(espn, "espn_get", fake_get)
+    monkeypatch.setattr(espn, "fetch_league_standings_priors", no_standings)
+    monkeypatch.setattr(espn, "parse_espn_summary_payload", fake_parse)
+    asyncio.run(espn.fetch_espn_match_by_id_or_url("401877526", force_fresh=True))
+    assert "401877526" in espn._live_summaries
+    asyncio.run(espn.fetch_espn_match_by_id_or_url("401877526", force_fresh=True))
+    assert "401877526" not in espn._live_summaries  # a finished match is fetched in full
 
 
 # --- item 7: each poll's statistics ---------------------------------------------------------------------------------
