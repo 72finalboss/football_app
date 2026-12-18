@@ -1,20 +1,24 @@
 import type { Metadata, Viewport } from "next";
-import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import localFont from "next/font/local";
 import { MotionProvider } from "@/components/motion/MotionPrimitives";
 import "./globals.css";
 
-const plusJakartaSans = Plus_Jakarta_Sans({
-  subsets: ["latin", "vietnamese"],
-  weight: ["300", "400", "500", "600", "700", "800"],
+// Bundled in the repo (see fonts/README.md): fetching them from Google Fonts at build time failed phone builds.
+// The family names stay the real ones because charts and the match-card canvas name them directly.
+const plusJakartaSans = localFont({
+  src: "./fonts/PlusJakartaSans-wght.woff2",
+  weight: "200 800",
   variable: "--font-sans",
   display: "swap",
+  declarations: [{ prop: "font-family", value: "Plus Jakarta Sans" }],
 });
 
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ["latin", "vietnamese"],
-  weight: ["400", "500", "600", "700"],
+const jetbrainsMono = localFont({
+  src: "./fonts/JetBrainsMono-wght.woff2",
+  weight: "400 800",
   variable: "--font-mono",
   display: "swap",
+  declarations: [{ prop: "font-family", value: "JetBrains Mono" }],
 });
 
 export const metadata: Metadata = {
