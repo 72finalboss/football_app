@@ -142,3 +142,15 @@ def test_a_replayed_checkpoint_is_priced_as_the_app_prices_a_score_only_feed() -
     pr = served.query.probabilities
     assert (served.state.home_goals, served.state.away_goals, served.state.home_reds) == (0, 1, 1)
     assert replay == pytest.approx([pr.home_win, pr.draw, pr.away_win], abs=1e-6)
+
+
+def test_a_replay_knows_its_stoppage_from_the_final_clock() -> None:
+    """Stoppage checkpoints of the feed replay: the final clock "90'+k'" gives k - 0.5 minutes played; a final clock
+    of "90'" (none recorded) gives none, so the match has no 90'+k checkpoint."""
+    long_ = _event("5", [_detail("Goal", "90'+5'", "10", scoringPlay=True)], (1, 0))
+    long_["status"] = {"displayClock": "90'+7'", "type": {"completed": True}}
+    bare = _event("6", [_detail("Goal", "12'", "10", scoringPlay=True)], (1, 0))
+    bare["status"] = {"displayClock": "90'", "type": {"completed": True}}
+    fixtures, _ = hr.parse_replay_month("eng.1", {"events": [long_, bare]})
+    assert [f.stoppage_played for f in fixtures] == [6.5, None]
+    assert hr.STOPPAGE_REPORT_FROM.isoformat() == "2025-08-01"  # after the served table's 2024/25 matches

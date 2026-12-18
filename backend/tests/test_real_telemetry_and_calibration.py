@@ -12,7 +12,8 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from app.engine.bayesian_live_stats import build_attack_momentum_wave
+from app.engine import inplay_model
+from app.engine.bayesian_live_stats import build_attack_momentum_wave, momentum_diffs
 from app.engine.fitted_params import get_fitted_params
 from app.engine.penalty_shootout import compute_markov_penalty_shootout
 from app.engine.shot_xg_model import compute_shot_geometry_and_xg
@@ -494,7 +495,9 @@ def test_v32_decayed_xg_box_shots_field_tilt_and_espn_fallback() -> None:
     m_h0, m_a0, _ = compute_bayesian_lambda_multipliers(1.40, 1.40, 55.0, espn_fallback)
     assert m_h0 == pytest.approx(m_a0, abs=1e-4)
 
-    # Strong 5m/15m decayed xG + box shots + Field Tilt tilt rates toward home
+    # Recent pressure (5m/15m decayed xG, box shots, field tilt) tilts the two rates by the fitted momentum weights:
+    # home x exp(tilt), away x exp(-tilt), tilt = sum w_i tanh(diff_i / sd_i). The weights are fitted (plan 07 item 3:
+    # on the final score), so the direction is the data's, not assumed here.
     surge_home = base.model_copy(
         update={
             "home_xg_5m_decay": 0.65,
@@ -507,8 +510,11 @@ def test_v32_decayed_xg_box_shots_field_tilt_and_espn_fallback() -> None:
         }
     )
     m_h1, m_a1, _ = compute_bayesian_lambda_multipliers(1.40, 1.40, 55.0, surge_home)
-    assert m_h1 > m_h0
-    assert m_a1 < m_a0
+    p = inplay_model.fitted()
+    tilt = float(inplay_model._momentum_tilt(momentum_diffs(surge_home), p.momentum_weights, p.momentum_scales))
+    # with equal xG the posterior is lam (1 + kappa xG m / lam) / (1 + kappa e): each side moves with its own m
+    assert np.sign(m_h1 - m_h0) == np.sign(tilt) == -np.sign(m_a1 - m_a0)
+    assert m_h1 != pytest.approx(m_h0, abs=1e-3)
 
 
 def test_v32_time_bucketed_temperature_scaling_invariants() -> None:

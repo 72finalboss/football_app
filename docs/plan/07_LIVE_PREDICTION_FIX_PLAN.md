@@ -4,15 +4,17 @@ How each problem found in the December 2026 review of the live predictions will 
 each fix will be proven.
 
 - **Written:** 2026-12-16, against `main` at `bc51e94`.
-- **Status:** PR A in progress.
+- **Status:** PRs A to C open, PR D in progress.
   - Item 1: PR #17 (branch `fix/live-stoppage-clock`), steps 1, 2, 3, 5 and 6. Step 4 waits for a captured live
     payload.
   - Items 2, 9 and 10: PR #18 (branch `fix/live-feed-sources`), stacked on item 1. Item 9's "never go backwards"
     guard is also the guard of item 1, step 4.
   - PR B, items 6, 7 and 8: PR #19 (branch `fix/live-feed-history`), stacked on PR #18.
-  - PR C, items 5, 11 and 4a: branch `fix/live-holdouts-ledger`, stacked on PR #19. Item 11's fix 2 (where the
-    ledger runs) is still to be chosen.
-  - Items 3, 4b, 4c and 12 are plan only.
+  - PR C, items 5, 11 and 4a: PR #20 (branch `fix/live-holdouts-ledger`), stacked on PR #19. Item 11's fix 2
+    (where the ledger runs) is still to be chosen.
+  - PR D, item 3 and the stoppage table of item 12: branch `fix/live-inplay-refit`, stacked on PR #20. Items 4b and
+    4c were measured and not built: they gain nothing after the refit (see item 4).
+  - The rest of item 12 is plan only.
 - **Evidence:** every problem below was reproduced on the code and on the cached StatsBomb data before this plan was
   written. The numbers quoted come from those checks. The full test suite (225 tests) passes today and catches none of
   them.
@@ -81,7 +83,8 @@ These come from earlier leakage and calibration work in this repo. Breaking any 
    `scripts/sync_offline_engine.py` and `npx vitest run`, which includes the parity tests. If a schema changes, run
    `npm run gen:types`.
 6. **Refits regenerate everything they feed.** That means `calibrated_params.json`, the offline parameter copy and
-   fixtures, and the README tables. The full fit takes about 3 hours: run it with `python -u` in your own terminal.
+   fixtures, and the README tables. With the StatsBomb and results caches in place the full fit takes about 35
+   minutes (measured 2026-12-17); run it with `python -u`.
 
 ---
 
@@ -161,8 +164,8 @@ The fit already measures second-half stoppage on every training match, but only 
 - A later refinement could average the remaining-goal share over the whole stoppage distribution instead of using its
   expected value.
 - **Caveat on the data's age:** these matches are mostly from 2015/16 to 2022, when the mean was 4.0'. Stoppage has
-  been longer since 2022/23. Item 12 refits the table on recent matches. Until then, the table is still far better
-  than ending the match early. Recent ESPN matches point the same way. The 27 Champions League and Europa League
+  been longer since 2022/23. Item 12 refits the table on recent matches (done in PR D: mean 6.1'). Until then, the
+  table is still far better than ending the match early. Recent ESPN matches point the same way. The 27 Champions League and Europa League
   matches of 9–10 December 2026 ended between 90'+2' and 90'+13', with a mean of 90'+4.5'. The shown minute is
   rounded down, so the true mean is about half a minute longer.
 
@@ -217,6 +220,9 @@ there, add the new parameter to the offline parameter copy, and regenerate the p
   4' played on. The table was written into today's parameters from the same 1,730 matches, without a full refit;
   every other parameter is unchanged.
 - **football-data.org's estimated clock** now runs to 90 + 9.74' (the 99th percentile) instead of 94.01'.
+- **Refitted on recent matches in PR D (item 12).** The mean and the table now come from 7,786 finished ESPN matches
+  of 2024/25 (final clocks): mean 6.1', and 6.10, 5.14, 4.18, 3.33, 2.70, 2.30, then 2.16' still to come after 0
+  to 6' played. The estimated football-data.org clock now runs to 90 + 14.5'.
 - **The ledger** logs the second half's stoppage as bucket 6, labelled "90+".
 - **What changed outside live stoppage:** nothing. Parity fixtures and leakage canaries are unchanged except a
   replay scrubbed into stoppage, where the table replaces "+1 minute" (e.g. 90'+5.5' expects 7' of stoppage, not 6').
@@ -393,6 +399,71 @@ reused:
 - exact-score and over/under log-loss are better;
 - predicted late goals for each game state are within about one standard error of the actual.
 
+### As implemented (branch `fix/live-inplay-refit`)
+
+- **Step 1, the objective.** `final_score_log_lik` in the fit script is −log P(final score | state). It is computed
+  in closed form from the same Poisson and Dixon-Coles terms as `inplay_model.score_matrices`; a test checks it equals
+  the served matrix cell (to 1e-12).
+  - Fitted with it: the 6 game-state effects, `kappa`, the 5 momentum weights and the possession coefficient.
+  - 5-fold cross-validation grouped by match; the served settings are the fold means. The 0' checkpoint is left out
+    of this step (nothing has happened yet) and used only for the temperatures.
+- **Step 2, temperatures.** Fitted on the same likelihood: 0.967 at 15', 0.967 at 45', 0.992 at 75' (shipped 0.92,
+  0.93, 0.96).
+  - The served scaling treats |T − 1| < 1e-4 as 1, which is flat for an optimiser. The fit therefore scales in log
+    space (`log_scaled`); a test checks it matches the served scaling.
+  - The win/draw/loss calibration did not get worse (holdout ECE 0.037 → 0.035), so there is no separate
+    win/draw/loss step.
+- **Step 3, late checkpoints.** 0' to 75' every 15', then 80', 85', 88', and 90'+1 to 90'+5 for the matches still
+  being played: 21,564 checkpoints from 1,730 matches.
+  - Each checkpoint uses the stoppage known at that minute in the training matches' own era (StatsBomb 2015/16–2022,
+    mean 4.0': `expected_stoppage(..., era=...)`). The app serves the 2024/25 table (item 12).
+  - Training timelines are now built from the two halves only, on the 90-minute clock. In extra-time matches the
+    parser used to fold second-half stoppage into 90'.
+- **Step 4 was not needed.** No game-state effect is at a bound and their fold standard deviations are 0.015–0.035.
+  All six are now close to 0 (−0.06 to +0.08). The late one-goal lead went from −0.908 to +0.084: leaders score at
+  about their normal rate, as the data said.
+- **Step 5, diagnostics.** `calibrated_params.json` has a new `inplay_fit` block: out-of-fold and holdout scores
+  (win/draw/loss, exact score, over/under 2.5) for 0'–75', 80'–90' and the stoppage checkpoints, and the late-goal
+  table. The holdout report adds the same scores and late goals for the club holdout and the ESPN feed replay.
+
+**Results.** Log-loss differences, new minus old (clustered by match; negative is better):
+
+| Test | Matches | Win/draw/loss | Exact score | Over/under 2.5 |
+|---|---|---|---|---|
+| Cross-validation, out of fold, 0'–75' | 1,730 | −0.0007 ± 0.0008 | −0.040 ± 0.005 | −0.015 ± 0.003 |
+| Cross-validation, out of fold, 80'–90' | 1,730 | −0.0009 ± 0.0008 | −0.028 ± 0.006 | −0.004 ± 0.002 |
+| Cross-validation, out of fold, 90'+1 to +5 | 1,704 | −0.0000 ± 0.0005 | −0.012 ± 0.004 | −0.000 ± 0.001 |
+| Club holdout, 0'–75' | 351 | −0.0010 ± 0.0020 | −0.044 ± 0.012 | −0.010 ± 0.006 |
+| ESPN feed replay, 0'–75' | 15,256 | −0.0008 ± 0.0003 | −0.028 ± 0.002 | −0.011 ± 0.001 |
+| ESPN feed replay, 80'–90' | 15,256 | −0.0096 ± 0.0009 | −0.036 ± 0.003 | −0.006 ± 0.001 |
+| ESPN feed replay, 90'+1 to +5 (2025/26) | 7,343 | −0.033 ± 0.003 | −0.061 ± 0.005 | −0.010 ± 0.002 |
+| Old holdout (reused), 0'–75' | 138 | +0.0055 ± 0.0029 | −0.023 ± 0.014 | −0.008 ± 0.010 |
+| Old holdout (reused), 80'–90' | 138 | −0.026 ± 0.011 | −0.077 ± 0.027 | −0.000 ± 0.009 |
+| Old holdout (reused), 90'+1 to +5 | 138 | −0.058 ± 0.023 | −0.091 ± 0.035 | +0.007 ± 0.006 |
+
+- The cross-validation rows compare the two objectives on the same folds, checkpoints and stoppage: the old one
+  refitted on each fold. They measure the objective alone.
+- The holdout rows compare what ships: the refit with the 2024/25 stoppage table against the shipped settings with
+  the old table. Nothing in this table chose a setting.
+- Predictions of at least 99% in stoppage that were wrong: 6 of 246 → 0 of 157 on the old holdout, 139 of 12,849 →
+  25 of 10,198 on the feed replay.
+
+**Done when, checked:**
+- **Win/draw/loss no worse than shipped by more than one standard error:** met on the cross-validation folds, the club
+  holdout and the feed replay, all better. The reused old holdout is worse at 0'–75' (+0.0055 ± 0.0029, its headline
+  goes from 0.8479 to 0.8534) and better from 80' on.
+- **Exact score and over/under better:** met at 0'–75' everywhere. Late, better or within noise.
+- **Late goals within about one standard error:**
+  - Out of fold: all nine cells within 1.5 standard errors (largest: level at 75', −0.024 ± 0.016). The old
+    objective under-predicted leaders by 0.123 ± 0.023 at 60' and 0.091 ± 0.017 at 75'.
+  - Feed replay (2024–26): not met. Every cell is within 0.045 goals (shipped: leaders under-predicted by 0.152 at
+    60'). But the refit now predicts too many late goals, by 0.02 to 0.04 per team from 60' (3 to 6 standard
+    errors). From kick-off it predicts slightly too few (+0.039 ± 0.013 goals per match), so the gap is in goal
+    timing, not the goal level. The likely cause is the goal-timing shares, which still come from the 2015/16–2022
+    training matches: in 2024/25 the 40'–45' share (first-half stoppage included) is 9.2%, against 7.6%. Refitting
+    the shares is the rest of item 12's stoppage row.
+  - Club holdout: within 2.5 standard errors (largest: level at 75', −0.10 ± 0.04).
+
 ---
 
 ## 4. Reported accuracy uses data the live feeds don't have
@@ -454,7 +525,22 @@ and (c) remove the mismatch but won't move accuracy much.
   - The table above is reproduced exactly: 0.8479 / 0.8504 / 0.8507 / 0.8515.
   - Results go to `backtest_metrics.by_input_profile` and to a new README section.
   - The fit runs the report after writing its parameters, in a fresh process.
-- **(b), (c):** PR D.
+- **(b) measured, not built (PR D).** Each input level's own fit, with item 3's objective, against the one shared
+  fit:
+  - ESPN-like inputs: out of fold −0.0001 ± 0.0002; on the old and the club holdouts +0.0013 ± 0.0007 and
+    +0.0014 ± 0.0006 (worse).
+  - Score only: out of fold +0.0001 ± 0.0001; on the holdouts +0.0003 ± 0.0005 and −0.0000 ± 0.0003.
+  - So all feeds keep one set of settings, and the parameter schema has no `profiles` section.
+- **(c) not built.** After the refit the full data scores no better than ESPN's inputs at 0'–75' on the old holdout:
+  0.8534 against 0.8529 (−0.0005 ± 0.0018); without the five momentum inputs, 0.8532. There is no momentum gap left
+  for the polls to recover.
+- **A model without momentum** (weights fixed at 0) was also fitted.
+  - Out of fold it ties at 0'–75' (+0.0001 ± 0.0004) and is better after 75' (win/draw/loss by 0.0038 ± 0.0014,
+    exact score by 0.0089 ± 0.0029).
+  - But its late goals are off again by 2 to 4 standard errors (leaders at 75': +0.067 ± 0.016), failing item 3's
+    late-goal test. The momentum weights stay; their fold standard deviations are large (0.11 to 0.25, for weights of
+    0.13 to 0.35).
+  - The holdouts were looked at too (mixed), but not used for the choice.
 
 ### Done when
 
@@ -515,9 +601,10 @@ All of these are report only, in `scripts/holdout_report.py`; the README has the
     (`expected_stoppage`).
   - Extra-time matches are read on the 90-minute clock: the fit's timeline puts extra time right after 90'.
   - **Finding:** predictions of at least 99% at 90'+3 to 90'+5 were wrong 6 times out of 166, from three matches
-    with 6 to 13 minutes of stoppage, each equalised after 90'+3. The app expects about one minute left at 90'+3,
-    because feeds give the stoppage played, not the stoppage announced. This is the remaining part of item 1 and
-    touches item 3.
+    with 6 to 13 minutes of stoppage, each equalised after 90'+3. The app expected about one minute left at 90'+3:
+    feeds give the stoppage played, not the stoppage announced, and the table came from 2015/16–2022 matches.
+  - **Fixed in PR D:** with the 2024/25 table (about 3.3 minutes left at 90'+3), 0 of 157 such predictions are
+    wrong.
 - **Fix 2:** `report_holdouts.club_statsbomb`, 351 matches. ISL 2021/22, Barcelona 2016–21, PSG 2021–23, MLS 2023.
   0'–75' log-loss 0.6989 ± 0.0299, broken down by competition.
 - **Fix 3:** `report_holdouts.feed_replay`.
@@ -530,7 +617,10 @@ All of these are report only, in `scripts/holdout_report.py`; the README has the
   - Results: 0'–75' log-loss 0.8241 ± 0.0039; −0.0362 ± 0.0019 against league-average rates.
   - 4,094 matches get the league-average fallback prior: clubs not in the ratings data.
   - Predictions of at least 99% at 85', 88' and 90' were wrong 0.25–0.46% of the time.
-  - Not possible here: stoppage checkpoints. The scoreboards don't give the stoppage played.
+  - Stoppage checkpoints, added in PR D. PR C wrongly said the scoreboards don't give the stoppage played.
+    - A finished match's final clock "90'+k'" gives it to within a minute: more than k − 1 and at most k. Checked on
+      Euro and Copa América 2024 against StatsBomb: 72 of 73 matches.
+    - Only matches from August 2025 on get them, after the 2024/25 matches that the served table is fitted on.
   - Martj42's `goalscorers.csv` was not needed: ESPN covers the international competitions the app follows.
 - **Fix 4:** item 1 (the "90+" bucket) and item 11 (the poller logs every bucket).
 - **Fix 5:** the regression tests of items 1, 2 and 6–10 run in `backend-tests.yml`.
@@ -827,7 +917,8 @@ Only a later poll from the same source can lower a live match's score, cards or 
   `FINISHED` after extra time. Its score is `regularTime` + `extraTime` (else `fullTime` less `penalties`), as
   ESPN's matches are scored.
 - **Extra-time clock:** estimated from kick-off, less both halves' mean stoppage, the 15-minute half-time interval
-  and the 5-minute interval before extra time. It is capped at 120 + 9.74'.
+  and the 5-minute interval before extra time. It is capped at 120 + the table's 99th percentile (9.74'; 14.5' since
+  PR D).
 - **`PENALTY_SHOOTOUT`:** live with `shootout` set. Play is over, so the clock takes the feed's figures and the
   120-minute score is settled.
 - **`SUSPENDED`:** live with `suspended` set. The clock stands still at the last minute shown, and the headline
@@ -907,7 +998,7 @@ These matter much less than items 1–11 for live predictions.
 | **Values set by hand** | Fit them or justify them: the xG model's regularisation (0.20) by cross-validation on training shots; the default location for shots with no coordinates (count them first, and drop the rows if there are few); the formation-to-posture and position lookup tables (or drop postures, since their effects are within about 1 standard error of balanced); and the snapshot minutes (covered by items 3 and 5). |
 | **13 shoot-outs** | martj42's international results repo has a `shootouts.csv` (winner and first shooter). Check it at the pinned commit and use it to fit the first-kicker advantage on hundreds of shoot-outs. Kick conversion can stay on StatsBomb kicks plus the in-match penalty rate. |
 | **Single-team seasons in training** | Leverkusen 2023/24 and Arsenal 2003/04 (both unbeaten title seasons) feed the xG model, the shot-count xG estimate and the penalty rate. Refit without them and report the difference; drop them if it is beyond noise. |
-| **Stoppage data is old** | The stoppage figures (mean 4.0') come mostly from 2015/16–2022 matches. Stoppage has been longer since 2022/23. Refit the stoppage table and goal-timing shares on recent matches: finished ESPN matches (final clocks) or the prospective ledger. |
+| **Stoppage data is old** | The stoppage figures (mean 4.0') come mostly from 2015/16–2022 matches. Stoppage has been longer since 2022/23. Refit the stoppage table and goal-timing shares on recent matches: finished ESPN matches (final clocks) or the prospective ledger. **Stoppage table done in PR D:** 7,786 ESPN matches of 2024/25, mean 6.1' (`espn_scoreboards.final_stoppage`). Goals per stoppage minute did not change (0.0131 against 0.0137), so that weight stays. One table for all competitions: per-competition tables gained almost nothing (error 2.40 → 2.38 minutes). On 2025/26 matches the old table was 2.0 minutes short on average, the new one is unbiased. **Still to do: the goal-timing shares**, which item 3's feed replay points to (40'–45': 9.2% in 2024/25 against 7.6%). The in-play fit would then need the training era's shares for training rows, as it does for the stoppage. |
 | **The pre-match prior can change mid-match** | A feed match's pre-match rates are worked out again on every poll: `managed_from_external` takes `lambda_*_pre` from the new fixture. They change without any match event when the rating index finishes loading after a cold start (fallback to rated). They also change when the hourly standings cache refreshes with other results from the same day (standings tier only), and when the match ends: a finished match never uses standings, so it drops from standings to the fallback. Each time, the live probability moves and the whole chart is redrawn. Fix: once a match has kicked off, keep the prior from `existing`. Allow only an upgrade from the fallback, and say so in the headline. |
 
 ---
