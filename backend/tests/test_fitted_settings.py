@@ -145,3 +145,43 @@ def test_window_count_shortcut_equals_the_glm_counts() -> None:
     _comp, n_min = fb._club_glm_components(idx, rows)
     assert np.array_equal(fb._min_window_counts(idx, rows, 120, step=7), n_min)
     assert len(np.unique(n_min)) > 3  # the short window makes the counts vary
+
+
+def test_first_kicker_rate_counts_only_recorded_shootouts_before_the_cut() -> None:
+    """Plan 07, item 12: the first-kicker rate comes from martj42's shoot-outs that record who kicked first."""
+    rows = [
+        "date,home_team,away_team,winner,first_shooter",
+        "2010-06-01,A,B,A,A",  # first kicker wins
+        "2012-06-01,A,B,B,A",  # first kicker loses
+        "2014-06-01,A,B,A,A",
+        "2015-06-01,A,B,A,",  # not recorded: left out
+        "2016-06-01,A,B,A,C",  # a team not in the match: left out
+        "2024-06-01,A,B,B,B",  # after the cut: the check
+    ]
+    got = fb.fit_first_kicker("\n".join(rows) + "\n", "2023-01-01")
+    assert (got["n_shootouts"], got["win_rate"], got["se"]) == (3, 0.6667, round(math.sqrt(2 / 27), 4))
+    assert (got["n_shootouts_after"], got["win_rate_after"]) == (1, 1.0)
+
+
+def test_xg_l2_strength_is_chosen_out_of_fold() -> None:
+    """Plan 07, item 12: the xG model's L2 strength comes from 5-fold cross-validation grouped by match, not 0.20."""
+    rng = np.random.default_rng(7)
+    n = 4000
+    x = np.column_stack(
+        [np.ones(n), rng.uniform(5, 30, n), rng.uniform(0.1, 1.2, n), np.zeros(n), rng.integers(0, 2, n),
+         rng.integers(0, 2, n), rng.integers(0, 2, n)]
+    ).astype(np.float64)
+    x[:, 3] = x[:, 1] * x[:, 2]
+    w_true = np.array([-0.5, -0.12, 1.0, 0.0, -0.8, 0.3, -0.2])
+    y = (rng.uniform(size=n) < 1 / (1 + np.exp(-(x @ w_true)))).astype(np.float64)
+    groups = np.repeat(np.arange(n // 20), 20)
+    best, table = fb.choose_xg_l2(x, y, groups, grid=(0.0, 1.0, 1e4))
+    assert set(table) == {"0", "1", "10000"}
+    assert best in (0.0, 1.0) and table["10000"] > table["0"]  # shrinking every weight to 0 fits worse
+
+
+def test_the_recent_stoppage_weight_is_served_only_beyond_noise() -> None:
+    # plan 07, item 12: the in-play settings are fitted with the training matches' weight
+    training = {"weight_per_min": 0.0137, "weight_se": 0.0009}
+    assert fb.served_stoppage_weight(training, {"weight_per_min": 0.0131, "weight_se": 0.0003}) == 0.0137
+    assert fb.served_stoppage_weight(training, {"weight_per_min": 0.0110, "weight_se": 0.0003}) == 0.0110

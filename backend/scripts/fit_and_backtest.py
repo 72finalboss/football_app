@@ -19,7 +19,9 @@ Exports:
 
 from __future__ import annotations
 
+import csv
 import gc
+import io
 import itertools
 import json
 import math
@@ -103,6 +105,8 @@ SB_BASE = "https://raw.githubusercontent.com/hudl/open-data/master/data"
 # Pinned to a commit so every backtest re-run sees byte-identical history.
 INTL_RESULTS_SHA = "ca84241bb3eed854a1956a2fab442fe4daad40dd"
 INTL_RESULTS_URL = f"https://raw.githubusercontent.com/martj42/international_results/{INTL_RESULTS_SHA}/results.csv"
+# the same repository's shoot-outs (winner and, for some, the team that kicked first), for the first-kicker rate
+INTL_SHOOTOUTS_URL = f"https://raw.githubusercontent.com/martj42/international_results/{INTL_RESULTS_SHA}/shootouts.csv"
 
 # football-data.co.uk domestic league results for leak-free club priors (scores & dates only; odds columns unused)
 FD_CACHE_DIR = CACHE_DIR / "football_data"
@@ -160,6 +164,7 @@ BIG5_COUNTRIES = frozenset({"ENG", "ESP", "GER", "ITA", "FRA"})
 # enough not to bind on this data (the run reports any parameter that ends up on a bound)
 INPLAY_BOUNDS: list[tuple[float, float]] = [(-1.5, 1.5)] * 6 + [(1e-3, 20.0)] + [(-1.5, 1.5)] * 5 + [(-3.0, 3.0)]
 INTL_RESULTS_CACHE = CACHE_DIR / "international_results" / f"results-{INTL_RESULTS_SHA[:12]}.csv"
+INTL_SHOOTOUTS_CACHE = CACHE_DIR / "international_results" / f"shootouts-{INTL_RESULTS_SHA[:12]}.csv"
 # StatsBomb competitions contested by national teams (World Cup, Euro, Copa América, AFCON)
 NATIONAL_TEAM_CIDS = frozenset(
     c.statsbomb for c in COMPETITIONS if c.statsbomb is not None and is_national_team_competition(c.slug)
@@ -383,21 +388,63 @@ def multiclass_f1_and_auc(y_true: list[int], probs: np.ndarray) -> tuple[float, 
     return macro_f1, weighted_f1, macro_auc
 
 
-def ensure_cached_intl_results(client: httpx.Client) -> str:
-    """Download the pinned full-international results CSV once into the local calibration cache."""
-    if INTL_RESULTS_CACHE.exists():
-        return INTL_RESULTS_CACHE.read_text(encoding="utf-8")
-    INTL_RESULTS_CACHE.parent.mkdir(parents=True, exist_ok=True)
+def _ensure_pinned_csv(client: httpx.Client, url: str, cache: Path) -> str:
+    """Download a pinned CSV once into the local calibration cache."""
+    if cache.exists():
+        return cache.read_text(encoding="utf-8")
+    cache.parent.mkdir(parents=True, exist_ok=True)
     for attempt in range(3):
         try:
-            resp = client.get(INTL_RESULTS_URL)
+            resp = client.get(url)
             resp.raise_for_status()
-            INTL_RESULTS_CACHE.write_bytes(resp.content)
+            cache.write_bytes(resp.content)
             return resp.content.decode("utf-8")
         except Exception:
             if attempt == 2:
                 raise
-    raise RuntimeError("Failed to download international results")
+    raise RuntimeError(f"Failed to download {url}")
+
+
+def ensure_cached_intl_results(client: httpx.Client) -> str:
+    """The pinned full-international results CSV."""
+    return _ensure_pinned_csv(client, INTL_RESULTS_URL, INTL_RESULTS_CACHE)
+
+
+def ensure_cached_intl_shootouts(client: httpx.Client) -> str:
+    """The pinned full-international shoot-outs CSV."""
+    return _ensure_pinned_csv(client, INTL_SHOOTOUTS_URL, INTL_SHOOTOUTS_CACHE)
+
+
+def fit_first_kicker(shootouts_csv: str, before: str) -> dict[str, Any]:
+    """Share of shoot-outs won by the team that kicked first, over the full-international shoot-outs that record it,
+    played before `before` (the international data's validation end), with its standard error; the later ones are
+    reported as a check. Plan 07, item 12: 13 StatsBomb shoot-outs were too few."""
+
+    def rate(rows: list[dict[str, str]]) -> tuple[int, float | None, float | None]:
+        n = len(rows)
+        if n == 0:
+            return 0, None, None
+        p = sum(r["first_shooter"] == r["winner"] for r in rows) / n
+        return n, round(p, 4), round(math.sqrt(p * (1.0 - p) / n), 4)
+
+    rows = [
+        r
+        for r in csv.DictReader(io.StringIO(shootouts_csv))
+        if (r.get("first_shooter") or "").strip()
+        and r["first_shooter"] in (r["home_team"], r["away_team"])
+        and r["winner"] in (r["home_team"], r["away_team"])
+    ]
+    n, p, se = rate([r for r in rows if r["date"] < before])
+    n_after, p_after, se_after = rate([r for r in rows if r["date"] >= before])
+    return {
+        "source": f"martj42/international_results shootouts.csv @ {INTL_RESULTS_SHA[:12]}, shoot-outs before {before}",
+        "n_shootouts": n,
+        "win_rate": p,
+        "se": se,
+        "n_shootouts_after": n_after,
+        "win_rate_after": p_after,
+        "se_after": se_after,
+    }
 
 
 def _fd_cache_path(division: str, start_year: int | None) -> Path:
@@ -1807,6 +1854,7 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
     total_evs = len(evs)
 
     shot_rows: list[tuple[list[float], int]] = []
+    shots_without_location = 0  # left out of `shot_rows` (none in the corpus; the EDA report counts them)
     pen_attempts = 0
     pen_goals = 0
     # regulation-time [xG, shots on target, other shots] per team (fits the shot-count xG proxy)
@@ -1972,7 +2020,7 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
             outcome = sh["outcome"]["name"]
             is_goal = 1 if outcome == "Goal" else 0
             sb_xg = float(sh["statsbomb_xg"])
-            loc = e.get("location") or [108.0, 40.0]
+            loc = e.get("location")  # every corpus shot has one (plan 07, item 12); one without is left out below
 
             if collect_players:
                 pname = e.get("player", {}).get("name", "")
@@ -2020,6 +2068,8 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
                     pn = e["player"]["name"]
                     flagship_player_deltas[pn]["pen_att"] += 1
                     flagship_player_deltas[pn]["pen_scored"] += is_goal
+            elif not loc:
+                shots_without_location += 1
             else:
                 dist_m, angle_rad = shot_geometry_from_sb(loc)
                 bpart = sh.get("body_part", {}).get("name", "Right Foot")
@@ -2068,6 +2118,7 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
         "team_shot_tally": [tuple(v) for v in team_shot_tally.values()],
         "shootout_kicks": shootout_kicks,
         "pen_attempts": pen_attempts,
+        "shots_without_location": shots_without_location,
         "pen_goals": pen_goals,
         "band_goals": band_goals,
         "bins_5m": bins_5m,
@@ -2208,6 +2259,95 @@ def checkpoint_row(timeline: MatchTimeline, minute: float) -> dict[str, Any]:
         "poss_h": float(stats.home_possession),
         "mom_d": momentum_diffs(stats),
     }
+
+
+# Shot xG logistic: features [1, distance, angle, distance x angle, header, set piece, under pressure]; its L2 strength
+# (on every weight but the intercept) is chosen from this grid by 5-fold cross-validation grouped by match
+XG_L2_GRID: tuple[float, ...] = (0.0, 0.2, 1.0, 3.0, 10.0, 30.0, 100.0)
+XG_START = np.array([-1.5, -0.14, 1.1, 0.15, -1.1, 0.3, -0.3])
+
+
+def fit_xg_logistic(x: np.ndarray, y: np.ndarray, l2: float) -> np.ndarray:
+    """Maximum-likelihood logistic weights with an L2 penalty `l2` / 2 * |w[1:]|^2."""
+
+    def nll(w: np.ndarray) -> float:
+        z = np.clip(x @ w, -25.0, 25.0)
+        p = 1.0 / (1.0 + np.exp(-z))
+        ll = y * np.log(p + 1e-12) + (1.0 - y) * np.log(1.0 - p + 1e-12)
+        return -float(np.sum(ll)) + 0.5 * l2 * float(np.sum(w[1:] ** 2))
+
+    return np.asarray(minimize(nll, XG_START, method="BFGS").x)
+
+
+def xg_shot_log_loss(w: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """Per-shot log-loss of the logistic weights `w`."""
+    p = 1.0 / (1.0 + np.exp(-np.clip(x @ w, -25.0, 25.0)))
+    return -(y * np.log(p + 1e-12) + (1.0 - y) * np.log(1.0 - p + 1e-12))
+
+
+def choose_xg_l2(
+    x: np.ndarray, y: np.ndarray, groups: np.ndarray, grid: Sequence[float] = XG_L2_GRID, folds: int = 5
+) -> tuple[float, dict[str, float]]:
+    """The L2 strength with the lowest out-of-fold log-loss per shot (5 folds grouped by match; the smaller strength
+    on a tie), and that log-loss for every strength of `grid`."""
+    ids = np.unique(groups)
+    fold_of = dict(zip(ids.tolist(), (np.arange(len(ids)) % folds).tolist(), strict=True))
+    fold = np.array([fold_of[g] for g in groups.tolist()])
+    oof = {float(l2): np.zeros(len(y)) for l2 in grid}
+    for f in range(folds):
+        tr, ev = fold != f, fold == f
+        for l2 in grid:
+            oof[float(l2)][ev] = xg_shot_log_loss(fit_xg_logistic(x[tr], y[tr], l2), x[ev], y[ev])
+    table = {f"{l2:g}": round(float(v.mean()), 6) for l2, v in oof.items()}
+    best = min(oof, key=lambda l2: (round(float(oof[l2].mean()), 6), l2))
+    return best, table
+
+
+def ensure_espn_fit_months() -> None:
+    """The ESPN scoreboards of season 2024/25 of every followed competition, downloaded if missing: the fit stops
+    rather than run on part of them."""
+    fetched = espn_scoreboards.ensure_cached(espn_scoreboards.STOPPAGE_FIT_MONTHS)
+    missing = [
+        f"{c.slug}/{ym}"
+        for c in ESPN_SYNC_COMPETITIONS
+        for ym in espn_scoreboards.STOPPAGE_FIT_MONTHS
+        if not (espn_scoreboards.CACHE / c.slug / f"{ym}.json").exists()
+    ]
+    if missing:
+        raise SystemExit(f"ESPN scoreboards missing ({dict(fetched)}): {missing[:5]} ...; rerun when ESPN answers")
+
+
+def goal_timing_summary(
+    bins_5m: np.ndarray, stop_1h_goals: float, stop_2h_goals: float, mean_stoppage_2h: float
+) -> dict[str, Any]:
+    """The goal-timing curve of `inplay_model.remaining_share` from goal counts: the 18 regular-time 5-minute shares
+    (first-half stoppage folded into 40'-45', so regular time sums to 1), the second-half stoppage weight per minute
+    (stoppage goals per regular-time goal, per minute of stoppage played) with its Poisson standard error from the
+    stoppage goal count, and the 15-minute and stoppage shares shown in the app."""
+    with_1h = np.asarray(bins_5m, dtype=np.float64).copy()
+    with_1h[8] += stop_1h_goals
+    reg_tot = max(1.0, float(with_1h.sum()))
+    shares = [round(float(x), 5) for x in with_1h / reg_tot]
+    weight = (stop_2h_goals / reg_tot) / max(1.0, mean_stoppage_2h)
+    return {
+        "shares_5m": shares,
+        "shares_15m": [round(sum(shares[i * 3 : (i + 1) * 3]), 5) for i in range(6)],
+        "stop_1h_share": round(stop_1h_goals / max(1.0, reg_tot + stop_2h_goals), 4),
+        "stop_2h_share": round(stop_2h_goals / max(1.0, reg_tot + stop_2h_goals), 4),
+        "weight_per_min": round(weight, 5),
+        "weight_se": round(weight / math.sqrt(max(1.0, stop_2h_goals)), 5),
+        "n_goals": int(reg_tot + stop_2h_goals),
+    }
+
+
+def served_stoppage_weight(training: dict[str, Any], recent: dict[str, Any]) -> float:
+    """The second-half stoppage weight the app serves: the recent matches' only when it differs from the training
+    matches' by more than 2 standard errors of the difference, otherwise the training value the in-play settings were
+    fitted with. Plan 07, item 12: 2024/25 gives 0.0131 against 0.0137, within noise; serving it anyway made the feed
+    replay's win/draw/loss worse from 80'."""
+    diff = recent["weight_per_min"] - training["weight_per_min"]
+    se = math.hypot(recent["weight_se"], training["weight_se"])
+    return float(recent["weight_per_min"] if abs(diff) > 2.0 * se else training["weight_per_min"])
 
 
 # ----------------------------------------------------------------------------------------------- the in-play fit
@@ -2573,6 +2713,7 @@ def main() -> None:
             read_cached_json(client, f"lineups/{fid}.json")
 
         intl_results = parse_international_results_csv(ensure_cached_intl_results(client))
+        first_kicker = fit_first_kicker(ensure_cached_intl_shootouts(client), INTL_VALIDATION_END)
         print(
             f"   Cached {len(intl_results):,} full-international results ({intl_results[0].match_date} .. "
             f"{intl_results[-1].match_date}) @ martj42/international_results {INTL_RESULTS_SHA[:12]}."
@@ -2594,6 +2735,10 @@ def main() -> None:
         print("2. Streaming & extracting real match telemetry (parallel HTTP/disk, low-RAM)...")
         shot_rows_train: list[tuple[list[float], int]] = []
         shot_rows_test: list[tuple[list[float], int]] = []
+        shot_mid_train: list[int] = []  # the match of each training shot (cross-validation folds)
+        shot_single_team_train: list[bool] = []  # from a single-team season (`train_shots`)
+        shot_mid_test: list[int] = []
+        pen_single_team = [0, 0]  # (attempts, goals) of the single-team seasons
         pen_attempts = 0
         pen_goals = 0
         shot_tallies_train: list[tuple[float, float, float]] = []
@@ -2626,8 +2771,14 @@ def main() -> None:
 
                 if split == "test_full":
                     shot_rows_test.extend(res["shot_rows"])
+                    shot_mid_test.extend([int(res["mid"])] * len(res["shot_rows"]))
                 else:
                     shot_rows_train.extend(res["shot_rows"])
+                    shot_mid_train.extend([int(res["mid"])] * len(res["shot_rows"]))
+                    shot_single_team_train.extend([split == "train_shots"] * len(res["shot_rows"]))
+                if split == "train_shots":
+                    pen_single_team[0] += res["pen_attempts"]
+                    pen_single_team[1] += res["pen_goals"]
 
                 if split == "train_full":
                     bins_5m_train += res["bins_5m"]
@@ -2675,15 +2826,28 @@ def main() -> None:
     x_te = np.array([r[0] for r in shot_rows_test], dtype=np.float64)
     y_te = np.array([r[1] for r in shot_rows_test], dtype=np.float64)
 
-    def _neg_ll(w: np.ndarray) -> float:
-        z = np.clip(x_tr @ w, -25.0, 25.0)
-        p = 1.0 / (1.0 + np.exp(-z))
-        ll = y_tr * np.log(p + 1e-12) + (1.0 - y_tr) * np.log(1.0 - p + 1e-12)
-        reg = 0.5 * 0.20 * float(np.sum(w[1:] ** 2))
-        return -float(np.sum(ll)) + reg
-
-    res_xg = minimize(_neg_ll, np.array([-1.5, -0.14, 1.1, 0.15, -1.1, 0.3, -0.3]), method="BFGS")
-    w_xg = res_xg.x
+    g_tr = np.array(shot_mid_train, dtype=np.int64)
+    xg_l2, xg_l2_cv = choose_xg_l2(x_tr, y_tr, g_tr)
+    w_xg = fit_xg_logistic(x_tr, y_tr, xg_l2)
+    # plan 07, item 12: the two single-team seasons (Leverkusen 2023/24, Arsenal 2003/04) feed the xG model, the
+    # shot-count proxy and the penalty rate; how much they move them (report only: they stay unless beyond noise)
+    single = np.array(shot_single_team_train, dtype=bool)
+    w_xg_without = fit_xg_logistic(x_tr[~single], y_tr[~single], xg_l2)
+    ll_with, _ = clustered_mean(xg_shot_log_loss(w_xg, x_te, y_te), np.array(shot_mid_test))
+    ll_diff, ll_diff_se = clustered_mean(
+        xg_shot_log_loss(w_xg_without, x_te, y_te) - xg_shot_log_loss(w_xg, x_te, y_te), np.array(shot_mid_test)
+    )
+    pen_without = (pen_attempts - pen_single_team[0], pen_goals - pen_single_team[1])
+    single_team_report = {
+        "about": "the xG model and the penalty rate refitted without the single-team seasons (train_shots); "
+        "report only: they stay unless the difference is beyond noise",
+        "seasons": [c[2] for c in CORPUS_SEASONS if c[3] == "train_shots"],
+        "n_shots": int(single.sum()),
+        "xg_holdout_log_loss": round(ll_with, 5),
+        "xg_holdout_log_loss_without_minus_with": {"diff": round(ll_diff, 5), "se": round(ll_diff_se, 5)},
+        "penalty_conversion_without": round(pen_without[1] / max(1, pen_without[0]), 4),
+        "penalties": {"attempts": pen_single_team[0], "goals": pen_single_team[1]},
+    }
     p_te_xg = 1.0 / (1.0 + np.exp(-np.clip(x_te @ w_xg, -25.0, 25.0)))
     shot_brier = float(np.mean((p_te_xg - y_te) ** 2))
     shot_auc = roc_auc_binary(y_te.astype(np.int64), p_te_xg)
@@ -2706,26 +2870,27 @@ def main() -> None:
     so_kicks = [k for so in shootouts_train for k in so]
     so_goals = sum(1 for _t, out in so_kicks if out == "Goal")
     so_saved = sum(1 for _t, out in so_kicks if out in ("Saved", "Saved To Post"))
-    first_wins = 0
-    for so in shootouts_train:
-        first = so[0][0]
-        first_goals = sum(1 for t, out in so if t == first and out == "Goal")
-        second_goals = sum(1 for t, out in so if t != first and out == "Goal")
-        first_wins += int(first_goals > second_goals)
+    # kick conversion and keeper saves from the StatsBomb kicks; who wins when kicking first from the hundreds of
+    # full-international shoot-outs that record it (not used by the app's shoot-out model, which is symmetric: before
+    # a shoot-out the coin toss is unknown)
     shootout_fit = {
         "n_shootouts": len(shootouts_train),
         "kicks": len(so_kicks),
         "conversion_rate": round(so_goals / max(1, len(so_kicks)), 4),
         "keeper_save_share": round(so_saved / max(1, len(so_kicks)), 4),
-        "first_kicker_win_rate": round(first_wins / max(1, len(shootouts_train)), 4),
+        "first_kicker_win_rate": first_kicker["win_rate"],
+        "first_kicker": first_kicker,
     }
     print(
         f"   Shot-count xG proxy: {shot_proxy} | shoot-outs: {shootout_fit}"
     )
     print(
-        f"3. Fitted Shot xG Logistic Model on {len(y_tr):,} train shots -> "
+        f"3. Fitted Shot xG Logistic Model on {len(y_tr):,} train shots (L2 {xg_l2:g} by 5-fold CV: {xg_l2_cv}) -> "
         f"Out-of-Sample Test ({len(y_te):,} shots): ROC-AUC={shot_auc:.4f}, PR-AUC={shot_pr_auc:.4f}, "
-        f"F1-Max={shot_f1_max:.4f}, Brier={shot_brier:.4f}"
+        f"F1-Max={shot_f1_max:.4f}, Brier={shot_brier:.4f}\n"
+        f"   Single-team seasons ({single_team_report['n_shots']} shots): holdout xG log-loss without them minus with "
+        f"{ll_diff:+.5f} +/- {ll_diff_se:.5f}; penalty conversion {pen_conv} with, "
+        f"{single_team_report['penalty_conversion_without']} without."
     )
 
     # 4. Empirical 15-minute goal arrival shares & Extra-Time intensity factor
@@ -2771,7 +2936,15 @@ def main() -> None:
     ]
     sb_aliases = learn_aliases_from_fixtures(alias_probe, sb_alias_fixtures)
     of_aliases = learn_aliases_from_fixtures(alias_probe, of_fixtures)
-    club_aliases = {**of_aliases, **sb_aliases}
+    # ESPN's names (plan 07, item 12: the data report found Flamengo, Braga, Sheffield Wed, LAFC ... unresolved, so
+    # their matches got the league-average prior): from the 2024/25 league scoreboards, short and full names
+    ensure_espn_fit_months()
+    espn_months = espn_scoreboards.STOPPAGE_FIT_MONTHS
+    espn_aliases = {
+        **learn_aliases_from_fixtures(alias_probe, espn_scoreboards.alias_fixtures(espn_months, display=True)),
+        **learn_aliases_from_fixtures(alias_probe, espn_scoreboards.alias_fixtures(espn_months)),
+    }
+    club_aliases = {**espn_aliases, **of_aliases, **sb_aliases}
     # League strength: European cup results (resolved with the learned aliases) link the national ladders. Matches
     # with a club from a country without league data are kept apart (`cup_only_results`) for the cup-only ratings,
     # which sit on top of the final league fit and change nothing in it.
@@ -2816,7 +2989,7 @@ def main() -> None:
         f"HFA={club_cfg.elo_home_advantage:g} link={club_cfg.elo_lambda_coefs} | blend w_glm={club_cfg.blend_w_glm:.1f} "
         f"(val {club_val_report['validation_matches']:,} matches, log-loss "
         f"{club_val_report['blend_logloss_by_w_glm'][f'{club_cfg.blend_w_glm:.1f}']}) | aliases learned: "
-        f"{len(sb_aliases)} StatsBomb + {len(of_aliases)} openfootball names"
+        f"{len(sb_aliases)} StatsBomb + {len(of_aliases)} openfootball + {len(espn_aliases)} ESPN names"
     )
     shot_rep = club_val_report["shots"]
     print(
@@ -2957,18 +3130,11 @@ def main() -> None:
     )
     print(f"4. Fitted Dixon-Coles rho={fitted_rho:.4f} (plain MLE) over {len(train_full_snaps)} full train matches.")
 
-    # 4b. Empirical 18 x 5-minute goal curve with 45'+/90'+ stoppage, from train_full only
-    bins_5m_with_1h = bins_5m_train.copy()
-    bins_5m_with_1h[8] += stop_1h_train  # Fold 45'+ stoppage into 40'-45' so 0..90 weight == 1.0
-    reg_tot_train = max(1.0, float(bins_5m_with_1h.sum()))
-    shares_5m_raw = (bins_5m_with_1h / reg_tot_train).tolist()
-    shares_5m_rounded = [round(x, 5) for x in shares_5m_raw]
-    shares_15m_exact = [round(sum(shares_5m_rounded[i * 3 : (i + 1) * 3]), 5) for i in range(6)]
+    # 4b. Empirical 18 x 5-minute goal curve with 45'+/90'+ stoppage, from train_full only: what the training
+    # matches' in-play checkpoints use (the app serves the recent matches' curve, 4c)
     mean_p1_extra = round(float(np.mean(p1_extras_train)) if p1_extras_train else 1.46, 2)
     mean_p2_extra = round(float(np.mean(p2_extras_train)) if p2_extras_train else 4.01, 2)
-    stop_1h_share = round(stop_1h_train / max(1.0, reg_tot_train + stop_2h_train), 4)
-    stop_2h_share = round(stop_2h_train / max(1.0, reg_tot_train + stop_2h_train), 4)
-    stop_2h_weight_per_min = round((stop_2h_train / reg_tot_train) / max(1.0, mean_p2_extra), 5)
+    train_timing = goal_timing_summary(bins_5m_train, stop_1h_train, stop_2h_train, mean_p2_extra)
     stoppage_remaining = fit_stoppage_remaining(p2_extras_train)
     print(
         f"4b. Second-half stoppage still to come after 0/2/4' played (training matches): "
@@ -2976,19 +3142,12 @@ def main() -> None:
         f"(99th percentile {stoppage_remaining['p99_min']}')."
     )
 
-    # 4c. The served second-half stoppage: the training matches (2015/16-2022) are from before stoppage got longer,
-    # so the app's expected stoppage comes from ESPN's final clocks of season 2024/25 of the competitions it follows
-    # (plan 07, item 12; goals per stoppage minute did not change, so the intensity above stays). The holdout report
-    # checks it on the later matches only.
-    fetched = espn_scoreboards.ensure_cached(espn_scoreboards.STOPPAGE_FIT_MONTHS)
-    missing = [
-        f"{c.slug}/{ym}"
-        for c in ESPN_SYNC_COMPETITIONS
-        for ym in espn_scoreboards.STOPPAGE_FIT_MONTHS
-        if not (espn_scoreboards.CACHE / c.slug / f"{ym}.json").exists()
-    ]
-    if missing:
-        raise SystemExit(f"ESPN scoreboards missing ({dict(fetched)}): {missing[:5]} ...; rerun when ESPN answers")
+    # 4c. The served second-half stoppage and goal timing: the training matches (2015/16-2022) are from before
+    # stoppage got longer, so the app's expected stoppage comes from ESPN's final clocks of season 2024/25 of the
+    # competitions it follows, and its goal-timing curve from those matches' goal minutes (plan 07, item 12: with
+    # longer first-half stoppage, more of the goals come before half-time). The holdout report checks both on the
+    # later matches only. The first-half stoppage mean stays the training matches' (ESPN's scoreboards don't give it).
+    ensure_espn_fit_months()
     recent_stoppage = list(espn_scoreboards.final_stoppages(espn_scoreboards.STOPPAGE_FIT_MONTHS).values())
     served_mean_p2 = round(float(np.mean(recent_stoppage)), 2)
     served_stoppage = {
@@ -2998,10 +3157,28 @@ def main() -> None:
         "n_matches": len(recent_stoppage),
     }
     served_era = (served_mean_p2, StoppageRemaining.model_validate(served_stoppage))
+    recent_goals = espn_scoreboards.goal_timing(espn_scoreboards.STOPPAGE_FIT_MONTHS)
+    served_timing = {
+        **goal_timing_summary(
+            recent_goals["bins_5m"],
+            recent_goals["stop_1h_goals"],
+            recent_goals["stop_2h_goals"],
+            round(recent_goals["mean_stoppage_2h"], 2),
+        ),
+        "source": "ESPN scoreboard goal minutes, finished matches 2024-08..2025-07 of the followed competitions whose "
+        "details give the 90' score and whose final clock records the stoppage",
+        "n_matches": recent_goals["n_matches"],
+    }
+    served_weight = served_stoppage_weight(train_timing, served_timing)
     print(
         f"4c. Served second-half stoppage ({len(recent_stoppage)} ESPN matches, 2024/25): mean {served_mean_p2}' "
         f"(training matches {mean_p2_extra}'), still to come after 0/2/4' played: "
-        f"{', '.join(str(v) for v in served_stoppage['expected_remaining_min'][:5:2])}'."
+        f"{', '.join(str(v) for v in served_stoppage['expected_remaining_min'][:5:2])}'.\n"
+        f"    Served goal timing ({served_timing['n_matches']} matches, {served_timing['n_goals']} goals): 15-minute "
+        f"shares {served_timing['shares_15m']} (training {train_timing['shares_15m']}), 40'-45' incl. 45'+ "
+        f"{served_timing['shares_5m'][8]} (training {train_timing['shares_5m'][8]}), stoppage weight/min "
+        f"{served_timing['weight_per_min']} +/- {served_timing['weight_se']} (training {train_timing['weight_per_min']} "
+        f"+/- {train_timing['weight_se']}; served {served_weight})."
     )
 
     def _build_ck_rows(
@@ -3037,8 +3214,8 @@ def main() -> None:
         rho=fitted_rho,
         beta_self=beta_self,
         beta_opp=beta_opp,
-        shares_5m=tuple(shares_5m_rounded),
-        stoppage_2h_weight_per_min=stop_2h_weight_per_min,
+        shares_5m=tuple(train_timing["shares_5m"]),
+        stoppage_2h_weight_per_min=train_timing["weight_per_min"],
         era=train_era,
     )
     train_full_sorted = sorted(train_full_snaps, key=lambda s: int(s["mid"]))
@@ -3052,7 +3229,12 @@ def main() -> None:
     best_temps = tuple(round(t, 4) for t in inplay_fit.temps)
     mom_scales = inplay_fit.mom_scales
     inplay_at_bound = inplay_fit.at_bound
-    served_inplay = fixed.params(best_x, mom_scales, best_temps)
+    # served: the fitted settings with the recent matches' stoppage and goal timing
+    served_inplay = fixed._replace(
+        shares_5m=tuple(served_timing["shares_5m"]),
+        stoppage_2h_weight_per_min=served_weight,
+        era=served_era,
+    ).params(best_x, mom_scales, best_temps)
     cv_report = inplay_report(train_rows, inplay_oof_scores(train_rows, fixed, inplay_fit))
     fold_sd = np.std(inplay_fit.fold_x, axis=0)
     print(
@@ -3468,13 +3650,13 @@ def main() -> None:
             },
         },
         "prior_sources": dict(prior_sources),
-        "time_intensity_15min_shares": shares_15m_exact,
-        "time_intensity_5min_shares": shares_5m_rounded,
-        "stoppage_1h_goal_share": stop_1h_share,
-        "stoppage_2h_goal_share": stop_2h_share,
+        "time_intensity_15min_shares": served_timing["shares_15m"],
+        "time_intensity_5min_shares": served_timing["shares_5m"],
+        "stoppage_1h_goal_share": served_timing["stop_1h_share"],
+        "stoppage_2h_goal_share": served_timing["stop_2h_share"],
         "mean_stoppage_1h_min": mean_p1_extra,
         "mean_stoppage_2h_min": served_mean_p2,
-        "stoppage_2h_weight_per_min": stop_2h_weight_per_min,
+        "stoppage_2h_weight_per_min": served_weight,
         "stoppage_2h_remaining": served_stoppage,
         "extra_time_intensity_factor": et_intensity_factor,
         "dixon_coles_rho": fitted_rho,
@@ -3490,11 +3672,26 @@ def main() -> None:
             "n_matches": len(train_full_sorted),
             "n_checkpoints": len(train_rows["minute"]),
             "fold_sd": [round(float(v), 4) for v in fold_sd],
-            "training_stoppage": {
-                "about": "second-half stoppage of the training matches (StatsBomb train_full, 2015/16-2022): what was "
-                "known in them at each minute; the app serves stoppage_2h_remaining (recent matches) instead",
-                "mean_min": mean_p2_extra,
-                "remaining": stoppage_remaining,
+            "training_era": {
+                "about": "second-half stoppage and goal timing of the training matches (StatsBomb train_full, "
+                "2015/16-2022), what their checkpoints use; the app serves the recent matches' instead "
+                "(stoppage_2h_remaining, time_intensity_5min_shares; stoppage_2h_weight_per_min only when it differs "
+                "beyond noise, see served_goal_timing)",
+                "mean_stoppage_2h_min": mean_p2_extra,
+                "stoppage_2h_remaining": stoppage_remaining,
+                "time_intensity_5min_shares": train_timing["shares_5m"],
+                "stoppage_2h_weight_per_min": train_timing["weight_per_min"],
+            },
+            "served_goal_timing": {
+                **{k: v for k, v in served_timing.items() if k in ("source", "n_matches", "n_goals")},
+                "stoppage_2h_weight_per_min": {
+                    "recent": served_timing["weight_per_min"],
+                    "recent_se": served_timing["weight_se"],
+                    "training": train_timing["weight_per_min"],
+                    "training_se": train_timing["weight_se"],
+                    "served": served_weight,
+                    "rule": "the recent value only if it differs from the training one by more than 2 standard errors",
+                },
             },
             "cross_validation_out_of_fold": cv_report,
             "holdout": holdout_inplay,
@@ -3541,6 +3738,9 @@ def main() -> None:
                 "under_pressure",
             ],
             "weights": [round(float(v), 5) for v in w_xg.tolist()],
+            "l2_strength": xg_l2,
+            "l2_cross_validation": xg_l2_cv,
+            "single_team_seasons": single_team_report,
             "penalty_conversion_rate": pen_conv,
             "out_of_sample_brier": round(shot_brier, 4),
             "out_of_sample_roc_auc": round(shot_auc, 4),

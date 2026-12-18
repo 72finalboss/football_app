@@ -61,7 +61,6 @@ from app.engine.international_ratings import (  # noqa: E402
 )
 from app.engine.match_timeline import MatchTimeline, expected_stoppage  # noqa: E402
 from app.schemas.match_schema import LiveTacticalStats, MatchEvent  # noqa: E402
-from app.services.live_feed.espn import _event_clock  # noqa: E402
 from app.services.prematch_prior import (  # noqa: E402
     PreMatchPrior,
     TeamRef,
@@ -69,7 +68,6 @@ from app.services.prematch_prior import (  # noqa: E402
     build_international_ratings_index,
     fallback_lambdas,
 )
-from app.services.prospective_ledger import parse_scoreboard_events, regulation_result  # noqa: E402
 
 HEADLINE_CHECKPOINTS: tuple[float, ...] = (0, 15, 30, 45, 60, 75)
 LATE_CHECKPOINTS: tuple[float, ...] = (80, 85, 88)
@@ -105,7 +103,8 @@ CLUB_HOLDOUT_SPLIT = "report_club"
 
 REPLAY_CACHE = es.CACHE
 _FIT_Y, _FIT_M = es.STOPPAGE_FIT_LAST_MONTH
-# the first month after the served stoppage table's fit window: the feed replay's stoppage checkpoints start there
+# the first month after the window the served stoppage table and goal timing are fitted on: the feed replay's
+# stoppage checkpoints and its late-goal table use only the matches from then on
 STOPPAGE_REPORT_FROM = date(_FIT_Y + _FIT_M // 12, _FIT_M % 12 + 1, 1)
 FRONTEND_PARAMS = BACKEND.parent / "frontend" / "src" / "lib" / "offline" / "calibrated_params.json"
 _CHUNK = 20_000
@@ -127,6 +126,7 @@ class ReplayMatch:
     timeline: MatchTimeline
     stoppage_played: float | None = None
     baseline_prior: tuple[float, float] | None = None
+    after_fit_window: bool = False  # feed replay: kicked off after the served stoppage and goal timing's fit window
 
 
 def checkpoint_label(minute: float) -> str:
@@ -409,36 +409,7 @@ def club_block(p: im.InPlayParams, matches: list[ReplayMatch]) -> dict[str, Any]
 # ----------------------------------------------------------------------------------------------- ESPN feed replay
 
 
-def regulation_events(event: dict[str, Any], home_id: str, away_id: str) -> list[MatchEvent] | None:
-    """The goals and red cards of regulation time (stoppage included) in an ESPN scoreboard event's `details`,
-    classified and timed as the app does for key events (`espn._event_clock`; own goals are listed under the team
-    credited with them). None when the event has no `details`."""
-    comp = (event.get("competitions") or [{}])[0]
-    if "details" not in comp:
-        return None
-    out: list[MatchEvent] = []
-    for i, d in enumerate(comp.get("details") or []):
-        if d.get("shootout"):
-            continue
-        clock = str((d.get("clock") or {}).get("displayValue") or "")
-        minute, added = _event_clock(clock)
-        if not clock or minute > 90.0:
-            continue  # extra time or a shoot-out: after the 90' result
-        tid = str((d.get("team") or {}).get("id") or "")
-        side = "home" if tid == home_id else ("away" if tid == away_id else None)
-        if side is None:
-            continue
-        text = str((d.get("type") or {}).get("text") or "").lower()
-        if bool(d.get("scoringPlay")) or (
-            ("goal" in text or "penalty - scored" in text) and "miss" not in text and "saved" not in text
-        ):
-            kind = "goal"
-        elif bool(d.get("redCard")) or "red card" in text or "second yellow" in text:
-            kind = "red_card"
-        else:
-            continue
-        out.append(MatchEvent(id=f"r{i}", minute=minute, added_minute=added, type=kind, team=side))  # type: ignore[arg-type]
-    return out
+regulation_events = es.regulation_events  # moved to espn_scoreboards (the fit reads the scoreboards too)
 
 
 @dataclass(frozen=True)
@@ -460,26 +431,11 @@ def parse_replay_month(slug: str, payload: dict[str, Any]) -> tuple[list[ReplayF
     fixtures: list[ReplayFixture] = []
     skipped: Counter[str] = Counter()
     for event in payload.get("events") or []:
-        parsed = parse_scoreboard_events(slug, {"events": [event]})
-        if not parsed:
-            skipped["unparsed"] += 1
+        match = es.regulation_match(slug, event)
+        if isinstance(match, str):
+            skipped[match] += 1
             continue
-        fx = parsed[0]
-        res = regulation_result(fx)
-        if res is None:
-            skipped["not_finished_or_no_90_score"] += 1
-            continue
-        evs = regulation_events(event, fx.home_id, fx.away_id)
-        if evs is None:
-            skipped["no_details"] += 1
-            continue
-        goals = (
-            sum(1 for e in evs if e.type == "goal" and e.team == "home"),
-            sum(1 for e in evs if e.type == "goal" and e.team == "away"),
-        )
-        if goals != (res[0], res[1]):
-            skipped["details_do_not_give_the_score"] += 1
-            continue
+        fx = match.fixture
         fixtures.append(
             ReplayFixture(
                 event_id=fx.event_id,
@@ -488,8 +444,8 @@ def parse_replay_month(slug: str, payload: dict[str, Any]) -> tuple[list[ReplayF
                 neutral=fx.neutral_site,
                 home=TeamRef(fx.home_name, fx.home_alt_name, fx.home_id),
                 away=TeamRef(fx.away_name, fx.away_alt_name, fx.away_id),
-                result=(res[0], res[1]),
-                events=tuple(evs),
+                result=match.result,
+                events=match.events,
                 stoppage_played=es.final_stoppage(event),
             )
         )
@@ -541,6 +497,7 @@ async def replay_matches(fixtures: Sequence[ReplayFixture], prior: PreMatchPrior
                 # stoppage checkpoints only for the matches after the ones the served stoppage table was fitted on
                 stoppage_played=f.stoppage_played if f.kickoff >= STOPPAGE_REPORT_FROM else None,
                 baseline_prior=fallback_lambdas(f.slug),
+                after_fit_window=f.kickoff >= STOPPAGE_REPORT_FROM,
             )
         )
     return out
@@ -560,10 +517,9 @@ def feed_replay_block(
             "vs_league_average_prior": paired(rows, model, base, sel),
         }
 
-    source = np.array(
-        [m.prior_source for m in matches for _ in checkpoints_for(m, (*REPLAY_CHECKPOINTS, *STOPPAGE_CHECKPOINTS))],
-        dtype=object,
-    )
+    per_row = [(m, c) for m in matches for c in checkpoints_for(m, (*REPLAY_CHECKPOINTS, *STOPPAGE_CHECKPOINTS))]
+    source = np.array([m.prior_source for m, _ in per_row], dtype=object)
+    after = np.array([m.after_fit_window for m, _ in per_row], dtype=bool)
     scores = fb.inplay_scores(p, rows)
     stoppage = _at(rows, STOPPAGE_CHECKPOINTS)
 
@@ -586,7 +542,9 @@ def feed_replay_block(
         "stoppage_checkpoints_from": STOPPAGE_REPORT_FROM.isoformat(),
         "stoppage_90_plus": block(stoppage, True) if stoppage.any() else None,
         "scores_0_75": fb.score_summary(rows, scores, head),
-        "late_goals": fb.late_goal_calibration(rows, scores, np.ones(len(rows["minute"]), dtype=bool)),
+        # the goal timing is fitted on the earlier matches: judged on the later ones only
+        "late_goals_from": STOPPAGE_REPORT_FROM.isoformat(),
+        "late_goals": fb.late_goal_calibration(rows, scores, after),
         "by_group_0_75": {g: block(head & (rows["group"] == g)) for g in dict.fromkeys(rows["group"].tolist())},
         "by_prior_source_0_75": {s: block(head & (source == s)) for s in dict.fromkeys(source.tolist())},
     }

@@ -251,6 +251,9 @@ class ManagedMatch:
     last_var_notice_vi: str = ""
     last_var_notice_en: str = ""
     prior: PreMatchPriorInfo | None = None  # where lambda_*_pre came from (feeds and StatsBomb imports)
+    # feed matches: the minute the pre-match rates were upgraded from the league-average fallback after kick-off
+    # (`_pre_match_rates`; the headline says so), None when they never were
+    prior_upgraded_at: float | None = None
     # feed matches: the team keys and kick-off it is recognised by across feeds (`live_feed.feed.same_match_keys`),
     # whether play is over with a shoot-out under way, and when a feed last updated it (time.monotonic())
     identity: frozenset[tuple[str, str]] = frozenset()
@@ -900,6 +903,30 @@ def _with_stats(
     return [(t, st) for t, st in history if t < minute - 1e-9] + [(float(minute), stats)]
 
 
+def _pre_match_rates(
+    ext: ExternalFixtureData, existing: ManagedMatch | None, keep: ManagedMatch | None, minute: float
+) -> tuple[float, float, PreMatchPriorInfo | None, float | None]:
+    """(lambda_H0, lambda_A0, their source, the minute they were upgraded from the fallback) for this poll.
+
+    Before kick-off each poll's own rates. Once the match has kicked off (or for a feed without events, which keeps
+    what `existing` knows), the rates stay as they were: a poll would otherwise move them, and redraw the whole chart,
+    with no match event (plan 07, item 12) when the ratings index finishes loading after a cold start, when the
+    standings cache refreshes, or when a finished match may no longer use standings. The one change allowed is an
+    upgrade from the league-average fallback to a real prior, which the headline reports."""
+    if existing is None or (keep is None and existing.status == "pre_match"):
+        return ext.lambda_home_pre, ext.lambda_away_pre, ext.prior, None
+    upgrade = (
+        existing.prior is not None
+        and existing.prior.source == "fallback"
+        and ext.prior is not None
+        and ext.prior.source != "fallback"
+    )
+    if upgrade:
+        at = None if existing.status == "pre_match" else float(minute)
+        return ext.lambda_home_pre, ext.lambda_away_pre, ext.prior, at
+    return existing.lambda_home_pre, existing.lambda_away_pre, existing.prior, existing.prior_upgraded_at
+
+
 def managed_from_external(
     ext: ExternalFixtureData, caps: ProviderCapabilities, existing: ManagedMatch | None = None
 ) -> ManagedMatch:
@@ -955,17 +982,15 @@ def managed_from_external(
     )
     stats = ext.live_stats if has_stats else (keep.manual_stats_override if keep is not None else None)
     history = _with_stats(existing.stats_history if existing is not None else [], minute, ext.live_stats if has_stats else None)
-    lam_h, lam_a, prior = (
-        (keep.lambda_home_pre, keep.lambda_away_pre, keep.prior)
-        if keep is not None
-        else (ext.lambda_home_pre, ext.lambda_away_pre, ext.prior)
-    )
+    lam_h, lam_a, prior, upgraded_at = _pre_match_rates(ext, existing, keep, minute)
     names = (
         (keep.home_team, keep.away_team, keep.home_short, keep.away_short)
         if keep is not None
         else (ext.home_team, ext.away_team, ext.home_short, ext.away_short)
     )
     lam_txt = f"λ₀=({lam_h:.2f}, {lam_a:.2f})"
+    lam_vi = lam_txt + (f", cập nhật phút {upgraded_at:.0f}' (trước đó: trung bình giải)" if upgraded_at is not None else "")
+    lam_en = lam_txt + (f", updated at {upgraded_at:.0f}' (was the league average)" if upgraded_at is not None else "")
     scope_vi = "" if caps.full_detail else " · chỉ tỉ số & thời gian, không có thẻ đỏ"
     scope_en = "" if caps.full_detail else " · score & clock only, no red cards"
     est_vi = " · phút ước tính từ giờ bóng lăn" if ext.minute_estimated else ""
@@ -975,14 +1000,14 @@ def managed_from_external(
     note_vi = (scope_vi + est_vi).removeprefix(" · ")
     note_en = (scope_en + est_en).removeprefix(" · ")
     hl_vi = (
-        f"Trực tiếp {src} (tự động cập nhật {int(ESPN_LIVE_POLL_INTERVAL_SECONDS)}s){scope_vi}{est_vi} · {lam_txt}"
+        f"Trực tiếp {src} (tự động cập nhật {int(ESPN_LIVE_POLL_INTERVAL_SECONDS)}s){scope_vi}{est_vi} · {lam_vi}"
         if ext.status == "live"
-        else f"Dữ liệu thực tế {src}{scope_vi} · {lam_txt}"
+        else f"Dữ liệu thực tế {src}{scope_vi} · {lam_vi}"
     )
     hl_en = (
-        f"Live {src} (auto-refresh {int(ESPN_LIVE_POLL_INTERVAL_SECONDS)}s){scope_en}{est_en} · {lam_txt}"
+        f"Live {src} (auto-refresh {int(ESPN_LIVE_POLL_INTERVAL_SECONDS)}s){scope_en}{est_en} · {lam_en}"
         if ext.status == "live"
-        else f"Real {src} match data{scope_en} · {lam_txt}"
+        else f"Real {src} match data{scope_en} · {lam_en}"
     )
     managed = ManagedMatch(
         match_id=ext.match_id,
@@ -1001,6 +1026,7 @@ def managed_from_external(
         lambda_home_pre=lam_h,
         lambda_away_pre=lam_a,
         prior=prior,
+        prior_upgraded_at=upgraded_at,
         current_minute=minute,
         initial_minute=minute,
         total_minutes=ext.total_minutes,
