@@ -1,25 +1,60 @@
-// Offline mirror of a backend ManagedMatch (backend/app/services/live_feed_ingestor.py): event timeline, state,
-// ribbon / markers (backend/app/engine/momentum.py) and the scrubber query (GET /matches/{id}/query).
+// Offline mirror of a backend ManagedMatch and its EvaluatedSnapshot (backend/app/services/live_feed_ingestor.py):
+// the match clock as known at each minute, live statistics from the timeline or the feed's history, state, ribbon and
+// markers (backend/app/engine/momentum.py), the scrubber query (GET /matches/{id}/query), analytics, Coach Lab and the
+// broadcast desk. Everything a viewer sees of a match can be computed here from its seed, with no server.
 import type {
+  BroadcastCasterDeskResponse,
+  CoachDecisionLabResponse,
   EventTimelineMarker,
+  LiveTacticalStats,
+  MatchAnalyticsResponse,
   MatchEvent,
   MatchFullStateResponse,
   MatchStateSnapshot,
   MatchSummary,
+  PlayerProfile,
+  PlayerSwapRecommendation,
   RibbonPoint,
   ShotEvent,
+  TeamSide,
   TrajectoryQueryResult,
 } from "@/types/match";
-import { clockAt, formatMinuteLabel, pyFixed, pyRound, trQuery, type EngineInputs } from "./engine";
-import { computeRadar } from "./panels";
+import { coachLab, goalThreat, simulateSwap, zonesAndFinishing } from "./coach";
+import { expectedStoppage, formatMinuteLabel, knockoutQualification, trQuery, type EngineInputs } from "./engine";
+import { bayesianSummary, casterDesk, computeRadar, momentumWave, wpaLeaderboard } from "./panels";
+import { pyFixed, pyRound } from "./pyformat";
+import { activeRosterAt, type Substitution } from "./roster";
+import type { ShootoutTakers } from "./shootout";
+import { MatchTimeline, effectiveMinute, onClock, statsHistoryAt, type MinuteCounts, type StatsHistoryPoint } from "./timeline";
 
+/** The summary fields a seed carries: everything but what is computed at the current minute. */
+export type SeedSummary = Omit<MatchSummary, "state" | "probabilities" | "most_likely_score" | "projected_final_goals">;
+
+/**
+ * The fields of a backend ManagedMatch that decide what it shows. `summary.total_minutes` / `added_time` are the
+ * match's own figures, as ManagedMatch keeps them (a replay's real length and stoppage, a feed's latest); what is
+ * known at a minute is computed from them (`clockAt`). The summary's `live_stats` and `radar` are ignored (computed).
+ */
 export interface OfflineMatchSeed {
-  /** The summary fields that don't depend on the scrubbed minute (buildFullState computes the rest). */
-  summary: Omit<MatchSummary, "state" | "probabilities" | "most_likely_score" | "projected_final_goals">;
+  summary: SeedSummary;
   allEvents: MatchEvent[];
   shots: ShotEvent[];
-  /** Score / red cards entered when the match was created (backend manual_state_override). */
+  /** Score / red cards entered by hand or given by a feed: the state now (backend manual_state_override). */
   manualStateOverride: MatchStateSnapshot | null;
+  /** Live statistics entered by hand or given by a feed: the statistics now (backend manual_stats_override). */
+  manualStatsOverride: LiveTacticalStats | null;
+  /** Per-minute passes, final-third entries and corners (backend minute_telemetry). */
+  minuteTelemetry: Record<string, MinuteCounts>;
+  /** A feed's statistics at each poll, in clock order (backend stats_history). */
+  statsHistory: StatsHistoryPoint[];
+  /** The line-up as the source gave it (backend base_roster); empty when it gave none. */
+  roster: PlayerProfile[];
+  substitutions: Substitution[];
+  shootoutTakers: ShootoutTakers;
+  /** Scoring-rate multipliers from applied substitutions (backend manual_rate_mult_home / _away). */
+  rateMult: { home: number; away: number };
+  /** A feed match whose play is over with a shoot-out under way (backend ManagedMatch.shootout). */
+  shootout: boolean;
 }
 
 export interface TrajectoryQueryParams {
@@ -32,43 +67,97 @@ export interface TrajectoryQueryParams {
 }
 
 interface MatchEngine extends EngineInputs {
+  /** On the match clock: minute + added_minute is each event's effective minute. */
   events: MatchEvent[];
 }
 
-// Timeline order keeping 45'+ stoppage inside the first half while allowing 90'+ / 120'+ stoppage
-function effectiveMinute(ev: MatchEvent, totalMinutes: number): number {
-  return ev.minute >= totalMinutes ? ev.minute + ev.added_minute : ev.minute;
+const ZERO: MatchStateSnapshot = { home_goals: 0, away_goals: 0, home_reds: 0, away_reds: 0 };
+
+function definedOnly(state: Partial<MatchStateSnapshot>): Partial<MatchStateSnapshot> {
+  return Object.fromEntries(Object.entries(state).filter(([, v]) => v !== undefined && v !== null));
 }
 
-function activeEvents(seed: OfflineMatchSeed): MatchEvent[] {
-  const total = seed.summary.total_minutes;
-  return [...seed.allEvents]
-    .sort((a, b) => effectiveMinute(a, total) - effectiveMinute(b, total) || a.added_minute - b.added_minute)
-    .filter((ev) => effectiveMinute(ev, total) <= seed.summary.current_minute + 1e-9);
-}
-
-// The engine sees first-half stoppage events at 45' rather than 45 + added_minute
-function normalizedEventsForEngine(events: MatchEvent[], totalMinutes: number): MatchEvent[] {
-  return events.map((ev) => (ev.minute < totalMinutes && ev.added_minute > 0 ? { ...ev, added_minute: 0 } : ev));
-}
-
-function buildEngine(seed: OfflineMatchSeed): MatchEngine {
+/** backend ManagedMatch.active_events_monotonic: events up to the current minute, in match-clock order. */
+export function activeEvents(seed: OfflineMatchSeed): MatchEvent[] {
   const s = seed.summary;
+  const eff = (ev: MatchEvent) => effectiveMinute(ev.minute, ev.added_minute, s.total_minutes);
+  return [...seed.allEvents]
+    .sort((a, b) => eff(a) - eff(b) || a.added_minute - b.added_minute)
+    .filter((ev) => eff(ev) <= s.current_minute + 1e-9);
+}
+
+/** backend ManagedMatch.active_shots. */
+export function activeShots(seed: OfflineMatchSeed): ShotEvent[] {
+  return [...seed.shots].sort((a, b) => a.minute - b.minute).filter((sh) => sh.minute <= seed.summary.current_minute + 1e-9);
+}
+
+function timelineOf(seed: OfflineMatchSeed): MatchTimeline {
+  return new MatchTimeline(seed.allEvents, seed.shots, seed.minuteTelemetry, seed.summary.total_minutes);
+}
+
+/** backend ManagedMatch.current_live_stats. */
+export function currentLiveStats(seed: OfflineMatchSeed, timeline?: MatchTimeline): LiveTacticalStats {
+  return seed.manualStatsOverride ?? (timeline ?? timelineOf(seed)).liveStatsAt(seed.summary.current_minute);
+}
+
+/** backend ManagedMatch.live_stats_at: the statistics known at `minute` (null: no live update there). */
+export function liveStatsAt(seed: OfflineMatchSeed, minute: number, timeline?: MatchTimeline): LiveTacticalStats | null {
+  if (minute >= seed.summary.current_minute - 1e-9) return currentLiveStats(seed, timeline);
+  if (seed.shots.length > 0 || Object.keys(seed.minuteTelemetry).length > 0) {
+    return (timeline ?? timelineOf(seed)).liveStatsAt(minute);
+  }
+  if (seed.statsHistory.length > 0) return statsHistoryAt(seed.statsHistory, minute);
+  return null;
+}
+
+/**
+ * backend ManagedMatch.clock_at: [match length, stoppage] as known at `minute`. A replay uses regulation (extra
+ * time once the clock is past 90') and the expected stoppage until its final whistle; a feed match at its current
+ * minute the feed's length and a stoppage of at least the feed's figure (its own figures once finished or in a
+ * shoot-out); a custom match the user's figures.
+ */
+export function clockAt(seed: OfflineMatchSeed, minute: number): [number, number] {
+  const s = seed.summary;
+  if (s.mode === "custom") return [s.total_minutes, s.added_time];
+  const known = Math.min(minute, s.current_minute);
+  if (s.mode === "external" && minute >= s.current_minute - 1e-9) {
+    if (s.status === "ft" || seed.shootout) return [s.total_minutes, s.added_time];
+    return [s.total_minutes, expectedStoppage(known, s.total_minutes, s.added_time)];
+  }
+  const total = s.total_minutes > 90 && known > 90 ? s.total_minutes : 90;
+  if (s.mode !== "external" && known >= s.total_minutes + s.added_time - 1e-9) return [total, s.added_time];
+  return [total, expectedStoppage(known, total)];
+}
+
+/** backend ManagedMatch.build_engine with the given events (the active ones, in clock order) and statistics. */
+function buildEngine(
+  seed: OfflineMatchSeed,
+  events: MatchEvent[],
+  liveStats: LiveTacticalStats | null,
+  clockMinute: number
+): MatchEngine {
+  const s = seed.summary;
+  const [modelTotal] = clockAt(seed, clockMinute);
+  // placed with the real length first, so re-placing them with the model's (never longer) keeps them there
+  const placed = onClock(onClock(events, s.total_minutes), Math.max(1, Math.trunc(modelTotal)));
   return {
-    lambdaHomePre: s.lambda_home_pre,
-    lambdaAwayPre: s.lambda_away_pre,
-    totalMinutes: s.total_minutes,
-    liveStats: s.live_stats,
-    events: normalizedEventsForEngine(activeEvents(seed), s.total_minutes).sort(
-      (a, b) => a.minute - b.minute || a.added_minute - b.added_minute
-    ),
+    lambdaHomePre: s.lambda_home_pre * seed.rateMult.home,
+    lambdaAwayPre: s.lambda_away_pre * seed.rateMult.away,
+    totalMinutes: modelTotal,
+    liveStats,
+    events: placed
+      .map((ev, i) => ({ ev, i }))
+      .sort((a, b) => a.ev.minute + a.ev.added_minute - (b.ev.minute + b.ev.added_minute) || a.i - b.i)
+      .map(({ ev }) => ev),
   };
 }
 
-function inferStateAtMinute(events: MatchEvent[], minute: number): MatchStateSnapshot {
-  const st: MatchStateSnapshot = { home_goals: 0, away_goals: 0, home_reds: 0, away_reds: 0 };
+/** backend TrajectoryEngine.infer_state_at_minute. */
+function inferState(events: readonly MatchEvent[], minute: number, inclusive = true): MatchStateSnapshot {
+  const st = { ...ZERO };
   for (const ev of events) {
-    if (ev.minute + ev.added_minute > minute + 1e-9) continue;
+    const t = ev.minute + ev.added_minute;
+    if (inclusive ? t > minute + 1e-9 : t >= minute - 1e-9) continue;
     if (ev.type === "goal") {
       if (ev.team === "home") st.home_goals += 1;
       else st.away_goals += 1;
@@ -80,23 +169,12 @@ function inferStateAtMinute(events: MatchEvent[], minute: number): MatchStateSna
   return st;
 }
 
-/** backend TrajectoryEngine.query: unset state fields are inferred from the events up to `minute`. */
-function queryEngine(eng: MatchEngine, minute: number, state: Partial<MatchStateSnapshot>, addedTime: number) {
-  const t = Math.max(0, minute);
-  const inferred = inferStateAtMinute(eng.events, t);
-  return trQuery(eng, t, { ...inferred, ...definedOnly(state) }, addedTime);
-}
-
-function definedOnly(state: Partial<MatchStateSnapshot>): Partial<MatchStateSnapshot> {
-  return Object.fromEntries(Object.entries(state).filter(([, v]) => v !== undefined && v !== null));
-}
-
-/** Mirror of ManagedMatch.state_at: the one place that decides between logged events and the manual / feed state
- * (the state now: from the current minute on it wins wherever it is ahead of the events; all there is without events). */
-function stateAt(seed: OfflineMatchSeed, minute: number): MatchStateSnapshot {
+/** backend ManagedMatch.state_at: the logged events up to `minute`; a manual / feed state is the state now, so
+ * from the current minute on it wins wherever it is ahead of the events (and is all there is without events). */
+function stateAt(seed: OfflineMatchSeed, minute: number, eng: MatchEngine): MatchStateSnapshot {
   const ov = seed.manualStateOverride;
   if (ov && seed.allEvents.length === 0) return ov;
-  const inferred = inferStateAtMinute(buildEngine(seed).events, minute);
+  const inferred = inferState(eng.events, minute);
   if (!ov || minute < seed.summary.current_minute) return inferred;
   return {
     home_goals: Math.max(inferred.home_goals, ov.home_goals),
@@ -106,29 +184,20 @@ function stateAt(seed: OfflineMatchSeed, minute: number): MatchStateSnapshot {
   };
 }
 
-function currentStateSnapshot(seed: OfflineMatchSeed): MatchStateSnapshot {
-  return stateAt(seed, seed.summary.current_minute);
-}
-
-/** backend ManagedMatch.live_stats_at: the stats now from the current minute on; before it, none (an offline seed
- * has no logged shots or per-minute counts to rebuild earlier ones from). */
-function liveStatsAt(s: OfflineMatchSeed["summary"], minute: number) {
-  return minute >= s.current_minute - 1e-9 ? s.live_stats : null;
-}
-
-/** Mirror of LiveMatchManager.query_match_minute (the ribbon scrubber): given fields replace the state at `minute`;
- * the match length, stoppage and live stats are those known at `minute`. */
+/** backend LiveMatchManager.query_match_minute (the ribbon scrubber): given fields replace the state at `minute`;
+ * the match length, stoppage and live statistics are those known at `minute`. */
 export function queryAtMinute(seed: OfflineMatchSeed, p: TrajectoryQueryParams): TrajectoryQueryResult {
-  const s = seed.summary;
-  const [total, added] = clockAt(s, p.minute);
+  const cur = seed.summary.current_minute;
+  const added = p.added_time ?? clockAt(seed, p.minute)[1];
+  const eng = buildEngine(seed, activeEvents(seed), liveStatsAt(seed, Math.min(p.minute, cur)), p.minute);
+  const st = stateAt(seed, p.minute, eng);
   const given = definedOnly({
     home_goals: p.home_goals,
     away_goals: p.away_goals,
     home_reds: p.home_reds,
     away_reds: p.away_reds,
   });
-  const eng = { ...buildEngine(seed), totalMinutes: total, liveStats: liveStatsAt(s, Math.min(p.minute, s.current_minute)) };
-  return queryEngine(eng, p.minute, { ...stateAt(seed, p.minute), ...given }, p.added_time ?? added);
+  return trQuery(eng, Math.max(0, p.minute), { ...st, ...given }, added);
 }
 
 function ribbonPoint(
@@ -153,25 +222,33 @@ function ribbonPoint(
   };
 }
 
-// backend momentum.build_ribbon_and_markers with EvaluatedSnapshot.view_at: each point with the match length,
-// stoppage and live stats known at its minute
+interface View {
+  total: number;
+  added: number;
+  stats: LiveTacticalStats | null;
+}
+
+/** backend momentum.build_ribbon_and_markers, each point with what was known at its minute (`view`). */
 function ribbonAndMarkers(
   eng: MatchEngine,
-  summary: OfflineMatchSeed["summary"],
+  currentMinute: number,
   homeTeam: string,
   awayTeam: string,
-  currentOverride: MatchStateSnapshot | null
+  currentOverride: MatchStateSnapshot | null,
+  view: (t: number) => View
 ): { ribbon: RibbonPoint[]; markers: EventTimelineMarker[] } {
-  const currentMinute = summary.current_minute;
   const endMin = Math.max(0, currentMinute);
-  const viewAt = (t: number): { eng: MatchEngine; added: number } => {
-    if (Math.abs(t - currentMinute) < 0.005 + 1e-9) return { eng, added: summary.added_time };
-    const [total, added] = clockAt(summary, t);
-    return { eng: { ...eng, totalMinutes: total, liveStats: liveStatsAt(summary, t) }, added };
+  const views = new Map<number, View>();
+  const viewOf = (t: number) => {
+    let v = views.get(t);
+    if (!v) views.set(t, (v = view(t)));
+    return v;
   };
-  const labelAt = (t: number) => formatMinuteLabel(t, viewAt(t).eng.totalMinutes);
-  const sortedEvents = [...eng.events]
-    .sort((a, b) => a.minute + a.added_minute - (b.minute + b.added_minute))
+  const labelAt = (t: number) => formatMinuteLabel(t, viewOf(t).total || eng.totalMinutes);
+  const sortedEvents = eng.events
+    .map((ev, i) => ({ ev, i }))
+    .sort((a, b) => a.ev.minute + a.ev.added_minute - (b.ev.minute + b.ev.added_minute) || a.i - b.i)
+    .map(({ ev }) => ev)
     .filter((ev) => ev.minute + ev.added_minute <= endMin + 1e-9);
 
   const samples = new Set<number>();
@@ -186,10 +263,10 @@ function ribbonAndMarkers(
 
   const ribbon: RibbonPoint[] = [];
   const markers: EventTimelineMarker[] = [];
-  let st: MatchStateSnapshot = { home_goals: 0, away_goals: 0, home_reds: 0, away_reds: 0 };
+  let st: MatchStateSnapshot = { ...ZERO };
   const query = (t: number) => {
-    const v = viewAt(t);
-    return trQuery(v.eng, t, st, v.added);
+    const v = viewOf(t);
+    return trQuery({ ...eng, totalMinutes: Math.max(1, Math.trunc(v.total)), liveStats: v.stats }, t, st, v.added);
   };
 
   for (const t of [...samples].sort((a, b) => a - b)) {
@@ -244,27 +321,207 @@ function ribbonAndMarkers(
   return { ribbon, markers };
 }
 
+/**
+ * backend EvaluatedSnapshot: one evaluation of a match at its current minute (engine, state, live statistics and
+ * query, built once); the views derived from them are built on first use, so every panel at that minute agrees.
+ */
+export class MatchSnapshot {
+  readonly minute: number;
+  readonly events: MatchEvent[];
+  readonly liveStats: LiveTacticalStats;
+  readonly totalMinutes: number;
+  readonly addedTime: number;
+  readonly engine: MatchEngine;
+  readonly state: MatchStateSnapshot;
+  readonly query: TrajectoryQueryResult;
+  private readonly timeline: MatchTimeline;
+  private ribbonCache?: { ribbon: RibbonPoint[]; markers: EventTimelineMarker[] };
+  private rosterCache?: PlayerProfile[];
+  private analyticsCache?: MatchAnalyticsResponse;
+  private readonly coachCache = new Map<TeamSide, CoachDecisionLabResponse>();
+
+  constructor(readonly seed: OfflineMatchSeed) {
+    this.minute = seed.summary.current_minute;
+    this.timeline = timelineOf(seed);
+    this.events = activeEvents(seed);
+    this.liveStats = currentLiveStats(seed, this.timeline);
+    [this.totalMinutes, this.addedTime] = clockAt(seed, this.minute);
+    this.engine = buildEngine(seed, this.events, this.liveStats, this.minute);
+    this.state = stateAt(seed, this.minute, this.engine);
+    this.query = trQuery(this.engine, Math.max(0, this.minute), this.state, this.addedTime);
+  }
+
+  /** backend EvaluatedSnapshot.view_at: what the model knew at `minute`; at this snapshot's own minute, its own. */
+  private view(minute: number): View {
+    if (Math.abs(minute - this.minute) < 0.005 + 1e-9) {
+      return { total: this.totalMinutes, added: this.addedTime, stats: this.liveStats };
+    }
+    const [total, added] = clockAt(this.seed, minute);
+    return { total, added, stats: liveStatsAt(this.seed, minute, this.timeline) };
+  }
+
+  get ribbonAndMarkers(): { ribbon: RibbonPoint[]; markers: EventTimelineMarker[] } {
+    if (!this.ribbonCache) {
+      const s = this.seed.summary;
+      this.ribbonCache = ribbonAndMarkers(
+        this.engine,
+        this.minute,
+        s.home_team,
+        s.away_team,
+        this.events.length === 0 ? this.state : null,
+        (t) => this.view(t)
+      );
+    }
+    return this.ribbonCache;
+  }
+
+  get roster(): PlayerProfile[] {
+    this.rosterCache ??= activeRosterAt(this.seed.roster, this.seed.substitutions, this.events, this.minute);
+    return this.rosterCache;
+  }
+
+  /** backend ManagedMatch._build_summary. */
+  summary(): MatchSummary {
+    const s = this.seed.summary;
+    const q = this.query;
+    const sp = q.scoreline_prediction ?? null;
+    return {
+      ...s,
+      lambda_home_pre: pyRound(s.lambda_home_pre * this.seed.rateMult.home, 3),
+      lambda_away_pre: pyRound(s.lambda_away_pre * this.seed.rateMult.away, 3),
+      current_minute: pyRound(this.minute, 1),
+      total_minutes: this.totalMinutes,
+      added_time: this.addedTime,
+      state: this.state,
+      probabilities: q.probabilities,
+      most_likely_score: sp ? sp.most_likely_score : null,
+      projected_final_goals: sp ? sp.projected_final_goals : null,
+      auto_polling_seconds: s.mode === "external" && s.status === "live" ? 20 : null,
+      feed_stale_seconds: null,
+      feed_note_vi: s.feed_note_vi || null,
+      feed_note_en: s.feed_note_en || null,
+      live_stats: this.liveStats,
+      radar: computeRadar(s, this.engine, q, this.addedTime, clockAt(this.seed, 0)),
+    };
+  }
+
+  /** backend ManagedMatch.to_full_state. */
+  fullState(): MatchFullStateResponse {
+    const { ribbon, markers } = this.ribbonAndMarkers;
+    return { match: this.summary(), events: this.events, markers, ribbon, current_query: this.query };
+  }
+
+  /** backend EvaluatedSnapshot.analytics. */
+  analytics(): MatchAnalyticsResponse {
+    if (this.analyticsCache) return this.analyticsCache;
+    const seed = this.seed;
+    const s = seed.summary;
+    const { engine: eng, state: st, query: q, liveStats: stats } = this;
+    const markers = this.ribbonAndMarkers.markers;
+    const shots = activeShots(seed).map((sh) => ({ ...sh }));
+    const lamH = s.lambda_home_pre * seed.rateMult.home;
+    const lamA = s.lambda_away_pre * seed.rateMult.away;
+    const bayes = bayesianSummary(lamH, lamA, this.minute, stats, s.home_team, s.away_team, this.totalMinutes, this.addedTime);
+    const threat = goalThreat(eng.totalMinutes, q);
+    const [zones, homeFin, awayFin] = zonesAndFinishing(shots, stats, st);
+    const wave = momentumWave(this.minute, shots);
+    const [board, mvp] = wpaLeaderboard(markers, shots, this.totalMinutes, {
+      stateBefore: (m) => inferState(eng.events, m, false),
+      queryAt: (m, state) => {
+        const v = this.view(m);
+        return trQuery({ ...eng, totalMinutes: Math.max(1, Math.trunc(v.total)), liveStats: v.stats }, Math.max(0, m), state, v.added);
+      },
+    });
+    // the real shoot-out takers only once the shoot-out is reached (the final whistle has gone)
+    const shootoutReached = this.minute >= s.total_minutes + s.added_time - 1e-9;
+    const takers = Object.keys(seed.shootoutTakers).length > 0 ? seed.shootoutTakers : null;
+    const ko = knockoutQualification(
+      q,
+      lamH,
+      lamA,
+      s.knockout,
+      this.totalMinutes,
+      this.roster,
+      shootoutReached ? takers : null
+    );
+    this.analyticsCache = {
+      match_id: s.match_id,
+      minute: pyRound(this.minute, 1),
+      live_stats: stats,
+      bayesian: bayes,
+      goal_threat: threat,
+      momentum_wave: wave,
+      shots,
+      pitch_zones: zones,
+      home_finishing: homeFin,
+      away_finishing: awayFin,
+      wpa_leaderboard: board,
+      mvp,
+      knockout: ko,
+      roster: this.roster,
+    };
+    return this.analyticsCache;
+  }
+
+  /** backend EvaluatedSnapshot.coach_lab. */
+  coachLab(focusSide: TeamSide = "home"): CoachDecisionLabResponse {
+    let hit = this.coachCache.get(focusSide);
+    if (!hit) {
+      const s = this.seed.summary;
+      hit = coachLab(
+        {
+          matchId: s.match_id,
+          engine: this.engine,
+          query: this.query,
+          homeTeam: s.home_team,
+          awayTeam: s.away_team,
+          knockout: s.knockout,
+          roster: this.roster,
+        },
+        focusSide
+      );
+      this.coachCache.set(focusSide, hit);
+    }
+    return hit;
+  }
+
+  /** backend LiveMatchManager.simulate_swap without applying it: null when either player is not in the line-up. */
+  simulateSwap(side: TeamSide, playerOutId: string, playerInId: string): PlayerSwapRecommendation | null {
+    const roster = this.roster;
+    const out = roster.find((p) => p.player_id === playerOutId);
+    const inn = roster.find((p) => p.player_id === playerInId);
+    if (!out || !inn) return null;
+    return simulateSwap(this.engine, this.query, side, out, inn, this.seed.summary.knockout, roster);
+  }
+
+  /** backend ManagedMatch.to_broadcast_desk. */
+  broadcastDesk(): BroadcastCasterDeskResponse {
+    const s = this.seed.summary;
+    const a = this.analytics();
+    return casterDesk({
+      matchId: s.match_id,
+      homeTeam: s.home_team,
+      awayTeam: s.away_team,
+      homeShort: s.home_short,
+      awayShort: s.away_short,
+      engine: this.engine,
+      query: this.query,
+      liveStats: this.liveStats,
+      bayesian: a.bayesian,
+      markers: this.ribbonAndMarkers.markers,
+      pitchZones: a.pitch_zones,
+      homeFinishing: a.home_finishing,
+      awayFinishing: a.away_finishing,
+      mvp: a.mvp,
+      knockout: a.knockout,
+      knockoutConfig: s.knockout,
+      goalThreat: a.goal_threat,
+      coachLab: this.coachLab("home"),
+    });
+  }
+}
+
 /** Mirror of ManagedMatch.to_full_state. */
 export function buildFullState(seed: OfflineMatchSeed): MatchFullStateResponse {
-  const s = seed.summary;
-  const eng = buildEngine(seed);
-  const st = currentStateSnapshot(seed);
-  const q = trQuery(eng, s.current_minute, st, s.added_time);
-  const active = activeEvents(seed);
-  const { ribbon, markers } = ribbonAndMarkers(eng, s, s.home_team, s.away_team, active.length === 0 ? st : null);
-  const sp = q.scoreline_prediction;
-  return {
-    match: {
-      ...s,
-      state: st,
-      probabilities: q.probabilities,
-      most_likely_score: sp?.most_likely_score ?? null,
-      projected_final_goals: sp?.projected_final_goals ?? null,
-      radar: computeRadar(s, eng, q),
-    },
-    events: active,
-    markers,
-    ribbon,
-    current_query: q,
-  };
+  return new MatchSnapshot(seed).fullState();
 }

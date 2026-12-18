@@ -40,3 +40,9 @@ def test_committed_engine_fixtures_are_current() -> None:
     committed = json.loads(soe.FIXTURES_PATH.read_text(encoding="utf-8"))
     fresh = json.loads(soe.render_fixtures(soe.build_fixtures()))
     assert _mismatches(committed, fresh)[:20] == []
+
+
+def test_committed_replay_fixtures_are_current() -> None:
+    committed = json.loads(soe.REPLAY_FIXTURES_PATH.read_text(encoding="utf-8"))
+    fresh = json.loads(soe.render_fixtures(soe.build_replay_fixtures()))
+    assert _mismatches(committed, fresh)[:20] == []

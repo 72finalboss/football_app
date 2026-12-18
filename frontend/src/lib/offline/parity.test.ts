@@ -14,7 +14,8 @@ import type {
   TeamSide,
 } from "@/types/match";
 import { convertSeasonStats, knockoutQualification, shotGeometryXg, trQuery, type EngineInputs } from "./engine";
-import { buildFullState, queryAtMinute, type OfflineMatchSeed, type TrajectoryQueryParams } from "./match";
+import { MatchSnapshot, buildFullState, queryAtMinute, type OfflineMatchSeed, type TrajectoryQueryParams } from "./match";
+import { parseRosterCsv } from "./roster";
 import { runChainedWhatIf } from "./whatIf";
 
 const TOLERANCE = 1e-6;
@@ -86,9 +87,33 @@ interface Fixtures {
   match: Case<MatchSpec>[];
 }
 
-const fixtures = JSON.parse(
-  readFileSync(fileURLToPath(new URL("./__fixtures__/engine.json", import.meta.url)), "utf-8")
-) as Fixtures;
+interface SnapshotCase {
+  match_id: string;
+  minute: number;
+  output: {
+    full_state: unknown;
+    analytics: unknown;
+    coach_home: unknown;
+    coach_away: unknown;
+    desk: unknown;
+    scrubs: { params: TrajectoryQueryParams; output: unknown }[];
+    swaps: { params: { side: TeamSide; player_out_id: string; player_in_id: string }; output: unknown }[];
+  };
+}
+
+/** Whole matches as the backend keeps them (bundled replays, custom matches, feed matches) at several minutes. */
+interface ReplayFixtures {
+  seeds: OfflineMatchSeed[];
+  snapshots: SnapshotCase[];
+  roster_csv: Case<{ csv: string; home_team: string; away_team: string }>[];
+}
+
+function readFixture<T>(name: string): T {
+  return JSON.parse(readFileSync(fileURLToPath(new URL(`./__fixtures__/${name}`, import.meta.url)), "utf-8")) as T;
+}
+
+const fixtures = readFixture<Fixtures>("engine.json");
+const replay = readFixture<ReplayFixtures>("replay.json");
 
 function engineInputs(e: EngineJson): EngineInputs {
   return {
@@ -174,6 +199,14 @@ function seedFromSpec(spec: MatchSpec, clock: MatchClockJson): OfflineMatchSeed 
     allEvents: spec.events.map((e) => ({ detail_vi: "", detail_en: "", ...e })),
     shots: [],
     manualStateOverride: spec.manual_state_override,
+    manualStatsOverride: spec.live_stats,
+    minuteTelemetry: {},
+    statsHistory: [],
+    roster: [],
+    substitutions: [],
+    shootoutTakers: {},
+    rateMult: { home: 1, away: 1 },
+    shootout: false,
   };
 }
 
@@ -252,5 +285,43 @@ describe("offline engine parity with the Python engine", () => {
       },
       expected
     );
+  });
+});
+
+describe("whole matches on the device match the backend's", () => {
+  it("has seeds, snapshots and line-up cases", () => {
+    expect(replay.seeds.length).toBeGreaterThanOrEqual(10);
+    expect(replay.snapshots.length).toBeGreaterThan(replay.seeds.length);
+    expect(replay.roster_csv.length).toBeGreaterThan(0);
+  });
+
+  const seedAt = (id: string, minute: number): OfflineMatchSeed => {
+    const seed = replay.seeds.find((s) => s.summary.match_id === id);
+    if (!seed) throw new Error(`no seed ${id}`);
+    return { ...seed, summary: { ...seed.summary, current_minute: minute } };
+  };
+
+  it.each(replay.snapshots.map((c) => [`${c.match_id} at ${c.minute}'`, c] as const))("%s", (_name, c) => {
+    const seed = seedAt(c.match_id, c.minute);
+    const snap = new MatchSnapshot(seed);
+    expectParity(
+      {
+        full_state: snap.fullState(),
+        analytics: snap.analytics(),
+        coach_home: snap.coachLab("home"),
+        coach_away: snap.coachLab("away"),
+        desk: snap.broadcastDesk(),
+        scrubs: c.output.scrubs.map((s) => ({ params: s.params, output: queryAtMinute(seed, s.params) })),
+        swaps: c.output.swaps.map((s) => ({
+          params: s.params,
+          output: snap.simulateSwap(s.params.side, s.params.player_out_id, s.params.player_in_id),
+        })),
+      },
+      c.output
+    );
+  });
+
+  it.each(replay.roster_csv.map((c, i) => [i, c] as const))("line-up CSV case %i", (_i, c) => {
+    expectParity(parseRosterCsv(c.input.csv, c.input.home_team, c.input.away_team), c.output);
   });
 });

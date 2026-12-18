@@ -8,7 +8,10 @@ Updates
     engine reads its fitted constants from (the backend reads the JSON itself, through `app/engine/fitted_params.py`),
     and
   * `frontend/src/lib/offline/__fixtures__/engine.json`: inputs and outputs of the real backend functions, which the
-    frontend parity test (`frontend/src/lib/offline/parity.test.ts`) replays through the offline engine.
+    frontend parity test (`frontend/src/lib/offline/parity.test.ts`) replays through the offline engine, and
+  * `frontend/src/lib/offline/__fixtures__/replay.json`: whole matches as the backend's `ManagedMatch` keeps them
+    (the bundled replays, custom matches with a line-up, feed matches with a statistics history) and everything a
+    viewer is shown of them at several minutes, which the frontend replays from the same seeds on the device.
     `tests/test_offline_fixtures.py` fails when the committed fixtures are stale.
 """
 
@@ -31,6 +34,7 @@ from app.engine.knockout_engine import evaluate_knockout_qualification  # noqa: 
 from app.engine.shot_xg_model import compute_shot_geometry_and_xg  # noqa: E402
 from app.engine.strength_model import compute_lambdas_from_season_stats  # noqa: E402
 from app.engine.trajectory import TrajectoryEngine  # noqa: E402
+from app.schemas.analytics_schema import ShotEvent, SwapSimulateRequest  # noqa: E402
 from app.schemas.match_schema import (  # noqa: E402
     KnockoutConfig,
     LiveTacticalStats,
@@ -39,12 +43,19 @@ from app.schemas.match_schema import (  # noqa: E402
     TeamSeasonStatsInput,
 )
 from app.schemas.whatif_schema import ChainedScenarioStep, ChainedWhatIfRequest  # noqa: E402
-from app.services.live_feed_ingestor import LiveMatchManager, ManagedMatch  # noqa: E402
+from app.services.live_feed_ingestor import (  # noqa: E402
+    LiveMatchManager,
+    ManagedMatch,
+    _managed_from_statsbomb_bundle,
+    parse_roster_csv,
+)
+from app.services.statsbomb_ingestor import load_bundled_statsbomb_dicts  # noqa: E402
 
 CAL_PATH = BACKEND / "app/engine/calibrated_params.json"
 OFFLINE_DIR = REPO / "frontend/src/lib/offline"
 FRONTEND_PARAMS_PATH = OFFLINE_DIR / "calibrated_params.json"
 FIXTURES_PATH = OFFLINE_DIR / "__fixtures__/engine.json"
+REPLAY_FIXTURES_PATH = OFFLINE_DIR / "__fixtures__/replay.json"
 
 # Live-statistics variants of the fixture grid: none, a feed with measured xG and momentum, a feed with shot counts only
 LIVE_STATS_VARIANTS: dict[str, LiveTacticalStats | None] = {
@@ -372,6 +383,212 @@ def _match_cases() -> list[dict[str, Any]]:
     return out
 
 
+# --- whole matches (replay.json) -----------------------------------------------------------------------------------
+
+ROSTER_CSV = """team,name,position,is_starter,xg_per90,xa_per90,penalty_conversion
+# a comment line and a blank line are skipped
+
+home,R. Keeper,GK,1
+home,A. Vance,FW,1,0.52,0.18,0.84
+home,K. Osei,MF,1
+home,M. Ruiz,DF,yes,,,
+home,"T. Silva, Jr.",FW,0,0.61,0.12,0.9
+home,J. Okafor,MF,bench
+away,H. Stopper,GK,1
+away,L. Brandt,FW,1,0.44,0.2,0.8
+away,P. Duarte,MF,starter
+away,R. Lind,DF,1,9.9,0.1,0.7
+away,S. Bench,ST,0
+away,Y. Spare,MF,no,0.3,0.25
+"""
+
+ROSTER_CSV_CASES: list[tuple[str, str, str]] = [
+    (ROSTER_CSV, "Rivertown", "Hillford"),
+    (
+        "rivertown,N. One,gk,1\nHILLFORD,N. Two,FW,1,abc,1e-1,1.5\n2,N. Three\nh,,MF,1\nx,N. Four,DF,y\nhome\n"
+        "1,N. Five,MF,xi,0.2,0.3,0.75\n",
+        "Rivertown",
+        "Hillford",
+    ),
+    ("side,name\n# no players\n", "Home", "Away"),
+]
+
+
+def _ts_seed(m: ManagedMatch) -> dict[str, Any]:
+    """The frontend `OfflineMatchSeed` of a match: its own fields, named as the offline engine names them."""
+    summary = m.to_summary().model_dump(mode="json")
+    for key in ("state", "probabilities", "most_likely_score", "projected_final_goals"):
+        summary.pop(key)
+    summary.update(
+        lambda_home_pre=m.lambda_home_pre,
+        lambda_away_pre=m.lambda_away_pre,
+        current_minute=m.current_minute,
+        total_minutes=m.total_minutes,
+        added_time=m.added_time,
+    )
+    return {
+        "summary": summary,
+        "allEvents": [e.model_dump(mode="json") for e in m.all_scripted_events],
+        "shots": [sh.model_dump(mode="json") for sh in m.all_scripted_shots],
+        "manualStateOverride": m.manual_state_override.model_dump(mode="json") if m.manual_state_override else None,
+        "manualStatsOverride": m.manual_stats_override.model_dump(mode="json") if m.manual_stats_override else None,
+        "minuteTelemetry": {str(k): dict(v) for k, v in m.minute_telemetry.items()},
+        "statsHistory": [{"minute": t, "stats": st.model_dump(mode="json")} for t, st in m.stats_history],
+        "roster": [p.model_dump(mode="json") for p in m.base_roster],
+        "substitutions": [dict(sb) for sb in m.substitutions],
+        "shootoutTakers": {k: list(v) for k, v in m.shootout_takers.items()},
+        "rateMult": {"home": m.manual_rate_mult_home, "away": m.manual_rate_mult_away},
+        "shootout": m.shootout,
+    }
+
+
+def _first_swap(m: ManagedMatch, side: str) -> dict[str, str] | None:
+    """A starter -> bench swap of `side` from the line-up now (an outfield player each way when there is one)."""
+    roster = [p for p in m.snapshot().roster if p.team == side]
+    on = [p for p in roster if p.is_on_pitch and p.position != "GK"]
+    off = [p for p in roster if not p.is_on_pitch and p.position != "GK"]
+    if not on or not off:
+        return None
+    return {"side": side, "player_out_id": on[0].player_id, "player_in_id": off[-1].player_id}
+
+
+def _snapshot_case(
+    mgr: LiveMatchManager, m: ManagedMatch, minute: float, scrubs: list[dict[str, Any]], swaps: bool
+) -> dict[str, Any]:
+    m.current_minute = minute
+    swap_params = [p for p in (_first_swap(m, "home"), _first_swap(m, "away")) if p] if swaps else []
+    swap_out = []
+    for prm in swap_params:
+        rec = asyncio.run(mgr.simulate_swap(m.match_id, SwapSimulateRequest(**prm)))  # type: ignore[arg-type]
+        assert rec is not None
+        swap_out.append({"params": prm, "output": rec.model_dump(mode="json")})
+    scrub_out = []
+    for prm in scrubs:
+        q = asyncio.run(mgr.query_match_minute(m.match_id, **prm))
+        assert q is not None
+        scrub_out.append({"params": prm, "output": q.model_dump(mode="json")})
+    return {
+        "match_id": m.match_id,
+        "minute": minute,
+        "output": {
+            "full_state": m.to_full_state().model_dump(mode="json"),
+            "analytics": m.to_analytics().model_dump(mode="json"),
+            "coach_home": m.to_coach_lab("home").model_dump(mode="json"),
+            "coach_away": m.to_coach_lab("away").model_dump(mode="json"),
+            "desk": m.to_broadcast_desk().model_dump(mode="json"),
+            "scrubs": scrub_out,
+            "swaps": swap_out,
+        },
+    }
+
+
+def _feed_stats(minute: float, scale: float) -> LiveTacticalStats:
+    """A feed's running statistics at `minute` (shot counts, xG and possession growing through the match)."""
+    f = minute / 90.0
+    return LiveTacticalStats(
+        home_xg=round(1.4 * f * scale, 2), away_xg=round(0.6 * f, 2), home_shots=int(12 * f * scale),
+        away_shots=int(7 * f), home_sot=int(5 * f), away_sot=int(2 * f), home_possession=57.0,
+        away_possession=43.0, home_corners=int(6 * f), away_corners=int(3 * f),
+    )
+
+
+def _custom_matches() -> list[ManagedMatch]:
+    roster = parse_roster_csv(ROSTER_CSV, "Rivertown", "Hillford")
+    with_line_up = ManagedMatch(
+        match_id="fixture-custom-lineup", mode="custom", league_vi="Giải thử", league_en="Fixture League",
+        home_team="Rivertown", away_team="Hillford", home_short="RIV", away_short="HIL", lambda_home_pre=1.38,
+        lambda_away_pre=1.05, current_minute=70.0, initial_minute=0.0, added_time=5, status="paused",
+        telemetry_source="custom_xg", headline_vi="Tự tạo", headline_en="Custom",
+        all_scripted_events=[
+            MatchEvent(id="c1", minute=30.0, type="goal", team="home", player="A. Vance"),
+            MatchEvent(id="c2", minute=55.0, type="red_card", team="away", player="P. Duarte"),
+            MatchEvent(id="c3", minute=62.0, type="goal", team="away", player="L. Brandt"),
+        ],
+        all_scripted_shots=[
+            ShotEvent(id="s1", minute=12.0, team="home", player="A. Vance", x=88.0, y=46.0, xg=0.21, outcome="saved"),
+            ShotEvent(id="s2", minute=30.0, team="home", player="A. Vance", x=92.0, y=52.0, xg=0.38, outcome="goal"),
+            ShotEvent(id="s3", minute=48.5, team="away", player="R. Lind", x=24.0, y=70.0, xg=0.05, outcome="off_target"),
+            ShotEvent(id="s4", minute=62.0, team="away", player="L. Brandt", x=9.0, y=49.0, xg=0.44, outcome="goal"),
+            ShotEvent(id="s5", minute=66.0, team="home", player="", x=83.0, y=20.0, xg=0.07, outcome="blocked"),
+        ],
+        base_roster=roster,
+        substitutions=[{"minute": 64.0, "team": "home", "player_out": "K. Osei", "player_in": "J. Okafor"}],
+        manual_rate_mult_home=1.06,
+        manual_rate_mult_away=0.97,
+        manual_stats_override=LIVE_STATS_VARIANTS["xg_feed"],
+        knockout_config=KnockoutConfig(
+            enabled=True, is_two_leg=True, first_leg_home_goals=1, first_leg_away_goals=0, home_penalty_skill=0.55
+        ),
+    )
+    no_line_up = ManagedMatch(
+        match_id="fixture-custom-state", mode="custom", league_vi="", league_en="", home_team="Rivertown",
+        away_team="Hillford", home_short="RIV", away_short="HIL", lambda_home_pre=1.6, lambda_away_pre=1.2,
+        current_minute=60.0, initial_minute=60.0, added_time=3, status="paused", telemetry_source="custom_xg",
+        manual_state_override=MatchStateSnapshot(home_goals=2, away_goals=1, home_reds=0, away_reds=1),
+        knockout_config=KnockoutConfig(enabled=True, home_penalty_skill=0.4),
+    )
+    return [with_line_up, no_line_up]
+
+
+def _feed_matches() -> list[tuple[ManagedMatch, float]]:
+    events = [
+        MatchEvent(id="f1", minute=23.0, type="goal", team="home", player="X. Feed"),
+        MatchEvent(id="f2", minute=52.0, type="goal", team="away", player=""),
+    ]
+    out: list[tuple[ManagedMatch, float]] = []
+    for match_id, minute, added, total, status, shootout, ko in (
+        ("fixture-feed-live", 67.0, 0, 90, "live", False, False),
+        ("fixture-feed-stoppage", 92.5, 4, 90, "live", False, False),
+        ("fixture-feed-shootout", 122.0, 2, 120, "live", True, True),
+    ):
+        history = [(t, _feed_stats(t, 1.0 + 0.002 * t)) for t in (15.0, 30.0, 45.0, 60.0, 67.0, 80.0, 92.5, 110.0, 122.0) if t <= minute]
+        m = ManagedMatch(
+            match_id=match_id, mode="external", league_vi="Giải", league_en="League", home_team="Rivertown",
+            away_team="Hillford", home_short="RIV", away_short="HIL", lambda_home_pre=1.5, lambda_away_pre=1.1,
+            current_minute=minute, initial_minute=minute, total_minutes=total, added_time=added, status=status,
+            telemetry_source="espn", feed_note_vi="không có xG", feed_note_en="no xG", all_scripted_events=list(events),
+            manual_state_override=MatchStateSnapshot(home_goals=1, away_goals=1 if total == 90 else 1),
+            manual_stats_override=history[-1][1], stats_history=history, shootout=shootout,
+            knockout_config=KnockoutConfig(enabled=ko),
+        )
+        out.append((m, minute))
+    return out
+
+
+def build_replay_fixtures() -> dict[str, list[dict[str, Any]]]:
+    mgr = LiveMatchManager()
+    seeds: list[dict[str, Any]] = []
+    cases: list[dict[str, Any]] = []
+
+    def add(m: ManagedMatch, minutes: list[float], scrubs: list[dict[str, Any]]) -> None:
+        mgr._matches[m.match_id] = m
+        seeds.append(_ts_seed(m))
+        for i, minute in enumerate(minutes):
+            last = i == len(minutes) - 1
+            cases.append(_snapshot_case(mgr, m, minute, scrubs if last else [], swaps=last))
+
+    for bundle in load_bundled_statsbomb_dicts():
+        m = _managed_from_statsbomb_bundle(bundle)
+        end = float(m.total_minutes + m.added_time)
+        add(
+            m,
+            [m.initial_minute, 91.5, end],
+            [{"minute": 30.0}, {"minute": 45.0}, {"minute": 46.5}, {"minute": 91.0},
+             {"minute": 100.0, "home_goals": 3}, {"minute": 60.0, "added_time": 6}],
+        )
+    for m in _custom_matches():
+        add(m, [m.current_minute], [{"minute": 20.0}, {"minute": 50.0}, {"minute": 75.0, "away_reds": 2}])
+    for m, minute in _feed_matches():
+        add(m, [minute], [{"minute": 10.0}, {"minute": 40.0}, {"minute": 61.0}, {"minute": minute},
+                          {"minute": 70.0, "away_goals": 3}])
+    roster = [
+        {"input": {"csv": csv_text, "home_team": h, "away_team": a},
+         "output": [p.model_dump(mode="json") for p in parse_roster_csv(csv_text, h, a)]}
+        for csv_text, h, a in ROSTER_CSV_CASES
+    ]
+    return {"seeds": seeds, "snapshots": cases, "roster_csv": roster}
+
+
 def build_fixtures() -> dict[str, list[dict[str, Any]]]:
     return {
         "query": _query_cases(),
@@ -396,14 +613,15 @@ def write_offline_engine_files() -> None:
     FIXTURES_PATH.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(CAL_PATH, FRONTEND_PARAMS_PATH)
     FIXTURES_PATH.write_text(render_fixtures(build_fixtures()), encoding="utf-8", newline="\n")
+    REPLAY_FIXTURES_PATH.write_text(render_fixtures(build_replay_fixtures()), encoding="utf-8", newline="\n")
 
 
 def main() -> None:
     cal = json.loads(CAL_PATH.read_text(encoding="utf-8"))
     write_offline_engine_files()
     print(
-        f"Synced {FRONTEND_PARAMS_PATH.relative_to(REPO)} and {FIXTURES_PATH.relative_to(REPO)} "
-        f"to schema {cal['schema_version']}"
+        f"Synced {FRONTEND_PARAMS_PATH.relative_to(REPO)}, {FIXTURES_PATH.relative_to(REPO)} and "
+        f"{REPLAY_FIXTURES_PATH.relative_to(REPO)} to schema {cal['schema_version']}"
     )
 
 

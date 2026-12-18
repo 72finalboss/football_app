@@ -1,48 +1,43 @@
-// Offline versions of the dashboard panels built on the engine: goal threat & radar (backend tactical_coach /
-// live_feed_ingestor._compute_radar), analytics, coach lab and broadcast desk (no line-up offline).
+// Offline mirrors of the dashboard panels built on the engine: the radar (live_feed_ingestor._compute_radar), the
+// Bayesian summary and momentum wave (bayesian_live_stats.py), the WPA leaderboard (wpa_analytics.py) and the
+// broadcast desk (broadcast_caster.py). match.ts assembles them as the backend's EvaluatedSnapshot does.
 import type {
+  BayesianAdjustmentSummary,
   BroadcastCasterDeskResponse,
   CasterTalkingPoint,
   CoachDecisionLabResponse,
   EventTimelineMarker,
   GoalThreatOutlook,
+  KnockoutConfig,
+  KnockoutQualificationResult,
   LiveTacticalStats,
-  MatchAnalyticsResponse,
-  MatchFullStateResponse,
   MatchRadarSummary,
   MatchStateSnapshot,
   MatchSummary,
   MomentumBarPoint,
-  PitchZoneKey,
+  NextGoalSwingPreview,
   PitchZoneMetric,
-  PlayerProfile,
   PlayerWPAEntry,
   ShotEvent,
   TeamFinishingDiagnostic,
   TeamSide,
   TrajectoryQueryResult,
 } from "@/types/match";
+import { goalThreat } from "./coach";
 import {
   MOMENTUM_SCALES,
   XG_FAST_DECAY_MIN,
   bayesianMultipliers,
-  clockAt,
-  exactRemainingXg,
+  formatMinuteLabel,
   knockoutQualification,
-  phiTime,
-  pyRound,
-  scoreMatrixFromRates,
   trQuery,
   type EngineInputs,
 } from "./engine";
-
-// Pitch markings (Law 1; StatsBomb 120 x 80 yards; shot x / y are % of length / width)
-const PENALTY_AREA_DEPTH_PCT = (18 / 120) * 100;
-const GOAL_AREA_Y_PCT: [number, number] = [(30 / 80) * 100, (50 / 80) * 100];
-const Z_95 = 1.959964;
+import { firstMax, pyFixed, pyRound, pySigned } from "./pyformat";
 
 type MatchRates = Pick<MatchSummary, "lambda_home_pre" | "lambda_away_pre" | "total_minutes" | "live_stats">;
 
+/** The engine of a match summary as the backend sends it (What-If runs on the rates and length known now). */
 export function engineOf(match: MatchRates): EngineInputs {
   return {
     lambdaHomePre: match.lambda_home_pre,
@@ -52,73 +47,27 @@ export function engineOf(match: MatchRates): EngineInputs {
   };
 }
 
-// backend tactical_coach._window_goal_probs: (any goal, home scores, away scores) over [t, t + window]
-function windowGoalProbs(
-  totalMinutes: number,
-  q: TrajectoryQueryResult,
-  windowMinutes: number
-): [number, number, number] {
-  const fullEnd = totalMinutes + q.added_time;
-  const lh = q.remaining_xg.home;
-  const la = q.remaining_xg.away;
-  if (q.minute >= fullEnd - 1e-9 || lh + la <= 1e-9) return [0, 0, 0];
-  const phiNow = phiTime(q.minute, totalMinutes, q.added_time);
-  if (phiNow <= 1e-9) return [0, 0, 0];
-  const phiNext = phiTime(Math.min(fullEnd, q.minute + windowMinutes), totalMinutes, q.added_time);
-  const frac = Math.max(0, Math.min(1, (phiNow - phiNext) / phiNow));
-  const lhW = lh * frac;
-  const laW = la * frac;
-  return [1 - Math.exp(-(lhW + laW)), 1 - Math.exp(-lhW), 1 - Math.exp(-laW)];
-}
+const ZERO: MatchStateSnapshot = { home_goals: 0, away_goals: 0, home_reds: 0, away_reds: 0 };
 
-// backend tactical_coach.compute_goal_timing_threat
-function goalThreat(totalMinutes: number, q: TrajectoryQueryResult): GoalThreatOutlook {
-  const [p5] = windowGoalProbs(totalMinutes, q, 5);
-  const [p10, p10H, p10A] = windowGoalProbs(totalMinutes, q, 10);
-  const [p15] = windowGoalProbs(totalMinutes, q, 15);
-  const lh = q.remaining_xg.home;
-  const la = q.remaining_xg.away;
-  const totalRem = lh + la;
-  const pNoMore = totalRem > 1e-12 ? Math.exp(-totalRem) : 1;
-  const pAny = Math.max(0, 1 - pNoMore);
-  const m = q.score_matrix_11x11;
-  let homeCs = 0;
-  let awayCs = 0;
-  if (q.state.away_goals === 0) for (let i = 0; i < 11; i++) homeCs += m[i][0];
-  if (q.state.home_goals === 0) for (let j = 0; j < 11; j++) awayCs += m[0][j];
-  return {
-    next_5m: pyRound(p5, 4),
-    next_10m: pyRound(p10, 4),
-    next_15m: pyRound(p15, 4),
-    home_concede_10m: pyRound(p10A, 4),
-    away_concede_10m: pyRound(p10H, 4),
-    next_goal_home: pyRound(totalRem > 1e-12 ? pAny * (lh / totalRem) : 0, 4),
-    next_goal_away: pyRound(totalRem > 1e-12 ? pAny * (la / totalRem) : 0, 4),
-    no_more_goals: pyRound(pNoMore, 4),
-    home_clean_sheet: pyRound(homeCs, 4),
-    away_clean_sheet: pyRound(awayCs, 4),
-  };
-}
-
-// backend live_feed_ingestor.ManagedMatch._compute_radar
+/** backend ManagedMatch._compute_radar (`preClock`: the length and stoppage known at kick-off, `clock_at(0)`). */
 export function computeRadar(
-  summary: Pick<
-    MatchSummary,
-    "mode" | "home_short" | "away_short" | "current_minute" | "total_minutes" | "added_time" | "knockout"
-  >,
+  summary: { home_short: string; away_short: string; current_minute: number; knockout: KnockoutConfig },
   eng: EngineInputs,
-  q: TrajectoryQueryResult
+  q: TrajectoryQueryResult,
+  addedTime: number,
+  preClock: [number, number]
 ): MatchRadarSummary {
-  const zero: MatchStateSnapshot = { home_goals: 0, away_goals: 0, home_reds: 0, away_reds: 0 };
-  const [preTotal, preAdded] = clockAt(summary, 0);
-  const pre = trQuery({ ...eng, liveStats: null, totalMinutes: preTotal }, 0, zero, preAdded);
+  const [preTotal, preAdded] = preClock;
+  const pre = trQuery({ ...eng, liveStats: null, totalMinutes: preTotal }, 0, ZERO, preAdded);
   const favHome = pre.probabilities.home_win >= pre.probabilities.away_win;
   const favPre = favHome ? pre.probabilities.home_win : pre.probabilities.away_win;
   const favNow = favHome ? q.probabilities.home_win : q.probabilities.away_win;
   const dogNow = favHome ? q.probabilities.away_win : q.probabilities.home_win;
+  // % of the pre-match favourite's win probability lost so far
   const upset = favPre > 0 ? pyRound((100 * Math.max(0, favPre - favNow)) / favPre, 1) : 0;
-  const tension = goalThreat(summary.total_minutes, q).next_10m;
-  const matchLen = summary.total_minutes + summary.added_time;
+  const tension = goalThreat(eng.totalMinutes, q).next_10m;
+  // an average 10 minutes of this match at kick-off (pre-match goals spread over the whole match length)
+  const matchLen = eng.totalMinutes + addedTime;
   const avg10 = 1 - Math.exp((-(eng.lambdaHomePre + eng.lambdaAwayPre) * 10) / matchLen);
   const surgeHome = q.bayesian_multiplier_home >= q.bayesian_multiplier_away;
   const surge = pyRound(surgeHome ? q.bayesian_multiplier_home : q.bayesian_multiplier_away, 2);
@@ -138,343 +87,492 @@ export function computeRadar(
   };
 }
 
-function classifyZone(sh: ShotEvent): PitchZoneKey {
-  const distX = sh.team === "home" ? 100 - sh.x : sh.x;
-  if (distX > PENALTY_AREA_DEPTH_PCT) return "long_range";
-  const [lo, hi] = GOAL_AREA_Y_PCT;
-  if (sh.y >= lo && sh.y <= hi) return "central_box";
-  if (sh.team === "home") return sh.y < lo ? "left_channel" : "right_channel";
-  return sh.y < lo ? "right_channel" : "left_channel";
+/** backend summarize_bayesian_adjustment. */
+export function bayesianSummary(
+  lamH: number,
+  lamA: number,
+  minute: number,
+  stats: LiveTacticalStats | null,
+  homeTeam: string,
+  awayTeam: string,
+  totalMinutes: number,
+  addedTime: number
+): BayesianAdjustmentSummary {
+  const { multH, multA, liveWeight } = bayesianMultipliers(lamH, lamA, minute, stats, totalMinutes, addedTime);
+  const dh = (multH - 1) * 100;
+  const da = (multA - 1) * 100;
+  let vi: string;
+  let en: string;
+  if (liveWeight === 0) {
+    vi = "Chưa có số liệu trực tiếp — mô hình giữ nguyên cường độ trước trận.";
+    en = "No live statistics yet — the pre-match scoring rates are unchanged.";
+  } else if (dh > da) {
+    vi = `${homeTeam} đang ép sân vượt kỳ vọng (${pySigned(dh, 1)}% tốc độ ghi bàn hậu nghiệm) dựa trên xG & áp lực dứt điểm thực tế.`;
+    en = `${homeTeam} are outperforming pre-match priors (${pySigned(dh, 1)}% posterior scoring rate) driven by live xG & shot pressure.`;
+  } else if (da > dh) {
+    vi = `${awayTeam} đang tạo áp lực vượt trội so với kỳ vọng đầu trận (${pySigned(da, 1)}% tốc độ ghi bàn hậu nghiệm).`;
+    en = `${awayTeam} are generating superior live threat vs pre-match priors (${pySigned(da, 1)}% posterior rate).`;
+  } else {
+    vi =
+      `Nhịp độ cả hai đội đều biến động (${homeTeam} ${pySigned(dh, 1)}%, ${awayTeam} ${pySigned(da, 1)}%) ` +
+      `với trọng số dữ liệu trực tiếp ${pyFixed(liveWeight * 100, 0)}%.`;
+    en =
+      `Live Bayesian tempo adjusted (${homeTeam} ${pySigned(dh, 1)}%, ${awayTeam} ${pySigned(da, 1)}%) ` +
+      `with ${pyFixed(liveWeight * 100, 0)}% in-play evidence weight.`;
+  }
+  return {
+    lambda_home_prior: pyRound(lamH, 3),
+    lambda_away_prior: pyRound(lamA, 3),
+    lambda_home_posterior: pyRound(lamH * multH, 3),
+    lambda_away_posterior: pyRound(lamA * multA, 3),
+    multiplier_home: multH,
+    multiplier_away: multA,
+    live_weight: liveWeight,
+    signal_summary_vi: vi,
+    signal_summary_en: en,
+  };
 }
 
-function zonesAndFinishing(
-  shots: ShotEvent[],
-  stats: LiveTacticalStats,
-  st: MatchStateSnapshot
-): {
-  pitch_zones: PitchZoneMetric[];
-  home_finishing: TeamFinishingDiagnostic;
-  away_finishing: TeamFinishingDiagnostic;
-} {
-  const meta: [PitchZoneKey, string, string][] = [
-    ["central_box", "Khu Vực Trung Lộ (Vòng Cấm)", "Central Danger Box"],
-    ["left_channel", "Hành Lang Trái / Nách Trái", "Left Channel & Half-Space"],
-    ["right_channel", "Hành Lang Phải / Nách Phải", "Right Channel & Half-Space"],
-    ["long_range", "Sút Xa Ngoài Vòng Cấm", "Long Range (Outside Box)"],
-  ];
-  const map: Record<PitchZoneKey, { hs: number; as: number; hxg: number; axg: number }> = {
-    central_box: { hs: 0, as: 0, hxg: 0, axg: 0 },
-    left_channel: { hs: 0, as: 0, hxg: 0, axg: 0 },
-    right_channel: { hs: 0, as: 0, hxg: 0, axg: 0 },
-    long_range: { hs: 0, as: 0, hxg: 0, axg: 0 },
-  };
+/** backend build_attack_momentum_wave: 100 * tanh(net 5' decayed xG / its spread on the training minutes). */
+export function momentumWave(currentMinute: number, shots: readonly ShotEvent[]): MomentumBarPoint[] {
+  const endM = Math.max(1, pyRound(currentMinute));
+  const net: number[] = Array(endM + 1).fill(0);
   for (const sh of shots) {
-    const z = classifyZone(sh);
-    if (sh.team === "home") {
-      map[z].hs += 1;
-      map[z].hxg += sh.xg;
-    } else {
-      map[z].as += 1;
-      map[z].axg += sh.xg;
-    }
+    if (sh.minute > currentMinute + 0.5) continue;
+    const m = Math.max(1, Math.min(endM, Math.ceil(sh.minute)));
+    net[m] += sh.team === "home" ? sh.xg : -sh.xg;
   }
-  const totH = Object.values(map).reduce((a, b) => a + b.hxg, 0);
-  const totA = Object.values(map).reduce((a, b) => a + b.axg, 0);
-  const pitch_zones: PitchZoneMetric[] = meta.map(([zone, label_vi, label_en]) => ({
-    zone,
-    label_vi,
-    label_en,
-    home_shots: map[zone].hs,
-    away_shots: map[zone].as,
-    home_xg: Number(map[zone].hxg.toFixed(2)),
-    away_xg: Number(map[zone].axg.toFixed(2)),
-    home_share_pct: totH > 1e-6 ? Number(((map[zone].hxg / totH) * 100).toFixed(1)) : 0,
-    away_share_pct: totA > 1e-6 ? Number(((map[zone].axg / totA) * 100).toFixed(1)) : 0,
-  }));
-
-  const buildDiag = (side: TeamSide): TeamFinishingDiagnostic => {
-    const isH = side === "home";
-    const goals = isH ? st.home_goals : st.away_goals;
-    const xg = isH ? stats.home_xg : stats.away_xg;
-    const shCnt = isH ? stats.home_shots : stats.away_shots;
-    const delta = Number((goals - xg).toFixed(2));
-    // sampling SD of goals given the shots taken; outside the 95% band = finishing beyond chance
-    const sideXg = shots.filter((s) => s.team === side).map((s) => s.xg);
-    const sd = sideXg.length > 0 ? Math.sqrt(sideXg.reduce((acc, q) => acc + q * (1 - q), 0)) : Math.sqrt(Math.max(0, xg));
-    const clinical = sd > 0 && delta >= Z_95 * sd;
-    const wasteful = sd > 0 && delta <= -Z_95 * sd;
-    const topZ = [...pitch_zones].sort((a, b) => (isH ? b.home_xg - a.home_xg : b.away_xg - a.away_xg))[0];
-    return {
-      team: side,
-      goals,
-      xg: Number(xg.toFixed(2)),
-      finishing_delta: delta,
-      shots: shCnt,
-      sot: isH ? stats.home_sot : stats.away_sot,
-      xg_per_shot: shCnt > 0 ? Number((xg / shCnt).toFixed(2)) : 0,
-      primary_zone_vi: topZ.label_vi,
-      primary_zone_en: topZ.label_en,
-      verdict_vi: clinical
-        ? `Dứt điểm cực sắc bén (+${delta.toFixed(2)} bàn so với xG)`
-        : wasteful
-        ? `Phung phí cơ hội (${delta.toFixed(2)} bàn so với xG)`
-        : "Hiệu suất dứt điểm trong biên dao động ngẫu nhiên của xG (95%)",
-      verdict_en: clinical
-        ? `Clinical finishing (+${delta.toFixed(2)} goals above xG)`
-        : wasteful
-        ? `Wasteful finishing (${delta.toFixed(2)} goals vs xG)`
-        : "Finishing within normal xG variance (95% band)",
-    };
-  };
-
-  return { pitch_zones, home_finishing: buildDiag("home"), away_finishing: buildDiag("away") };
-}
-
-export function buildAnalytics(
-  match: MatchSummary,
-  markers: EventTimelineMarker[],
-  q: TrajectoryQueryResult,
-  allShots: ShotEvent[]
-): MatchAnalyticsResponse {
-  const shots = allShots.filter((s) => s.minute <= match.current_minute + 0.5);
-  const { multH, multA, liveWeight } = bayesianMultipliers(
-    match.lambda_home_pre,
-    match.lambda_away_pre,
-    match.current_minute,
-    match.live_stats,
-    match.total_minutes,
-    match.added_time
-  );
-
-  // Momentum chart (backend build_attack_momentum_wave): 100 * tanh(net decayed xG / its spread on training minutes)
-  const wave: MomentumBarPoint[] = [];
-  const endM = Math.max(1, pyRound(match.current_minute));
-  const netByMin: number[] = Array(endM + 1).fill(0);
-  for (const sh of shots) {
-    const mm = Math.max(1, Math.min(endM, Math.ceil(sh.minute)));
-    netByMin[mm] += sh.team === "home" ? sh.xg : -sh.xg;
-  }
+  const bars: MomentumBarPoint[] = [];
   let carry = 0;
   const step = Math.exp(-1 / XG_FAST_DECAY_MIN);
   for (let m = 1; m <= endM; m++) {
-    carry = carry * step + netByMin[m];
-    wave.push({ minute: m, pressure: pyRound(100 * Math.tanh(carry / MOMENTUM_SCALES.xg_5m_decay), 1) });
+    carry = carry * step + net[m];
+    bars.push({ minute: m, pressure: pyRound(100 * Math.tanh(carry / MOMENTUM_SCALES.xg_5m_decay), 1) });
+  }
+  return bars;
+}
+
+/** What the WPA leaderboard asks the engine about a shot (backend compute_shot_execution_wpa). */
+export interface ShotWpaEngine {
+  /** Score and red cards just before `minute` (events at `minute` excluded). */
+  stateBefore(minute: number): MatchStateSnapshot;
+  /** The engine queried at `minute` with what is known there (match length, stoppage, live statistics). */
+  queryAt(minute: number, state: MatchStateSnapshot): TrajectoryQueryResult;
+}
+
+/** backend compute_shot_execution_wpa: (execution WPA, goal swing if scored). */
+function shotExecutionWpa(eng: ShotWpaEngine, shot: ShotEvent): [number, number] {
+  const pre = eng.stateBefore(shot.minute);
+  const qNo = eng.queryAt(shot.minute, pre);
+  const qGoal = eng.queryAt(shot.minute, {
+    ...pre,
+    home_goals: pre.home_goals + (shot.team === "home" ? 1 : 0),
+    away_goals: pre.away_goals + (shot.team === "away" ? 1 : 0),
+  });
+  const delta =
+    shot.team === "home"
+      ? Math.max(0, qGoal.probabilities.home_win - qNo.probabilities.home_win)
+      : Math.max(0, qGoal.probabilities.away_win - qNo.probabilities.away_win);
+  const exec = shot.outcome === "goal" ? (1 - shot.xg) * delta : -shot.xg * delta;
+  return [pyRound(exec, 6), pyRound(delta, 6)];
+}
+
+/** backend compute_player_wpa_leaderboard; sets each shot's `wpa_swing` in place (pass copies). */
+export function wpaLeaderboard(
+  markers: readonly EventTimelineMarker[],
+  shots: ShotEvent[],
+  regularMinutes: number,
+  eng: ShotWpaEngine | null
+): [PlayerWPAEntry[], PlayerWPAEntry | null] {
+  interface Rec {
+    player: string;
+    team: TeamSide;
+    goals: number;
+    red_cards: number;
+    shots: number;
+    xg: number;
+    total_wpa: number;
+    peakAbs: number;
+    peakMin: number | null;
+    peakVi: string;
+    peakEn: string;
+  }
+  const agg = new Map<string, Rec>();
+  const ensure = (name: string, team: TeamSide): Rec => {
+    const clean = name.trim() || (team === "home" ? "Home Player" : "Away Player");
+    const k = `${clean}\u0000${team}`;
+    let r = agg.get(k);
+    if (!r) {
+      r = { player: clean, team, goals: 0, red_cards: 0, shots: 0, xg: 0, total_wpa: 0, peakAbs: -1, peakMin: null, peakVi: "", peakEn: "" };
+      agg.set(k, r);
+    }
+    return r;
+  };
+
+  for (const m of markers) {
+    const ev = m.event;
+    const r = ensure(ev.player, ev.team);
+    const sw = ev.team === "home" ? m.home_win_swing : m.away_win_swing;
+    r.total_wpa += sw;
+    if (ev.type === "goal") r.goals += 1;
+    else if (ev.type === "red_card") r.red_cards += 1;
+    if (Math.abs(sw) > r.peakAbs) {
+      const t = ev.minute + ev.added_minute;
+      const lbl = formatMinuteLabel(t, regularMinutes);
+      const icon = ev.type === "goal" ? "⚽" : "🟥";
+      r.peakAbs = Math.abs(sw);
+      r.peakMin = t;
+      r.peakVi = `${lbl} ${icon} (${pySigned(sw * 100, 1)}% WPA)`;
+      r.peakEn = r.peakVi;
+    }
   }
 
-  // Win-probability added: the swing of each goal / red card; shots and xG from the logged shots
-  const agg = new Map<string, PlayerWPAEntry & { peakAbs: number }>();
-  const entryFor = (player: string, team: TeamSide) => {
-    const name = player.trim() || (team === "home" ? match.home_short : match.away_short);
-    const key = `${team}|${name}`;
-    let e = agg.get(key);
-    if (!e) {
-      e = { player: name, team, goals: 0, red_cards: 0, shots: 0, xg: 0, total_wpa: 0, peak_moment_minute: null, peak_moment_vi: "", peak_moment_en: "", peakAbs: -1 };
-      agg.set(key, e);
-    }
-    return e;
-  };
-  for (const mk of markers) {
-    const e = entryFor(mk.event.player, mk.event.team);
-    if (mk.event.type === "goal") e.goals += 1;
-    else e.red_cards += 1;
-    const sw = mk.event.team === "home" ? mk.home_win_swing : mk.away_win_swing;
-    e.total_wpa += sw;
-    if (Math.abs(sw) > e.peakAbs) {
-      e.peakAbs = Math.abs(sw);
-      e.peak_moment_minute = mk.event.minute;
-      e.peak_moment_vi = mk.summary_vi;
-      e.peak_moment_en = mk.summary_en;
-    }
-  }
   for (const sh of shots) {
-    const e = entryFor(sh.player, sh.team);
-    e.shots += 1;
-    e.xg += sh.xg;
+    const r = ensure(sh.player, sh.team);
+    r.shots += 1;
+    r.xg += sh.xg;
+    if (eng !== null) {
+      const [exec] = shotExecutionWpa(eng, sh);
+      sh.wpa_swing = pyRound(exec, 5);
+      if (sh.outcome !== "goal") {
+        // a goal's whole swing is already counted through its marker; a miss costs -xG x the goal swing
+        r.total_wpa += exec;
+        if (Math.abs(exec) > r.peakAbs) {
+          const lbl = formatMinuteLabel(sh.minute, regularMinutes);
+          r.peakAbs = Math.abs(exec);
+          r.peakMin = sh.minute;
+          r.peakVi = `${lbl} bỏ lỡ xG ${pyFixed(sh.xg, 2)} (${pySigned(exec * 100, 1)}% WPA)`;
+          r.peakEn = `${lbl} miss xG ${pyFixed(sh.xg, 2)} (${pySigned(exec * 100, 1)}% WPA)`;
+        }
+      }
+    }
   }
-  const board: PlayerWPAEntry[] = [...agg.values()]
-    .map(({ peakAbs: _peak, ...rest }) => ({ ...rest, xg: Number(rest.xg.toFixed(2)), total_wpa: Number(rest.total_wpa.toFixed(4)) }))
-    .sort((a, b) => b.total_wpa - a.total_wpa);
 
-  // No line-up offline: no player-level features (the shoot-out uses the fitted average kick)
-  const roster: PlayerProfile[] = [];
-  const ko = knockoutQualification(q, match.lambda_home_pre, match.lambda_away_pre, match.knockout, match.total_minutes);
-
-  const dh = (multH - 1) * 100;
-  const da = (multA - 1) * 100;
-  const sigVi =
-    liveWeight === 0
-      ? "Chưa có số liệu trực tiếp — mô hình giữ nguyên cường độ trước trận."
-      : `Cập nhật theo số liệu trực tiếp: ${match.home_team} ${dh >= 0 ? "+" : ""}${dh.toFixed(1)}%, ${match.away_team} ${da >= 0 ? "+" : ""}${da.toFixed(1)}% (trọng số ${(liveWeight * 100).toFixed(0)}%).`;
-  const sigEn =
-    liveWeight === 0
-      ? "No live statistics yet — the pre-match scoring rates are unchanged."
-      : `Live update: ${match.home_team} ${dh >= 0 ? "+" : ""}${dh.toFixed(1)}%, ${match.away_team} ${da >= 0 ? "+" : ""}${da.toFixed(1)}% (${(liveWeight * 100).toFixed(0)}% live weight).`;
-
-  const { pitch_zones, home_finishing, away_finishing } = zonesAndFinishing(shots, match.live_stats, q.state);
-
-  return {
-    match_id: match.match_id,
-    minute: match.current_minute,
-    live_stats: match.live_stats,
-    bayesian: {
-      lambda_home_prior: match.lambda_home_pre,
-      lambda_away_prior: match.lambda_away_pre,
-      lambda_home_posterior: pyRound(match.lambda_home_pre * multH, 3),
-      lambda_away_posterior: pyRound(match.lambda_away_pre * multA, 3),
-      multiplier_home: multH,
-      multiplier_away: multA,
-      live_weight: liveWeight,
-      signal_summary_vi: sigVi,
-      signal_summary_en: sigEn,
-    },
-    goal_threat: goalThreat(match.total_minutes, q),
-    momentum_wave: wave,
-    shots,
-    pitch_zones,
-    home_finishing,
-    away_finishing,
-    wpa_leaderboard: board,
-    mvp: board[0] ?? null,
-    knockout: ko,
-    roster,
-  };
+  const entries: PlayerWPAEntry[] = [...agg.values()].map((r) => ({
+    player: r.player,
+    team: r.team,
+    goals: r.goals,
+    red_cards: r.red_cards,
+    shots: r.shots,
+    xg: pyRound(r.xg, 2),
+    total_wpa: pyRound(r.total_wpa, 5),
+    peak_moment_minute: r.peakMin,
+    peak_moment_vi: r.peakVi,
+    peak_moment_en: r.peakEn,
+  }));
+  entries.sort((a, b) => b.total_wpa - a.total_wpa || b.xg - a.xg);
+  return [entries.slice(0, 12), entries[0] ?? null];
 }
 
-// Mirror of backend app/engine/tactical_coach.evaluate_coach_decision_lab (no line-up offline -> no swaps, and the
-// coach call says so)
-export function buildCoachLab(
-  match: MatchSummary,
-  query: TrajectoryQueryResult,
-  focusSide: TeamSide = "home"
-): CoachDecisionLabResponse {
-  const focusTeam = focusSide === "home" ? match.home_team : match.away_team;
-  const oppTeam = focusSide === "home" ? match.away_team : match.home_team;
-  const ko = match.knockout;
-
-  // the side's win / draw / loss (and Qualify% in a knockout tie) at the current rates
-  const [lh, la] = exactRemainingXg(query);
-  const st = query.state;
-  const { matrix: mat, probabilities: p } = scoreMatrixFromRates(
-    lh,
-    la,
-    st.home_goals,
-    st.away_goals,
-    query.phi_time,
-    query.minute,
-    match.total_minutes
-  );
-  const winP = focusSide === "home" ? p.home_win : p.away_win;
-  const lossP = focusSide === "home" ? p.away_win : p.home_win;
-  let qualP: number | null = null;
+/** backend compute_next_goal_swing: Win% (and home Qualify%) if either side scores next right now. */
+export function nextGoalSwing(
+  eng: EngineInputs,
+  q: TrajectoryQueryResult,
+  homeTeam: string,
+  awayTeam: string,
+  ko: KnockoutConfig
+): NextGoalSwingPreview {
+  const st = q.state;
+  const qH = trQuery(eng, q.minute, { ...st, home_goals: st.home_goals + 1 }, q.added_time);
+  const qA = trQuery(eng, q.minute, { ...st, away_goals: st.away_goals + 1 }, q.added_time);
+  const hSw = pyRound((qH.probabilities.home_win - q.probabilities.home_win) * 100, 1);
+  const aSw = pyRound((qA.probabilities.away_win - q.probabilities.away_win) * 100, 1);
+  let hqH: number | null = null;
+  let hqA: number | null = null;
   if (ko.enabled) {
-    const sim: TrajectoryQueryResult = { ...query, remaining_xg: { home: lh, away: la }, probabilities: p, score_matrix_11x11: mat };
-    const res = knockoutQualification(sim, match.lambda_home_pre, match.lambda_away_pre, ko, match.total_minutes);
-    qualP = focusSide === "home" ? res.home_qualify_prob : res.away_qualify_prob;
+    hqH = pyRound(knockoutQualification(qH, eng.lambdaHomePre, eng.lambdaAwayPre, ko, eng.totalMinutes).home_qualify_prob, 4);
+    hqA = pyRound(knockoutQualification(qA, eng.lambdaHomePre, eng.lambdaAwayPre, ko, eng.totalMinutes).home_qualify_prob, 4);
   }
-
+  let vi: string;
+  let en: string;
+  if (hqH !== null && hqA !== null) {
+    vi =
+      `Bàn thắng kế tiếp là bước ngoặt sống còn: Nếu ${homeTeam} ghi bàn, cơ hội đi tiếp vọt lên ` +
+      `${pyFixed(hqH * 100, 0)}%; nếu ${awayTeam} lập công, cửa đi tiếp của ${homeTeam} tụt còn ${pyFixed(hqA * 100, 0)}%!`;
+    en =
+      `The next goal is seismic: if ${homeTeam} strike next, their qualification chances surge to ` +
+      `${pyFixed(hqH * 100, 0)}%; if ${awayTeam} score, ${homeTeam}'s qualification chance plummets to ${pyFixed(hqA * 100, 0)}%!`;
+  } else {
+    vi =
+      `Nếu ${homeTeam} ghi bàn tiếp theo → cơ hội thắng nhảy lên ${pyFixed(qH.probabilities.home_win * 100, 1)}% ` +
+      `(${pySigned(hSw, 1)}%). Nếu ${awayTeam} lập công → cửa thắng của khách vọt lên ` +
+      `${pyFixed(qA.probabilities.away_win * 100, 1)}% (${pySigned(aSw, 1)}%).`;
+    en =
+      `If ${homeTeam} score next → win probability jumps to ${pyFixed(qH.probabilities.home_win * 100, 1)}% ` +
+      `(${pySigned(hSw, 1)}%). If ${awayTeam} strike → away win probability surges to ` +
+      `${pyFixed(qA.probabilities.away_win * 100, 1)}% (${pySigned(aSw, 1)}%).`;
+  }
   return {
-    match_id: match.match_id,
-    minute: query.minute,
-    focus_side: focusSide,
-    focus_team: focusTeam,
-    opponent_team: oppTeam,
-    baseline_win_prob: Number(winP.toFixed(4)),
-    baseline_draw_prob: Number(p.draw.toFixed(4)),
-    baseline_loss_prob: Number(lossP.toFixed(4)),
-    baseline_qualify_prob: qualP !== null ? Number(qualP.toFixed(4)) : null,
-    headline_call_vi: `Chưa có đội hình từ nguồn dữ liệu cho ${focusTeam}: không có phương án thay người để so sánh.`,
-    headline_call_en: `No line-up from the feed for ${focusTeam}: no substitution to weigh.`,
-    substitutions: [],
-    player_swaps: [],
-    on_pitch_roster: [],
-    bench_roster: [],
+    baseline: q.probabilities,
+    if_home_scores: qH.probabilities,
+    if_away_scores: qA.probabilities,
+    home_goal_swing_pct: hSw,
+    away_goal_swing_pct: aSw,
+    home_qualify_if_home_scores: hqH,
+    home_qualify_if_away_scores: hqA,
+    summary_vi: vi,
+    summary_en: en,
   };
 }
 
-export function buildBroadcastDesk(fullState: MatchFullStateResponse, shots: ShotEvent[]): BroadcastCasterDeskResponse {
-  const { match, current_query, markers } = fullState;
-  const st = current_query.state;
-  const eng = engineOf(match);
-  const qH = trQuery(eng, current_query.minute, { ...st, home_goals: st.home_goals + 1 }, match.added_time);
-  const qA = trQuery(eng, current_query.minute, { ...st, away_goals: st.away_goals + 1 }, match.added_time);
-  const hSw = Number(((qH.probabilities.home_win - current_query.probabilities.home_win) * 100).toFixed(1));
-  const aSw = Number(((qA.probabilities.away_win - current_query.probabilities.away_win) * 100).toFixed(1));
-  // backend broadcast_caster.compute_next_goal_swing: home Qualify% after either next goal, knockout matches only
-  const homeQualify = (q: TrajectoryQueryResult) =>
-    pyRound(
-      knockoutQualification(q, match.lambda_home_pre, match.lambda_away_pre, match.knockout, match.total_minutes)
-        .home_qualify_prob,
-      4
-    );
-  const qualifyIfH = match.knockout.enabled ? homeQualify(qH) : null;
-  const qualifyIfA = match.knockout.enabled ? homeQualify(qA) : null;
-  const analytics = buildAnalytics(match, markers, current_query, shots);
-  const coach = buildCoachLab(match, current_query, "home");
-  const sp = current_query.scoreline_prediction;
+function bestSwapGain(lab: CoachDecisionLabResponse): string {
+  if (lab.player_swaps.length === 0) return "—";
+  const top = lab.player_swaps[0];
+  const gain = top.qualify_delta !== null ? top.qualify_delta : top.win_delta;
+  return `${pySigned(gain * 100, 1)}%`;
+}
 
-  const talking_points: CasterTalkingPoint[] = [];
-  if (sp) {
-    talking_points.push({
+export interface CasterDeskInput {
+  matchId: string;
+  homeTeam: string;
+  awayTeam: string;
+  homeShort: string;
+  awayShort: string;
+  engine: EngineInputs;
+  query: TrajectoryQueryResult;
+  liveStats: LiveTacticalStats;
+  bayesian: BayesianAdjustmentSummary;
+  markers: readonly EventTimelineMarker[];
+  pitchZones: readonly PitchZoneMetric[];
+  homeFinishing: TeamFinishingDiagnostic;
+  awayFinishing: TeamFinishingDiagnostic;
+  mvp: PlayerWPAEntry | null;
+  knockout: KnockoutQualificationResult;
+  knockoutConfig: KnockoutConfig;
+  goalThreat: GoalThreatOutlook;
+  coachLab: CoachDecisionLabResponse;
+}
+
+/** backend build_caster_desk. */
+export function casterDesk(d: CasterDeskInput): BroadcastCasterDeskResponse {
+  const q = d.query;
+  const st = q.state;
+  const scoreText = `${st.home_goals}–${st.away_goals}`;
+  const minuteInt = pyRound(q.minute);
+  const next = nextGoalSwing(d.engine, q, d.homeTeam, d.awayTeam, d.knockoutConfig);
+  const ls = d.liveStats;
+  const hf = d.homeFinishing;
+  const af = d.awayFinishing;
+  const gt = d.goalThreat;
+  const bay = d.bayesian;
+  const ko = d.knockout;
+  const pct = (x: number, digits: number) => pyFixed(x * 100, digits);
+  const points: CasterTalkingPoint[] = [];
+
+  const sp = q.scoreline_prediction ?? null;
+  if (sp !== null) {
+    const top3 = sp.top_5_scores
+      .slice(0, 3)
+      .map((s) => `${s.score} (${pct(s.probability, 1)}%)`)
+      .join(", ");
+    const ml = sp.most_likely_score;
+    const pf = sp.projected_final_goals;
+    points.push({
       id: "tp-exact-score",
       category: "scoreline",
       priority: 1,
       badge_vi: "DỰ BÁO TỈ SỐ",
       badge_en: "EXACT SCORELINE",
-      headline_vi: `Tỉ số chung cuộc khả dĩ #1: ${sp.most_likely_score.score} (${(sp.most_likely_score.probability * 100).toFixed(1)}%)`,
-      headline_en: `#1 Most Likely Final Score: ${sp.most_likely_score.score} (${(sp.most_likely_score.probability * 100).toFixed(1)}%)`,
-      script_vi: `Ma trận Dixon-Coles dự báo tỉ số chung cuộc sáng nhất là ${sp.most_likely_score.score} với tổng bàn thắng kỳ vọng ${sp.projected_final_goals.home.toFixed(2)}–${sp.projected_final_goals.away.toFixed(2)}.`,
-      script_en: `Live Dixon-Coles distribution projects ${sp.most_likely_score.score} as the #1 final scoreline (projected FT goals ${sp.projected_final_goals.home.toFixed(2)}–${sp.projected_final_goals.away.toFixed(2)}).`,
-      metric_highlight: `${sp.most_likely_score.score}`,
+      headline_vi: `Tỉ số chung cuộc khả dĩ #1: ${ml.score} (${pct(ml.probability, 1)}%) · Bàn thắng kỳ vọng cuối trận ${pyFixed(pf.home, 2)}–${pyFixed(pf.away, 2)}`,
+      headline_en: `#1 Most Likely Final Score: ${ml.score} (${pct(ml.probability, 1)}%) · Projected Final Goals ${pyFixed(pf.home, 2)}–${pyFixed(pf.away, 2)}`,
+      script_vi: `Theo ma trận Dixon-Coles trực tiếp ở phút ${minuteInt}', 3 tỉ số chung cuộc có xác suất cao nhất hiện là ${top3}, với tổng bàn thắng kỳ vọng cả trận ${pyFixed(pf.home, 2)} – ${pyFixed(pf.away, 2)}.`,
+      script_en: `At minute ${minuteInt}', our live bivariate Dixon-Coles distribution projects the top 3 final scorelines as ${top3}, with expected full-time goals of ${pyFixed(pf.home, 2)} – ${pyFixed(pf.away, 2)}.`,
+      metric_highlight: `${ml.score} (${pct(ml.probability, 0)}%)`,
     });
   }
-  talking_points.push(
-    {
-      id: "tp-next-goal",
-      category: "next_goal",
+
+  points.push({
+    id: "tp-next-goal",
+    category: "next_goal",
+    priority: 1,
+    badge_vi: "BÀN KẾ TIẾP",
+    badge_en: "NEXT GOAL CUE",
+    headline_vi: `Đòn bẩy bàn tiếp theo ở phút ${minuteInt}': ${d.homeShort} +${pyFixed(next.home_goal_swing_pct, 0)}% / ${d.awayShort} +${pyFixed(next.away_goal_swing_pct, 0)}%`,
+    headline_en: `Next-goal leverage at ${minuteInt}': ${d.homeShort} +${pyFixed(next.home_goal_swing_pct, 0)}% / ${d.awayShort} +${pyFixed(next.away_goal_swing_pct, 0)}%`,
+    script_vi: next.summary_vi,
+    script_en: next.summary_en,
+    metric_highlight: `10' Goal ${pct(gt.next_10m, 0)}%`,
+  });
+
+  const biggest = firstMax(d.markers, (m) => Math.abs(m.home_win_swing));
+  if (biggest !== undefined) {
+    const evM = pyRound(biggest.event.minute);
+    const actor = biggest.event.player || (biggest.event.team === "home" ? d.homeTeam : d.awayTeam);
+    const swingAbs = Math.abs(biggest.home_win_swing) * 100;
+    const red = biggest.event.type === "red_card";
+    const evVi = red ? "thẻ đỏ" : "bàn thắng";
+    const evEn = red ? "red card" : "goal";
+    points.push({
+      id: "tp-turning-point",
+      category: "breaking",
       priority: 1,
-      badge_vi: "BÀN KẾ TIẾP",
-      badge_en: "NEXT GOAL CUE",
-      headline_vi: `Đòn bẩy bàn tiếp theo: ${match.home_short} +${hSw}% / ${match.away_short} +${aSw}%`,
-      headline_en: `Next-goal swing: ${match.home_short} +${hSw}% / ${match.away_short} +${aSw}%`,
-      script_vi: `Nếu ${match.home_team} ghi bàn tới → thắng ${(qH.probabilities.home_win * 100).toFixed(1)}%. Nếu ${match.away_team} ghi bàn → khách thắng ${(qA.probabilities.away_win * 100).toFixed(1)}%.`,
-      script_en: `If ${match.home_team} score next → ${(qH.probabilities.home_win * 100).toFixed(1)}% win. If ${match.away_team} score → ${(qA.probabilities.away_win * 100).toFixed(1)}% away win.`,
-      metric_highlight: `10' Goal ${(analytics.goal_threat.next_10m * 100).toFixed(0)}%`,
-    },
-    {
-      id: "tp-coach",
-      category: "coach_call",
-      priority: 2,
-      badge_vi: "GÓC NHÌN HLV",
-      badge_en: "COACH CALL",
-      headline_vi: coach.headline_call_vi,
-      headline_en: coach.headline_call_en,
-      script_vi: coach.headline_call_vi,
-      script_en: coach.headline_call_en,
-      metric_highlight: "—", // backend _best_swap_gain: no line-up offline, so no swap
+      badge_vi: "BƯỚC NGOẶT",
+      badge_en: "TURNING POINT",
+      headline_vi: `Phút ${evM}' (${actor}): Bước ngoặt làm xoay chuyển ${pyFixed(swingAbs, 1)}% cán cân trận đấu`,
+      headline_en: `${evM}' (${actor}): The ${evEn} that swung the match by ${pyFixed(swingAbs, 1)}%`,
+      script_vi: `Tình huống ${evVi} của ${actor} ở phút ${evM}' là khoảnh khắc lớn nhất tính đến lúc này, tạo cú đảo chiều ${pyFixed(swingAbs, 1)}% xác suất chiến thắng.`,
+      script_en: `${actor}'s ${evM}' ${evEn} remains the defining moment of the match, triggering a massive ${pyFixed(swingAbs, 1)}% swing in live win probability.`,
+      metric_highlight: `Δ ${pyFixed(swingAbs, 1)}%`,
+    });
+  }
+
+  if (ko.enabled) {
+    const agg = ko.is_two_leg ? `${ko.aggregate_home}–${ko.aggregate_away}` : scoreText;
+    let penVi = "";
+    let penEn = "";
+    const sd = ko.shootout_detail;
+    if (sd && sd.home_takers.length > 0) {
+      penVi = ` Nếu vào luân lưu 5 lượt sút, ${d.homeShort} thắng ${pct(sd.home_shootout_win_prob, 0)}% vs ${d.awayShort} ${pct(sd.away_shootout_win_prob, 0)}%.`;
+      penEn = ` In a 5-taker shootout, ${d.homeShort} hold a ${pct(sd.home_shootout_win_prob, 0)}% vs ${pct(sd.away_shootout_win_prob, 0)}% edge.`;
     }
-  );
+    points.push({
+      id: "tp-knockout",
+      category: "knockout",
+      priority: 1,
+      badge_vi: "LOẠI TRỰC TIẾP",
+      badge_en: "KNOCKOUT",
+      headline_vi: `Tổng tỉ số ${agg}: ${pct(ko.extra_time_prob, 0)}% đá Hiệp phụ · ${pct(ko.penalties_prob, 0)}% Luân lưu`,
+      headline_en: `Aggregate ${agg}: ${pct(ko.extra_time_prob, 0)}% Extra Time · ${pct(ko.penalties_prob, 0)}% Penalties`,
+      script_vi:
+        `Với tổng tỉ số ${agg} ở phút ${minuteInt}', mô hình định lượng tính toán ${d.homeTeam} có ` +
+        `${pct(ko.home_qualify_prob, 1)}% đi tiếp so với ${pct(ko.away_qualify_prob, 1)}% của ${d.awayTeam}, ` +
+        `trong đó khả năng kéo vào hiệp phụ là ${pct(ko.extra_time_prob, 0)}%.${penVi}`,
+      script_en:
+        `Locked at ${agg} in the ${minuteInt}th minute, ${d.homeTeam} hold a ` +
+        `${pct(ko.home_qualify_prob, 1)}% chance to advance vs ${pct(ko.away_qualify_prob, 1)}% for ${d.awayTeam}, ` +
+        `with a ${pct(ko.extra_time_prob, 0)}% chance of Extra Time.${penEn}`,
+      metric_highlight: `ET ${pct(ko.extra_time_prob, 0)}%`,
+    });
+  }
+
+  const xgH = pyFixed(ls.home_xg, 2);
+  const xgA = pyFixed(ls.away_xg, 2);
+  points.push({
+    id: "tp-finishing",
+    category: "finishing",
+    priority: 2,
+    badge_vi: "CHẤT LƯỢNG xG",
+    badge_en: "xG VS GOALS",
+    headline_vi: `xG ${xgH} – ${xgA} | Sắc bén: ${d.homeShort} ${pySigned(hf.finishing_delta, 2)} vs ${d.awayShort} ${pySigned(af.finishing_delta, 2)}`,
+    headline_en: `xG ${xgH} – ${xgA} | Finishing: ${d.homeShort} ${pySigned(hf.finishing_delta, 2)} vs ${d.awayShort} ${pySigned(af.finishing_delta, 2)}`,
+    script_vi:
+      `${d.homeTeam} đã tạo ra ${xgH} xG từ ${ls.home_shots} cú sút ` +
+      `(hiệu suất ${pySigned(hf.finishing_delta, 2)}), trong khi ${d.awayTeam} có ${xgA} xG ` +
+      `từ ${ls.away_shots} pha dứt điểm (${pySigned(af.finishing_delta, 2)}).`,
+    script_en:
+      `${d.homeTeam} have produced ${xgH} xG from ${ls.home_shots} shots ` +
+      `(${pySigned(hf.finishing_delta, 2)} finishing delta), compared to ${xgA} xG ` +
+      `on ${ls.away_shots} shots for ${d.awayTeam} (${pySigned(af.finishing_delta, 2)}).`,
+    metric_highlight: `${xgH}–${xgA} xG`,
+  });
+
+  points.push({
+    id: "tp-momentum",
+    category: "momentum",
+    priority: 2,
+    badge_vi: "ÁP LỰC SÂN",
+    badge_en: "LIVE PRESSURE",
+    headline_vi: `Cường độ thực tế: ${d.homeShort} ×${pyFixed(bay.multiplier_home, 2)} vs ${d.awayShort} ×${pyFixed(bay.multiplier_away, 2)} · Nguy cơ bàn 10' tới ${pct(gt.next_10m, 0)}%`,
+    headline_en: `Live Attack Pace: ${d.homeShort} ×${pyFixed(bay.multiplier_home, 2)} vs ${d.awayShort} ×${pyFixed(bay.multiplier_away, 2)} · 10' Goal Threat ${pct(gt.next_10m, 0)}%`,
+    script_vi: `${bay.signal_summary_vi} Xác suất có ít nhất 1 bàn trong 10 phút tới đang là ${pct(gt.next_10m, 1)}%.`,
+    script_en: `${bay.signal_summary_en} There is a ${pct(gt.next_10m, 1)}% chance of a goal inside the next 10 minutes.`,
+    metric_highlight: `×${pyFixed(Math.max(bay.multiplier_home, bay.multiplier_away), 2)}`,
+  });
+
+  const lab = d.coachLab;
+  points.push({
+    id: "tp-coach-call",
+    category: "coach_call",
+    priority: 3,
+    badge_vi: "GÓC NHÌN HLV",
+    badge_en: "COACH CALL",
+    headline_vi: lab.headline_call_vi,
+    headline_en: lab.headline_call_en,
+    script_vi: `Từ góc độ băng ghế chỉ đạo, ${lab.headline_call_vi} Điểm tấn công nguy hiểm nhất của ${d.homeTeam} đang nằm ở ${hf.primary_zone_vi.toLowerCase()}.`,
+    script_en: `From the touchline, ${lab.headline_call_en} ${d.homeTeam}'s primary shot threat is concentrated in the ${hf.primary_zone_en.toLowerCase()}.`,
+    metric_highlight: bestSwapGain(lab),
+  });
+
+  const mvp = d.mvp;
+  if (mvp !== null) {
+    const mvpTeam = mvp.team === "home" ? d.homeTeam : d.awayTeam;
+    const wpa = pySigned(mvp.total_wpa * 100, 1);
+    points.push({
+      id: "tp-mvp",
+      category: "mvp",
+      priority: 3,
+      badge_vi: "CẦU THỦ WPA #1",
+      badge_en: "BROADCAST MVP",
+      headline_vi: `MVP tác động xác suất: ${mvp.player} (${mvpTeam}) — ${wpa}% WPA`,
+      headline_en: `Probability MVP: ${mvp.player} (${mvpTeam}) — ${wpa}% WPA`,
+      script_vi: `${mvp.player} đang dẫn đầu chỉ số Win-Probability Added với ${wpa}% (${mvp.goals} bàn, ${mvp.shots} cú sút, ${pyFixed(mvp.xg, 2)} xG).`,
+      script_en: `${mvp.player} leads the match in Win-Probability Added at ${wpa}% (${mvp.goals}G, ${mvp.shots} shots, ${pyFixed(mvp.xg, 2)} xG).`,
+      metric_highlight: `${wpa}% WPA`,
+    });
+  }
+
+  const zoneH = firstMax(d.pitchZones, (z) => z.home_xg);
+  const zoneA = firstMax(d.pitchZones, (z) => z.away_xg);
+  const topSub = lab.substitutions[0];
+  const p = q.probabilities;
+  const scVi = sp
+    ? `- **Dự báo tỉ số chính xác #1**: **${sp.most_likely_score.score}** (${pct(sp.most_likely_score.probability, 1)}%) · Kỳ vọng chung cuộc \`${pyFixed(sp.projected_final_goals.home, 2)} – ${pyFixed(sp.projected_final_goals.away, 2)}\``
+    : "";
+  const scEn = sp
+    ? `- **#1 Exact Scoreline Forecast**: **${sp.most_likely_score.score}** (${pct(sp.most_likely_score.probability, 1)}%) · Projected FT Goals \`${pyFixed(sp.projected_final_goals.home, 2)} – ${pyFixed(sp.projected_final_goals.away, 2)}\``
+    : "";
+  const mvpWpa = mvp ? pySigned(mvp.total_wpa * 100, 1) : "";
+
+  const briefingVi = [
+    `# Báo Cáo Chiến Thuật & Bình Luận Trực Tiếp — ${d.homeTeam} ${scoreText} ${d.awayTeam} (${minuteInt}')`,
+    "",
+    "## 1. Dự Báo Tỉ Số & Áp Lực Xác Suất",
+    `- **Xác suất kết quả**: ${d.homeTeam} **${pct(p.home_win, 1)}%** · Hòa **${pct(p.draw, 1)}%** · ${d.awayTeam} **${pct(p.away_win, 1)}%**`,
+    scVi,
+    `- **xG & Dứt điểm**: ${d.homeTeam} \`${xgH} xG\` (${pySigned(hf.finishing_delta, 2)}) vs ${d.awayTeam} \`${xgA} xG\` (${pySigned(af.finishing_delta, 2)})`,
+    `- **Nguy cơ có bàn trong 10' tới**: **${pct(gt.next_10m, 1)}%** (${d.homeShort} thủng lưới: ${pct(gt.home_concede_10m, 1)}% · ${d.awayShort} thủng lưới: ${pct(gt.away_concede_10m, 1)}%)`,
+    `- **Cập nhật Bayesian**: ${bay.signal_summary_vi}`,
+    "",
+    "## 2. Khuyến Nghị Cho Huấn Luyện Viên",
+    `- **Khuyến nghị HLV**: ${lab.headline_call_vi}`,
+    topSub ? `- **Thay người thực tế tốt nhất**: ${topSub.label_vi} (${topSub.summary_vi})` : "- Chưa có đề xuất thay người.",
+    `- **Vùng nguy hiểm chủ lực**: ${d.homeTeam} → ${zoneH ? zoneH.label_vi : "N/A"} | ${d.awayTeam} → ${zoneA ? zoneA.label_vi : "N/A"}`,
+    "",
+    "## 3. Điểm Nhấn Cho Bình Luận Viên",
+    `- **Bàn thắng kế tiếp**: ${next.summary_vi}`,
+    mvp ? `- **Cầu thủ MVP (WPA)**: ${mvp.player} (${mvpWpa}% WPA)` : "- Chưa có MVP nổi bật.",
+  ].join("\n");
+  const briefingEn = [
+    `# Live Coaching & Broadcast Tactical Briefing — ${d.homeTeam} ${scoreText} ${d.awayTeam} (${minuteInt}')`,
+    "",
+    "## 1. Exact Scoreline & Probability Snapshot",
+    `- **Match Outlook**: ${d.homeTeam} **${pct(p.home_win, 1)}%** · Draw **${pct(p.draw, 1)}%** · ${d.awayTeam} **${pct(p.away_win, 1)}%**`,
+    scEn,
+    `- **xG & Finishing**: ${d.homeTeam} \`${xgH} xG\` (${pySigned(hf.finishing_delta, 2)}) vs ${d.awayTeam} \`${xgA} xG\` (${pySigned(af.finishing_delta, 2)})`,
+    `- **Next-10' Goal Threat**: **${pct(gt.next_10m, 1)}%** (${d.homeShort} concede risk: ${pct(gt.home_concede_10m, 1)}% · ${d.awayShort} concede risk: ${pct(gt.away_concede_10m, 1)}%)`,
+    `- **Bayesian Tempo Read**: ${bay.signal_summary_en}`,
+    "",
+    "## 2. Sideline Coaching Recommendations",
+    `- **Coach Call**: ${lab.headline_call_en}`,
+    topSub ? `- **Top Roster Sub Swap**: ${topSub.label_en} (${topSub.summary_en})` : "- No substitution lift.",
+    `- **Primary Threat Zones**: ${d.homeTeam} → ${zoneH ? zoneH.label_en : "N/A"} | ${d.awayTeam} → ${zoneA ? zoneA.label_en : "N/A"}`,
+    "",
+    "## 3. Live Commentary Talking Points",
+    `- **Next-Goal Leverage**: ${next.summary_en}`,
+    mvp ? `- **Broadcast MVP (WPA)**: ${mvp.player} (${mvpWpa}% WPA)` : "- No clear MVP yet.",
+  ].join("\n");
 
   return {
-    match_id: match.match_id,
-    minute: current_query.minute,
-    home_team: match.home_team,
-    away_team: match.away_team,
-    home_short: match.home_short,
-    away_short: match.away_short,
-    score_text: `${st.home_goals}–${st.away_goals}`,
-    next_goal_swing: {
-      baseline: current_query.probabilities,
-      if_home_scores: qH.probabilities,
-      if_away_scores: qA.probabilities,
-      home_goal_swing_pct: hSw,
-      away_goal_swing_pct: aSw,
-      home_qualify_if_home_scores: qualifyIfH,
-      home_qualify_if_away_scores: qualifyIfA,
-      summary_vi: talking_points[0].script_vi,
-      summary_en: talking_points[0].script_en,
-    },
-    talking_points,
-    briefing_markdown_vi: `# Báo cáo trực tiếp — ${match.home_team} ${st.home_goals}–${st.away_goals} ${match.away_team}\n- ${coach.headline_call_vi}`,
-    briefing_markdown_en: `# Live Tactical Briefing — ${match.home_team} ${st.home_goals}–${st.away_goals} ${match.away_team}\n- ${coach.headline_call_en}`,
+    match_id: d.matchId,
+    minute: pyRound(q.minute, 1),
+    home_team: d.homeTeam,
+    away_team: d.awayTeam,
+    home_short: d.homeShort,
+    away_short: d.awayShort,
+    score_text: scoreText,
+    next_goal_swing: next,
+    talking_points: points,
+    briefing_markdown_vi: briefingVi,
+    briefing_markdown_en: briefingEn,
   };
 }
