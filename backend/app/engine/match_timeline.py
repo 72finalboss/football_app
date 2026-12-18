@@ -27,7 +27,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.engine.fitted_params import default_added_time, get_fitted_params
+from app.engine.fitted_params import StoppageRemaining, default_added_time, get_fitted_params
 from app.schemas.analytics_schema import ShotEvent
 from app.schemas.match_schema import LiveTacticalStats, MatchEvent, MatchStateSnapshot, TeamSide
 
@@ -68,19 +68,26 @@ def _interp(x: float, xs: Sequence[float], ys: Sequence[float]) -> float:
     return slope * (x - xs[j]) + ys[j]
 
 
-def expected_stoppage(minute: float, regulation_minutes: int, at_least: int = 0) -> int:
+def expected_stoppage(
+    minute: float,
+    regulation_minutes: int,
+    at_least: int = 0,
+    *,
+    era: tuple[float, StoppageRemaining] | None = None,
+) -> int:
     """The final period's stoppage (whole minutes) expected at `minute` of a match still being played:
     - before the period's end, the calibrated mean (`default_added_time`);
     - once stoppage is under way, the stoppage played plus the fitted time still to come given that much played
       (`stoppage_2h_remaining`, linear between whole minutes), rounded, and always ending after `minute`, so a match
       still being played is never settled;
     - at least `at_least`, a feed's own stoppage figure.
-    Extra time uses the second-half table too (no extra-time stoppage is fitted)."""
+    Extra time uses the second-half table too (no extra-time stoppage is fitted). `era`: (mean, table) of another
+    period instead of the served ones (the fit's training matches, played when stoppage was shorter)."""
+    mean, table = era if era is not None else (None, get_fitted_params().stoppage_2h_remaining)
     played = float(minute) - float(regulation_minutes)
     if played < 0.0:
-        expected = default_added_time()
+        expected = default_added_time() if mean is None else round(mean)
     else:
-        table = get_fitted_params().stoppage_2h_remaining
         remaining = _interp(played, table.played_min, table.expected_remaining_min)
         expected = max(round(played + remaining), math.floor(played) + 1)
     return max(int(expected), int(at_least))

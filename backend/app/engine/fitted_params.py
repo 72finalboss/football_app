@@ -20,14 +20,17 @@ class _Block(BaseModel):
 
 class StoppageRemaining(_Block):
     """Second-half stoppage still to come once `played_min[k]` minutes of it have been played and the match is still
-    being played: the training matches' mean, made non-increasing in k (weights: `matches_still_playing`); past the
-    last grid minute the last value carries on. `p99_min`: the 99th percentile of the stoppage, the latest an
-    estimated clock runs to."""
+    being played: the mean over the matches whose stoppage lasted longer, made non-increasing in k (weights:
+    `matches_still_playing`); past the last grid minute the last value carries on. `p99_min`: the 99th percentile of
+    the stoppage, the latest an estimated clock runs to. `source`: which matches (the served table: recent ESPN
+    matches; the in-play fit's training matches keep their own, `inplay_fit.training_stoppage`)."""
 
     played_min: tuple[float, ...]
     expected_remaining_min: tuple[float, ...]
     matches_still_playing: tuple[int, ...]
     p99_min: float
+    source: str | None = None
+    n_matches: int | None = None
 
     @model_validator(mode="after")
     def _check(self) -> StoppageRemaining:
@@ -321,6 +324,8 @@ class FittedParams(_Block):
     possession_pace_coef: float
     momentum_scales: MomentumScales
     inplay_params_at_bound: tuple[int, ...]
+    # how the in-play settings were fitted, and the plan 07 item 3 diagnostics (out of fold and on the holdout)
+    inplay_fit: dict[str, Any] = Field(default_factory=dict)
     shot_count_xg_proxy: ShotCountXgProxy
     shootout: ShootoutFit
     game_state_params: GameStateParams
@@ -359,5 +364,6 @@ def default_prematch_lambdas() -> tuple[float, float]:
 
 
 def default_added_time() -> int:
-    """Expected second-half stoppage when nothing else is known: the calibrated StatsBomb mean, rounded."""
+    """Expected second-half stoppage when nothing else is known: the mean of recent matches (ESPN final clocks),
+    rounded."""
     return int(round(get_fitted_params().mean_stoppage_2h_min))

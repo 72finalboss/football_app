@@ -46,21 +46,22 @@ BACKEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND))
 sys.path.insert(0, str(BACKEND / "scripts"))
 
+import espn_scoreboards as es  # noqa: E402
 import fit_and_backtest as fb  # noqa: E402
 
 from app.engine import inplay_model as im  # noqa: E402
 from app.engine.bayesian_live_stats import live_evidence  # noqa: E402
 from app.engine.club_ratings import SeasonFallbackConfig  # noqa: E402
-from app.engine.competitions import ESPN_SYNC_COMPETITIONS, is_national_team_competition  # noqa: E402
+from app.engine.competitions import is_national_team_competition  # noqa: E402
 from app.engine.fitted_params import FittedParams, reload_fitted_params  # noqa: E402
 from app.engine.international_ratings import (  # noqa: E402
     InternationalPriorConfig,
     InternationalRatingsIndex,
     parse_international_results_csv,
 )
-from app.engine.match_timeline import MatchTimeline, expected_stoppage, parse_statsbomb_events  # noqa: E402
+from app.engine.match_timeline import MatchTimeline, expected_stoppage  # noqa: E402
 from app.schemas.match_schema import LiveTacticalStats, MatchEvent  # noqa: E402
-from app.services.live_feed.espn import ESPN_SITE_PATH, _event_clock, espn_get  # noqa: E402
+from app.services.live_feed.espn import _event_clock  # noqa: E402
 from app.services.prematch_prior import (  # noqa: E402
     PreMatchPrior,
     TeamRef,
@@ -102,9 +103,10 @@ CLUB_HOLDOUT: tuple[tuple[int, int, str], ...] = (
 )
 CLUB_HOLDOUT_SPLIT = "report_club"
 
-REPLAY_CACHE = BACKEND / ".espn_replay_cache"
-REPLAY_FIRST_MONTH = (2024, 8)
-REPLAY_LAST_MONTH = (2026, 6)
+REPLAY_CACHE = es.CACHE
+_FIT_Y, _FIT_M = es.STOPPAGE_FIT_LAST_MONTH
+# the first month after the served stoppage table's fit window: the feed replay's stoppage checkpoints start there
+STOPPAGE_REPORT_FROM = date(_FIT_Y + _FIT_M // 12, _FIT_M % 12 + 1, 1)
 FRONTEND_PARAMS = BACKEND.parent / "frontend" / "src" / "lib" / "offline" / "calibrated_params.json"
 _CHUNK = 20_000
 
@@ -168,6 +170,9 @@ def build_rows(matches: Iterable[ReplayMatch], minutes: Sequence[float], *, coun
                 "bh0": (m.baseline_prior or m.prior)[0],
                 "ba0": (m.baseline_prior or m.prior)[1],
                 "tc": tc,
+                "fh": m.result[0],
+                "fa": m.result[1],
+                "mid": m.key,
                 "added": float(expected_stoppage(c, 90)),
             }
             if counts:
@@ -182,9 +187,9 @@ def build_rows(matches: Iterable[ReplayMatch], minutes: Sequence[float], *, coun
             recs.append(rec)
     if not recs:
         return {}
-    ints = {"gh", "ga", "rh", "ra", "tc"}
+    ints = {"gh", "ga", "rh", "ra", "tc", "fh", "fa"}
     bools = {"live", "c_live"}
-    objs = {"key", "group"}
+    objs = {"key", "group", "mid"}
     out: dict[str, np.ndarray] = {}
     for k in recs[0]:
         dt: Any = np.int64 if k in ints else (bool if k in bools else (object if k in objs else np.float64))
@@ -231,19 +236,7 @@ def briers(probs: np.ndarray, tc: np.ndarray) -> np.ndarray:
     return ((probs - np.eye(3)[tc]) ** 2).sum(axis=1)
 
 
-def clustered_mean(values: np.ndarray, keys: np.ndarray) -> tuple[float, float]:
-    """Mean of `values` and its standard error clustered by `keys` (CR1: G / (G - 1) on the cluster sums)."""
-    n = len(values)
-    mean = float(np.mean(values))
-    sums: dict[Any, list[float]] = defaultdict(lambda: [0.0, 0.0])
-    for v, k in zip(values, keys, strict=True):
-        sums[k][0] += float(v)
-        sums[k][1] += 1.0
-    g = len(sums)
-    if g < 2:
-        return mean, float("nan")
-    resid = np.array([s - mean * c for s, c in sums.values()])
-    return mean, float(math.sqrt(g / (g - 1) * float(np.sum(resid**2))) / n)
+clustered_mean = fb.clustered_mean  # one definition, shared with the fit's diagnostics
 
 
 def _r(x: float, nd: int = 4) -> float | None:
@@ -293,12 +286,6 @@ def _extract(meta: dict[str, Any]) -> dict[str, Any]:
     with httpx.Client(timeout=30.0, follow_redirects=True) as client:
         res = fb.extract_compact_match(client, meta)
         sn = res["snapshot"]
-        if sn["timeline"].regulation_minutes != 90:
-            # extra time was played, so the timeline is on the 120-minute clock (second-half stoppage folded into
-            # 90', extra time after it). During that stoppage the app knows nothing of extra time: rebuild regulation
-            # time on the 90-minute clock, as the app has it then (minutes before 90' are the same either way)
-            evs = [e for e in fb.read_cached_json(client, f"events/{meta['match_id']}.json") if int(e.get("period", 1)) in (1, 2)]
-            sn["timeline"] = parse_statsbomb_events(evs, sn["h_team"], sn["a_team"], f"sb-{meta['match_id']}").timeline()
     sn.setdefault("p2_extra", res["p2_extra"])
     sn["label"] = meta["_comp_label"]
     return sn
@@ -392,6 +379,7 @@ def holdout_blocks(p: im.InPlayParams, matches: list[ReplayMatch]) -> dict[str, 
 def club_block(p: im.InPlayParams, matches: list[ReplayMatch]) -> dict[str, Any]:
     rows = build_rows(matches, (*HEADLINE_CHECKPOINTS, *LATE_CHECKPOINTS, *STOPPAGE_CHECKPOINTS))
     probs = {pr: outcome_probs(p, rows, pr) for pr in ("full", "counts", "score_only")}
+    scores = fb.inplay_scores(p, rows)
     head = _at(rows, HEADLINE_CHECKPOINTS)
     late = _at(rows, (*LATE_CHECKPOINTS, *STOPPAGE_CHECKPOINTS))
     by_comp = {}
@@ -409,43 +397,16 @@ def club_block(p: im.InPlayParams, matches: list[ReplayMatch]) -> dict[str, Any]
             for pr in probs
         },
         "checkpoints_80_on": {pr: summary(rows, probs[pr], late) for pr in probs},
+        "scores_full": {
+            "checkpoints_0_75": fb.score_summary(rows, scores, head),
+            "checkpoints_80_on": fb.score_summary(rows, scores, late),
+            "late_goals": fb.late_goal_calibration(rows, scores, head | late),
+        },
         "by_competition_0_75_full": by_comp,
     }
 
 
 # ----------------------------------------------------------------------------------------------- ESPN feed replay
-
-
-def replay_months(first: tuple[int, int] = REPLAY_FIRST_MONTH, last: tuple[int, int] = REPLAY_LAST_MONTH) -> list[str]:
-    out, (y, m) = [], first
-    while (y, m) <= last:
-        out.append(f"{y}{m:02d}")
-        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
-    return out
-
-
-async def collect(slugs: Sequence[str], months: Sequence[str], cache: Path = REPLAY_CACHE) -> Counter[str]:
-    """Download each competition's ESPN scoreboard of each month (one request returns the whole month) into
-    `cache`; files already there are kept."""
-    sem = asyncio.Semaphore(4)
-
-    async def one(client: httpx.AsyncClient, slug: str, ym: str) -> str:
-        path = cache / slug / f"{ym}.json"
-        if path.exists():
-            return "cached"
-        async with sem:
-            try:
-                resp = await espn_get(client, f"{ESPN_SITE_PATH}/{slug}/scoreboard", params={"dates": ym, "limit": 500})
-            except httpx.HTTPError:
-                return "unreachable"
-        if resp.status_code != 200:
-            return f"http_{resp.status_code}"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(resp.text, encoding="utf-8")
-        return "downloaded"
-
-    async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as client:
-        return Counter(await asyncio.gather(*(one(client, s, ym) for s in slugs for ym in months)))
 
 
 def regulation_events(event: dict[str, Any], home_id: str, away_id: str) -> list[MatchEvent] | None:
@@ -490,6 +451,7 @@ class ReplayFixture:
     away: TeamRef
     result: tuple[int, int]
     events: tuple[MatchEvent, ...]
+    stoppage_played: float | None = None  # from the final clock (`espn_scoreboards.final_stoppage`)
 
 
 def parse_replay_month(slug: str, payload: dict[str, Any]) -> tuple[list[ReplayFixture], Counter[str]]:
@@ -528,6 +490,7 @@ def parse_replay_month(slug: str, payload: dict[str, Any]) -> tuple[list[ReplayF
                 away=TeamRef(fx.away_name, fx.away_alt_name, fx.away_id),
                 result=(res[0], res[1]),
                 events=tuple(evs),
+                stoppage_played=es.final_stoppage(event),
             )
         )
     return fixtures, skipped
@@ -536,7 +499,7 @@ def parse_replay_month(slug: str, payload: dict[str, Any]) -> tuple[list[ReplayF
 def load_replay_fixtures(cache: Path = REPLAY_CACHE) -> tuple[list[ReplayFixture], Counter[str]]:
     fixtures: dict[str, ReplayFixture] = {}
     skipped: Counter[str] = Counter()
-    months = set(replay_months())
+    months = set(es.months(es.REPLAY_FIRST_MONTH, es.REPLAY_LAST_MONTH))
     for path in sorted(cache.glob("*/*.json")):
         if path.stem not in months:
             continue
@@ -575,6 +538,8 @@ async def replay_matches(fixtures: Sequence[ReplayFixture], prior: PreMatchPrior
                 prior_source=est.source,
                 result=f.result,
                 timeline=MatchTimeline.from_feed(list(f.events), regulation_minutes=90),
+                # stoppage checkpoints only for the matches after the ones the served stoppage table was fitted on
+                stoppage_played=f.stoppage_played if f.kickoff >= STOPPAGE_REPORT_FROM else None,
                 baseline_prior=fallback_lambdas(f.slug),
             )
         )
@@ -584,7 +549,7 @@ async def replay_matches(fixtures: Sequence[ReplayFixture], prior: PreMatchPrior
 def feed_replay_block(
     p: im.InPlayParams, matches: list[ReplayMatch], skipped: Counter[str], competitions: Counter[str]
 ) -> dict[str, Any]:
-    rows = build_rows(matches, REPLAY_CHECKPOINTS, counts=False)
+    rows = build_rows(matches, (*REPLAY_CHECKPOINTS, *STOPPAGE_CHECKPOINTS), counts=False)
     model = outcome_probs(p, rows, "score_only")
     base = outcome_probs(p, rows, "score_only", baseline_prior=True)
     head = _at(rows, HEADLINE_CHECKPOINTS)
@@ -595,12 +560,17 @@ def feed_replay_block(
             "vs_league_average_prior": paired(rows, model, base, sel),
         }
 
-    source = np.array([m.prior_source for m in matches for _ in checkpoints_for(m, REPLAY_CHECKPOINTS)], dtype=object)
+    source = np.array(
+        [m.prior_source for m in matches for _ in checkpoints_for(m, (*REPLAY_CHECKPOINTS, *STOPPAGE_CHECKPOINTS))],
+        dtype=object,
+    )
+    scores = fb.inplay_scores(p, rows)
+    stoppage = _at(rows, STOPPAGE_CHECKPOINTS)
 
     return {
         "about": (
-            f"finished ESPN matches {REPLAY_FIRST_MONTH[0]}-{REPLAY_FIRST_MONTH[1]:02d} .. "
-            f"{REPLAY_LAST_MONTH[0]}-{REPLAY_LAST_MONTH[1]:02d} of the followed competitions, replayed with score, "
+            f"finished ESPN matches {es.REPLAY_FIRST_MONTH[0]}-{es.REPLAY_FIRST_MONTH[1]:02d} .. "
+            f"{es.REPLAY_LAST_MONTH[0]}-{es.REPLAY_LAST_MONTH[1]:02d} of the followed competitions, replayed with score, "
             "clock and red cards only and the served prior (results before kick-off); vs_league_average_prior < 0: "
             "the prior helps; report only"
         ),
@@ -608,7 +578,15 @@ def feed_replay_block(
         "skipped": dict(skipped),
         "prior_sources": dict(Counter(m.prior_source for m in matches)),
         "checkpoints_0_75": block(head),
-        "by_minute": [{"minute": checkpoint_label(c), **block(_at(rows, (c,)), True)} for c in REPLAY_CHECKPOINTS],
+        "by_minute": [
+            {"minute": checkpoint_label(c), **block(_at(rows, (c,)), True)}
+            for c in (*REPLAY_CHECKPOINTS, *STOPPAGE_CHECKPOINTS)
+            if _at(rows, (c,)).any()
+        ],
+        "stoppage_checkpoints_from": STOPPAGE_REPORT_FROM.isoformat(),
+        "stoppage_90_plus": block(stoppage, True) if stoppage.any() else None,
+        "scores_0_75": fb.score_summary(rows, scores, head),
+        "late_goals": fb.late_goal_calibration(rows, scores, np.ones(len(rows["minute"]), dtype=bool)),
         "by_group_0_75": {g: block(head & (rows["group"] == g)) for g in dict.fromkeys(rows["group"].tolist())},
         "by_prior_source_0_75": {s: block(head & (source == s)) for s in dict.fromkeys(source.tolist())},
     }
@@ -707,7 +685,7 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=6)
     args = ap.parse_args()
     if args.collect:
-        got = asyncio.run(collect([c.slug for c in ESPN_SYNC_COMPETITIONS], replay_months()))
+        got = es.ensure_cached(es.months(es.REPLAY_FIRST_MONTH, es.REPLAY_LAST_MONTH))
         print(f"ESPN scoreboards: {dict(got)}", flush=True)
     run(write=args.write, workers=args.workers, replay=not args.no_replay)
 
