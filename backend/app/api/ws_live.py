@@ -1,4 +1,5 @@
-"""WebSocket broadcaster pushing real-time probability ribbons and 11x11 matrices."""
+"""WebSocket broadcaster pushing real-time probability ribbons and 11x11 matrices (push only: no client changes a
+match)."""
 
 from __future__ import annotations
 
@@ -6,7 +7,7 @@ import json
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
-from app.schemas.match_schema import MatchControlRequest, MatchFullStateResponse
+from app.schemas.match_schema import MatchFullStateResponse
 from app.services.live_feed_ingestor import live_match_manager
 
 router = APIRouter(tags=["websocket"])
@@ -14,7 +15,8 @@ router = APIRouter(tags=["websocket"])
 
 @router.websocket("/ws/matches/{match_id}")
 async def match_live_websocket(websocket: WebSocket, match_id: str) -> None:
-    """Stream real-time match probability updates and handle interactive playback commands."""
+    """Stream a match's updates to this viewer. The only message answered is `ping`: playback runs on each device,
+    so a `play` / `seek` from an old app changes nothing for anyone."""
     match = live_match_manager.get_match(match_id)
     if match is None:
         await websocket.close(code=4404)
@@ -35,16 +37,8 @@ async def match_live_websocket(websocket: WebSocket, match_id: str) -> None:
             except json.JSONDecodeError:
                 continue
 
-            action = data.get("action")
-            if action == "ping":
+            if isinstance(data, dict) and data.get("action") == "ping":
                 await websocket.send_json({"type": "pong"})
-            elif action in ("play", "pause", "reset", "seek", "speed"):
-                ctrl = MatchControlRequest(
-                    action=action,
-                    minute=data.get("minute"),
-                    speed=data.get("speed"),
-                )
-                await live_match_manager.control_match(match_id, ctrl)
     except WebSocketDisconnect:
         pass
     finally:

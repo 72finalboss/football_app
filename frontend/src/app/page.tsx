@@ -12,6 +12,7 @@ import {
   Search,
   SlidersHorizontal,
   Target,
+  Trash2,
   Tv,
 } from "lucide-react";
 import { ModelCalibrationModal } from "@/components/analytics/ModelCalibrationModal";
@@ -25,22 +26,21 @@ import {
   staggerItemVariants,
 } from "@/components/motion/MotionPrimitives";
 import { PwaInstallBanner } from "@/components/pwa/PwaInstallBanner";
-import { fetchLiveFeedStatus, fetchMatchList } from "@/lib/apiClient";
+import {
+  deleteDeviceMatch,
+  fetchLiveFeedStatus,
+  fetchMatchList,
+  listDeviceMatches,
+  type DeviceMatch,
+} from "@/lib/apiClient";
 import { t } from "@/lib/i18n";
+import { matchHref } from "@/lib/matchHref";
 import { CALIBRATED } from "@/lib/offline/engine";
 import { formatMinuteDisplay } from "@/lib/probabilityFormatters";
 import { useMatchStore } from "@/store/useMatchStore";
 import type { LiveFeedStatus } from "@/types/match";
 
 type LobbyFilter = "all" | "live" | "knockout" | "replay" | "custom";
-
-const STATIC_BUNDLED_IDS = new Set([
-  "sb-3943043",
-  "sb-3942226",
-  "sb-3869685",
-  "sb-2302764",
-  "sb-18245",
-]);
 
 export default function LobbyPage() {
   const lang = useMatchStore((s) => s.lang);
@@ -58,6 +58,8 @@ export default function LobbyPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [offline, setOffline] = useState(false);
   const [feedStatus, setFeedStatus] = useState<LiveFeedStatus | null>(null);
+  // this device's own matches: read once (they only change while open), after the first render (localStorage)
+  const [deviceMatches, setDeviceMatches] = useState<DeviceMatch[]>([]);
   const toolsRef = useRef<HTMLDivElement | null>(null);
 
   const copy = t(lang);
@@ -88,6 +90,34 @@ export default function LobbyPage() {
       clearInterval(statusTimer);
     };
   }, [setMatches]);
+
+  useEffect(() => {
+    setDeviceMatches(listDeviceMatches());
+  }, []);
+
+  const handleDeleteDeviceMatch = (id: string) => {
+    deleteDeviceMatch(id);
+    setDeviceMatches(listDeviceMatches());
+  };
+
+  // a replay played on this device shows where this viewer left it; offline, the replays kept here still list
+  const listedMatches = useMemo(() => {
+    const replays = new Map(deviceMatches.filter((d) => d.match.kind === "replay").map((d) => [d.match.id, d.summary]));
+    const fromServer = matches.map((m) => replays.get(m.match_id) ?? m);
+    const serverIds = new Set(matches.map((m) => m.match_id));
+    return offline ? [...fromServer, ...[...replays.values()].filter((m) => !serverIds.has(m.match_id))] : fromServer;
+  }, [matches, deviceMatches, offline]);
+
+  const ownMatches = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (filter !== "all" && filter !== "custom") return [];
+    return deviceMatches.filter((d) => {
+      if (d.match.kind === "replay") return false;
+      if (!q) return true;
+      const m = d.summary;
+      return `${m.home_team} ${m.away_team} ${m.league_vi} ${m.league_en}`.toLowerCase().includes(q);
+    });
+  }, [deviceMatches, filter, searchQuery]);
 
   useEffect(() => {
     if (!toolsOpen) return;
@@ -123,7 +153,7 @@ export default function LobbyPage() {
 
   const filteredMatches = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return matches.filter((m) => {
+    return listedMatches.filter((m) => {
       // "Live" means a real fixture in play right now, never a replay
       if (filter === "live" && !(m.mode === "external" && m.status === "live")) return false;
       if (filter === "knockout" && !m.knockout.enabled) return false;
@@ -135,12 +165,7 @@ export default function LobbyPage() {
       }
       return true;
     });
-  }, [matches, filter, searchQuery]);
-
-  const matchHref = (id: string) =>
-    STATIC_BUNDLED_IDS.has(id)
-      ? `/match/${id}`
-      : `/match/custom?id=${encodeURIComponent(id)}`;
+  }, [listedMatches, filter, searchQuery]);
 
   const filterItems: { id: LobbyFilter; lbl: string }[] = [
     { id: "all", lbl: copy.filterAll },
@@ -384,8 +409,8 @@ export default function LobbyPage() {
             {offline ? (
               <p>
                 {lang === "vi"
-                  ? "Không kết nối được backend nên chưa có trận nào (trực tiếp, ESPN hay StatsBomb). Hãy khởi động backend (cổng 8000); trang sẽ tự kết nối lại. Trong lúc chờ, các trận bạn \"Tự tạo\" vẫn chạy ngoại tuyến."
-                  : "The backend is not reachable, so there are no matches (live, ESPN or StatsBomb). Start the backend (port 8000) and this page reconnects by itself. Meanwhile, matches you create with \"Custom\" run offline."}
+                  ? "Không kết nối được backend nên chưa có trận trực tiếp hay trận mới. Hãy khởi động backend (cổng 8000); trang sẽ tự kết nối lại. Trong lúc chờ, các trận trên máy này (tự tạo, Sandbox, phát lại đã mở) vẫn chạy ngoại tuyến."
+                  : "The backend is not reachable, so there are no live or new matches. Start the backend (port 8000) and this page reconnects by itself. Meanwhile, the matches on this device (custom, sandboxes, replays opened before) run offline."}
               </p>
             ) : (
               <>
@@ -532,6 +557,59 @@ export default function LobbyPage() {
             />
           </label>
         </div>
+
+        {/* This device's own matches: nobody else sees them */}
+        {ownMatches.length > 0 && (
+          <section id="device-matches" className="space-y-2.5">
+            <div className="flex items-baseline justify-between gap-3">
+              <h2 className="text-[11px] font-mono uppercase tracking-[0.14em] text-[#646B78]">
+                {lang === "vi" ? "Trên máy này" : "On this device"}
+              </h2>
+              <span className="text-[11px] text-[#646B78]">
+                {lang === "vi" ? "Chỉ bạn thấy các trận này" : "Only you see these"}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              {ownMatches.map(({ match: lm, summary: m }) => (
+                <div
+                  key={lm.id}
+                  id={`device-match-${lm.id}`}
+                  className="surface-card rounded-xl px-4 py-3 flex items-center gap-3 text-xs"
+                >
+                  <Link href={matchHref(lm.id)} className="flex-1 min-w-0 flex items-center gap-3 group">
+                    <span className="font-mono text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-violet-400/15 text-violet-200 shrink-0">
+                      {lm.kind === "sandbox" ? "Sandbox" : lang === "vi" ? "Tự tạo" : "Custom"}
+                    </span>
+                    <span className="truncate text-[#E5E7EB] group-hover:text-white">
+                      {m.home_team}{" "}
+                      <span className="font-mono tabular-nums text-[#F5F6F8]">
+                        {m.state.home_goals}–{m.state.away_goals}
+                      </span>{" "}
+                      {m.away_team}
+                    </span>
+                    <span className="font-mono tabular-nums text-[#9CA3AF] shrink-0">
+                      {formatMinuteDisplay(m.current_minute, m.total_minutes)}
+                    </span>
+                    <span className="hidden sm:inline font-mono tabular-nums text-[#646B78] shrink-0">
+                      {Math.round(m.probabilities.home_win * 100)}/{Math.round(m.probabilities.draw * 100)}/
+                      {Math.round(m.probabilities.away_win * 100)}
+                    </span>
+                  </Link>
+                  <button
+                    type="button"
+                    id={`delete-device-match-${lm.id}`}
+                    onClick={() => handleDeleteDeviceMatch(lm.id)}
+                    aria-label={lang === "vi" ? "Xóa khỏi máy này" : "Delete from this device"}
+                    title={lang === "vi" ? "Xóa khỏi máy này" : "Delete from this device"}
+                    className="p-1.5 rounded-full btn-editorial-ghost text-[#9CA3AF] hover:text-rose-300 shrink-0"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
 
         {/* Match cards */}
         <motion.section

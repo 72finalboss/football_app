@@ -372,29 +372,15 @@ def test_calibration_shot_logger_swap_simulation_and_catalog_endpoints() -> None
         swap_data = swap_resp.json()
         assert "Bale" in swap_data["sub_in"]["name"]
 
-        # 4. Tap-on-Pitch Geometric Shot Logger on custom match
-        custom = client.post(
-            "/api/v1/matches/custom",
-            json={"home_team": "Arsenal", "away_team": "Chelsea", "initial_minute": 40.0},
-        ).json()
-        cid = custom["match"]["match_id"]
-        sh_resp = client.post(
-            f"/api/v1/matches/{cid}/shots",
-            json={
-                "minute": 42.0,
-                "team": "home",
-                "player": "Bukayo Saka",
-                "x": 92.0,
-                "y": 51.0,
-                "outcome": "saved",
-                "is_header": False,
-                "under_pressure": False,
-            },
+        # 4. Applying a swap or logging a shot changes a copy on the device: the server's matches are read-only
+        applied = client.post(
+            "/api/v1/matches/sb-18245/simulate-swap",
+            json={"side": "home", "player_out_id": starter["player_id"], "player_in_id": bale["player_id"],
+                  "apply_to_match": True},
         )
-        assert sh_resp.status_code == 200
-        assert sh_resp.json()["match"]["live_stats"]["home_shots"] == 1
-        assert sh_resp.json()["match"]["live_stats"]["home_shots_10m"] == 1
-        assert sh_resp.json()["match"]["live_stats"]["home_xg"] > 0.20
+        assert applied.status_code == 403
+        shot = client.post("/api/v1/matches/sb-18245/shots", json={"team": "home", "x": 92.0, "y": 51.0})
+        assert shot.status_code == 403
 
 
 def test_team_name_canonicalization_and_cluster_se() -> None:
@@ -541,60 +527,14 @@ def test_v32_time_bucketed_temperature_scaling_invariants() -> None:
     assert float(np.triu(scaled, k=1).sum()) == pytest.approx(probs.away_win, abs=1e-5)
 
 
-def test_v32_var_state_rollback_api_and_espn_auto_detection() -> None:
+def test_v32_var_rollback_is_on_the_device_and_espn_auto_detection() -> None:
     from app.services.live_feed_ingestor import live_match_manager
 
     with TestClient(app) as client:
-        # Create a clean custom match to test lossless VAR state rollback
-        created = client.post(
-            "/api/v1/matches/custom",
-            json={
-                "home_team": "VAR Test Home",
-                "away_team": "VAR Test Away",
-                "lambda_home_pre": 1.60,
-                "lambda_away_pre": 1.25,
-                "initial_minute": 62.0,
-                "home_goals": 1,
-                "away_goals": 0,
-                "added_time": 4,
-            },
-        )
-        assert created.status_code == 200
-        before = created.json()
-        mid = before["match"]["match_id"]
-        assert before["match"]["var_rollback_depth"] == 0
-
-        # Empty rollback stack returns 409
-        empty_rb = client.post(f"/api/v1/matches/{mid}/var-rollback", json={"reason": "No event"})
-        assert empty_rb.status_code == 409
-
-        # Log a live goal -> score becomes 2-0, xG increases, rollback depth becomes 1
-        after_goal = client.post(
-            f"/api/v1/matches/{mid}/events",
-            json={"minute": 64.0, "type": "goal", "team": "home", "player": "Striker"},
-        )
-        assert after_goal.status_code == 200
-        g_data = after_goal.json()
-        assert g_data["match"]["state"]["home_goals"] == 2
-        # a manually logged goal adds no invented shot / xG (only real shot data moves xG)
-        assert g_data["match"]["live_stats"]["home_xg"] == pytest.approx(before["match"]["live_stats"]["home_xg"])
-        assert g_data["match"]["var_rollback_depth"] == 1
-
-        # Trigger VAR rollback -> restores exact pre-goal score, xG, shots & sets audit notice
-        rolled = client.post(
-            f"/api/v1/matches/{mid}/var-rollback",
-            json={"reason": "Offside confirmed by VAR"},
-        )
-        assert rolled.status_code == 200
-        r_data = rolled.json()
-        assert r_data["match"]["state"]["home_goals"] == 1
-        assert r_data["match"]["live_stats"]["home_xg"] == pytest.approx(
-            before["match"]["live_stats"]["home_xg"], abs=1e-6
-        )
-        assert r_data["match"]["var_rollback_depth"] == 0
-        assert r_data["match"]["var_rollback_count"] == 1
-        assert "VAR" in r_data["match"]["last_var_notice_vi"]
-        assert "Offside" in r_data["match"]["last_var_notice_en"]
+        # VAR undo of a goal or red card a viewer added is done on the device, in its own copy
+        rolled = client.post("/api/v1/matches/sb-3943043/var-rollback", json={"reason": "Offside confirmed by VAR"})
+        assert rolled.status_code == 403
+        assert client.get("/api/v1/matches/sb-3943043/state").json()["match"]["var_rollback_depth"] == 0
 
     # Also verify automatic ESPN VAR overturn detection when score decreases between polls
     ext_goal = ExternalFixtureData(

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Query
 
+from app.api.read_only import READ_ONLY_RESPONSES, read_only_error
 from app.engine.fitted_params import get_fitted_params
 from app.schemas.analytics_schema import (
     AlertRuleCreateRequest,
@@ -21,7 +22,7 @@ from app.schemas.analytics_schema import (
     ShotLogCreateRequest,
     SwapSimulateRequest,
 )
-from app.schemas.match_schema import LiveTacticalStats, MatchFullStateResponse, TeamSide
+from app.schemas.match_schema import LiveTacticalStats, TeamSide
 from app.services.db_service import db_service
 from app.services.live_feed_ingestor import live_match_manager
 from app.services.prospective_ledger import (
@@ -116,28 +117,16 @@ async def get_coach_decision_lab(
     return match.to_coach_lab(focus_side=side)
 
 
-@router.post("/matches/{match_id}/shots", response_model=MatchFullStateResponse)
-async def log_pitch_shot_event(
-    match_id: str,
-    payload: ShotLogCreateRequest,
-) -> MatchFullStateResponse:
-    """Log a real shot from (x, y) pitch coordinates using the calibrated Geometric Logistic Shot xG model."""
-    updated = await live_match_manager.add_pitch_shot(match_id, payload)
-    if updated is None:
-        raise HTTPException(status_code=404, detail=f"Match '{match_id}' not found")
-    return updated
+@router.post("/matches/{match_id}/shots", deprecated=True, responses=READ_ONLY_RESPONSES)
+async def log_pitch_shot_event(match_id: str, payload: ShotLogCreateRequest) -> None:
+    """Retired: a shot is logged on the device, in its own copy of the match (403 for every server match)."""
+    raise read_only_error(match_id)
 
 
-@router.post("/matches/{match_id}/roster", response_model=CoachDecisionLabResponse)
-async def update_match_squad_roster(
-    match_id: str,
-    payload: RosterUpdateRequest,
-) -> CoachDecisionLabResponse:
-    """Update squad player profiles (JSON or CSV) and recalculate Coach Decision Lab swaps."""
-    updated = await live_match_manager.update_match_roster(match_id, payload)
-    if updated is None:
-        raise HTTPException(status_code=404, detail=f"Match '{match_id}' not found")
-    return updated
+@router.post("/matches/{match_id}/roster", deprecated=True, responses=READ_ONLY_RESPONSES)
+async def update_match_squad_roster(match_id: str, payload: RosterUpdateRequest) -> None:
+    """Retired: a line-up is uploaded on the device, in its own copy of the match (403 for every server match)."""
+    raise read_only_error(match_id)
 
 
 @router.post("/matches/{match_id}/simulate-swap", response_model=PlayerSwapRecommendation)
@@ -145,7 +134,10 @@ async def simulate_player_for_player_swap(
     match_id: str,
     payload: SwapSimulateRequest,
 ) -> PlayerSwapRecommendation:
-    """Simulate (or apply) any Starter Out -> Bench Player In substitution pair."""
+    """Preview any Starter Out -> Bench Player In substitution pair. Applying one (`apply_to_match`) is done on the
+    device, in its own copy of the match: 403 here."""
+    if payload.apply_to_match:
+        raise read_only_error(match_id)
     res = await live_match_manager.simulate_swap(match_id, payload)
     if res is None:
         raise HTTPException(status_code=404, detail="Match or specified player IDs not found")
@@ -161,28 +153,17 @@ async def get_broadcast_caster_desk(match_id: str) -> BroadcastCasterDeskRespons
     return match.to_broadcast_desk()
 
 
-@router.post("/matches/{match_id}/stats", response_model=MatchFullStateResponse)
-async def update_match_live_stats(
-    match_id: str,
-    payload: LiveTacticalStats,
-) -> MatchFullStateResponse:
-    """Update live match telemetry (xG, shots, possession, big chances) for instant Bayesian re-estimation."""
-    updated = await live_match_manager.update_live_stats(match_id, payload)
-    if updated is None:
-        raise HTTPException(status_code=404, detail=f"Match '{match_id}' not found")
-    return updated
+@router.post("/matches/{match_id}/stats", deprecated=True, responses=READ_ONLY_RESPONSES)
+async def update_match_live_stats(match_id: str, payload: LiveTacticalStats) -> None:
+    """Retired: live statistics are edited on the device, in its own copy of the match (403 for every server match)."""
+    raise read_only_error(match_id)
 
 
-@router.post("/matches/{match_id}/knockout", response_model=MatchFullStateResponse)
-async def configure_match_knockout(
-    match_id: str,
-    payload: KnockoutUpdateRequest,
-) -> MatchFullStateResponse:
-    """Enable or configure Single-Leg / 2-Leg Aggregate Knockout settings on any active match."""
-    updated = await live_match_manager.update_knockout_config(match_id, payload)
-    if updated is None:
-        raise HTTPException(status_code=404, detail=f"Match '{match_id}' not found")
-    return updated
+@router.post("/matches/{match_id}/knockout", deprecated=True, responses=READ_ONLY_RESPONSES)
+async def configure_match_knockout(match_id: str, payload: KnockoutUpdateRequest) -> None:
+    """Retired: the knockout set-up is edited on the device, in its own copy of the match (403 for every server
+    match)."""
+    raise read_only_error(match_id)
 
 
 @router.get("/alerts", response_model=list[AlertRuleResponse])

@@ -8,7 +8,7 @@ import {
   EASE_EDITORIAL,
   SPRING_SNAPPY,
 } from "@/components/motion/MotionPrimitives";
-import { postLiveTacticalStats, postPitchShot, previewShotXg } from "@/lib/apiClient";
+import { isLocalMatchId, logPitchShot, previewShotXg, updateLiveStats } from "@/lib/apiClient";
 import { CALIBRATED } from "@/lib/offline/engine";
 import { formatMinuteDisplay, formatSignedDelta } from "@/lib/probabilityFormatters";
 import { useMatchStore } from "@/store/useMatchStore";
@@ -35,6 +35,8 @@ export function TacticalShotMapPanel({
   const lang = useMatchStore((s) => s.lang);
   const showProMetrics = useMatchStore((s) => s.showProMetrics);
   const setFullState = useMatchStore((s) => s.setFullState);
+  // shots and statistics are changed only on a match played on this device (a server match is read-only)
+  const editable = isLocalMatchId(match.match_id);
 
   const [selectedShot, setSelectedShot] = useState<ShotEvent | null>(null);
   const [draftStats, setDraftStats] = useState<LiveTacticalStats>(analytics.live_stats);
@@ -87,7 +89,7 @@ export function TacticalShotMapPanel({
     if (saving) return;
     setSaving(true);
     try {
-      const updated = await postPitchShot(match.match_id, {
+      const updated = logPitchShot(match.match_id, {
         minute: match.current_minute,
         team: shotSide,
         player: shooterName.trim() || (shotSide === "home" ? match.home_team : match.away_team),
@@ -110,7 +112,7 @@ export function TacticalShotMapPanel({
     setDraftStats(next);
     setSaving(true);
     try {
-      const updated = await postLiveTacticalStats(match.match_id, next);
+      const updated = updateLiveStats(match.match_id, next);
       if (updated) setFullState(updated);
       await onStatsUpdated();
     } finally {
@@ -152,6 +154,7 @@ export function TacticalShotMapPanel({
             </h2>
           </div>
 
+          {editable && (
           <button
             type="button"
             id="toggle-tap-shot-logger-btn"
@@ -171,6 +174,7 @@ export function TacticalShotMapPanel({
                 : "Tap-on-Pitch Logger"}
             </span>
           </button>
+          )}
         </div>
 
         <div className="w-full overflow-x-auto">
@@ -474,7 +478,8 @@ export function TacticalShotMapPanel({
               <div key={row.hKey} className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="inline-flex items-center gap-1.5 font-mono tabular-nums">
-                    <button
+                    {editable && (
+<button
                       type="button"
                       id={`dec-${row.hKey}`}
                       onClick={() => adjustStat(row.hKey, -row.step, 0, row.max)}
@@ -482,10 +487,12 @@ export function TacticalShotMapPanel({
                     >
                       <Minus className="w-2.5 h-2.5" />
                     </button>
+)}
                     <span className="font-medium text-emerald-400 w-10 text-center">
                       {row.fmt(hVal)}
                     </span>
-                    <button
+                    {editable && (
+<button
                       type="button"
                       id={`inc-${row.hKey}`}
                       onClick={() => adjustStat(row.hKey, row.step, 0, row.max)}
@@ -493,12 +500,14 @@ export function TacticalShotMapPanel({
                     >
                       <Plus className="w-2.5 h-2.5" />
                     </button>
+)}
                   </div>
 
                   <span className="text-[#9CA3AF] text-center">{row.label}</span>
 
                   <div className="inline-flex items-center gap-1.5 font-mono tabular-nums">
-                    <button
+                    {editable && (
+<button
                       type="button"
                       onClick={() =>
                         adjustStat(
@@ -512,10 +521,12 @@ export function TacticalShotMapPanel({
                     >
                       <Minus className="w-2.5 h-2.5" />
                     </button>
+)}
                     <span className="font-medium text-amber-400 w-10 text-center">
                       {row.fmt(aVal)}
                     </span>
-                    <button
+                    {editable && (
+<button
                       type="button"
                       onClick={() =>
                         adjustStat(
@@ -529,6 +540,7 @@ export function TacticalShotMapPanel({
                     >
                       <Plus className="w-2.5 h-2.5" />
                     </button>
+)}
                   </div>
                 </div>
                 <div className="w-full h-[3px] rounded-full bg-white/[0.06] overflow-hidden flex gap-[2px]">

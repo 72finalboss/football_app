@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { postWhatIfSimulation } from "@/lib/apiClient";
+import { runWhatIf } from "@/lib/apiClient";
 import { useMatchStore } from "@/store/useMatchStore";
 import type { WhatIfQueryRequest } from "@/types/match";
 
@@ -20,7 +20,7 @@ export function useWhatIfSimulator() {
       if (!fullState || !question.trim()) return null;
       setLoading(true);
       try {
-        const res = await postWhatIfSimulation(fullState.match, {
+        const res = await runWhatIf(fullState.match, {
           question: question.trim(),
           lang,
           added_time: fullState.match.added_time,
@@ -42,7 +42,7 @@ export function useWhatIfSimulator() {
       if (!fullState) return null;
       setLoading(true);
       try {
-        const res = await postWhatIfSimulation(fullState.match, {
+        const res = await runWhatIf(fullState.match, {
           ...overrides,
           lang,
           added_time: fullState.match.added_time,

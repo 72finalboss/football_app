@@ -12,9 +12,17 @@ import type {
   MatchSummary,
   TeamSeasonStatsInput,
   TeamSide,
+  MatchSeed,
 } from "@/types/match";
 import { convertSeasonStats, knockoutQualification, shotGeometryXg, trQuery, type EngineInputs } from "./engine";
-import { MatchSnapshot, buildFullState, queryAtMinute, type OfflineMatchSeed, type TrajectoryQueryParams } from "./match";
+import {
+  MatchSnapshot,
+  buildFullState,
+  queryAtMinute,
+  seedFromApi,
+  type OfflineMatchSeed,
+  type TrajectoryQueryParams,
+} from "./match";
 import { parseRosterCsv } from "./roster";
 import { runChainedWhatIf } from "./whatIf";
 
@@ -103,7 +111,8 @@ interface SnapshotCase {
 
 /** Whole matches as the backend keeps them (bundled replays, custom matches, feed matches) at several minutes. */
 interface ReplayFixtures {
-  seeds: OfflineMatchSeed[];
+  /** as `GET /matches/{id}/seed` gives them */
+  seeds: MatchSeed[];
   snapshots: SnapshotCase[];
   roster_csv: Case<{ csv: string; home_team: string; away_team: string }>[];
 }
@@ -296,8 +305,9 @@ describe("whole matches on the device match the backend's", () => {
   });
 
   const seedAt = (id: string, minute: number): OfflineMatchSeed => {
-    const seed = replay.seeds.find((s) => s.summary.match_id === id);
-    if (!seed) throw new Error(`no seed ${id}`);
+    const sent = replay.seeds.find((s) => s.summary.match_id === id);
+    if (!sent) throw new Error(`no seed ${id}`);
+    const seed = seedFromApi(sent);
     return { ...seed, summary: { ...seed.summary, current_minute: minute } };
   };
 

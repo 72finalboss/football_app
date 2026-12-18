@@ -8,7 +8,7 @@ import {
   EASE_EDITORIAL,
   SPRING_SNAPPY,
 } from "@/components/motion/MotionPrimitives";
-import { postMatchRoster, postSimulateSwap } from "@/lib/apiClient";
+import { isLocalMatchId, simulateSwap, updateMatchRoster } from "@/lib/apiClient";
 import { formatPct, formatSignedDelta } from "@/lib/probabilityFormatters";
 import { useMatchStore } from "@/store/useMatchStore";
 import type {
@@ -39,6 +39,9 @@ export function CoachTacticalLabPanel({
   const lang = useMatchStore((s) => s.lang);
   const showProMetrics = useMatchStore((s) => s.showProMetrics);
   const setCoachLab = useMatchStore((s) => s.setCoachLab);
+  // substitutions are made and line-ups changed only on a match played on this device (a server match is read-only:
+  // its swaps can still be previewed)
+  const editable = isLocalMatchId(match.match_id);
 
   const onPitch = coachLab.on_pitch_roster;
   const bench = coachLab.bench_roster;
@@ -67,7 +70,7 @@ export function CoachTacticalLabPanel({
     if (!selectedOutId || !selectedInId || swapBusy) return;
     setSwapBusy(true);
     try {
-      const res = await postSimulateSwap(match.match_id, {
+      const res = await simulateSwap(match.match_id, {
         side: focusSide,
         player_out_id: selectedOutId,
         player_in_id: selectedInId,
@@ -84,7 +87,7 @@ export function CoachTacticalLabPanel({
     if (swapBusy) return;
     setSwapBusy(true);
     try {
-      await postSimulateSwap(match.match_id, {
+      await simulateSwap(match.match_id, {
         side: focusSide,
         player_out_id: sw.starter_out.player_id,
         player_in_id: sw.sub_in.player_id,
@@ -100,7 +103,7 @@ export function CoachTacticalLabPanel({
     if (!rosterCsvText.trim() || swapBusy) return;
     setSwapBusy(true);
     try {
-      const updated = await postMatchRoster(match.match_id, {
+      const updated = updateMatchRoster(match.match_id, {
         csv_text: rosterCsvText.trim(),
       });
       if (updated) {
@@ -189,6 +192,7 @@ export function CoachTacticalLabPanel({
             </h3>
           </div>
 
+          {editable && (
           <button
             type="button"
             id="toggle-coach-roster-csv-btn"
@@ -198,6 +202,7 @@ export function CoachTacticalLabPanel({
             <FileSpreadsheet className="w-3.5 h-3.5" />
             <span>{lang === "vi" ? "Sửa CSV Đội hình" : "Edit Squad CSV"}</span>
           </button>
+          )}
         </div>
 
         <AnimatePresence initial={false}>
@@ -292,6 +297,7 @@ export function CoachTacticalLabPanel({
                 >
                   {lang === "vi" ? "Tính Δ%" : "Simulate"}
                 </button>
+                {editable && (
                 <button
                   type="button"
                   id="commit-custom-swap-btn"
@@ -301,6 +307,7 @@ export function CoachTacticalLabPanel({
                 >
                   {lang === "vi" ? "Thay luôn" : "Apply Sub"}
                 </button>
+                )}
               </div>
             </div>
 
@@ -373,6 +380,7 @@ export function CoachTacticalLabPanel({
                       >
                         {formatSignedDelta(delta)}
                       </span>
+                      {editable && (
                       <button
                         type="button"
                         disabled={swapBusy}
@@ -381,6 +389,7 @@ export function CoachTacticalLabPanel({
                       >
                         {lang === "vi" ? "Thay" : "Sub"}
                       </button>
+                      )}
                     </div>
                   </div>
                 );
@@ -389,8 +398,12 @@ export function CoachTacticalLabPanel({
             ? (
                 <p className="py-3 text-xs text-[#9CA3AF]">
                   {lang === "vi"
-                    ? "Nguồn dữ liệu không có đội hình cho trận này — dán CSV đội hình ở trên để mô phỏng thay người."
-                    : "The data source has no line-up for this match — paste a squad CSV above to simulate substitutions."}
+                    ? editable
+                      ? "Nguồn dữ liệu không có đội hình cho trận này — dán CSV đội hình ở trên để mô phỏng thay người."
+                      : "Nguồn dữ liệu không có đội hình cho trận này — mở trận trong Sandbox để dán CSV đội hình."
+                    : editable
+                    ? "The data source has no line-up for this match — paste a squad CSV above to simulate substitutions."
+                    : "The data source has no line-up for this match — open it in a sandbox to paste a squad CSV."}
                 </p>
               )
             : coachLab.substitutions.map((sub, idx) => (

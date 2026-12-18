@@ -1,17 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { CustomMatchCreateRequest, MatchFullStateResponse } from "@/types/match";
+import type { CustomMatchCreateRequest, MatchFullStateResponse, MatchSeed } from "@/types/match";
 import {
   ApiError,
+  addMatchEvent,
+  controlMatch,
   createCustomMatch,
   fetchMatchAnalytics,
   fetchMatchFullStateResult,
   fetchMatchList,
   fetchModelCalibration,
   fetchTrajectoryQuery,
-  isOfflineMatchId,
-  postLiveMatchEvent,
-  postWhatIfSimulation,
+  isLocalMatchId,
+  runWhatIf,
   resolveWebSocketUrl,
+  simulateSwap,
 } from "@/lib/apiClient";
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -37,14 +39,14 @@ function hangingFetch(_url: RequestInfo | URL, init?: RequestInit): Promise<Resp
   });
 }
 
-async function offlineMatch(): Promise<MatchFullStateResponse> {
-  fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+function deviceMatch(): MatchFullStateResponse {
   return createCustomMatch(CUSTOM_MATCH);
 }
 
-async function backendMatch(): Promise<MatchFullStateResponse> {
-  const local = await offlineMatch();
-  return { ...local, match: { ...local.match, match_id: "custom-1a2b3c4d" } };
+/** A server match's state as the app last received it. */
+function backendMatch(): MatchFullStateResponse {
+  const local = deviceMatch();
+  return { ...local, match: { ...local.match, match_id: "espn-1a2b3c4d", mode: "external" } };
 }
 
 beforeEach(() => {
@@ -61,12 +63,12 @@ describe("backend / offline seam", () => {
   it("uses the offline engine when the backend is unreachable", async () => {
     fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
     const list = await fetchMatchList();
-    expect(list.offline).toBe(true);
+    expect(list).toEqual({ matches: [], offline: true });
     const report = await fetchModelCalibration();
     expect(report.schema_version).toBeTruthy();
-    const fs = await backendMatch();
+    const fs = backendMatch();
     const analytics = await fetchMatchAnalytics(fs);
-    expect(analytics.match_id).toBe("custom-1a2b3c4d");
+    expect(analytics.match_id).toBe("espn-1a2b3c4d");
   });
 
   it("uses the offline engine when the backend times out", async () => {
@@ -78,7 +80,7 @@ describe("backend / offline seam", () => {
   });
 
   it("rejects backend HTTP errors instead of hiding them behind the offline engine", async () => {
-    const fs = await backendMatch();
+    const fs = backendMatch();
     fetchMock.mockResolvedValueOnce(jsonResponse(404, { detail: "Match not found" }));
     await expect(fetchMatchAnalytics(fs)).rejects.toMatchObject({ status: 404, message: "Match not found" });
     fetchMock.mockResolvedValueOnce(jsonResponse(500, { detail: "boom" }));
@@ -99,7 +101,7 @@ describe("backend / offline seam", () => {
   });
 
   it("does not fall back when the caller cancels the request", async () => {
-    const fs = await backendMatch();
+    const fs = backendMatch();
     fetchMock.mockImplementation(hangingFetch);
     const ctrl = new AbortController();
     const pending = fetchTrajectoryQuery(fs, { minute: 40 }, ctrl.signal);
@@ -109,14 +111,14 @@ describe("backend / offline seam", () => {
 
   it("reports a 404 match state as not found", async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(404, { detail: "Match 'x' not found" }));
-    const res = await fetchMatchFullStateResult("custom-deadbeef");
+    const res = await fetchMatchFullStateResult("espn-deadbeef");
     expect(res).toMatchObject({ data: null, notFound: true });
   });
 
-  it("never touches the network for a match created offline", async () => {
-    const fs = await offlineMatch();
-    expect(isOfflineMatchId(fs.match.match_id)).toBe(true);
-    expect(fs.match.match_id).toMatch(/^offline-[0-9a-f]{8}$/);
+  it("plays a custom match on this device without touching the network", async () => {
+    const fs = deviceMatch();
+    expect(isLocalMatchId(fs.match.match_id)).toBe(true);
+    expect(fs.match.match_id).toMatch(/^local-[0-9a-f]{12}$/);
     expect(fs.match.state).toMatchObject({ home_goals: 1, away_goals: 0 });
     fetchMock.mockClear();
 
@@ -125,16 +127,47 @@ describe("backend / offline seam", () => {
     const q = await fetchTrajectoryQuery(fs, { minute: 10 });
     expect(q.state.home_goals).toBe(0);
     await fetchMatchAnalytics(fs);
-    const whatIf = await postWhatIfSimulation(fs.match, { question: "What if Hillford score?", lang: "en" });
+    const whatIf = await runWhatIf(fs.match, { question: "What if Hillford score?", lang: "en" });
     expect(whatIf.scenario.target_team).toBe("away");
-    expect(await postLiveMatchEvent(fs.match.match_id, { type: "goal", team: "home" })).toBeNull();
+    expect(addMatchEvent(fs.match.match_id, { type: "goal", team: "away" })?.match.state.away_goals).toBe(1);
+    expect(controlMatch(fs.match.match_id, "play")?.match.status).toBe("live");
     expect(resolveWebSocketUrl(fs.match.match_id)).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("forgets offline matches from an earlier session", async () => {
-    const res = await fetchMatchFullStateResult("offline-00000000");
+  it("never asks the server to change a server match", async () => {
+    const id = backendMatch().match.match_id;
+    expect(isLocalMatchId(id)).toBe(false);
+    expect(addMatchEvent(id, { type: "goal", team: "home" })).toBeNull();
+    expect(controlMatch(id, "play")).toBeNull();
+    const applied = await simulateSwap(id, { side: "home", player_out_id: "a", player_in_id: "b", apply_to_match: true });
+    expect(applied).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("reports a local match this device does not have as not found", async () => {
+    const res = await fetchMatchFullStateResult("local-000000000000");
     expect(res).toMatchObject({ data: null, notFound: true });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("fetches a replay's data once, then plays it on this device", async () => {
+    const fs = deviceMatch();
+    const { readFileSync } = await import("node:fs");
+    const { fileURLToPath } = await import("node:url");
+    const replay = JSON.parse(
+      readFileSync(fileURLToPath(new URL("./offline/__fixtures__/replay.json", import.meta.url)), "utf-8")
+    ) as { seeds: MatchSeed[] };
+    const seed = replay.seeds.find((s) => s.summary.match_id === "sb-3869685");
+    expect(seed && fs).toBeTruthy();
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, seed));
+    const first = await fetchMatchFullStateResult("sb-3869685");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0][0])).toContain("/matches/sb-3869685/seed");
+    expect(first.data?.match.state).toMatchObject({ home_goals: 2, away_goals: 0 });
+    controlMatch("sb-3869685", "seek", { minute: 85 });
+    const again = await fetchMatchFullStateResult("sb-3869685");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(again.data?.match.state).toMatchObject({ home_goals: 2, away_goals: 2 });
   });
 });

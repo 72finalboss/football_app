@@ -414,32 +414,9 @@ ROSTER_CSV_CASES: list[tuple[str, str, str]] = [
 ]
 
 
-def _ts_seed(m: ManagedMatch) -> dict[str, Any]:
-    """The frontend `OfflineMatchSeed` of a match: its own fields, named as the offline engine names them."""
-    summary = m.to_summary().model_dump(mode="json")
-    for key in ("state", "probabilities", "most_likely_score", "projected_final_goals"):
-        summary.pop(key)
-    summary.update(
-        lambda_home_pre=m.lambda_home_pre,
-        lambda_away_pre=m.lambda_away_pre,
-        current_minute=m.current_minute,
-        total_minutes=m.total_minutes,
-        added_time=m.added_time,
-    )
-    return {
-        "summary": summary,
-        "allEvents": [e.model_dump(mode="json") for e in m.all_scripted_events],
-        "shots": [sh.model_dump(mode="json") for sh in m.all_scripted_shots],
-        "manualStateOverride": m.manual_state_override.model_dump(mode="json") if m.manual_state_override else None,
-        "manualStatsOverride": m.manual_stats_override.model_dump(mode="json") if m.manual_stats_override else None,
-        "minuteTelemetry": {str(k): dict(v) for k, v in m.minute_telemetry.items()},
-        "statsHistory": [{"minute": t, "stats": st.model_dump(mode="json")} for t, st in m.stats_history],
-        "roster": [p.model_dump(mode="json") for p in m.base_roster],
-        "substitutions": [dict(sb) for sb in m.substitutions],
-        "shootoutTakers": {k: list(v) for k, v in m.shootout_takers.items()},
-        "rateMult": {"home": m.manual_rate_mult_home, "away": m.manual_rate_mult_away},
-        "shootout": m.shootout,
-    }
+def _seed(m: ManagedMatch) -> dict[str, Any]:
+    """The match as `GET /matches/{id}/seed` gives it to the device (the test turns it into the engine's seed)."""
+    return m.to_seed().model_dump(mode="json")
 
 
 def _first_swap(m: ManagedMatch, side: str) -> dict[str, str] | None:
@@ -562,7 +539,7 @@ def build_replay_fixtures() -> dict[str, list[dict[str, Any]]]:
 
     def add(m: ManagedMatch, minutes: list[float], scrubs: list[dict[str, Any]]) -> None:
         mgr._matches[m.match_id] = m
-        seeds.append(_ts_seed(m))
+        seeds.append(_seed(m))
         for i, minute in enumerate(minutes):
             last = i == len(minutes) - 1
             cases.append(_snapshot_case(mgr, m, minute, scrubs if last else [], swaps=last))

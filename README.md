@@ -97,6 +97,22 @@ The disk is wiped on every restart, so the prospective ledger keeps its rows in 
 3. Local web app against the hosted backend:
    `BACKEND_INTERNAL_URL=https://<service>.onrender.com NEXT_PUBLIC_WS_URL=wss://<service>.onrender.com npm run dev`.
 
+### What runs where (per-device sandbox)
+Every viewer shares the server's matches, so the server never lets a client change one. Real ESPN matches and the
+StatsBomb replays are read-only there: every change route (`control`, `events`, `var-rollback`, `shots`, `stats`,
+`knockout`, `roster`, an applied `simulate-swap`) answers 403 `read_only_match`, `POST /matches/custom` answers 410,
+and the WebSocket only pushes. What a viewer changes runs on their own device (`frontend/src/lib/local/`), with the
+same engine the parity tests check against the backend's:
+- **Replays**: `GET /matches/{id}/seed` gives the whole match once; play, pause, seek, speed and every edit then run on
+  the device, for that viewer only.
+- **Open in Sandbox**: on a live match, copies it to the device at the minute it is at. The copy shows exactly what
+  the live match showed, then every control works on it.
+- **Custom matches**: made, played and kept on the device. **What-If** also runs on the device.
+
+The device keeps these matches in localStorage (one entry per match, at most 30, the least recently changed dropped
+first), so they survive reloads and app restarts, and nobody else sees them. Supabase's `custom_matches` table is no
+longer read or written.
+
 ### Machine-learning algorithm comparison (pre-match 1X2)
 `scripts/compare_ml_algorithms.py` trains every algorithm on the same leak-free features (club Elo; goals / points form over the last 5 and 20 league matches; shots and shots on target over the last 20; venue form; rest days; promotion; previous-season league averages — all from matches before kick-off) for 18 European divisions. Hyper-parameters are chosen on 2014/15–2015/16; every test season 2016/17–2025/26 (`62,144` matches) is predicted by a model refit on all earlier seasons. Bookmaker odds are never a feature. Report: `backend/reports/ml_algorithm_comparison.json`.
 

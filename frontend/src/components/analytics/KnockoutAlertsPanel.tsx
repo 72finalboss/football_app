@@ -8,7 +8,7 @@ import {
   EASE_EDITORIAL,
   SPRING_SNAPPY,
 } from "@/components/motion/MotionPrimitives";
-import { deleteAlertRule, postAlertRule, postKnockoutConfig } from "@/lib/apiClient";
+import { deleteAlertRule, isLocalMatchId, postAlertRule, updateKnockoutConfig } from "@/lib/apiClient";
 import { formatPct } from "@/lib/probabilityFormatters";
 import { useMatchStore } from "@/store/useMatchStore";
 import type {
@@ -43,6 +43,8 @@ export function KnockoutAlertsPanel({
 }: KnockoutAlertsPanelProps) {
   const lang = useMatchStore((s) => s.lang);
   const setFullState = useMatchStore((s) => s.setFullState);
+  // the knockout set-up is changed only on a match played on this device (a server match is read-only)
+  const editable = isLocalMatchId(match.match_id);
 
   const [koEnabled, setKoEnabled] = useState(match.knockout.enabled);
   const [isTwoLeg, setIsTwoLeg] = useState(match.knockout.is_two_leg);
@@ -58,7 +60,7 @@ export function KnockoutAlertsPanel({
   const handleSaveKnockout = async () => {
     setBusy(true);
     try {
-      const updated = await postKnockoutConfig(match.match_id, {
+      const updated = updateKnockoutConfig(match.match_id, {
         enabled: koEnabled,
         is_two_leg: isTwoLeg,
         first_leg_home_goals: Math.max(0, leg1H),
@@ -113,6 +115,7 @@ export function KnockoutAlertsPanel({
             </h2>
           </div>
 
+          {editable && (
           <label className="inline-flex items-center gap-2 text-xs font-medium text-[#D1D5DB] cursor-pointer">
             <input
               type="checkbox"
@@ -123,9 +126,11 @@ export function KnockoutAlertsPanel({
             />
             <span>{lang === "vi" ? "Bật Knockout" : "Enable Knockout"}</span>
           </label>
+          )}
         </div>
 
         {/* Knockout config bar */}
+        {editable && (
         <div className="py-3 hairline-t hairline-b flex flex-wrap items-center gap-4 text-xs">
           <label className="inline-flex items-center gap-2 text-[#9CA3AF] cursor-pointer">
             <input
@@ -175,6 +180,7 @@ export function KnockoutAlertsPanel({
             {lang === "vi" ? "Áp dụng" : "Apply"}
           </button>
         </div>
+        )}
 
         {knockout.enabled && (
           <div className="space-y-6">
@@ -334,6 +340,7 @@ export function KnockoutAlertsPanel({
           </h2>
         </div>
 
+        {!editable && (
         <form onSubmit={(e) => void handleCreateAlert(e)} className="grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs">
           <select
             id="alert-metric-select"
@@ -386,6 +393,7 @@ export function KnockoutAlertsPanel({
             <span>{lang === "vi" ? "Tạo" : "Add"}</span>
           </button>
         </form>
+        )}
 
         <div className="divide-y divide-white/[0.06] text-xs">
           <AnimatePresence initial={false}>

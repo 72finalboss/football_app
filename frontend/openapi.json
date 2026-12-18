@@ -12,7 +12,7 @@
           "matches"
         ],
         "summary": "List Matches",
-        "description": "List all real StatsBomb, ESPN live/synced, and custom tracked matches.",
+        "description": "List the server's matches: the StatsBomb replays and the ESPN live / synced fixtures (custom matches are kept\non each device).",
         "operationId": "list_matches_api_v1_matches_get",
         "responses": {
           "200": {
@@ -371,7 +371,7 @@
           "matches"
         ],
         "summary": "Create Custom Match",
-        "description": "Create a custom match from season records (MP, GF, GA) or directly entered pre-match expected goals.",
+        "description": "Retired: a custom match is created, played and kept on the device, so nobody else sees it (410).",
         "operationId": "create_custom_match_api_v1_matches_custom_post",
         "requestBody": {
           "content": {
@@ -388,11 +388,12 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MatchFullStateResponse"
-                }
+                "schema": {}
               }
             }
+          },
+          "410": {
+            "description": "Custom matches are created and kept on the device"
           },
           "422": {
             "description": "Validation Error",
@@ -404,7 +405,8 @@
               }
             }
           }
-        }
+        },
+        "deprecated": true
       }
     },
     "/api/v1/strength/convert": {
@@ -475,6 +477,49 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MatchFullStateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/matches/{match_id}/seed": {
+      "get": {
+        "tags": [
+          "matches"
+        ],
+        "summary": "Get Match Seed",
+        "description": "The match's own data, for the device to play, scrub and change its own copy: a replay plays on each viewer's\ndevice, and \"Open in Sandbox\" copies a live match there. A replay's data never changes (cacheable for a day).",
+        "operationId": "get_match_seed_api_v1_matches__match_id__seed_get",
+        "parameters": [
+          {
+            "name": "match_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Match Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchSeed"
                 }
               }
             }
@@ -642,8 +687,9 @@
           "matches"
         ],
         "summary": "Log Match Event",
-        "description": "Inject a live Goal or Red Card event into a match and broadcast the swing.",
+        "description": "Retired: a goal or red card is added on the device, in its own copy of the match (403 for every server\nmatch).",
         "operationId": "log_match_event_api_v1_matches__match_id__events_post",
+        "deprecated": true,
         "parameters": [
           {
             "name": "match_id",
@@ -670,11 +716,15 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MatchFullStateResponse"
-                }
+                "schema": {}
               }
             }
+          },
+          "403": {
+            "description": "Every server match is read-only: change a copy of it on the device"
+          },
+          "404": {
+            "description": "No such match"
           },
           "422": {
             "description": "Validation Error",
@@ -695,8 +745,9 @@
           "matches"
         ],
         "summary": "Rollback Var Event",
-        "description": "Roll back the latest major event (Goal, Red Card, or Shot) after VAR overturn, restoring pre-event score, xG, and momentum.",
+        "description": "Retired: VAR undo is done on the device, in its own copy of the match (403 for every server match).",
         "operationId": "rollback_var_event_api_v1_matches__match_id__var_rollback_post",
+        "deprecated": true,
         "parameters": [
           {
             "name": "match_id",
@@ -730,11 +781,15 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MatchFullStateResponse"
-                }
+                "schema": {}
               }
             }
+          },
+          "403": {
+            "description": "Every server match is read-only: change a copy of it on the device"
+          },
+          "404": {
+            "description": "No such match"
           },
           "422": {
             "description": "Validation Error",
@@ -755,8 +810,9 @@
           "matches"
         ],
         "summary": "Control Match Playback",
-        "description": "Control replay/live clock playback (play, pause, reset, seek, speed 1x/5x/10x).",
+        "description": "Retired: play, pause, seek, speed and reset run on each viewer's device (403 for every server match).",
         "operationId": "control_match_playback_api_v1_matches__match_id__control_post",
+        "deprecated": true,
         "parameters": [
           {
             "name": "match_id",
@@ -783,11 +839,15 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MatchFullStateResponse"
-                }
+                "schema": {}
               }
             }
+          },
+          "403": {
+            "description": "Every server match is read-only: change a copy of it on the device"
+          },
+          "404": {
+            "description": "No such match"
           },
           "422": {
             "description": "Validation Error",
@@ -952,8 +1012,9 @@
           "coach-broadcast"
         ],
         "summary": "Log Pitch Shot Event",
-        "description": "Log a real shot from (x, y) pitch coordinates using the calibrated Geometric Logistic Shot xG model.",
+        "description": "Retired: a shot is logged on the device, in its own copy of the match (403 for every server match).",
         "operationId": "log_pitch_shot_event_api_v1_matches__match_id__shots_post",
+        "deprecated": true,
         "parameters": [
           {
             "name": "match_id",
@@ -980,11 +1041,15 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MatchFullStateResponse"
-                }
+                "schema": {}
               }
             }
+          },
+          "403": {
+            "description": "Every server match is read-only: change a copy of it on the device"
+          },
+          "404": {
+            "description": "No such match"
           },
           "422": {
             "description": "Validation Error",
@@ -1005,8 +1070,9 @@
           "coach-broadcast"
         ],
         "summary": "Update Match Squad Roster",
-        "description": "Update squad player profiles (JSON or CSV) and recalculate Coach Decision Lab swaps.",
+        "description": "Retired: a line-up is uploaded on the device, in its own copy of the match (403 for every server match).",
         "operationId": "update_match_squad_roster_api_v1_matches__match_id__roster_post",
+        "deprecated": true,
         "parameters": [
           {
             "name": "match_id",
@@ -1033,11 +1099,15 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CoachDecisionLabResponse"
-                }
+                "schema": {}
               }
             }
+          },
+          "403": {
+            "description": "Every server match is read-only: change a copy of it on the device"
+          },
+          "404": {
+            "description": "No such match"
           },
           "422": {
             "description": "Validation Error",
@@ -1058,7 +1128,7 @@
           "coach-broadcast"
         ],
         "summary": "Simulate Player For Player Swap",
-        "description": "Simulate (or apply) any Starter Out -> Bench Player In substitution pair.",
+        "description": "Preview any Starter Out -> Bench Player In substitution pair. Applying one (`apply_to_match`) is done on the\ndevice, in its own copy of the match: 403 here.",
         "operationId": "simulate_player_for_player_swap_api_v1_matches__match_id__simulate_swap_post",
         "parameters": [
           {
@@ -1154,8 +1224,9 @@
           "coach-broadcast"
         ],
         "summary": "Update Match Live Stats",
-        "description": "Update live match telemetry (xG, shots, possession, big chances) for instant Bayesian re-estimation.",
+        "description": "Retired: live statistics are edited on the device, in its own copy of the match (403 for every server match).",
         "operationId": "update_match_live_stats_api_v1_matches__match_id__stats_post",
+        "deprecated": true,
         "parameters": [
           {
             "name": "match_id",
@@ -1182,11 +1253,15 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MatchFullStateResponse"
-                }
+                "schema": {}
               }
             }
+          },
+          "403": {
+            "description": "Every server match is read-only: change a copy of it on the device"
+          },
+          "404": {
+            "description": "No such match"
           },
           "422": {
             "description": "Validation Error",
@@ -1207,8 +1282,9 @@
           "coach-broadcast"
         ],
         "summary": "Configure Match Knockout",
-        "description": "Enable or configure Single-Leg / 2-Leg Aggregate Knockout settings on any active match.",
+        "description": "Retired: the knockout set-up is edited on the device, in its own copy of the match (403 for every server\nmatch).",
         "operationId": "configure_match_knockout_api_v1_matches__match_id__knockout_post",
+        "deprecated": true,
         "parameters": [
           {
             "name": "match_id",
@@ -1235,11 +1311,15 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MatchFullStateResponse"
-                }
+                "schema": {}
               }
             }
+          },
+          "403": {
+            "description": "Every server match is read-only: change a copy of it on the device"
+          },
+          "404": {
+            "description": "No such match"
           },
           "422": {
             "description": "Validation Error",
@@ -3769,6 +3849,143 @@
         "title": "MatchRadarSummary",
         "description": "Real-time lobby Broadcast Drama, Upset Watch, Late-Goal Threat, and Tactical Pressure Radar."
       },
+      "MatchSeed": {
+        "properties": {
+          "summary": {
+            "$ref": "#/components/schemas/MatchSummary"
+          },
+          "lambda_home_pre": {
+            "type": "number",
+            "title": "Lambda Home Pre"
+          },
+          "lambda_away_pre": {
+            "type": "number",
+            "title": "Lambda Away Pre"
+          },
+          "current_minute": {
+            "type": "number",
+            "title": "Current Minute"
+          },
+          "total_minutes": {
+            "type": "integer",
+            "title": "Total Minutes"
+          },
+          "added_time": {
+            "type": "integer",
+            "title": "Added Time"
+          },
+          "all_events": {
+            "items": {
+              "$ref": "#/components/schemas/MatchEvent"
+            },
+            "type": "array",
+            "title": "All Events"
+          },
+          "shots": {
+            "items": {
+              "$ref": "#/components/schemas/ShotEvent"
+            },
+            "type": "array",
+            "title": "Shots"
+          },
+          "manual_state_override": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MatchStateSnapshot"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "manual_stats_override": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveTacticalStats-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "minute_telemetry": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MinuteCounts"
+            },
+            "type": "object",
+            "title": "Minute Telemetry"
+          },
+          "stats_history": {
+            "items": {
+              "$ref": "#/components/schemas/StatsHistoryPoint"
+            },
+            "type": "array",
+            "title": "Stats History"
+          },
+          "roster": {
+            "items": {
+              "$ref": "#/components/schemas/PlayerProfile-Output"
+            },
+            "type": "array",
+            "title": "Roster"
+          },
+          "substitutions": {
+            "items": {
+              "$ref": "#/components/schemas/Substitution"
+            },
+            "type": "array",
+            "title": "Substitutions"
+          },
+          "shootout_takers": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Shootout Takers"
+          },
+          "rate_mult_home": {
+            "type": "number",
+            "title": "Rate Mult Home",
+            "default": 1.0
+          },
+          "rate_mult_away": {
+            "type": "number",
+            "title": "Rate Mult Away",
+            "default": 1.0
+          },
+          "shootout": {
+            "type": "boolean",
+            "title": "Shootout",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "summary",
+          "lambda_home_pre",
+          "lambda_away_pre",
+          "current_minute",
+          "total_minutes",
+          "added_time",
+          "all_events",
+          "shots",
+          "manual_state_override",
+          "manual_stats_override",
+          "minute_telemetry",
+          "stats_history",
+          "roster",
+          "substitutions",
+          "shootout_takers",
+          "rate_mult_home",
+          "rate_mult_away",
+          "shootout"
+        ],
+        "title": "MatchSeed",
+        "description": "Everything a match shows is computed from: the device evaluates, plays and changes its own copy of it.\n\n`summary` is the match as the server shows it now. The other figures are the match's own (its real length and\nstoppage, its pre-match rates before any applied substitution, its minute unrounded): what is known at a minute is\ncomputed from them, as the server does."
+      },
       "MatchStateSnapshot": {
         "properties": {
           "home_goals": {
@@ -4071,6 +4288,51 @@
         ],
         "title": "MatchSummary",
         "description": "Match card summary displayed in the Lobby and Match Header."
+      },
+      "MinuteCounts": {
+        "properties": {
+          "h_passes": {
+            "type": "integer",
+            "title": "H Passes",
+            "default": 0
+          },
+          "a_passes": {
+            "type": "integer",
+            "title": "A Passes",
+            "default": 0
+          },
+          "h_f3": {
+            "type": "integer",
+            "title": "H F3",
+            "default": 0
+          },
+          "a_f3": {
+            "type": "integer",
+            "title": "A F3",
+            "default": 0
+          },
+          "h_cor": {
+            "type": "integer",
+            "title": "H Cor",
+            "default": 0
+          },
+          "a_cor": {
+            "type": "integer",
+            "title": "A Cor",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "required": [
+          "h_passes",
+          "a_passes",
+          "h_f3",
+          "a_f3",
+          "h_cor",
+          "a_cor"
+        ],
+        "title": "MinuteCounts",
+        "description": "Passes, final-third entries and corners of one whole minute k of a replay (the clock interval (k-1, k])."
       },
       "ModelCalibrationReport": {
         "properties": {
@@ -5992,6 +6254,57 @@
         ],
         "title": "StatsBombSeasonEntry",
         "description": "Competition-season entry parsed dynamically from Hudl/StatsBomb Open Data competitions.json."
+      },
+      "StatsHistoryPoint": {
+        "properties": {
+          "minute": {
+            "type": "number",
+            "title": "Minute"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/LiveTacticalStats-Output"
+          }
+        },
+        "type": "object",
+        "required": [
+          "minute",
+          "stats"
+        ],
+        "title": "StatsHistoryPoint",
+        "description": "A live feed's running statistics at one poll."
+      },
+      "Substitution": {
+        "properties": {
+          "minute": {
+            "type": "number",
+            "title": "Minute"
+          },
+          "team": {
+            "type": "string",
+            "enum": [
+              "home",
+              "away"
+            ],
+            "title": "Team"
+          },
+          "player_out": {
+            "type": "string",
+            "title": "Player Out"
+          },
+          "player_in": {
+            "type": "string",
+            "title": "Player In"
+          }
+        },
+        "type": "object",
+        "required": [
+          "minute",
+          "team",
+          "player_out",
+          "player_in"
+        ],
+        "title": "Substitution",
+        "description": "A substitution made in a match (StatsBomb's line-up changes, or one applied from the coach lab)."
       },
       "SubstitutionImpactOption": {
         "properties": {

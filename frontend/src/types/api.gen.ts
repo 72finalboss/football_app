@@ -13,7 +13,8 @@ export interface paths {
         };
         /**
          * List Matches
-         * @description List all real StatsBomb, ESPN live/synced, and custom tracked matches.
+         * @description List the server's matches: the StatsBomb replays and the ESPN live / synced fixtures (custom matches are kept
+         *     on each device).
          */
         get: operations["list_matches_api_v1_matches_get"];
         put?: never;
@@ -195,7 +196,8 @@ export interface paths {
         put?: never;
         /**
          * Create Custom Match
-         * @description Create a custom match from season records (MP, GF, GA) or directly entered pre-match expected goals.
+         * @deprecated
+         * @description Retired: a custom match is created, played and kept on the device, so nobody else sees it (410).
          */
         post: operations["create_custom_match_api_v1_matches_custom_post"];
         delete?: never;
@@ -244,6 +246,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/matches/{match_id}/seed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Match Seed
+         * @description The match's own data, for the device to play, scrub and change its own copy: a replay plays on each viewer's
+         *     device, and "Open in Sandbox" copies a live match there. A replay's data never changes (cacheable for a day).
+         */
+        get: operations["get_match_seed_api_v1_matches__match_id__seed_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/matches/{match_id}/query": {
         parameters: {
             query?: never;
@@ -275,7 +298,9 @@ export interface paths {
         put?: never;
         /**
          * Log Match Event
-         * @description Inject a live Goal or Red Card event into a match and broadcast the swing.
+         * @deprecated
+         * @description Retired: a goal or red card is added on the device, in its own copy of the match (403 for every server
+         *     match).
          */
         post: operations["log_match_event_api_v1_matches__match_id__events_post"];
         delete?: never;
@@ -295,7 +320,8 @@ export interface paths {
         put?: never;
         /**
          * Rollback Var Event
-         * @description Roll back the latest major event (Goal, Red Card, or Shot) after VAR overturn, restoring pre-event score, xG, and momentum.
+         * @deprecated
+         * @description Retired: VAR undo is done on the device, in its own copy of the match (403 for every server match).
          */
         post: operations["rollback_var_event_api_v1_matches__match_id__var_rollback_post"];
         delete?: never;
@@ -315,7 +341,8 @@ export interface paths {
         put?: never;
         /**
          * Control Match Playback
-         * @description Control replay/live clock playback (play, pause, reset, seek, speed 1x/5x/10x).
+         * @deprecated
+         * @description Retired: play, pause, seek, speed and reset run on each viewer's device (403 for every server match).
          */
         post: operations["control_match_playback_api_v1_matches__match_id__control_post"];
         delete?: never;
@@ -416,7 +443,8 @@ export interface paths {
         put?: never;
         /**
          * Log Pitch Shot Event
-         * @description Log a real shot from (x, y) pitch coordinates using the calibrated Geometric Logistic Shot xG model.
+         * @deprecated
+         * @description Retired: a shot is logged on the device, in its own copy of the match (403 for every server match).
          */
         post: operations["log_pitch_shot_event_api_v1_matches__match_id__shots_post"];
         delete?: never;
@@ -436,7 +464,8 @@ export interface paths {
         put?: never;
         /**
          * Update Match Squad Roster
-         * @description Update squad player profiles (JSON or CSV) and recalculate Coach Decision Lab swaps.
+         * @deprecated
+         * @description Retired: a line-up is uploaded on the device, in its own copy of the match (403 for every server match).
          */
         post: operations["update_match_squad_roster_api_v1_matches__match_id__roster_post"];
         delete?: never;
@@ -456,7 +485,8 @@ export interface paths {
         put?: never;
         /**
          * Simulate Player For Player Swap
-         * @description Simulate (or apply) any Starter Out -> Bench Player In substitution pair.
+         * @description Preview any Starter Out -> Bench Player In substitution pair. Applying one (`apply_to_match`) is done on the
+         *     device, in its own copy of the match: 403 here.
          */
         post: operations["simulate_player_for_player_swap_api_v1_matches__match_id__simulate_swap_post"];
         delete?: never;
@@ -496,7 +526,8 @@ export interface paths {
         put?: never;
         /**
          * Update Match Live Stats
-         * @description Update live match telemetry (xG, shots, possession, big chances) for instant Bayesian re-estimation.
+         * @deprecated
+         * @description Retired: live statistics are edited on the device, in its own copy of the match (403 for every server match).
          */
         post: operations["update_match_live_stats_api_v1_matches__match_id__stats_post"];
         delete?: never;
@@ -516,7 +547,9 @@ export interface paths {
         put?: never;
         /**
          * Configure Match Knockout
-         * @description Enable or configure Single-Leg / 2-Leg Aggregate Knockout settings on any active match.
+         * @deprecated
+         * @description Retired: the knockout set-up is edited on the device, in its own copy of the match (403 for every server
+         *     match).
          */
         post: operations["configure_match_knockout_api_v1_matches__match_id__knockout_post"];
         delete?: never;
@@ -1706,6 +1739,62 @@ export interface components {
             tags: string[];
         };
         /**
+         * MatchSeed
+         * @description Everything a match shows is computed from: the device evaluates, plays and changes its own copy of it.
+         *
+         *     `summary` is the match as the server shows it now. The other figures are the match's own (its real length and
+         *     stoppage, its pre-match rates before any applied substitution, its minute unrounded): what is known at a minute is
+         *     computed from them, as the server does.
+         */
+        MatchSeed: {
+            summary: components["schemas"]["MatchSummary"];
+            /** Lambda Home Pre */
+            lambda_home_pre: number;
+            /** Lambda Away Pre */
+            lambda_away_pre: number;
+            /** Current Minute */
+            current_minute: number;
+            /** Total Minutes */
+            total_minutes: number;
+            /** Added Time */
+            added_time: number;
+            /** All Events */
+            all_events: components["schemas"]["MatchEvent"][];
+            /** Shots */
+            shots: components["schemas"]["ShotEvent"][];
+            manual_state_override: components["schemas"]["MatchStateSnapshot"] | null;
+            manual_stats_override: components["schemas"]["LiveTacticalStats-Output"] | null;
+            /** Minute Telemetry */
+            minute_telemetry: {
+                [key: string]: components["schemas"]["MinuteCounts"];
+            };
+            /** Stats History */
+            stats_history: components["schemas"]["StatsHistoryPoint"][];
+            /** Roster */
+            roster: components["schemas"]["PlayerProfile-Output"][];
+            /** Substitutions */
+            substitutions: components["schemas"]["Substitution"][];
+            /** Shootout Takers */
+            shootout_takers: {
+                [key: string]: string[];
+            };
+            /**
+             * Rate Mult Home
+             * @default 1
+             */
+            rate_mult_home: number;
+            /**
+             * Rate Mult Away
+             * @default 1
+             */
+            rate_mult_away: number;
+            /**
+             * Shootout
+             * @default false
+             */
+            shootout: boolean;
+        };
+        /**
          * MatchStateSnapshot
          * @description Observable match state S(t) = (g_H, g_A, r_H, r_A) at minute t.
          */
@@ -1846,6 +1935,42 @@ export interface components {
              */
             last_var_notice_en: string;
             prior: components["schemas"]["PreMatchPriorInfo"] | null;
+        };
+        /**
+         * MinuteCounts
+         * @description Passes, final-third entries and corners of one whole minute k of a replay (the clock interval (k-1, k]).
+         */
+        MinuteCounts: {
+            /**
+             * H Passes
+             * @default 0
+             */
+            h_passes: number;
+            /**
+             * A Passes
+             * @default 0
+             */
+            a_passes: number;
+            /**
+             * H F3
+             * @default 0
+             */
+            h_f3: number;
+            /**
+             * A F3
+             * @default 0
+             */
+            a_f3: number;
+            /**
+             * H Cor
+             * @default 0
+             */
+            h_cor: number;
+            /**
+             * A Cor
+             * @default 0
+             */
+            a_cor: number;
         };
         /**
          * ModelCalibrationReport
@@ -2709,6 +2834,32 @@ export interface components {
             is_featured: boolean;
         };
         /**
+         * StatsHistoryPoint
+         * @description A live feed's running statistics at one poll.
+         */
+        StatsHistoryPoint: {
+            /** Minute */
+            minute: number;
+            stats: components["schemas"]["LiveTacticalStats-Output"];
+        };
+        /**
+         * Substitution
+         * @description A substitution made in a match (StatsBomb's line-up changes, or one applied from the coach lab).
+         */
+        Substitution: {
+            /** Minute */
+            minute: number;
+            /**
+             * Team
+             * @enum {string}
+             */
+            team: "home" | "away";
+            /** Player Out */
+            player_out: string;
+            /** Player In */
+            player_in: string;
+        };
+        /**
          * SubstitutionImpactOption
          * @description Evaluated substitution impact card (backed by real Starter Out -> Sub In roster swaps).
          */
@@ -3263,8 +3414,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MatchFullStateResponse"];
+                    "application/json": unknown;
                 };
+            };
+            /** @description Custom matches are created and kept on the device */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -3341,6 +3499,37 @@ export interface operations {
             };
         };
     };
+    get_match_seed_api_v1_matches__match_id__seed_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                match_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchSeed"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     query_match_trajectory_api_v1_matches__match_id__query_get: {
         parameters: {
             query: {
@@ -3400,8 +3589,22 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MatchFullStateResponse"];
+                    "application/json": unknown;
                 };
+            };
+            /** @description Every server match is read-only: change a copy of it on the device */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such match */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -3435,8 +3638,22 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MatchFullStateResponse"];
+                    "application/json": unknown;
                 };
+            };
+            /** @description Every server match is read-only: change a copy of it on the device */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such match */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -3470,8 +3687,22 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MatchFullStateResponse"];
+                    "application/json": unknown;
                 };
+            };
+            /** @description Every server match is read-only: change a copy of it on the device */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such match */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -3609,8 +3840,22 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MatchFullStateResponse"];
+                    "application/json": unknown;
                 };
+            };
+            /** @description Every server match is read-only: change a copy of it on the device */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such match */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -3644,8 +3889,22 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CoachDecisionLabResponse"];
+                    "application/json": unknown;
                 };
+            };
+            /** @description Every server match is read-only: change a copy of it on the device */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such match */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -3745,8 +4004,22 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MatchFullStateResponse"];
+                    "application/json": unknown;
                 };
+            };
+            /** @description Every server match is read-only: change a copy of it on the device */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such match */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -3780,8 +4053,22 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MatchFullStateResponse"];
+                    "application/json": unknown;
                 };
+            };
+            /** @description Every server match is read-only: change a copy of it on the device */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such match */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

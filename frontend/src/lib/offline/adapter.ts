@@ -1,19 +1,15 @@
-// The offline adapter: what the app shows when the backend is unreachable (and for matches created offline). Only
-// lib/apiClient.ts talks to it.
+// The offline adapter: what the app shows for a server match when the backend is unreachable, and what always runs
+// on the device (What-If, shot xG previews, the calibration report). Only lib/apiClient.ts talks to it. Matches made
+// and played on the device live in lib/local/.
 import type {
   AlertRuleResponse,
   BroadcastCasterDeskResponse,
   ChainedScenarioStep,
   ChainedWhatIfResponse,
   CoachDecisionLabResponse,
-  CustomMatchCreateRequest,
-  KnockoutConfig,
   Language,
-  LiveTacticalStats,
   MatchAnalyticsResponse,
-  MatchEvent,
   MatchFullStateResponse,
-  MatchStateSnapshot,
   MatchSummary,
   ModelCalibrationReport,
   StatsBombSeasonEntry,
@@ -27,61 +23,19 @@ import type {
 } from "@/types/match";
 import {
   CALIBRATED,
-  DEFAULT_ADDED_TIME,
-  GLOBAL_GOALS,
   convertSeasonStats,
-  pyFixed,
-  pyRound,
   shotGeometryXg,
   type ShotFlags,
   type ShotGeometry,
 } from "./engine";
-import { MatchSnapshot, buildFullState, queryAtMinute, type OfflineMatchSeed, type TrajectoryQueryParams } from "./match";
+import { MatchSnapshot, queryAtMinute, type OfflineMatchSeed, type TrajectoryQueryParams } from "./match";
 import { engineOf } from "./panels";
 import { runChainedWhatIf, runWhatIf } from "./whatIf";
 
-const OFFLINE_ID_PREFIX = "offline-";
-
-export function isOfflineMatchId(matchId: string): boolean {
-  return matchId.startsWith(OFFLINE_ID_PREFIX);
-}
-
-const NO_STATS: LiveTacticalStats = {
-  home_xg: 0,
-  away_xg: 0,
-  home_shots: 0,
-  away_shots: 0,
-  home_sot: 0,
-  away_sot: 0,
-  home_possession: 50,
-  away_possession: 50,
-  home_corners: 0,
-  away_corners: 0,
-  home_shots_10m: 0,
-  away_shots_10m: 0,
-  home_xg_5m_decay: 0,
-  away_xg_5m_decay: 0,
-  home_xg_15m_decay: 0,
-  away_xg_15m_decay: 0,
-  home_box_shots_15m: 0,
-  away_box_shots_15m: 0,
-  home_field_tilt_15m: null,
-};
-
-const NO_KNOCKOUT: KnockoutConfig = {
-  enabled: false,
-  is_two_leg: false,
-  first_leg_home_goals: 0,
-  first_leg_away_goals: 0,
-  home_penalty_skill: 0.5,
-};
-
-// Offline mode bundles no matches (hand-typed copies of real matches are not real data); custom matches created
-// while offline live here for the session.
-const OFFLINE_MATCH_SEEDS: Record<string, OfflineMatchSeed> = {};
-
-/** A seed's fields beyond its summary and events, for a match the source knows nothing more about. */
-function bareSeedFields(): Omit<OfflineMatchSeed, "summary" | "allEvents" | "manualStateOverride" | "manualStatsOverride"> {
+// A backend match seen while the backend is unreachable: rebuilt from the last state the app received (its length
+// and stoppage as known then stand for its own: `clockAt` gives the same figures from them)
+function seedFromFullState(fs: MatchFullStateResponse): OfflineMatchSeed {
+  const { state: _state, probabilities: _probabilities, ...summary } = fs.match;
   return {
     shots: [],
     minuteTelemetry: {},
@@ -91,15 +45,6 @@ function bareSeedFields(): Omit<OfflineMatchSeed, "summary" | "allEvents" | "man
     shootoutTakers: {},
     rateMult: { home: 1, away: 1 },
     shootout: false,
-  };
-}
-
-// A backend match seen while the backend is unreachable: rebuilt from the last state the app received (its length
-// and stoppage as known then stand for its own: `clockAt` gives the same figures from them)
-function seedFromFullState(fs: MatchFullStateResponse): OfflineMatchSeed {
-  const { state: _state, probabilities: _probabilities, ...summary } = fs.match;
-  return {
-    ...bareSeedFields(),
     summary,
     allEvents: fs.events,
     manualStateOverride: fs.events.length === 0 ? fs.match.state : null,
@@ -108,131 +53,7 @@ function seedFromFullState(fs: MatchFullStateResponse): OfflineMatchSeed {
 }
 
 function snapshotOf(fs: MatchFullStateResponse): MatchSnapshot {
-  return new MatchSnapshot(seedFor(fs));
-}
-
-function seedFor(fs: MatchFullStateResponse): OfflineMatchSeed {
-  return OFFLINE_MATCH_SEEDS[fs.match.match_id] ?? seedFromFullState(fs);
-}
-
-// backend live_feed_ingestor._make_short
-function shortName(name: string): string {
-  const known: Record<string, string> = {
-    spain: "ESP",
-    england: "ENG",
-    germany: "GER",
-    argentina: "ARG",
-    france: "FRA",
-    "ac milan": "MIL",
-    liverpool: "LIV",
-    "real madrid": "RMA",
-  };
-  const low = name.trim().toLowerCase();
-  if (known[low]) return known[low];
-  const words = name.trim().split(/\s+/).filter(Boolean);
-  if (words.length >= 2) {
-    const code = words
-      .slice(0, 3)
-      .map((w) => w[0])
-      .join("")
-      .toUpperCase();
-    if (code.length >= 2) return code;
-  }
-  const letters = [...name].filter((ch) => /[\p{L}\p{N}]/u.test(ch)).join("");
-  return (letters.slice(0, 3) || "FC").toUpperCase();
-}
-
-// backend LiveMatchManager.create_custom_match
-function createCustomMatch(req: CustomMatchCreateRequest): MatchFullStateResponse {
-  const solved =
-    req.home_season_stats && req.away_season_stats ? convertSeasonStats(req.home_season_stats, req.away_season_stats) : null;
-  // nothing known about the teams -> the fitted average home / away goals
-  const lamH = solved ? solved.lambda_home_pre : req.lambda_home_pre || GLOBAL_GOALS[0];
-  const lamA = solved ? solved.lambda_away_pre : req.lambda_away_pre || GLOBAL_GOALS[1];
-  const id = `${OFFLINE_ID_PREFIX}${Math.floor(Math.random() * 0x100000000).toString(16).padStart(8, "0")}`;
-  const homeTeam = req.home_team.trim();
-  const awayTeam = req.away_team.trim();
-  // the request schema's defaults
-  const initialMinute = req.initial_minute ?? 0;
-  const start: MatchStateSnapshot = {
-    home_goals: req.home_goals ?? 0,
-    away_goals: req.away_goals ?? 0,
-    home_reds: req.home_reds ?? 0,
-    away_reds: req.away_reds ?? 0,
-  };
-
-  // the score / red cards at the start minute become events (their exact minutes are unknown: spread evenly)
-  const seedEvents: MatchEvent[] = [];
-  const counts: [number, MatchEvent["type"], TeamSide, string][] = [
-    [start.home_goals, "goal", "home", "hg"],
-    [start.away_goals, "goal", "away", "ag"],
-    [start.home_reds, "red_card", "home", "hr"],
-    [start.away_reds, "red_card", "away", "ar"],
-  ];
-  const totalItems = counts.reduce((acc, [n]) => acc + n, 0);
-  if (initialMinute > 0 && totalItems > 0) {
-    const spacing = Math.max(1, initialMinute / (totalItems + 1));
-    let cursor = spacing;
-    for (const [n, type, team, tag] of counts) {
-      for (let k = 0; k < n; k++) {
-        seedEvents.push({
-          id: `${id}-${tag}-${k}`,
-          minute: pyRound(Math.min(initialMinute, cursor), 1),
-          added_minute: 0,
-          type,
-          team,
-          player: team === "home" ? req.home_team : req.away_team,
-          detail_vi: "",
-          detail_en: "",
-        });
-        cursor += spacing;
-      }
-    }
-  }
-
-  const lam = `λ₀ = (${pyFixed(lamH, 2)}, ${pyFixed(lamA, 2)})`;
-  const seed: OfflineMatchSeed = {
-    summary: {
-      match_id: id,
-      mode: "custom",
-      league_vi: req.league_vi ?? "Trận Đấu Tự Tạo",
-      league_en: req.league_en ?? "Custom Match Tracker",
-      home_team: homeTeam,
-      away_team: awayTeam,
-      home_short: shortName(req.home_team),
-      away_short: shortName(req.away_team),
-      home_color: "#10B981",
-      away_color: "#F97316",
-      lambda_home_pre: lamH,
-      lambda_away_pre: lamA,
-      current_minute: initialMinute,
-      total_minutes: 90,
-      added_time: req.added_time ?? DEFAULT_ADDED_TIME,
-      status: "paused",
-      playback_speed: 1,
-      telemetry_source: solved ? "season_stats" : "custom_xg",
-      auto_polling_seconds: null,
-      feed_stale_seconds: null,
-      feed_note_vi: null,
-      feed_note_en: null,
-      headline_vi: lam,
-      headline_en: lam,
-      live_stats: NO_STATS,
-      knockout: { ...NO_KNOCKOUT, ...req.knockout },
-      radar: { upset_score: 0, late_goal_tension_10m: 0, tactical_surge_mult: 1, tactical_surge_team: "", tags: [] },
-      var_rollback_depth: 0,
-      var_rollback_count: 0,
-      last_var_notice_vi: "",
-      last_var_notice_en: "",
-      prior: null,
-    },
-    ...bareSeedFields(),
-    allEvents: seedEvents,
-    manualStateOverride: start,
-    manualStatsOverride: null,
-  };
-  OFFLINE_MATCH_SEEDS[id] = seed;
-  return buildFullState(seed);
+  return new MatchSnapshot(seedFromFullState(fs));
 }
 
 // backend GET /model/calibration, built from the same calibrated_params.json
@@ -287,16 +108,6 @@ const STATSBOMB_SEASONS: StatsBombSeasonEntry[] = [
 ];
 
 export const offlineAdapter = {
-  matchList(): MatchSummary[] {
-    return Object.values(OFFLINE_MATCH_SEEDS).map((s) => buildFullState(s).match);
-  },
-
-  /** Only matches that exist offline: an unknown id must not turn into a different match. */
-  matchState(matchId: string): MatchFullStateResponse | null {
-    const seed = OFFLINE_MATCH_SEEDS[matchId];
-    return seed ? buildFullState(seed) : null;
-  },
-
   analytics(fs: MatchFullStateResponse): MatchAnalyticsResponse {
     return snapshotOf(fs).analytics();
   },
@@ -310,7 +121,7 @@ export const offlineAdapter = {
   },
 
   trajectoryQuery(fs: MatchFullStateResponse, params: TrajectoryQueryParams): TrajectoryQueryResult {
-    return queryAtMinute(seedFor(fs), params);
+    return queryAtMinute(seedFromFullState(fs), params);
   },
 
   whatIf(match: MatchSummary, req: WhatIfQueryRequest): WhatIfSimulationResponse {
@@ -331,8 +142,6 @@ export const offlineAdapter = {
       lang
     );
   },
-
-  createCustomMatch,
 
   convertStrength(home: TeamSeasonStatsInput, away: TeamSeasonStatsInput): TeamStrengthConvertResponse {
     return convertSeasonStats(home, away);

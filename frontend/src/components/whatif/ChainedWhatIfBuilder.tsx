@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { motion } from "framer-motion";
 import { Play, Plus, Trash2 } from "lucide-react";
 import { EASE_EDITORIAL } from "@/components/motion/MotionPrimitives";
-import { postChainedWhatIf } from "@/lib/apiClient";
+import { runChainedWhatIf } from "@/lib/apiClient";
 import { formatMinuteDisplay, formatPct, formatSignedDelta } from "@/lib/probabilityFormatters";
 import { useMatchStore } from "@/store/useMatchStore";
 import type {
@@ -56,7 +56,7 @@ export function ChainedWhatIfBuilder({
   const handleRunChain = async () => {
     setLoading(true);
     try {
-      const res = await postChainedWhatIf(match, steps, lang);
+      const res = await runChainedWhatIf(match, steps, lang);
       applyChainedWhatIfToCharts(res);
     } catch (err) {
       console.warn("Chained What-If simulation failed.", err);

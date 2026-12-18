@@ -1,11 +1,10 @@
-"""In-memory match manager: StatsBomb replays, custom matches and external live fixtures (20 s poller)."""
+"""In-memory match manager: StatsBomb replays and external live fixtures (20 s poller), read-only to every client."""
 
 from __future__ import annotations
 
 import asyncio
 import csv
 import io
-import json
 import logging
 import math
 import time
@@ -29,10 +28,6 @@ from app.engine.knockout_engine import evaluate_knockout_qualification
 from app.engine.match_timeline import MatchTimeline, effective_minute, expected_stoppage, on_clock
 from app.engine.momentum import build_ribbon_and_markers
 from app.engine.player_profiles import default_profile_fields
-from app.engine.shot_xg_model import compute_shot_geometry_and_xg
-from app.engine.strength_model import (
-    compute_lambdas_from_season_stats,
-)
 from app.engine.tactical_coach import (
     compute_goal_timing_threat,
     compute_player_fatigue_factor,
@@ -47,21 +42,20 @@ from app.schemas.analytics_schema import (
     BroadcastCasterDeskResponse,
     CoachDecisionLabResponse,
     MatchAnalyticsResponse,
+    MatchSeed,
+    MinuteCounts,
     PlayerSwapRecommendation,
-    RosterUpdateRequest,
     ShotEvent,
-    ShotLogCreateRequest,
+    StatsHistoryPoint,
+    Substitution,
     SwapSimulateRequest,
 )
 from app.schemas.match_schema import (
-    CustomMatchCreateRequest,
     EventTimelineMarker,
     ExternalSyncRequest,
     KnockoutConfig,
     LiveTacticalStats,
-    MatchControlRequest,
     MatchEvent,
-    MatchEventCreateRequest,
     MatchFullStateResponse,
     MatchMode,
     MatchRadarSummary,
@@ -189,24 +183,6 @@ def parse_roster_csv(csv_text: str, home_team: str = "Home", away_team: str = "A
 
 
 @dataclass
-class VarStateSnapshot:
-    """Pre-event checkpoint (events, shots, manual overrides) restored on VAR rollback."""
-
-    snapshot_id: str
-    minute: float
-    action_type: str
-    team: TeamSide
-    player: str
-    label_vi: str
-    label_en: str
-    prev_minute: float
-    events_copy: list[MatchEvent]
-    shots_copy: list[ShotEvent]
-    manual_state_override: MatchStateSnapshot | None
-    manual_stats_override: LiveTacticalStats | None
-
-
-@dataclass
 class ManagedMatch:
     """In-memory live/replay/custom/external match with real telemetry, roster, shots, and knockout state."""
 
@@ -246,7 +222,6 @@ class ManagedMatch:
     manual_state_override: MatchStateSnapshot | None = None
     manual_stats_override: LiveTacticalStats | None = None
     knockout_config: KnockoutConfig = field(default_factory=KnockoutConfig)
-    var_snapshots: list[VarStateSnapshot] = field(default_factory=list)
     var_rollback_count: int = 0
     last_var_notice_vi: str = ""
     last_var_notice_en: str = ""
@@ -296,43 +271,6 @@ class ManagedMatch:
         if snap is None or snap.minute != self.current_minute or snap.version != self.version:
             snap = EvaluatedSnapshot(self)
             self._snapshot = snap
-        return snap
-
-    def push_var_snapshot(
-        self,
-        action_type: str,
-        team: TeamSide,
-        player: str,
-        label_vi: str,
-        label_en: str,
-    ) -> VarStateSnapshot:
-        """Checkpoint the state before a goal, red card or shot is logged (the last 20 are kept)."""
-        snap = VarStateSnapshot(
-            snapshot_id=f"var-{uuid.uuid4().hex[:6]}",
-            minute=round(self.current_minute, 2),
-            action_type=action_type,
-            team=team,
-            player=player,
-            label_vi=label_vi,
-            label_en=label_en,
-            prev_minute=self.current_minute,
-            events_copy=[ev.model_copy(deep=True) for ev in self.all_scripted_events],
-            shots_copy=[sh.model_copy(deep=True) for sh in self.all_scripted_shots],
-            manual_state_override=(
-                self.manual_state_override.model_copy(deep=True)
-                if self.manual_state_override is not None
-                else None
-            ),
-            manual_stats_override=(
-                self.manual_stats_override.model_copy(deep=True)
-                if self.manual_stats_override is not None
-                else None
-            ),
-        )
-        self.var_snapshots.append(snap)
-        self.touch()
-        if len(self.var_snapshots) > 20:
-            self.var_snapshots = self.var_snapshots[-20:]
         return snap
 
     def active_events(self) -> list[MatchEvent]:
@@ -630,7 +568,7 @@ class ManagedMatch:
             live_stats=snap.live_stats,
             knockout=self.knockout_config,
             radar=radar,
-            var_rollback_depth=len(self.var_snapshots),
+            var_rollback_depth=0,  # VAR undo is a change made on the device, to its own copy
             var_rollback_count=self.var_rollback_count,
             last_var_notice_vi=self.last_var_notice_vi,
             last_var_notice_en=self.last_var_notice_en,
@@ -649,6 +587,37 @@ class ManagedMatch:
             markers=markers,
             ribbon=ribbon,
             current_query=snap.query,
+        )
+
+    def to_seed(self) -> MatchSeed:
+        """The match's own data, for a device to evaluate, play and change its own copy (`GET /matches/{id}/seed`).
+        The summary carries the feed's notes without "not updated for N min": a copy is not waiting for the feed."""
+        summary = self.to_summary().model_copy(
+            update={
+                "feed_stale_seconds": None,
+                "feed_note_vi": self.feed_note_vi or None,
+                "feed_note_en": self.feed_note_en or None,
+            }
+        )
+        return MatchSeed(
+            summary=summary,
+            lambda_home_pre=self.lambda_home_pre,
+            lambda_away_pre=self.lambda_away_pre,
+            current_minute=self.current_minute,
+            total_minutes=self.total_minutes,
+            added_time=self.added_time,
+            all_events=self.all_scripted_events,
+            shots=self.all_scripted_shots,
+            manual_state_override=self.manual_state_override,
+            manual_stats_override=self.manual_stats_override,
+            minute_telemetry={str(k): MinuteCounts(**v) for k, v in self.minute_telemetry.items()},
+            stats_history=[StatsHistoryPoint(minute=t, stats=st) for t, st in self.stats_history],
+            roster=self.base_roster,
+            substitutions=[Substitution(**sb) for sb in self.substitutions],
+            shootout_takers={k: list(v) for k, v in self.shootout_takers.items()},
+            rate_mult_home=self.manual_rate_mult_home,
+            rate_mult_away=self.manual_rate_mult_away,
+            shootout=self.shootout,
         )
 
     def to_analytics(self) -> MatchAnalyticsResponse:
@@ -816,7 +785,7 @@ class EvaluatedSnapshot:
         return hit
 
 
-def _managed_from_statsbomb_bundle(bundle: dict[str, Any], as_live: bool = False) -> ManagedMatch:
+def _managed_from_statsbomb_bundle(bundle: dict[str, Any]) -> ManagedMatch:
     """Convert a StatsBomb bundle dictionary into a full-fidelity `ManagedMatch`."""
     h_name = str(bundle["home_team"])
     a_name = str(bundle["away_team"])
@@ -824,7 +793,7 @@ def _managed_from_statsbomb_bundle(bundle: dict[str, Any], as_live: bool = False
     ko_raw = bundle.get("knockout") or {}
     return ManagedMatch(
         match_id=str(bundle["match_id"]),
-        mode="live" if as_live else "replay",
+        mode="replay",
         league_vi=str(bundle.get("league_vi") or "StatsBomb Open Data"),
         league_en=str(bundle.get("league_en") or "StatsBomb Open Data"),
         home_team=h_name,
@@ -837,8 +806,8 @@ def _managed_from_statsbomb_bundle(bundle: dict[str, Any], as_live: bool = False
         initial_minute=init_m,
         total_minutes=int(bundle.get("total_minutes", 90)),
         added_time=int(bundle["added_time"]) if bundle.get("added_time") is not None else default_added_time(),
-        status="live" if as_live else "paused",
-        playback_speed=1.0 if as_live else 5.0,
+        status="paused",
+        playback_speed=5.0,
         headline_vi=str(bundle.get("headline_vi") or ""),
         headline_en=str(bundle.get("headline_en") or ""),
         telemetry_source="statsbomb",
@@ -861,7 +830,7 @@ def _managed_from_statsbomb_bundle(bundle: dict[str, Any], as_live: bool = False
 def _seed_real_statsbomb_matches() -> list[ManagedMatch]:
     """Seed the 5 real StatsBomb Open Data matches (Euro 2024 Final/QF, WC 2022 Final, UCL 2005 & 2018 Finals)."""
     # Historical matches are replays: only real feed fixtures are ever shown as live
-    return [_managed_from_statsbomb_bundle(b, as_live=False) for b in load_bundled_statsbomb_dicts()]
+    return [_managed_from_statsbomb_bundle(b) for b in load_bundled_statsbomb_dicts()]
 
 
 POLL_EVENT_PREFIX = "poll-"  # the id of an event made from a feed's score (`events_from_polls`)
@@ -1065,16 +1034,13 @@ class LiveMatchManager:
         # (provider, provider match id) -> the match id it updates: a match that switched feeds keeps its id
         self._feed_aliases: dict[tuple[str, str], str] = {}
         self.poll_interval: float = ESPN_LIVE_POLL_INTERVAL_SECONDS
-        self._ticker_task: asyncio.Task[None] | None = None
         self._espn_poll_task: asyncio.Task[None] | None = None
         self._auto_sync_task: asyncio.Task[None] | None = None
         self._running: bool = False
 
     async def start(self) -> None:
-        await self.restore_custom_matches_from_db()
+        # Nothing here changes a match on anyone's behalf: replays, custom matches and sandboxes play on each device
         self._running = True
-        if self._ticker_task is None or self._ticker_task.done():
-            self._ticker_task = asyncio.create_task(self._tick_loop())
         if self._espn_poll_task is None or self._espn_poll_task.done():
             self._espn_poll_task = asyncio.create_task(self._espn_live_poll_loop())
         if get_settings().enable_live_auto_sync and (self._auto_sync_task is None or self._auto_sync_task.done()):
@@ -1082,7 +1048,7 @@ class LiveMatchManager:
 
     async def stop(self) -> None:
         self._running = False
-        for task_attr in ("_ticker_task", "_espn_poll_task", "_auto_sync_task"):
+        for task_attr in ("_espn_poll_task", "_auto_sync_task"):
             t_obj: asyncio.Task[None] | None = getattr(self, task_attr)
             if t_obj is not None:
                 t_obj.cancel()
@@ -1091,44 +1057,6 @@ class LiveMatchManager:
                 except asyncio.CancelledError:
                     pass
                 setattr(self, task_attr, None)
-
-    async def restore_custom_matches_from_db(self) -> None:
-        records = await db_service.load_custom_matches()
-        for rec in records:
-            if rec.match_id in self._matches:
-                continue
-            try:
-                raw_evs = json.loads(rec.events_json or "[]")
-                evs = [MatchEvent(**item) for item in raw_evs]
-            except Exception:
-                evs = []
-            self._matches[rec.match_id] = ManagedMatch(
-                match_id=rec.match_id,
-                mode="custom",
-                league_vi=rec.league_vi,
-                league_en=rec.league_en,
-                home_team=rec.home_team,
-                away_team=rec.away_team,
-                home_short=rec.home_short,
-                away_short=rec.away_short,
-                lambda_home_pre=rec.lambda_home_pre,
-                lambda_away_pre=rec.lambda_away_pre,
-                current_minute=rec.current_minute,
-                initial_minute=rec.current_minute,
-                added_time=rec.added_time,
-                status="paused",
-                playback_speed=1.0,
-                telemetry_source="custom",
-                headline_vi="Trận đấu tự tạo — Chạm lên sân để ghi nhận cú sút xG & thay người thực tế!",
-                headline_en="Custom tracked match — Tap pitch to log geometric xG shots & squad swaps!",
-                all_scripted_events=evs,
-                manual_state_override=MatchStateSnapshot(
-                    home_goals=rec.home_goals,
-                    away_goals=rec.away_goals,
-                    home_reds=rec.home_reds,
-                    away_reds=rec.away_reds,
-                ),
-            )
 
     def list_summaries(self) -> list[MatchSummary]:
         return [m.to_summary() for m in self._matches.values()]
@@ -1181,34 +1109,6 @@ class LiveMatchManager:
             added_time=eff_added,
         )
 
-    async def update_live_stats(
-        self,
-        match_id: str,
-        stats: LiveTacticalStats,
-    ) -> MatchFullStateResponse | None:
-        match = self._matches.get(match_id)
-        if match is None:
-            return None
-        match.manual_stats_override = stats
-        await cache_service.delete_prefix(f"match_state_v3:{match_id}")
-        full = match.to_full_state()
-        await self._broadcast(match_id, full)
-        return full
-
-    async def update_knockout_config(
-        self,
-        match_id: str,
-        knockout: KnockoutConfig,
-    ) -> MatchFullStateResponse | None:
-        match = self._matches.get(match_id)
-        if match is None:
-            return None
-        match.knockout_config = knockout
-        await cache_service.delete_prefix(f"match_state_v3:{match_id}")
-        full = match.to_full_state()
-        await self._broadcast(match_id, full)
-        return full
-
     async def evaluate_alerts(self, match_id: str | None = None) -> list[AlertRuleResponse]:
         """Evaluate all persisted Coach/Caster alert rules against live match metrics."""
         records = await db_service.list_alert_rules(match_id=match_id)
@@ -1238,314 +1138,12 @@ class LiveMatchManager:
             responses.append(_alert_to_schema(rec, current_value=cur_val))
         return responses
 
-    async def _persist_custom_match(self, match: ManagedMatch, st: MatchStateSnapshot) -> None:
-        await db_service.upsert_custom_match(
-            match_id=match.match_id,
-            home_team=match.home_team,
-            away_team=match.away_team,
-            home_short=match.home_short,
-            away_short=match.away_short,
-            league_vi=match.league_vi,
-            league_en=match.league_en,
-            lambda_home_pre=match.lambda_home_pre,
-            lambda_away_pre=match.lambda_away_pre,
-            current_minute=match.current_minute,
-            added_time=match.added_time,
-            home_goals=st.home_goals,
-            away_goals=st.away_goals,
-            home_reds=st.home_reds,
-            away_reds=st.away_reds,
-            events=match.all_scripted_events,
-        )
-
-    async def create_custom_match(self, req: CustomMatchCreateRequest) -> MatchFullStateResponse:
-        if req.home_season_stats is not None and req.away_season_stats is not None:
-            solved_s = compute_lambdas_from_season_stats(req.home_season_stats, req.away_season_stats)
-            lam_h = solved_s.lambda_home_pre
-            lam_a = solved_s.lambda_away_pre
-            src_tag = "season_stats"
-        else:
-            d_h, d_a = default_prematch_lambdas()
-            lam_h = req.lambda_home_pre or d_h
-            lam_a = req.lambda_away_pre or d_a
-            src_tag = "custom_xg"
-
-        match_id = f"custom-{uuid.uuid4().hex[:8]}"
-        h_short = _make_short(req.home_team)
-        a_short = _make_short(req.away_team)
-
-        custom_roster: list[PlayerProfile] = []
-        if req.roster:
-            custom_roster = list(req.roster)
-        elif req.roster_csv:
-            custom_roster = parse_roster_csv(req.roster_csv, req.home_team, req.away_team)
-
-        seed_events: list[MatchEvent] = []
-        if req.initial_minute > 0 and (
-            req.home_goals > 0 or req.away_goals > 0 or req.home_reds > 0 or req.away_reds > 0
-        ):
-            total_items = req.home_goals + req.away_goals + req.home_reds + req.away_reds
-            spacing = max(1.0, req.initial_minute / (total_items + 1))
-            cursor = spacing
-            for k in range(req.home_goals):
-                ev_m = round(min(req.initial_minute, cursor), 1)
-                seed_events.append(
-                    MatchEvent(id=f"{match_id}-hg-{k}", minute=ev_m, type="goal", team="home", player=req.home_team)
-                )
-                cursor += spacing
-            for k in range(req.away_goals):
-                ev_m = round(min(req.initial_minute, cursor), 1)
-                seed_events.append(
-                    MatchEvent(id=f"{match_id}-ag-{k}", minute=ev_m, type="goal", team="away", player=req.away_team)
-                )
-                cursor += spacing
-            for k in range(req.home_reds):
-                seed_events.append(
-                    MatchEvent(
-                        id=f"{match_id}-hr-{k}",
-                        minute=round(min(req.initial_minute, cursor), 1),
-                        type="red_card",
-                        team="home",
-                        player=req.home_team,
-                    )
-                )
-                cursor += spacing
-            for k in range(req.away_reds):
-                seed_events.append(
-                    MatchEvent(
-                        id=f"{match_id}-ar-{k}",
-                        minute=round(min(req.initial_minute, cursor), 1),
-                        type="red_card",
-                        team="away",
-                        player=req.away_team,
-                    )
-                )
-                cursor += spacing
-
-        managed = ManagedMatch(
-            match_id=match_id,
-            mode="custom",
-            league_vi=req.league_vi,
-            league_en=req.league_en,
-            home_team=req.home_team.strip(),
-            away_team=req.away_team.strip(),
-            home_short=h_short,
-            away_short=a_short,
-            lambda_home_pre=lam_h,
-            lambda_away_pre=lam_a,
-            current_minute=req.initial_minute,
-            initial_minute=req.initial_minute,
-            added_time=req.added_time,
-            status="live" if req.auto_tick else "paused",
-            playback_speed=1.0,
-            telemetry_source=src_tag,
-            headline_vi=f"λ₀ = ({lam_h:.2f}, {lam_a:.2f}) · Dự báo tỉ số chính xác & ghi nhận cú sút trên sân!",
-            headline_en=f"λ₀ = ({lam_h:.2f}, {lam_a:.2f}) · Live Exact Scoreline forecast & tap-on-pitch shot logger!",
-            all_scripted_events=seed_events,
-            base_roster=custom_roster,
-            manual_state_override=MatchStateSnapshot(
-                home_goals=req.home_goals,
-                away_goals=req.away_goals,
-                home_reds=req.home_reds,
-                away_reds=req.away_reds,
-            ),
-            knockout_config=req.knockout or KnockoutConfig(),
-        )
-        self._matches[match_id] = managed
-        await self._persist_custom_match(managed, managed.current_state_snapshot())
-        return managed.to_full_state()
-
-    async def add_live_event(
-        self,
-        match_id: str,
-        req: MatchEventCreateRequest,
-    ) -> MatchFullStateResponse | None:
-        match = self._matches.get(match_id)
-        if match is None:
-            return None
-        ev_min = req.minute if req.minute is not None else match.current_minute
-        team_label = match.home_short if req.team == "home" else match.away_short
-        player_name = req.player.strip() or (match.home_team if req.team == "home" else match.away_team)
-        lbl_vi = f"{'Bàn thắng' if req.type == 'goal' else 'Thẻ đỏ'} {team_label} ({ev_min:.0f}')"
-        lbl_en = f"{'Goal' if req.type == 'goal' else 'Red card'} {team_label} ({ev_min:.0f}')"
-        match.push_var_snapshot(
-            action_type=req.type,
-            team=req.team,
-            player=player_name,
-            label_vi=lbl_vi,
-            label_en=lbl_en,
-        )
-        if ev_min > match.current_minute:
-            match.current_minute = ev_min
-
-        ev_id = f"ev-{uuid.uuid4().hex[:6]}"
-        ev = MatchEvent(
-            id=ev_id,
-            minute=round(min(float(match.total_minutes), ev_min), 1),
-            added_minute=max(0, int(round(ev_min - match.total_minutes))) if ev_min > match.total_minutes else 0,
-            type=req.type,
-            team=req.team,
-            player=player_name,
-        )
-        match.all_scripted_events = match.active_events_monotonic() + [ev]
-        # a logged goal has no shot location: no shot / xG is invented for it (use the shot logger for that)
-        match.manual_state_override = None
-
-        await cache_service.delete_prefix(f"match_state_v3:{match_id}")
-        full = match.to_full_state()
-        if match.mode == "custom":
-            await self._persist_custom_match(match, full.match.state)
-        await self._broadcast(match_id, full)
-        return full
-
-    async def add_pitch_shot(
-        self,
-        match_id: str,
-        req: ShotLogCreateRequest,
-    ) -> MatchFullStateResponse | None:
-        """Log a real Tap-on-Pitch shot using the calibrated Geometric Logistic Shot xG model."""
-        match = self._matches.get(match_id)
-        if match is None:
-            return None
-        sh_min = req.minute if req.minute is not None else match.current_minute
-        team_label = match.home_short if req.team == "home" else match.away_short
-        player_name = req.player.strip() or (match.home_team if req.team == "home" else match.away_team)
-        lbl_vi = f"{'Bàn thắng (Sút)' if req.outcome == 'goal' else 'Cú sút'} {team_label} ({sh_min:.0f}')"
-        lbl_en = f"{'Goal (Shot)' if req.outcome == 'goal' else 'Shot'} {team_label} ({sh_min:.0f}')"
-        match.push_var_snapshot(
-            action_type="goal" if req.outcome == "goal" else "shot",
-            team=req.team,
-            player=player_name,
-            label_vi=lbl_vi,
-            label_en=lbl_en,
-        )
-        if sh_min > match.current_minute:
-            match.current_minute = sh_min
-
-        geo = compute_shot_geometry_and_xg(
-            x_norm=req.x,
-            y_norm=req.y,
-            team=req.team,
-            is_header=req.is_header,
-            is_set_piece=req.is_set_piece,
-            is_penalty=req.is_penalty,
-            under_pressure=req.under_pressure,
-        )
-        sh_id = f"sh-{uuid.uuid4().hex[:6]}"
-        shot = ShotEvent(
-            id=sh_id,
-            minute=round(sh_min, 2),
-            team=req.team,
-            player=player_name,
-            x=round(req.x, 2),
-            y=round(req.y, 2),
-            xg=geo.xg,
-            outcome=req.outcome,
-            body_part="head" if req.is_header else "right_foot",
-            distance_m=geo.distance_m,
-            goal_angle_deg=geo.goal_angle_deg,
-            is_header=req.is_header,
-            is_set_piece=req.is_set_piece,
-            is_penalty=req.is_penalty,
-            under_pressure=req.under_pressure,
-            xg_source="geometric_logistic",
-        )
-        match.all_scripted_shots = match.active_shots() + [shot]
-        match.manual_stats_override = None
-
-        if req.outcome == "goal":
-            ev = MatchEvent(
-                id=f"ev-{sh_id}",
-                minute=round(min(float(match.total_minutes), sh_min), 1),
-                added_minute=max(0, int(round(sh_min - match.total_minutes))) if sh_min > match.total_minutes else 0,
-                type="goal",
-                team=req.team,
-                player=player_name,
-                detail_vi=f"xG {geo.xg:.2f} ({geo.distance_m:.1f}m)",
-                detail_en=f"xG {geo.xg:.2f} ({geo.distance_m:.1f}m)",
-            )
-            match.all_scripted_events = match.active_events_monotonic() + [ev]
-            match.manual_state_override = None
-
-        await cache_service.delete_prefix(f"match_state_v3:{match_id}")
-        full = match.to_full_state()
-        await self._broadcast(match_id, full)
-        return full
-
-    async def rollback_var_event(
-        self,
-        match_id: str,
-        reason: str = "VAR Disallowed / Overturned",
-        snapshot_id: str | None = None,
-    ) -> MatchFullStateResponse | None:
-        """
-        Restore lossless pre-event state (score, events, shots, xG counter, momentum wave)
-        when VAR overturns a major event (goal, red card, or shot).
-        """
-        match = self._matches.get(match_id)
-        if match is None or not match.var_snapshots:
-            return None
-
-        if snapshot_id:
-            idx = next((i for i, s in enumerate(match.var_snapshots) if s.snapshot_id == snapshot_id), None)
-            if idx is None:
-                return None
-            snap = match.var_snapshots[idx]
-            match.var_snapshots = match.var_snapshots[:idx]
-        else:
-            snap = match.var_snapshots.pop()
-
-        match.all_scripted_events = [ev.model_copy(deep=True) for ev in snap.events_copy]
-        match.all_scripted_shots = [sh.model_copy(deep=True) for sh in snap.shots_copy]
-        match.manual_state_override = (
-            snap.manual_state_override.model_copy(deep=True)
-            if snap.manual_state_override is not None
-            else None
-        )
-        match.manual_stats_override = (
-            snap.manual_stats_override.model_copy(deep=True)
-            if snap.manual_stats_override is not None
-            else None
-        )
-        match.var_rollback_count += 1
-        match.last_var_notice_vi = (
-            f"VAR hoàn tác: hủy {snap.label_vi} — đã khôi phục chính xác tỉ số, bộ đếm xG & ma trận xác suất."
-        )
-        match.last_var_notice_en = (
-            f"VAR Rollback ({reason}): overturned {snap.label_en} — restored exact score, xG counter & matrix."
-        )
-
-        await cache_service.delete_prefix(f"match_state_v3:{match_id}")
-        full = match.to_full_state()
-        if match.mode == "custom":
-            await self._persist_custom_match(match, full.match.state)
-        await self._broadcast(match_id, full)
-        return full
-
-    async def update_match_roster(
-        self,
-        match_id: str,
-        req: RosterUpdateRequest,
-    ) -> CoachDecisionLabResponse | None:
-        """Replace or update a match's squad player profiles via JSON list or CSV text."""
-        match = self._matches.get(match_id)
-        if match is None:
-            return None
-        if req.roster:
-            match.base_roster = list(req.roster)
-        elif req.csv_text:
-            parsed = parse_roster_csv(req.csv_text, match.home_team, match.away_team)
-            if parsed:
-                match.base_roster = parsed
-        await cache_service.delete_prefix(f"match_state_v3:{match_id}")
-        return match.to_coach_lab(focus_side="home")
-
     async def simulate_swap(
         self,
         match_id: str,
         req: SwapSimulateRequest,
     ) -> PlayerSwapRecommendation | None:
-        """Simulate (and optionally commit) a specific Starter Out -> Bench Sub In swap."""
+        """Preview a Starter Out -> Bench Sub In swap; applying one is done on the device, in a copy of the match."""
         match = self._matches.get(match_id)
         if match is None:
             return None
@@ -1565,66 +1163,7 @@ class LiveMatchManager:
             knockout_config=match.knockout_config,
             full_roster=roster_now,
         )
-        if req.apply_to_match:
-            if not match.base_roster:
-                match.base_roster = roster_now
-            match.substitutions.append(
-                {
-                    "minute": round(match.current_minute, 1),
-                    "team": req.side,
-                    "player_out": st_out.name,
-                    "player_in": sb_in.name,
-                }
-            )
-            match.touch()
-            if req.side == "home":
-                match.manual_rate_mult_home = round(match.manual_rate_mult_home * rec.attack_mult, 4)
-                match.manual_rate_mult_away = round(match.manual_rate_mult_away * rec.defense_mult, 4)
-            else:
-                match.manual_rate_mult_away = round(match.manual_rate_mult_away * rec.attack_mult, 4)
-                match.manual_rate_mult_home = round(match.manual_rate_mult_home * rec.defense_mult, 4)
-            await cache_service.delete_prefix(f"match_state_v3:{match_id}")
-            await self._broadcast(match_id, match.to_full_state())
         return rec
-
-    async def control_match(
-        self,
-        match_id: str,
-        req: MatchControlRequest,
-    ) -> MatchFullStateResponse | None:
-        match = self._matches.get(match_id)
-        if match is None:
-            return None
-        full_end = float(match.total_minutes + match.added_time)
-
-        if req.action == "play":
-            if match.current_minute >= full_end:
-                match.current_minute = 0.0
-            match.status = "live"
-            if req.speed is not None:
-                match.playback_speed = req.speed
-        elif req.action == "pause":
-            match.status = "paused"
-        elif req.action == "reset":
-            match.current_minute = match.initial_minute if req.minute is None else req.minute
-            match.status = "paused"
-            match.manual_stats_override = None
-            match.manual_rate_mult_home = 1.0
-            match.manual_rate_mult_away = 1.0
-            match.var_snapshots.clear()
-            match.last_var_notice_vi = ""
-            match.last_var_notice_en = ""
-        elif req.action == "seek" and req.minute is not None:
-            match.current_minute = max(0.0, min(full_end, float(req.minute)))
-            if match.current_minute >= full_end:
-                match.status = "ft"
-        elif req.action == "speed" and req.speed is not None:
-            match.playback_speed = req.speed
-
-        await cache_service.delete_prefix(f"match_state_v3:{match_id}")
-        full = match.to_full_state()
-        await self._broadcast(match_id, full)
-        return full
 
     def _tracked_match(self, ext: ExternalFixtureData) -> tuple[ManagedMatch | None, bool]:
         """(the tracked match `ext` is a version of, whether `ext` may update it), pointing `ext.match_id` at it.
@@ -1712,7 +1251,7 @@ class LiveMatchManager:
             season_id=req.season_id,
             initial_minute=req.initial_minute,
         )
-        managed = _managed_from_statsbomb_bundle(bundle, as_live=False)
+        managed = _managed_from_statsbomb_bundle(bundle)
         self._matches[managed.match_id] = managed
         await cache_service.delete_prefix(f"match_state_v3:{managed.match_id}")
         return managed.to_full_state()
@@ -1810,33 +1349,5 @@ class LiveMatchManager:
 
     def live_match_count(self) -> int:
         return sum(1 for m in self._matches.values() if m.mode == "external" and m.status == "live")
-
-    async def _tick_loop(self) -> None:
-        """Advance simulated/replay matches every 1.0s (external live matches use the 20s real ESPN poller)."""
-        while self._running:
-            await asyncio.sleep(1.0)
-            for match_id, match in list(self._matches.items()):
-                if match.status != "live" or match.mode == "external":
-                    continue
-                subs = self._subscribers.get(match_id)
-                if not subs and match.mode == "live":
-                    step = 0.25
-                else:
-                    step = 0.4 * match.playback_speed
-
-                full_end = float(match.total_minutes + match.added_time)
-                next_min = match.current_minute + step
-                if next_min >= full_end:
-                    if match.mode == "live" and not subs:
-                        match.current_minute = match.initial_minute
-                    else:
-                        match.current_minute = full_end
-                        match.status = "ft"
-                else:
-                    match.current_minute = round(next_min, 2)
-
-                if subs:
-                    await self._broadcast(match_id, match.to_full_state())
-
 
 live_match_manager = LiveMatchManager()

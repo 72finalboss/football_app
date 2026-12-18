@@ -19,12 +19,13 @@ import {
   SPRING_SMOOTH,
 } from "@/components/motion/MotionPrimitives";
 import { WhatIfChatWidget } from "@/components/whatif/WhatIfChatWidget";
-import { useLiveMatchSocket } from "@/hooks/useLiveMatchSocket";
+import { useMatchSource } from "@/hooks/useMatchSource";
 import {
   fetchAlerts,
   fetchBroadcastCasterDesk,
   fetchCoachDecisionLab,
   fetchMatchAnalytics,
+  isLocalMatchId,
 } from "@/lib/apiClient";
 import { t } from "@/lib/i18n";
 import {
@@ -45,8 +46,7 @@ export function MatchDashboardClient({
       ? searchParams.get("id") || "sb-3943043"
       : routeMatchId;
 
-  const { fullState, connected, sendPlaybackCommand, loadError } =
-    useLiveMatchSocket(effectiveMatchId);
+  const { fullState, connected, device, control, loadError } = useMatchSource(effectiveMatchId);
 
   const lang = useMatchStore((s) => s.lang);
   const workspaceTab = useMatchStore((s) => s.workspaceTab);
@@ -84,25 +84,29 @@ export function MatchDashboardClient({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [whatIfPinned]);
 
+  // Only what the open tab shows is computed (the coach lab and the broadcast desk are the costly ones, on the server
+  // and on a phone playing a replay alike); a panel whose request fails keeps showing its previous data
   const refreshSupplementalData = useCallback(async () => {
     if (!fullState) return;
-    // a panel whose request fails keeps showing its previous data
     const [aData, cData, bData, alData] = await Promise.allSettled([
       fetchMatchAnalytics(fullState),
-      fetchCoachDecisionLab(fullState, coachFocusSide),
-      fetchBroadcastCasterDesk(fullState),
-      fetchAlerts(fullState.match.match_id),
+      workspaceTab === "coach" ? fetchCoachDecisionLab(fullState, coachFocusSide) : Promise.resolve(null),
+      workspaceTab === "broadcast" ? fetchBroadcastCasterDesk(fullState) : Promise.resolve(null),
+      isLocalMatchId(fullState.match.match_id) ? Promise.resolve([]) : fetchAlerts(fullState.match.match_id),
     ]);
     if (aData.status === "fulfilled") setAnalytics(aData.value);
     else console.warn("Analytics refresh failed.", aData.reason);
-    if (cData.status === "fulfilled") setCoachLab(cData.value);
-    else console.warn("Coach lab refresh failed.", cData.reason);
-    if (bData.status === "fulfilled") setBroadcastDesk(bData.value);
-    else console.warn("Broadcast desk refresh failed.", bData.reason);
+    if (cData.status === "fulfilled") {
+      if (cData.value) setCoachLab(cData.value);
+    } else console.warn("Coach lab refresh failed.", cData.reason);
+    if (bData.status === "fulfilled") {
+      if (bData.value) setBroadcastDesk(bData.value);
+    } else console.warn("Broadcast desk refresh failed.", bData.reason);
     if (alData.status === "fulfilled") setAlerts(alData.value);
     else console.warn("Alerts refresh failed.", alData.reason);
   }, [
     fullState,
+    workspaceTab,
     coachFocusSide,
     setAnalytics,
     setCoachLab,
@@ -119,6 +123,7 @@ export function MatchDashboardClient({
     fullState?.match.live_stats.home_xg,
     fullState?.match.live_stats.away_xg,
     fullState?.match.knockout.enabled,
+    workspaceTab,
     coachFocusSide,
     refreshSupplementalData,
   ]);
@@ -129,7 +134,11 @@ export function MatchDashboardClient({
         <div className="max-w-md mx-auto text-center space-y-3">
           <p className="text-sm text-[#F5F6F8]">
             {loadError.notFound
-              ? lang === "vi"
+              ? isLocalMatchId(effectiveMatchId) && !effectiveMatchId.startsWith("sb-")
+                ? lang === "vi"
+                  ? "Trận này không có trên máy này."
+                  : "This match is not on this device."
+                : lang === "vi"
                 ? "Không tìm thấy trận đấu này trên máy chủ."
                 : "This match is not available on the backend."
               : lang === "vi"
@@ -138,7 +147,11 @@ export function MatchDashboardClient({
           </p>
           <p className="text-xs text-[#9CA3AF]">
             {loadError.notFound
-              ? lang === "vi"
+              ? isLocalMatchId(effectiveMatchId) && !effectiveMatchId.startsWith("sb-")
+                ? lang === "vi"
+                  ? "Trận tự tạo và Sandbox chỉ lưu trên thiết bị đã tạo ra chúng (hoặc đã bị xóa)."
+                  : "Custom matches and sandboxes stay on the device that made them (or this one was deleted)."
+                : lang === "vi"
                 ? "Trận nhập từ ESPN / StatsBomb chỉ lưu trong bộ nhớ máy chủ; hãy nhập lại sau khi khởi động lại backend."
                 : "Imported ESPN / StatsBomb matches live in backend memory only; import it again after a backend restart."
               : loadError.message}
@@ -199,7 +212,8 @@ export function MatchDashboardClient({
           analytics={analytics}
           alerts={alerts}
           connected={connected}
-          onControl={sendPlaybackCommand}
+          device={device}
+          onControl={control}
           onJumpToAlerts={() => setWorkspaceTab("knockout")}
         />
 

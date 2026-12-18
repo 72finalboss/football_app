@@ -7,7 +7,7 @@ import asyncio
 
 import pytest
 
-from app.schemas.match_schema import MatchEvent, MatchEventCreateRequest, MatchStateSnapshot
+from app.schemas.match_schema import MatchEvent, MatchStateSnapshot
 from app.services.live_feed_ingestor import LiveMatchManager, ManagedMatch
 
 
@@ -93,14 +93,12 @@ def test_every_change_to_the_match_invalidates_the_snapshot(replay: ManagedMatch
     assert replay.snapshot() is not second
 
 
-def test_a_logged_event_reaches_every_response(manager: LiveMatchManager) -> None:
+def test_a_new_event_reaches_every_response(manager: LiveMatchManager) -> None:
     match = _custom([], None)
     manager._matches[match.match_id] = match
     before = match.to_summary()
-    full = asyncio.run(
-        manager.add_live_event(match.match_id, MatchEventCreateRequest(minute=60.0, type="goal", team="home"))
-    )
-    assert full is not None
+    match.all_scripted_events = [*match.all_scripted_events, _goal(60.0)]
+    full = match.to_full_state()
     assert full.match.state.home_goals == 1
     assert match.to_summary().probabilities == full.current_query.probabilities != before.probabilities
 

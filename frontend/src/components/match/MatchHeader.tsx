@@ -2,11 +2,13 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowLeft,
   Award,
   BellRing,
+  FlaskConical,
   MoreHorizontal,
   Pause,
   Play,
@@ -22,8 +24,10 @@ import {
   SPRING_SNAPPY,
   ScoreDigit,
 } from "@/components/motion/MotionPrimitives";
-import { postLiveMatchEvent, postVarRollback } from "@/lib/apiClient";
+import type { DeviceMatchInfo } from "@/hooks/useMatchSource";
+import { addMatchEvent, openSandbox, rollbackVar, type PlaybackAction } from "@/lib/apiClient";
 import { t } from "@/lib/i18n";
+import { matchHref } from "@/lib/matchHref";
 import { isWeakPrior, priorTagText, priorTagTitle } from "@/lib/priorProvenance";
 import { formatMinuteDisplay, formatPct } from "@/lib/probabilityFormatters";
 import { useMatchStore } from "@/store/useMatchStore";
@@ -40,10 +44,10 @@ interface MatchHeaderProps {
   analytics: MatchAnalyticsResponse | null;
   alerts: AlertRuleResponse[];
   connected: boolean;
-  onControl: (
-    action: "play" | "pause" | "reset" | "seek" | "speed",
-    opts?: { minute?: number; speed?: number }
-  ) => Promise<void>;
+  /** a match played on this device (a replay, custom match or sandbox); null for a server match (read-only) */
+  device: DeviceMatchInfo | null;
+  /** playback for a match played on this device; null for a server match */
+  onControl: ((action: PlaybackAction, opts?: { minute?: number; speed?: number }) => Promise<void>) | null;
   onJumpToAlerts?: () => void;
 }
 
@@ -52,9 +56,11 @@ export function MatchHeader({
   analytics,
   alerts,
   connected,
+  device,
   onControl,
   onJumpToAlerts,
 }: MatchHeaderProps) {
+  const router = useRouter();
   const lang = useMatchStore((s) => s.lang);
   const setLang = useMatchStore((s) => s.setLang);
   const showProMetrics = useMatchStore((s) => s.showProMetrics);
@@ -64,6 +70,8 @@ export function MatchHeader({
   const setFullState = useMatchStore((s) => s.setFullState);
 
   const [calibrationOpen, setCalibrationOpen] = useState(false);
+  const [sandboxBusy, setSandboxBusy] = useState(false);
+  const [sandboxError, setSandboxError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [pulseState, setPulseState] = useState<{ key: number; tone: "emerald" | "amber" | "rose" } | null>(
     null
@@ -112,24 +120,27 @@ export function MatchHeader({
     return () => document.removeEventListener("mousedown", onDocClick);
   }, [menuOpen]);
 
-  const handleInjectEvent = async (type: EventType, team: TeamSide) => {
-    const updated = await postLiveMatchEvent(match.match_id, {
-      minute: match.current_minute,
-      type,
-      team,
-    });
-    if (updated) {
-      setFullState(updated);
-    }
+  const handleInjectEvent = (type: EventType, team: TeamSide) => {
+    const updated = addMatchEvent(match.match_id, { minute: match.current_minute, type, team });
+    if (updated) setFullState(updated);
   };
 
-  const handleVarRollback = async () => {
-    const updated = await postVarRollback(
-      match.match_id,
-      lang === "vi" ? "VAR hủy quyết định" : "VAR Disallowed / Overturned"
-    );
-    if (updated) {
-      setFullState(updated);
+  const handleVarRollback = () => {
+    const updated = rollbackVar(match.match_id, lang === "vi" ? "VAR hủy quyết định" : "VAR Disallowed / Overturned");
+    if (updated) setFullState(updated);
+  };
+
+  // a private copy of this server match on this device, at the minute it is at now
+  const handleOpenSandbox = async () => {
+    if (sandboxBusy) return;
+    setSandboxBusy(true);
+    setSandboxError(null);
+    try {
+      const res = await openSandbox(match.match_id);
+      if (res.data) router.push(matchHref(res.data));
+      else setSandboxError(res.error ?? "");
+    } finally {
+      setSandboxBusy(false);
     }
   };
 
@@ -155,11 +166,15 @@ export function MatchHeader({
           <span className="hidden sm:inline-flex items-center gap-1.5 font-mono text-[10px] text-[#646B78] shrink-0">
             <span
               className={`w-1.5 h-1.5 rounded-full ${
-                connected && !match.feed_stale_seconds ? "bg-emerald-400" : "bg-amber-400"
+                device || (connected && !match.feed_stale_seconds) ? "bg-emerald-400" : "bg-amber-400"
               }`}
             />
             <span>
-              {match.auto_polling_seconds
+              {device
+                ? lang === "vi"
+                  ? "TRÊN MÁY NÀY"
+                  : "ON THIS DEVICE"
+                : match.auto_polling_seconds
                 ? match.feed_stale_seconds
                   ? lang === "vi"
                     ? "CHƯA CẬP NHẬT"
@@ -473,6 +488,44 @@ export function MatchHeader({
           </div>
         </div>
 
+        {device && (
+          <div
+            id="device-match-banner"
+            className="px-3 py-2 rounded-xl border border-violet-400/25 bg-violet-500/[0.07] text-[11px] text-violet-200 flex flex-wrap items-center gap-x-3 gap-y-1"
+          >
+            <span className="font-mono text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-violet-400/20 text-violet-200 shrink-0">
+              {device.kind === "sandbox" ? "Sandbox" : lang === "vi" ? "Trên máy này" : "On this device"}
+            </span>
+            <span className="min-w-0">
+              {device.kind === "sandbox"
+                ? lang === "vi"
+                  ? `Bản sao riêng của trận thật lúc ${formatMinuteDisplay(device.origin?.minute ?? 0, match.total_minutes)}: mọi thay đổi chỉ có trên máy này, không ai khác thấy.`
+                  : `Your private copy of the real match at ${formatMinuteDisplay(device.origin?.minute ?? 0, match.total_minutes)}: changes stay on this device and nobody else sees them.`
+                : device.kind === "replay"
+                ? lang === "vi"
+                  ? "Phát lại trên máy này: tua, tốc độ và mọi thay đổi chỉ ảnh hưởng đến bạn."
+                  : "Replay played on this device: seeking, speed and changes affect only you."
+                : lang === "vi"
+                ? "Trận tự tạo, lưu trên máy này: không ai khác thấy."
+                : "Custom match kept on this device: nobody else sees it."}
+              {device.unsaved &&
+                (lang === "vi"
+                  ? " Bộ nhớ máy đầy: thay đổi mới nhất sẽ mất khi đóng ứng dụng."
+                  : " Device storage is full: the latest change is lost when the app closes.")}
+            </span>
+            {device.kind === "sandbox" && device.origin && (
+              <Link
+                href={matchHref(device.origin.matchId)}
+                id="back-to-live-link"
+                className="ml-auto shrink-0 text-violet-100 underline underline-offset-4 hover:text-white"
+              >
+                {lang === "vi" ? "Về trận trực tiếp" : "Back to live"}
+              </Link>
+            )}
+          </div>
+        )}
+
+        {onControl ? (
         <div className="pt-3 hairline-t flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-1.5">
             <button
@@ -538,7 +591,7 @@ export function MatchHeader({
             <button
               type="button"
               id="inject-home-goal-btn"
-              onClick={() => void handleInjectEvent("goal", "home")}
+              onClick={() => handleInjectEvent("goal", "home")}
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full btn-editorial-ghost hover:text-emerald-400"
             >
               <Plus className="w-3 h-3 text-emerald-400" />
@@ -547,7 +600,7 @@ export function MatchHeader({
             <button
               type="button"
               id="inject-away-goal-btn"
-              onClick={() => void handleInjectEvent("goal", "away")}
+              onClick={() => handleInjectEvent("goal", "away")}
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full btn-editorial-ghost hover:text-amber-400"
             >
               <Plus className="w-3 h-3 text-amber-400" />
@@ -556,7 +609,7 @@ export function MatchHeader({
             <button
               type="button"
               id="inject-home-red-btn"
-              onClick={() => void handleInjectEvent("red_card", "home")}
+              onClick={() => handleInjectEvent("red_card", "home")}
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full btn-editorial-ghost hover:text-rose-400"
             >
               <span className="w-1.5 h-2 rounded-[1px] bg-rose-500 inline-block" />
@@ -565,7 +618,7 @@ export function MatchHeader({
             <button
               type="button"
               id="inject-away-red-btn"
-              onClick={() => void handleInjectEvent("red_card", "away")}
+              onClick={() => handleInjectEvent("red_card", "away")}
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full btn-editorial-ghost hover:text-rose-400"
             >
               <span className="w-1.5 h-2 rounded-[1px] bg-rose-500 inline-block" />
@@ -575,7 +628,7 @@ export function MatchHeader({
               <button
                 type="button"
                 id="var-rollback-btn"
-                onClick={() => void handleVarRollback()}
+                onClick={() => handleVarRollback()}
                 title={
                   lang === "vi"
                     ? "Hoàn tác trạng thái trước sự kiện lớn gần nhất (khôi phục tỉ số, xG & momentum)"
@@ -589,6 +642,26 @@ export function MatchHeader({
             )}
           </div>
         </div>
+        ) : (
+          <div className="pt-3 hairline-t flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-[11px] text-[#9CA3AF]">
+              {lang === "vi"
+                ? "Trận thật, mọi người cùng xem: chỉ đọc. Mở bản sao riêng để thử Play, bàn thắng, thẻ đỏ…"
+                : "A real match everyone watches: read-only. Open a private copy to try Play, goals, red cards…"}
+              {sandboxError && <span className="block text-rose-300 mt-1">{sandboxError}</span>}
+            </span>
+            <button
+              type="button"
+              id="open-sandbox-btn"
+              disabled={sandboxBusy}
+              onClick={() => void handleOpenSandbox()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full btn-editorial-primary font-medium disabled:opacity-50"
+            >
+              <FlaskConical className="w-3.5 h-3.5" />
+              <span>{lang === "vi" ? "Mở trong Sandbox" : "Open in Sandbox"}</span>
+            </button>
+          </div>
+        )}
 
         {(match.feed_note_vi || match.feed_note_en) && (
           <div
