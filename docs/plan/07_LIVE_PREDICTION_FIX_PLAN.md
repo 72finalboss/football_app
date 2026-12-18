@@ -4,9 +4,10 @@ How each problem found in the December 2026 review of the live predictions will 
 each fix will be proven.
 
 - **Written:** 2026-12-16, against `main` at `bc51e94`.
-- **Status:** PRs A to I open, PR J in progress.
-  - Item 1: PR #17 (branch `fix/live-stoppage-clock`), steps 1, 2, 3, 5 and 6. Step 4 in PR F; ESPN's halftime
-    payload is still to be confirmed.
+- **Status:** done. PRs #17 to #27 (PRs A to J below) were merged into `main` on 2026-12-18 (`2586131`). Their
+  branches were deleted after the merge; the names below are kept for the record.
+  - Item 1: PR #17 (branch `fix/live-stoppage-clock`), steps 1, 2, 3, 5 and 6. Step 4 in PR F, confirmed on a live
+    ESPN halftime on 2026-12-18 (see item 1, "As implemented").
   - Items 2, 9 and 10: PR #18 (branch `fix/live-feed-sources`), stacked on item 1. Item 9's "never go backwards"
     guard is also the guard of item 1, step 4.
   - PR B, items 6, 7 and 8: PR #19 (branch `fix/live-feed-history`), stacked on PR #18.
@@ -27,8 +28,12 @@ each fix will be proven.
     `fix/live-scoreboard-poll`), stacked on PR #23.
   - PR H, the coach lab's postures dropped (item 12): PR #25 (branch `fix/live-drop-postures`), stacked on PR #24.
   - PR I, the ledger on a hosted Postgres (item 11, fix 2): PR #26 (branch `fix/ledger-postgres`), stacked on PR #25.
-  - PR J, the hosted ledger's database retried and the instance kept awake (item 11, fix 2): branch
-    `fix/ledger-keep-awake`, stacked on PR #26.
+  - PR J, the hosted ledger's database retried and the instance kept awake (item 11, fix 2): PR #27 (branch
+    `fix/ledger-keep-awake`), stacked on PR #26.
+  - Still open: football-data.org's extra-time, shoot-out and suspended statuses (item 10) have not been checked
+    against a real payload, because there is no token here. The hosted service has none either: its
+    `/api/v1/live-feed/status` lists football-data.org and API-Football as not configured (2026-12-18). So it runs
+    on ESPN alone, and neither item 2's order nor these statuses come into play there until a token is added.
 - **Evidence:** every problem below was reproduced on the code and on the cached StatsBomb data before this plan was
   written. The numbers quoted come from those checks. The full test suite (225 tests) passes today and catches none of
   them.
@@ -254,8 +259,14 @@ there, add the new parameter to the offline parameter copy, and regenerate the p
   - A number on the clock still wins. The scoreboard path's default clock was "0'", which has a digit and so
     bypassed this; it is now empty.
   - Tests are in `test_live_clock.py`.
-  - ESPN's halftime payload has still not been seen. A read-only capture started on 2026-12-18 was stopped for low
-    memory before any match was live. The parse handles both "HT" and a numbered clock.
+  - **Confirmed on a live halftime (2026-12-18).** A read-only capture polled a Saudi Pro League match (ESPN event
+    401900849) every 30 s through the break, 13:50 to 14:07 UTC:
+    - ESPN never sent "HT". The scoreboard said `STATUS_HALFTIME` with `displayClock` "45'+4'" and `status.clock`
+      2700 throughout. The summary's header still said `STATUS_FIRST_HALF`, with the same clock and no
+      `status.clock`.
+    - The app's own parsers, run on the saved payloads, read 45' through the break from both the summary and the
+      scoreboard, then 46' when the second half began. The minute never went back.
+    - So no code change was needed. The status fallback stays for a live clock with no number.
 
 ### Tests
 
@@ -291,7 +302,8 @@ When `FOOTBALL_DATA_API_TOKEN` is set:
 - The free tier has scores and status only. Red cards are always 0, there are no shot statistics, and the clock is
   estimated.
 
-The token is empty in `.env.example`. Check whether the Render service sets it.
+The token is empty in `.env.example`. The Render service does not set it either: on 2026-12-18 its
+`/api/v1/live-feed/status` listed football-data.org as not configured.
 
 ### Root cause
 
@@ -1131,12 +1143,14 @@ The owner chose the hosted service (Render) with an external Postgres on 2026-12
     - the app logged the missing database twice, then connected within about 20 s of the database starting;
     - the first sweep logged 68 predictions and 21 results;
     - the pinger reached its health check every 5 minutes with no failure.
-- **Still to do, by the owner:**
-  - create the Supabase project and set `DATABASE_URL` (the session pooler string) as a secret on the Render
-    service;
-  - in `render.yaml`, switch on `ENABLE_PROSPECTIVE_LEDGER` and `KEEP_AWAKE`;
-  - make Render run code that has this branch: it deploys `deploy/hosted-backend`, which has none of this plan's
-    PRs.
+- **Deployed (2026-12-18).** The owner created the Supabase project and set `DATABASE_URL` on the Render service.
+  This plan's PRs were merged into `deploy/hosted-backend`, whose `render.yaml` switches on
+  `ENABLE_PROSPECTIVE_LEDGER` and `KEEP_AWAKE`. The hosted `/api/v1/health` reports the Postgres database connected
+  and the pinger running. The first sweep logged 89 fixtures (67 predictions, 1 in play, 21 results).
+- **PRs #15 and #16 merged into `main` (2026-12-18).** `main` now has `render.yaml`, and its phone builds bake in
+  the hosted backend's address (repository variable `BACKEND_URL`).
+- **Still to do, by the owner:** link the Render Blueprint to `main`. Until then Render keeps deploying
+  `deploy/hosted-backend`, so that branch stays.
 
 ### Done when
 
