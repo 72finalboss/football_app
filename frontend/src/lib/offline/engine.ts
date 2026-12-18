@@ -9,7 +9,6 @@ import type {
   MatchProbabilities,
   MatchStateSnapshot,
   PenaltyShootoutDetail,
-  PostureKey,
   ScorelinePredictionSummary,
   TeamSeasonStatsInput,
   TeamSide,
@@ -77,12 +76,6 @@ export const GLOBAL_GOALS: [number, number] = [
   CAL.club_prior.season_fallback.global_away_goals,
 ];
 export const MOMENTUM_SCALES = CAL.momentum_scales;
-export const POSTURE_MULTS: Partial<Record<PostureKey, [number, number]>> = Object.fromEntries(
-  Object.entries(CAL.formation_postures).map(([k, v]) => [k, [v.attack_mult, v.defense_mult]])
-);
-export const POSTURE_SAMPLE_MINUTES: Partial<Record<PostureKey, number>> = Object.fromEntries(
-  Object.entries(CAL.formation_postures).map(([k, v]) => [k, v.sample_minutes])
-);
 const GAME_STATE: number[] = [
   CAL.game_state_params.lead1_early,
   CAL.game_state_params.lead1_counter_late,
@@ -786,7 +779,7 @@ export function knockoutQualification(
   };
 }
 
-/** Final-score matrix and 1X2 for given remaining-goal rates (coach lab: posture-scaled rates of a query). */
+/** Final-score matrix and 1X2 for given remaining-goal rates (coach lab: the current rates of a query). */
 export function scoreMatrixFromRates(
   lamH: number,
   lamA: number,

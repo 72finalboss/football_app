@@ -249,7 +249,6 @@ function calibrationReport(): ModelCalibrationReport {
     goal_mae_inplay: bt.goal_mae_inplay,
     checkpoint_accuracy: bt.checkpoint_accuracy,
     reliability_bins: bt.reliability_bins,
-    formation_postures: cal.formation_postures,
   };
 }
 

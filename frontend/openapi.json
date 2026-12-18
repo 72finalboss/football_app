@@ -895,7 +895,7 @@
           "coach-broadcast"
         ],
         "summary": "Get Coach Decision Lab",
-        "description": "Evaluate StatsBomb-calibrated Tactical Postures, Real Starter->Sub Swaps & Optimal Pivot-Minute Curve.",
+        "description": "Evaluate the feed line-up's real Starter->Sub swaps for one side, with the coach call they imply.",
         "operationId": "get_coach_decision_lab_api_v1_matches__match_id__coach_lab_get",
         "parameters": [
           {
@@ -2177,15 +2177,6 @@
             ],
             "title": "Baseline Qualify Prob"
           },
-          "recommended_posture": {
-            "type": "string",
-            "enum": [
-              "low_block",
-              "balanced",
-              "high_press"
-            ],
-            "title": "Recommended Posture"
-          },
           "headline_call_vi": {
             "type": "string",
             "title": "Headline Call Vi"
@@ -2193,29 +2184,6 @@
           "headline_call_en": {
             "type": "string",
             "title": "Headline Call En"
-          },
-          "optimal_lockdown_minute": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Optimal Lockdown Minute"
-          },
-          "posture_source": {
-            "type": "string",
-            "title": "Posture Source",
-            "default": "statsbomb_calibrated"
-          },
-          "postures": {
-            "items": {
-              "$ref": "#/components/schemas/TacticalPostureOption"
-            },
-            "type": "array",
-            "title": "Postures"
           },
           "substitutions": {
             "items": {
@@ -2244,13 +2212,6 @@
             },
             "type": "array",
             "title": "Bench Roster"
-          },
-          "pivot_curve": {
-            "items": {
-              "$ref": "#/components/schemas/PivotMinutePoint"
-            },
-            "type": "array",
-            "title": "Pivot Curve"
           }
         },
         "type": "object",
@@ -2264,20 +2225,15 @@
           "baseline_draw_prob",
           "baseline_loss_prob",
           "baseline_qualify_prob",
-          "recommended_posture",
           "headline_call_vi",
           "headline_call_en",
-          "optimal_lockdown_minute",
-          "posture_source",
-          "postures",
           "substitutions",
           "player_swaps",
           "on_pitch_roster",
-          "bench_roster",
-          "pivot_curve"
+          "bench_roster"
         ],
         "title": "CoachDecisionLabResponse",
-        "description": "Coach's Sideline War Room: Calibrated Postures, Real Starter->Sub Swaps & Optimal Pivot-Minute Curve."
+        "description": "Coach's Sideline War Room: Real Starter->Sub Swaps from the feed's line-up, with the coach call they imply."
       },
       "CustomMatchCreateRequest": {
         "properties": {
@@ -4241,16 +4197,6 @@
             },
             "type": "array",
             "title": "Reliability Bins"
-          },
-          "formation_postures": {
-            "additionalProperties": {
-              "additionalProperties": {
-                "type": "number"
-              },
-              "type": "object"
-            },
-            "type": "object",
-            "title": "Formation Postures"
           }
         },
         "type": "object",
@@ -4283,8 +4229,7 @@
           "exact_score_top3_inplay_pct",
           "goal_mae_inplay",
           "checkpoint_accuracy",
-          "reliability_bins",
-          "formation_postures"
+          "reliability_bins"
         ],
         "title": "ModelCalibrationReport",
         "description": "The fitted parameters and the holdout validation report (the 138-match holdout has been reused to compare\nversions since v3, so its metrics are indicative; the prospective scorecard is the clean test)."
@@ -4545,45 +4490,6 @@
         ],
         "title": "PitchZoneMetric",
         "description": "Shot volume and xG concentration within one tactical pitch zone."
-      },
-      "PivotMinutePoint": {
-        "properties": {
-          "minute": {
-            "type": "integer",
-            "title": "Minute"
-          },
-          "low_block_win": {
-            "type": "number",
-            "title": "Low Block Win"
-          },
-          "balanced_win": {
-            "type": "number",
-            "title": "Balanced Win"
-          },
-          "high_press_win": {
-            "type": "number",
-            "title": "High Press Win"
-          },
-          "optimal_posture": {
-            "type": "string",
-            "enum": [
-              "low_block",
-              "balanced",
-              "high_press"
-            ],
-            "title": "Optimal Posture"
-          }
-        },
-        "type": "object",
-        "required": [
-          "minute",
-          "low_block_win",
-          "balanced_win",
-          "high_press_win",
-          "optimal_posture"
-        ],
-        "title": "PivotMinutePoint",
-        "description": "Projected win/qualify advantage of Low Block vs Balanced vs High Press at future match minutes."
       },
       "PlayerProfile-Input": {
         "properties": {
@@ -6236,131 +6142,6 @@
         ],
         "title": "SyncCompetition",
         "description": "One competition the ESPN sync can follow, from the backend's competition table."
-      },
-      "TacticalPostureOption": {
-        "properties": {
-          "posture": {
-            "type": "string",
-            "enum": [
-              "low_block",
-              "balanced",
-              "high_press"
-            ],
-            "title": "Posture"
-          },
-          "label_vi": {
-            "type": "string",
-            "title": "Label Vi"
-          },
-          "label_en": {
-            "type": "string",
-            "title": "Label En"
-          },
-          "formation_hint": {
-            "type": "string",
-            "title": "Formation Hint"
-          },
-          "attack_mult": {
-            "type": "number",
-            "title": "Attack Mult"
-          },
-          "defense_mult": {
-            "type": "number",
-            "title": "Defense Mult"
-          },
-          "sample_minutes": {
-            "type": "number",
-            "title": "Sample Minutes",
-            "default": 0.0
-          },
-          "win_prob": {
-            "type": "number",
-            "title": "Win Prob"
-          },
-          "draw_prob": {
-            "type": "number",
-            "title": "Draw Prob"
-          },
-          "loss_prob": {
-            "type": "number",
-            "title": "Loss Prob"
-          },
-          "win_delta": {
-            "type": "number",
-            "title": "Win Delta"
-          },
-          "not_lose_delta": {
-            "type": "number",
-            "title": "Not Lose Delta"
-          },
-          "clean_sheet_prob": {
-            "type": "number",
-            "title": "Clean Sheet Prob"
-          },
-          "concede_10m_prob": {
-            "type": "number",
-            "title": "Concede 10M Prob"
-          },
-          "qualify_prob": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Qualify Prob"
-          },
-          "qualify_delta": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Qualify Delta"
-          },
-          "is_recommended": {
-            "type": "boolean",
-            "title": "Is Recommended",
-            "default": false
-          },
-          "rationale_vi": {
-            "type": "string",
-            "title": "Rationale Vi"
-          },
-          "rationale_en": {
-            "type": "string",
-            "title": "Rationale En"
-          }
-        },
-        "type": "object",
-        "required": [
-          "posture",
-          "label_vi",
-          "label_en",
-          "formation_hint",
-          "attack_mult",
-          "defense_mult",
-          "sample_minutes",
-          "win_prob",
-          "draw_prob",
-          "loss_prob",
-          "win_delta",
-          "not_lose_delta",
-          "clean_sheet_prob",
-          "concede_10m_prob",
-          "qualify_prob",
-          "qualify_delta",
-          "is_recommended",
-          "rationale_vi",
-          "rationale_en"
-        ],
-        "title": "TacticalPostureOption",
-        "description": "Evaluated tactical posture showing exact Win%, Clean Sheet%, Conceding Risk & Qualify% tradeoffs."
       },
       "TeamFinishingDiagnostic": {
         "properties": {

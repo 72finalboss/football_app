@@ -270,14 +270,6 @@ class ShotXgLogistic(_Block):
     out_of_sample_f1_max: float
 
 
-class PostureFit(_Block):
-    attack_mult: float
-    defense_mult: float
-    sample_minutes: float
-    attack_se: float
-    defense_se: float
-
-
 class CheckpointAccuracy(_Block):
     minute: int
     top1_exact_pct: float
@@ -357,7 +349,6 @@ class FittedParams(_Block):
     fatigue_floor: float
     fatigue_fit: FatigueFit
     shot_xg_logistic: ShotXgLogistic
-    formation_postures: dict[str, PostureFit]  # postures with too few minutes to estimate are left out
     backtest_metrics: BacktestMetrics
 
 

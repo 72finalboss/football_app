@@ -2407,29 +2407,6 @@
     "out_of_sample_pr_auc": 0.2314,
     "out_of_sample_f1_max": 0.285
   },
-  "formation_postures": {
-    "low_block": {
-      "attack_mult": 0.9854,
-      "defense_mult": 0.9997,
-      "sample_minutes": 28638.9,
-      "attack_se": 0.0324,
-      "defense_se": 0.0333
-    },
-    "balanced": {
-      "attack_mult": 1.0,
-      "defense_mult": 1.0,
-      "sample_minutes": 173744.9,
-      "attack_se": 0.0,
-      "defense_se": 0.0
-    },
-    "high_press": {
-      "attack_mult": 1.0337,
-      "defense_mult": 1.0148,
-      "sample_minutes": 109010.3,
-      "attack_se": 0.0214,
-      "defense_se": 0.0203
-    }
-  },
   "backtest_metrics": {
     "multiclass_brier": 0.5159,
     "multiclass_log_loss": 0.8527,

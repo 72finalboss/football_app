@@ -394,7 +394,7 @@ export interface paths {
         };
         /**
          * Get Coach Decision Lab
-         * @description Evaluate StatsBomb-calibrated Tactical Postures, Real Starter->Sub Swaps & Optimal Pivot-Minute Curve.
+         * @description Evaluate the feed line-up's real Starter->Sub swaps for one side, with the coach call they imply.
          */
         get: operations["get_coach_decision_lab_api_v1_matches__match_id__coach_lab_get"];
         put?: never;
@@ -891,7 +891,7 @@ export interface components {
         };
         /**
          * CoachDecisionLabResponse
-         * @description Coach's Sideline War Room: Calibrated Postures, Real Starter->Sub Swaps & Optimal Pivot-Minute Curve.
+         * @description Coach's Sideline War Room: Real Starter->Sub Swaps from the feed's line-up, with the coach call they imply.
          */
         CoachDecisionLabResponse: {
             /** Match Id */
@@ -915,24 +915,10 @@ export interface components {
             baseline_loss_prob: number;
             /** Baseline Qualify Prob */
             baseline_qualify_prob: number | null;
-            /**
-             * Recommended Posture
-             * @enum {string}
-             */
-            recommended_posture: "low_block" | "balanced" | "high_press";
             /** Headline Call Vi */
             headline_call_vi: string;
             /** Headline Call En */
             headline_call_en: string;
-            /** Optimal Lockdown Minute */
-            optimal_lockdown_minute: number | null;
-            /**
-             * Posture Source
-             * @default statsbomb_calibrated
-             */
-            posture_source: string;
-            /** Postures */
-            postures: components["schemas"]["TacticalPostureOption"][];
             /** Substitutions */
             substitutions: components["schemas"]["SubstitutionImpactOption"][];
             /** Player Swaps */
@@ -941,8 +927,6 @@ export interface components {
             on_pitch_roster: components["schemas"]["PlayerProfile-Output"][];
             /** Bench Roster */
             bench_roster: components["schemas"]["PlayerProfile-Output"][];
-            /** Pivot Curve */
-            pivot_curve: components["schemas"]["PivotMinutePoint"][];
         };
         /**
          * CustomMatchCreateRequest
@@ -1926,12 +1910,6 @@ export interface components {
             checkpoint_accuracy: components["schemas"]["CheckpointAccuracyItem"][];
             /** Reliability Bins */
             reliability_bins: components["schemas"]["CalibrationReliabilityBin"][];
-            /** Formation Postures */
-            formation_postures: {
-                [key: string]: {
-                    [key: string]: number;
-                };
-            };
         };
         /**
          * MomentumBarPoint
@@ -2068,25 +2046,6 @@ export interface components {
              * @default 0
              */
             away_share_pct: number;
-        };
-        /**
-         * PivotMinutePoint
-         * @description Projected win/qualify advantage of Low Block vs Balanced vs High Press at future match minutes.
-         */
-        PivotMinutePoint: {
-            /** Minute */
-            minute: number;
-            /** Low Block Win */
-            low_block_win: number;
-            /** Balanced Win */
-            balanced_win: number;
-            /** High Press Win */
-            high_press_win: number;
-            /**
-             * Optimal Posture
-             * @enum {string}
-             */
-            optimal_posture: "low_block" | "balanced" | "high_press";
         };
         /**
          * PlayerProfile
@@ -2818,59 +2777,6 @@ export interface components {
             group: "top5" | "euro_club" | "cups_global" | "americas_asia" | "intl";
             /** Default Selected */
             default_selected: boolean;
-        };
-        /**
-         * TacticalPostureOption
-         * @description Evaluated tactical posture showing exact Win%, Clean Sheet%, Conceding Risk & Qualify% tradeoffs.
-         */
-        TacticalPostureOption: {
-            /**
-             * Posture
-             * @enum {string}
-             */
-            posture: "low_block" | "balanced" | "high_press";
-            /** Label Vi */
-            label_vi: string;
-            /** Label En */
-            label_en: string;
-            /** Formation Hint */
-            formation_hint: string;
-            /** Attack Mult */
-            attack_mult: number;
-            /** Defense Mult */
-            defense_mult: number;
-            /**
-             * Sample Minutes
-             * @default 0
-             */
-            sample_minutes: number;
-            /** Win Prob */
-            win_prob: number;
-            /** Draw Prob */
-            draw_prob: number;
-            /** Loss Prob */
-            loss_prob: number;
-            /** Win Delta */
-            win_delta: number;
-            /** Not Lose Delta */
-            not_lose_delta: number;
-            /** Clean Sheet Prob */
-            clean_sheet_prob: number;
-            /** Concede 10M Prob */
-            concede_10m_prob: number;
-            /** Qualify Prob */
-            qualify_prob: number | null;
-            /** Qualify Delta */
-            qualify_delta: number | null;
-            /**
-             * Is Recommended
-             * @default false
-             */
-            is_recommended: boolean;
-            /** Rationale Vi */
-            rationale_vi: string;
-            /** Rationale En */
-            rationale_en: string;
         };
         /**
          * TeamFinishingDiagnostic

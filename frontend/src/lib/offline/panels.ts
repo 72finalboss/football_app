@@ -15,20 +15,15 @@ import type {
   MomentumBarPoint,
   PitchZoneKey,
   PitchZoneMetric,
-  PivotMinutePoint,
   PlayerProfile,
   PlayerWPAEntry,
-  PostureKey,
   ShotEvent,
-  TacticalPostureOption,
   TeamFinishingDiagnostic,
   TeamSide,
   TrajectoryQueryResult,
 } from "@/types/match";
 import {
   MOMENTUM_SCALES,
-  POSTURE_MULTS,
-  POSTURE_SAMPLE_MINUTES,
   XG_FAST_DECAY_MIN,
   bayesianMultipliers,
   clockAt,
@@ -345,7 +340,8 @@ export function buildAnalytics(
   };
 }
 
-// Mirror of backend app/engine/tactical_coach.evaluate_coach_decision_lab (no line-up offline -> no swaps)
+// Mirror of backend app/engine/tactical_coach.evaluate_coach_decision_lab (no line-up offline -> no swaps, and the
+// coach call says so)
 export function buildCoachLab(
   match: MatchSummary,
   query: TrajectoryQueryResult,
@@ -354,134 +350,27 @@ export function buildCoachLab(
   const focusTeam = focusSide === "home" ? match.home_team : match.away_team;
   const oppTeam = focusSide === "home" ? match.away_team : match.home_team;
   const ko = match.knockout;
-  const eng = engineOf(match);
 
-  const evalAt = (qBase: TrajectoryQueryResult, attM: number, defM: number) => {
-    const [remH, remA] = exactRemainingXg(qBase);
-    const lh = remH * (focusSide === "home" ? attM : defM);
-    const la = remA * (focusSide === "home" ? defM : attM);
-    const st = qBase.state;
-    const { matrix: mat, probabilities: p } = scoreMatrixFromRates(
-      lh,
-      la,
-      st.home_goals,
-      st.away_goals,
-      qBase.phi_time,
-      qBase.minute,
-      match.total_minutes
-    );
-    const phiNow = phiTime(qBase.minute, match.total_minutes, match.added_time);
-    const phiNext = phiTime(Math.min(match.total_minutes + match.added_time, qBase.minute + 10), match.total_minutes, match.added_time);
-    const frac = phiNow > 1e-9 ? Math.max(0, Math.min(1, (phiNow - phiNext) / phiNow)) : 0;
-    const p10H = 1 - Math.exp(-lh * frac);
-    const p10A = 1 - Math.exp(-la * frac);
-    let cs = 0;
-    if (focusSide === "home" && st.away_goals === 0) for (let i = 0; i < 11; i++) cs += mat[i][0];
-    if (focusSide === "away" && st.home_goals === 0) for (let j = 0; j < 11; j++) cs += mat[0][j];
-    const winP = focusSide === "home" ? p.home_win : p.away_win;
-    const lossP = focusSide === "home" ? p.away_win : p.home_win;
-    let qualP: number | null = null;
-    if (ko.enabled) {
-      const sim: TrajectoryQueryResult = {
-        ...qBase,
-        remaining_xg: { home: lh, away: la },
-        probabilities: p,
-        score_matrix_11x11: mat,
-      };
-      const res = knockoutQualification(
-        sim,
-        match.lambda_home_pre * (focusSide === "home" ? attM : defM),
-        match.lambda_away_pre * (focusSide === "home" ? defM : attM),
-        ko,
-        match.total_minutes
-      );
-      qualP = focusSide === "home" ? res.home_qualify_prob : res.away_qualify_prob;
-    }
-    return { winP, drawP: p.draw, lossP, csP: cs, c10: focusSide === "home" ? p10A : p10H, qualP };
-  };
-  const objective = (r: { winP: number; drawP: number; qualP: number | null }) =>
-    ko.enabled && r.qualP !== null ? r.qualP : (3 * r.winP + r.drawP) / 3;
-
-  const base = evalAt(query, 1, 1);
-  const labels: [PostureKey, string, string, string][] = [
-    ["low_block", "Khối Thấp Bảo Toàn", "Low Block (5-Back Lock)", "5-4-1 / 3-5-2"],
-    ["balanced", "Cân Bằng Khối Trung Bình", "Balanced Mid-Block", "4-3-3"],
-    ["high_press", "Pressing Tầm Cao", "High Press & Counter-Press", "4-2-3-1"],
-  ];
-  const specs: [PostureKey, string, string, string, number, number][] = labels.flatMap(([k, vi, en, hint]) => {
-    const m = POSTURE_MULTS[k];
-    return m ? [[k, vi, en, hint, m[0], m[1]] as [PostureKey, string, string, string, number, number]] : [];
-  });
-
-  let bestScore = -1;
-  let bestPosture: PostureKey = "balanced";
-  const postures: TacticalPostureOption[] = specs.map(([posture, label_vi, label_en, formation_hint, att, def]) => {
-    const r = evalAt(query, att, def);
-    const score = objective(r);
-    if (score > bestScore + 1e-6) {
-      bestScore = score;
-      bestPosture = posture;
-    }
-    return {
-      posture,
-      label_vi,
-      label_en,
-      formation_hint,
-      attack_mult: att,
-      defense_mult: def,
-      sample_minutes: POSTURE_SAMPLE_MINUTES[posture] ?? 0,
-      win_prob: Number(r.winP.toFixed(4)),
-      draw_prob: Number(r.drawP.toFixed(4)),
-      loss_prob: Number(r.lossP.toFixed(4)),
-      win_delta: Number((r.winP - base.winP).toFixed(4)),
-      not_lose_delta: Number((r.winP + r.drawP - (base.winP + base.drawP)).toFixed(4)),
-      clean_sheet_prob: Number(r.csP.toFixed(4)),
-      concede_10m_prob: Number(r.c10.toFixed(4)),
-      qualify_prob: r.qualP !== null ? Number(r.qualP.toFixed(4)) : null,
-      qualify_delta: r.qualP !== null && base.qualP !== null ? Number((r.qualP - base.qualP).toFixed(4)) : null,
-      is_recommended: false,
-      rationale_vi: `Nguy cơ thủng lưới 10' tới: ${(r.c10 * 100).toFixed(1)}% · Giữ sạch lưới ${(r.csP * 100).toFixed(1)}%.`,
-      rationale_en: `Next-10' conceding risk: ${(r.c10 * 100).toFixed(1)}% · Clean sheet ${(r.csP * 100).toFixed(1)}%.`,
-    };
-  });
-  postures.forEach((p) => {
-    p.is_recommended = p.posture === bestPosture;
-  });
-  const rec = postures.find((p) => p.is_recommended) ?? postures[0];
-
-  // Pivot curve: re-query the engine at each 5' checkpoint with the current score
-  const lb = POSTURE_MULTS.low_block ?? [1, 1];
-  const hp = POSTURE_MULTS.high_press ?? [1, 1];
-  const curM = Math.floor(query.minute);
-  const fullEnd = match.total_minutes + match.added_time;
-  const cps = new Set<number>([Math.min(fullEnd, Math.max(1, curM))]);
-  for (let m = Math.max(5, curM); m <= Math.min(fullEnd, 90); m += 5) cps.add(m);
-  const pivot_curve: PivotMinutePoint[] = [];
-  let lockdown: number | null = null;
-  for (const m of [...cps].sort((a, b) => a - b)) {
-    const qPt = trQuery(eng, m, query.state, match.added_time);
-    const rLb = evalAt(qPt, lb[0], lb[1]);
-    const rBal = evalAt(qPt, 1, 1);
-    const rHp = evalAt(qPt, hp[0], hp[1]);
-    const scores: Record<PostureKey, number> = {
-      low_block: objective(rLb),
-      balanced: objective(rBal),
-      high_press: objective(rHp),
-    };
-    const opt = (Object.keys(scores) as PostureKey[]).reduce((a, b) => (scores[b] > scores[a] ? b : a));
-    if (opt === "low_block" && lockdown === null) lockdown = m;
-    const shown = (r: { winP: number; qualP: number | null }) => Number((ko.enabled && r.qualP !== null ? r.qualP : r.winP).toFixed(4));
-    pivot_curve.push({ minute: m, low_block_win: shown(rLb), balanced_win: shown(rBal), high_press_win: shown(rHp), optimal_posture: opt });
+  // the side's win / draw / loss (and Qualify% in a knockout tie) at the current rates
+  const [lh, la] = exactRemainingXg(query);
+  const st = query.state;
+  const { matrix: mat, probabilities: p } = scoreMatrixFromRates(
+    lh,
+    la,
+    st.home_goals,
+    st.away_goals,
+    query.phi_time,
+    query.minute,
+    match.total_minutes
+  );
+  const winP = focusSide === "home" ? p.home_win : p.away_win;
+  const lossP = focusSide === "home" ? p.away_win : p.home_win;
+  let qualP: number | null = null;
+  if (ko.enabled) {
+    const sim: TrajectoryQueryResult = { ...query, remaining_xg: { home: lh, away: la }, probabilities: p, score_matrix_11x11: mat };
+    const res = knockoutQualification(sim, match.lambda_home_pre, match.lambda_away_pre, ko, match.total_minutes);
+    qualP = focusSide === "home" ? res.home_qualify_prob : res.away_qualify_prob;
   }
-
-  const headVi =
-    ko.enabled && rec.qualify_prob != null
-      ? `Khuyến nghị cho HLV ${focusTeam}: ${rec.label_vi} (${rec.formation_hint}) → xác suất đi tiếp ${(rec.qualify_prob * 100).toFixed(1)}%.`
-      : `Khuyến nghị cho HLV ${focusTeam}: ${rec.label_vi} (${rec.formation_hint}) — Xác suất thắng ${(rec.win_prob * 100).toFixed(1)}%.`;
-  const headEn =
-    ko.enabled && rec.qualify_prob != null
-      ? `Coach call for ${focusTeam}: ${rec.label_en} (${rec.formation_hint}) → ${(rec.qualify_prob * 100).toFixed(1)}% to qualify.`
-      : `Coach call for ${focusTeam}: ${rec.label_en} (${rec.formation_hint}) — ${(rec.win_prob * 100).toFixed(1)}% win.`;
 
   return {
     match_id: match.match_id,
@@ -489,21 +378,16 @@ export function buildCoachLab(
     focus_side: focusSide,
     focus_team: focusTeam,
     opponent_team: oppTeam,
-    baseline_win_prob: Number(base.winP.toFixed(4)),
-    baseline_draw_prob: Number(base.drawP.toFixed(4)),
-    baseline_loss_prob: Number(base.lossP.toFixed(4)),
-    baseline_qualify_prob: base.qualP !== null ? Number(base.qualP.toFixed(4)) : null,
-    recommended_posture: bestPosture,
-    headline_call_vi: headVi,
-    headline_call_en: headEn,
-    optimal_lockdown_minute: lockdown,
-    posture_source: "statsbomb_calibrated",
-    postures,
+    baseline_win_prob: Number(winP.toFixed(4)),
+    baseline_draw_prob: Number(p.draw.toFixed(4)),
+    baseline_loss_prob: Number(lossP.toFixed(4)),
+    baseline_qualify_prob: qualP !== null ? Number(qualP.toFixed(4)) : null,
+    headline_call_vi: `Chưa có đội hình từ nguồn dữ liệu cho ${focusTeam}: không có phương án thay người để so sánh.`,
+    headline_call_en: `No line-up from the feed for ${focusTeam}: no substitution to weigh.`,
     substitutions: [],
     player_swaps: [],
     on_pitch_roster: [],
     bench_roster: [],
-    pivot_curve,
   };
 }
 
@@ -566,7 +450,7 @@ export function buildBroadcastDesk(fullState: MatchFullStateResponse, shots: Sho
       headline_en: coach.headline_call_en,
       script_vi: coach.headline_call_vi,
       script_en: coach.headline_call_en,
-      metric_highlight: coach.recommended_posture.toUpperCase(),
+      metric_highlight: "—", // backend _best_swap_gain: no line-up offline, so no swap
     }
   );
 
