@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Any
 
 import httpx
@@ -87,15 +87,17 @@ def test_prediction_rows_only_before_kickoff() -> None:
     assert pl.build_prediction_row(_fx(state="in"), KICKOFF - timedelta(hours=1), FALLBACK) is None
 
 
-def _db(tmp_path: Path) -> DatabaseService:
+def _db(url: str) -> DatabaseService:
+    """The ledger on an empty database (`empty_db_url`: SQLite, or Postgres when TEST_POSTGRES_URL is set)."""
     db = DatabaseService()
-    asyncio.run(db.init(f"sqlite+aiosqlite:///{(tmp_path / 'ledger.db').as_posix()}"))
+    asyncio.run(db.init(url))
     assert db.health_status()["connected"]
+    assert db.health_status()["dialect"] == ("postgresql" if os.environ.get("TEST_POSTGRES_URL") else "sqlite")
     return db
 
 
-def test_ledger_storage_is_append_only_and_rejects_late_predictions(tmp_path: Path) -> None:
-    db = _db(tmp_path)
+def test_ledger_storage_is_append_only_and_rejects_late_predictions(empty_db_url: str) -> None:
+    db = _db(empty_db_url)
 
     async def scenario() -> list[dict[str, Any]]:
         fx = _fx()
@@ -155,8 +157,8 @@ def test_scorecard_endpoint_answers_without_a_ledger() -> None:
     assert body["n_matches"] >= 0 and set(body["ledger"]) >= {"database_connected", "prediction_rows", "result_rows"}
 
 
-def test_sweep_logs_upcoming_fixtures_then_their_results(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    db = _db(tmp_path)
+def test_sweep_logs_upcoming_fixtures_then_their_results(empty_db_url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    db = _db(empty_db_url)
     monkeypatch.setattr(pl, "db_service", db)
     late_kickoff = KICKOFF - timedelta(hours=3)  # ESPN still says 'pre' but kick-off time has passed: never logged
     phase = {"events": [_event(), _event(eid="702", kickoff=late_kickoff)]}
@@ -215,8 +217,8 @@ def test_inplay_rows_in_regulation_time_and_its_stoppage_of_a_live_fixture() -> 
     ]
 
 
-def test_inplay_storage_one_row_per_bucket_and_none_after_the_result(tmp_path: Path) -> None:
-    db = _db(tmp_path)
+def test_inplay_storage_one_row_per_bucket_and_none_after_the_result(empty_db_url: str) -> None:
+    db = _db(empty_db_url)
     live = _fx(state="in", name="STATUS_SECOND_HALF", score=("1", "0"))
 
     async def scenario() -> tuple[list[dict[str, Any]], int]:
@@ -271,8 +273,8 @@ def test_inplay_scorecard_clusters_the_standard_error_by_match() -> None:
     assert typed.inplay is not None and typed.inplay.by_minute["60-75"].n_predictions == 1
 
 
-def test_sweep_logs_the_apps_inplay_prediction_of_live_fixtures(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    db = _db(tmp_path)
+def test_sweep_logs_the_apps_inplay_prediction_of_live_fixtures(empty_db_url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    db = _db(empty_db_url)
     monkeypatch.setattr(pl, "db_service", db)
     phase = {"events": [_event(state="in", name="STATUS_FIRST_HALF", score=("0", "0"))]}
     views = {"minute": 20.0}
@@ -345,14 +347,14 @@ def test_live_evaluation_is_the_lobbys_own_and_registers_nothing(monkeypatch: py
 
 
 def test_the_poller_logs_every_followed_match_once_per_5_minute_bucket(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    empty_db_url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from app.config import get_settings
     from app.services.live_feed import ExternalFixtureData, LiveFeed, ProviderCapabilities
     from app.services.live_feed.provider import FixtureListing
     from app.services.live_feed_ingestor import LiveMatchManager
 
-    db = _db(tmp_path)
+    db = _db(empty_db_url)
     monkeypatch.setattr(pl, "db_service", db)
     monkeypatch.setattr(get_settings(), "enable_prospective_ledger", True)
     ledger = pl.ProspectiveLedger(prior=PreMatchPrior.offline())

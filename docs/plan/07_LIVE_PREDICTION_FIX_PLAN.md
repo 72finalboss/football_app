@@ -4,14 +4,15 @@ How each problem found in the December 2026 review of the live predictions will 
 each fix will be proven.
 
 - **Written:** 2026-12-16, against `main` at `bc51e94`.
-- **Status:** PRs A to G open, PR H in progress.
+- **Status:** PRs A to H open, PR I in progress.
   - Item 1: PR #17 (branch `fix/live-stoppage-clock`), steps 1, 2, 3, 5 and 6. Step 4 in PR F; ESPN's halftime
     payload is still to be confirmed.
   - Items 2, 9 and 10: PR #18 (branch `fix/live-feed-sources`), stacked on item 1. Item 9's "never go backwards"
     guard is also the guard of item 1, step 4.
   - PR B, items 6, 7 and 8: PR #19 (branch `fix/live-feed-history`), stacked on PR #18.
   - PR C, items 5, 11 and 4a: PR #20 (branch `fix/live-holdouts-ledger`), stacked on PR #19. Item 11's fix 2
-    (where the ledger runs) is still to be chosen.
+    (where the ledger runs): the owner chose the hosted service with an external Postgres (2026-12-18); the code
+    for it is on branch `fix/ledger-postgres` (see item 11).
   - PR D, item 3 and the stoppage table of item 12: PR #21 (branch `fix/live-inplay-refit`), stacked on PR #20.
     Items 4b and 4c were measured and not built: they gain nothing after the refit (see item 4).
   - PR E, the rest of item 12: PR #22 (branch `fix/live-lower-priority`), stacked on PR #21. The owner then chose
@@ -24,7 +25,8 @@ each fix will be proven.
     (2026-12-18).
   - PR G, item 6 fix 8 (live matches refreshed from league scoreboards between summaries): PR #24 (branch
     `fix/live-scoreboard-poll`), stacked on PR #23.
-  - PR H, the coach lab's postures dropped (item 12): branch `fix/live-drop-postures`, stacked on PR #24.
+  - PR H, the coach lab's postures dropped (item 12): PR #25 (branch `fix/live-drop-postures`), stacked on PR #24.
+  - PR I, the ledger on a hosted Postgres (item 11, fix 2): branch `fix/ledger-postgres`, stacked on PR #25.
 - **Evidence:** every problem below was reproduced on the code and on the cached StatsBomb data before this plan was
   written. The numbers quoted come from those checks. The full test suite (225 tests) passes today and catches none of
   them.
@@ -1033,10 +1035,59 @@ No football-data.org match that is still being played stops updating.
     database keeps one row per (match, bucket), so the two never double-log.
   - Buckets are now 5 minutes (0-18, 18 = "90+"). The scorecard groups rows by 15 minutes from the stored minute,
     so rows logged under the old 15-minute buckets still score correctly.
-- **Fix 2:** not chosen yet. The code needs nothing more: `asyncpg` is already a dependency, and a `postgres://`
-  `DATABASE_URL` works. See the options above.
+- **Fix 2:** not chosen in PR C. The note here said a `postgres://` `DATABASE_URL` would work as is: it did not for
+  the connection strings hosts hand out (see below).
 - **Fix 3:** the scorecard's ledger status reports matches with in-play rows, in-play rows per 5-minute bucket and
   rows added by the poller. `/scorecard` draws the per-bucket coverage, with empty buckets marked.
+
+### Fix 2 as implemented (branch `fix/ledger-postgres`)
+
+The owner chose the hosted service (Render) with an external Postgres on 2026-12-18.
+
+- **Connection strings as hosts hand them out.** SQLAlchemy passes the URL's query string to `asyncpg.connect` as
+  keyword arguments, and asyncpg takes neither `sslmode` nor `channel_binding`. Neon's string ends in
+  `?sslmode=require&channel_binding=require`, so the connection failed. The app then ran on with no database (no
+  ledger, alerts or custom matches) and logged nothing. Now `_normalize_async_db_url` turns `sslmode` into
+  asyncpg's `ssl` (same mode names) and drops `channel_binding`.
+- **A failed connection is logged**, with the password masked.
+- **No connection pool on Postgres:** a new connection per session. The app writes rarely, and a kept connection
+  goes stale whenever the host suspends an idle database (Neon: after 5 minutes).
+- **Scoring reads every row instead of an IN list of the finished fixtures.** The list takes one bind parameter per
+  fixture: past 32,766 (SQLite) or 32,767 (asyncpg), a few seasons of results, the scorecard would have failed.
+  Row counts use `COUNT` instead of loading every id.
+- **Tests.**
+  - Connection strings: Neon's, `postgres://`, an explicit `ssl` and SQLite.
+  - A database that cannot be reached is logged without its password.
+  - Scoring a ledger of 33,000 finished fixtures.
+  - The ledger tests run on Postgres when `TEST_POSTGRES_URL` is set. CI runs them on a Postgres 16 service.
+- **Checked on Postgres 16 with TLS** (a local container), through a Neon-style URL: the 22 database and ledger
+  tests pass, and the connection uses TLS 1.3. Each change was undone in turn and a test failed:
+  - without the `sslmode` rewrite, no connection;
+  - with the IN list back, the 33,000-fixture test, on both databases;
+  - with pooled connections, five ledger tests on Postgres;
+  - without the log line, its test.
+- **Cost on the hosted service**, measured on this PC with live ESPN data and the Postgres above:
+  - a sweep takes 1.0 to 1.2 CPU-seconds the first time (89 fixtures: 68 predictions, 20 results, 1 in-play row)
+    and 0.6 to 0.7 after that;
+  - the prior's warm-up (3.7 CPU-seconds) is shared with the live poller;
+  - the sweeps added about 7 MiB (working set 234 to 242 MiB).
+  
+  At Render's 0.1 CPU that is roughly 10 to 20 seconds of work every 30 minutes.
+- **How long the database is awake.** Over the 28 days to 2026-12-18, the 32 ESPN competitions the app follows had
+  791 fixtures. The poller writes once per followed match and 5-minute bucket, and the sweep runs every 30 minutes.
+  A database that suspends after 5 idle minutes is therefore awake about 15 hours a day (the sweeps alone: about
+  4).
+  - Neon's free plan allows 100 CU-hours a month, about 13 hours a day at its smallest size (0.25 CU). This ledger
+    would use about 114, so Neon would suspend the database for the last days of each month.
+  - Supabase's free plan does not meter compute hours (500 MB of storage; a project pauses after 7 days without
+    activity).
+- **Still to do, by the owner:**
+  - create the database and set `DATABASE_URL` as a secret on the Render service;
+  - switch `ENABLE_PROSPECTIVE_LEDGER` on in `render.yaml`;
+  - make Render run code that has this branch: it deploys `deploy/hosted-backend`, which has none of this plan's
+    PRs;
+  - decide how the service stays awake. Render Free stops it after 15 minutes without a request, and the ledger
+    stops with it.
 
 ### Done when
 
