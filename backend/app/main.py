@@ -16,6 +16,7 @@ from app.engine.fitted_params import get_fitted_params
 from app.engine.trajectory import TrajectoryEngine
 from app.services.cache_service import cache_service
 from app.services.db_service import db_service
+from app.services.keep_awake import keep_awake
 from app.services.live_feed_ingestor import live_match_manager
 from app.services.prospective_ledger import prospective_ledger
 
@@ -23,15 +24,18 @@ from app.services.prospective_ledger import prospective_ledger
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     """Validate the fitted parameters, then initialize Redis cache, async SQLAlchemy DB, and live ticker + 20s ESPN
-    poller on startup."""
+    poller on startup; keep the instance awake where configured (keep_awake.py)."""
     get_fitted_params()
     await cache_service.connect()
     await db_service.init()
+    db_service.start_retrying()  # nothing to do when it answered
     await live_match_manager.start()
     prospective_ledger.start()
+    keep_awake.start()
     try:
         yield
     finally:
+        await keep_awake.stop()
         await prospective_ledger.stop()
         await live_match_manager.stop()
         await db_service.close()
@@ -81,6 +85,7 @@ def create_app() -> FastAPI:
             else "1-0",
             "cache": cache_service.health_status(),
             "database": db_service.health_status(),
+            "keep_awake": keep_awake.status(),
             "active_matches": len(live_match_manager.list_summaries()),
         }
 

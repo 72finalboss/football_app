@@ -4,7 +4,7 @@ How each problem found in the December 2026 review of the live predictions will 
 each fix will be proven.
 
 - **Written:** 2026-12-16, against `main` at `bc51e94`.
-- **Status:** PRs A to H open, PR I in progress.
+- **Status:** PRs A to I open, PR J in progress.
   - Item 1: PR #17 (branch `fix/live-stoppage-clock`), steps 1, 2, 3, 5 and 6. Step 4 in PR F; ESPN's halftime
     payload is still to be confirmed.
   - Items 2, 9 and 10: PR #18 (branch `fix/live-feed-sources`), stacked on item 1. Item 9's "never go backwards"
@@ -26,7 +26,9 @@ each fix will be proven.
   - PR G, item 6 fix 8 (live matches refreshed from league scoreboards between summaries): PR #24 (branch
     `fix/live-scoreboard-poll`), stacked on PR #23.
   - PR H, the coach lab's postures dropped (item 12): PR #25 (branch `fix/live-drop-postures`), stacked on PR #24.
-  - PR I, the ledger on a hosted Postgres (item 11, fix 2): branch `fix/ledger-postgres`, stacked on PR #25.
+  - PR I, the ledger on a hosted Postgres (item 11, fix 2): PR #26 (branch `fix/ledger-postgres`), stacked on PR #25.
+  - PR J, the hosted ledger's database retried and the instance kept awake (item 11, fix 2): branch
+    `fix/ledger-keep-awake`, stacked on PR #26.
 - **Evidence:** every problem below was reproduced on the code and on the cached StatsBomb data before this plan was
   written. The numbers quoted come from those checks. The full test suite (225 tests) passes today and catches none of
   them.
@@ -1081,13 +1083,60 @@ The owner chose the hosted service (Render) with an external Postgres on 2026-12
     would use about 114, so Neon would suspend the database for the last days of each month.
   - Supabase's free plan does not meter compute hours (500 MB of storage; a project pauses after 7 days without
     activity).
+- **The owner's choices (2026-12-18):** Supabase's free plan, and a pinger to keep the Render instance awake.
+
+### Fix 2, part 2 (branch `fix/ledger-keep-awake`)
+
+- **The instance stays awake.**
+  - Render Free stops an instance after 15 minutes without a request, and the live poller and the ledger stop with
+    it.
+  - With `KEEP_AWAKE=true`, the app requests its own `/api/v1/health` every 5 minutes (`keep_awake.py`), through the
+    `RENDER_EXTERNAL_URL` that Render sets, or `KEEP_AWAKE_URL`. The request goes through Render's front door like a
+    visitor's.
+  - Three pings fit in the 15 minutes, so one failed ping does not let the instance stop.
+  - A failure is logged once per outage. `/api/v1/health` reports the target, the last answer and the failures in a
+    row under `keep_awake`.
+  - Inside the app rather than an outside service: no other account is needed, and a GitHub scheduled workflow
+    would have to live on main and often runs late.
+  - Render's staff discourage keeping free instances awake. An always-awake instance uses about 744 of the
+    workspace's 750 free hours in a 31-day month.
+- **A database down at start-up is tried again** every minute (`database_retry_seconds`) until it answers. Before,
+  the app ran without it until the next restart. A Supabase project may be paused or restarting.
+- **A malformed `DATABASE_URL` no longer stops the app** (it was parsed outside the `try`, so a bad port crashed the
+  start-up and Render would have restarted it in a loop). It is logged as a URL that does not parse.
+- **Supabase's connection string:** the "Session pooler" one (port 5432). It works over IPv4, and it keeps the
+  prepared statements asyncpg uses. The direct connection is IPv6 only, and the transaction pooler (6543) has no
+  prepared statements. `backend/.env.example` says so.
+- **Tests:**
+  - when the pinger runs, and Render's variable;
+  - it pings until stopped;
+  - one log line per outage;
+  - the health check's report;
+  - a malformed URL;
+  - a database that answers only later, and the retry stopping with the app.
+
+  Each change was undone in turn, and a test failed each time.
+- **Checked:** a local server with the pinger aimed at itself every 2 seconds requested its own health check 10
+  times and reported the last answer. Backend: 354 passed.
+- **Checked as Render would run it.**
+  - The code: this branch merged into `deploy/hosted-backend` (no conflicts; 347 tests passed on the merge before
+    this branch's own changes were added).
+  - The container: Docker image with `--cpus 0.1 --memory 512m`, the ledger and the pinger on, the live poller as
+    on Render, and a TLS Postgres reached through a Neon-style URL.
+  - The database was started only 2 minutes after the app.
+  - Results over 14 minutes, polled every 20 s with a 30 s timeout:
+    - every health check answered once the server was up (37 of 38; the first was sent before it listened), the
+      slowest in 1.4 s, and no restart;
+    - peak memory 235 MiB;
+    - the app logged the missing database twice, then connected within about 20 s of the database starting;
+    - the first sweep logged 68 predictions and 21 results;
+    - the pinger reached its health check every 5 minutes with no failure.
 - **Still to do, by the owner:**
-  - create the database and set `DATABASE_URL` as a secret on the Render service;
-  - switch `ENABLE_PROSPECTIVE_LEDGER` on in `render.yaml`;
+  - create the Supabase project and set `DATABASE_URL` (the session pooler string) as a secret on the Render
+    service;
+  - in `render.yaml`, switch on `ENABLE_PROSPECTIVE_LEDGER` and `KEEP_AWAKE`;
   - make Render run code that has this branch: it deploys `deploy/hosted-backend`, which has none of this plan's
-    PRs;
-  - decide how the service stays awake. Render Free stops it after 15 minutes without a request, and the ledger
-    stops with it.
+    PRs.
 
 ### Done when
 

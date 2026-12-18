@@ -58,6 +58,18 @@ class Settings(BaseSettings):
     prospective_ledger_interval_seconds: float = 1800.0
     prospective_ledger_initial_delay_seconds: float = 120.0
 
+    # A database that cannot be reached at start-up (a hosted one may be paused or restarting) is tried again this
+    # often until it answers, instead of the app running without it until the next restart
+    database_retry_seconds: float = 60.0
+
+    # Render Free stops an instance after 15 minutes without a request, and the live poller and the ledger stop with
+    # it. KEEP_AWAKE=true makes the app request its own health check through its public URL (KEEP_AWAKE_URL, else the
+    # RENDER_EXTERNAL_URL that Render sets) at this interval (see keep_awake.py).
+    keep_awake: bool = False
+    keep_awake_url: str = ""
+    render_external_url: str = ""
+    keep_awake_interval_seconds: float = 300.0
+
     # Model parameters live in app/engine/calibrated_params.json (fitted by scripts/fit_and_backtest.py)
     score_matrix_size: int = 11  # 0..10 x 0..10 (121 exact score cells)
 

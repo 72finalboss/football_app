@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from datetime import UTC, datetime
@@ -185,6 +186,14 @@ def _normalize_async_db_url(raw_url: str) -> str:
     return url.set(query=query).render_as_string(hide_password=False)
 
 
+def _masked(raw_url: str) -> str:
+    """The URL for a log line: the password hidden, nothing at all if it does not parse."""
+    try:
+        return make_url(_normalize_async_db_url(raw_url)).render_as_string(hide_password=True)
+    except Exception:
+        return "<DATABASE_URL that does not parse>"
+
+
 def _alert_to_schema(rec: AlertRuleRecord, current_value: float | None = None) -> AlertRuleResponse:
     return AlertRuleResponse(
         id=rec.id,
@@ -208,12 +217,15 @@ class DatabaseService:
         self._session_factory: async_sessionmaker[AsyncSession] | None = None
         self._connected: bool = False
         self._dialect: str = "sqlite"
+        self._raw_url: str | None = None
+        self._retry: asyncio.Task[None] | None = None
 
     async def init(self, db_url_override: str | None = None) -> None:
         raw_url = db_url_override or get_settings().database_url
-        url = _normalize_async_db_url(raw_url)
-        self._dialect = "postgresql" if url.startswith("postgresql") else "sqlite"
+        self._raw_url = raw_url
+        self._dialect = "postgresql" if raw_url.startswith(("postgres:", "postgresql")) else "sqlite"
         try:
+            url = _normalize_async_db_url(raw_url)  # inside the try: a malformed DATABASE_URL must not stop the app
             # Postgres (a hosted database, e.g. for the ledger): a new connection per session, none kept open. The
             # app writes rarely (the ledger: once per live match and 5-minute bucket, a sweep every 30 minutes), and a
             # kept connection goes stale whenever the host suspends an idle database (Neon: after 5 minutes).
@@ -223,12 +235,35 @@ class DatabaseService:
             async with self._engine.begin() as conn:
                 await conn.run_sync(Base.metadata.create_all)
             self._connected = True
-        except Exception:
+        except Exception as exc:
+            if self._engine is not None:
+                await self._engine.dispose()
+            self._engine = None
+            self._session_factory = None
             self._connected = False
             # without this the app runs on with no custom matches, alerts or ledger and nothing says why
-            logger.exception("Database unavailable at %s", make_url(url).render_as_string(hide_password=True))
+            logger.error("Database unavailable at %s (%s: %s)", _masked(raw_url), type(exc).__name__, exc)
+
+    def start_retrying(self) -> None:
+        """Try a database that could not be reached again every `database_retry_seconds` until it answers (a hosted
+        one may be paused or restarting when the app starts). Nothing to do once connected."""
+        if not self._connected and (self._retry is None or self._retry.done()):
+            self._retry = asyncio.create_task(self._retry_until_connected())
+
+    async def _retry_until_connected(self) -> None:
+        while not self._connected:
+            await asyncio.sleep(get_settings().database_retry_seconds)
+            await self.init(self._raw_url)
+        logger.info("Database connected at %s", _masked(self._raw_url or ""))
 
     async def close(self) -> None:
+        if self._retry is not None:
+            self._retry.cancel()
+            try:
+                await self._retry
+            except asyncio.CancelledError:
+                pass
+            self._retry = None
         if self._engine is not None:
             await self._engine.dispose()
         self._engine = None

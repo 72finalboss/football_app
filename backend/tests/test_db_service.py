@@ -6,10 +6,12 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from sqlalchemy import insert
 
+from app.config import get_settings
 from app.services.db_service import (
     DatabaseService,
     ProspectivePredictionRecord,
@@ -46,6 +48,55 @@ def test_a_database_that_cannot_be_reached_is_logged_without_its_password(caplog
     assert db.health_status() == {"connected": False, "dialect": "postgresql"}
     assert "Database unavailable at postgresql+asyncpg://app:***@127.0.0.1:1/ledger" in caplog.text
     assert "hunter2secret" not in caplog.text
+
+
+def test_a_malformed_database_url_does_not_stop_the_app(caplog: pytest.LogCaptureFixture) -> None:
+    db = DatabaseService()
+    with caplog.at_level(logging.ERROR, logger="app.services.db_service"):
+        asyncio.run(db.init("postgresql://app:hunter2secret@db.example.com:notaport/ledger"))
+    assert db.health_status() == {"connected": False, "dialect": "postgresql"}
+    assert "Database unavailable at <DATABASE_URL that does not parse>" in caplog.text
+    assert "hunter2secret" not in caplog.text
+
+
+def test_a_database_down_at_start_up_is_tried_again_until_it_answers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "database_retry_seconds", 0.02)
+    folder = tmp_path / "not-yet"  # SQLite cannot open a file in a folder that does not exist
+    db = DatabaseService()
+
+    async def scenario() -> tuple[bool, bool, bool]:
+        await db.init(f"sqlite+aiosqlite:///{(folder / 'ledger.db').as_posix()}")
+        down = not db.health_status()["connected"] and db._engine is None  # the failed engine was disposed
+        db.start_retrying()
+        await asyncio.sleep(0.1)
+        still_down = not db.health_status()["connected"]
+        folder.mkdir()  # the database comes back
+        for _ in range(100):
+            if db.health_status()["connected"]:
+                break
+            await asyncio.sleep(0.02)
+        up = db.health_status()["connected"] and await db.count_prospective_rows() == (0, 0)
+        await db.close()
+        return down, still_down, up
+
+    assert asyncio.run(scenario()) == (True, True, True)
+
+
+def test_retrying_stops_with_the_app(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(get_settings(), "database_retry_seconds", 0.01)
+    db = DatabaseService()
+
+    async def scenario() -> bool:
+        await db.init("postgresql://app:pw@db.example.com:notaport/ledger")
+        db.start_retrying()
+        task = db._retry
+        await asyncio.sleep(0.05)
+        await db.close()
+        return task is not None and task.done() and db._retry is None
+
+    assert asyncio.run(scenario())
 
 
 def test_scoring_a_ledger_longer_than_an_in_list_allows(empty_db_url: str) -> None:
