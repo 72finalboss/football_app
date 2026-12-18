@@ -24,6 +24,7 @@ import asyncio
 import json
 import time
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from functools import lru_cache
@@ -156,6 +157,16 @@ class RefreshingIndex(Generic[T]):
         return self._index
 
 
+# Rating math (an Elo pass, a GLM fit per new kickoff date) costs seconds of CPU. On the event loop it froze every
+# request for minutes on a 0.1-CPU host, until the host's health check restarted the server. It runs on this thread
+# instead, one call at a time: the indexes' caches are not thread-safe.
+_RATINGS_THREAD = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ratings")
+
+
+async def _rate(fn: Callable[[], T]) -> T:
+    return await asyncio.get_running_loop().run_in_executor(_RATINGS_THREAD, fn)
+
+
 class PreMatchPrior:
     def __init__(
         self,
@@ -244,18 +255,32 @@ class PreMatchPrior:
         # its full one ("Jagiellonia" v "Crystal Palace", where "Jagiellonia Bialystok" and "C Palace" do not)
         if is_national_team_competition(competition):
             intl = await self.intl.get()
-            for h_nm, a_nm in _name_pairs(h, a):
-                est = _international_prior(intl, h_nm, a_nm, kickoff, neutral, competition)
-                if est is not None:
-                    return est
+
+            def _intl() -> PriorEstimate | None:
+                for h_nm, a_nm in _name_pairs(h, a):
+                    est = _international_prior(intl, h_nm, a_nm, kickoff, neutral, competition)
+                    if est is not None:
+                        return est
+                return None
+
+            found = await _rate(_intl)
+            if found is not None:
+                return found
         elif is_club_rating_competition(competition):
             club = await self.club.get()
-            # clubs: the longer spelling first, since a short name can belong to another club ("Sparta" is Sparta
-            # Rotterdam in the league data; "Sparta Prague" the Czech club of a European cup fixture)
-            for h_nm, a_nm in _name_pairs(h, a, longest_first=True):
-                est = _club_prior(club, h_nm, a_nm, kickoff, neutral, competition)
-                if est is not None:
-                    return est
+
+            def _club() -> PriorEstimate | None:
+                # the longer spelling first, since a short name can belong to another club ("Sparta" is Sparta
+                # Rotterdam in the league data; "Sparta Prague" the Czech club of a European cup fixture)
+                for h_nm, a_nm in _name_pairs(h, a, longest_first=True):
+                    est = _club_prior(club, h_nm, a_nm, kickoff, neutral, competition)
+                    if est is not None:
+                        return est
+                return None
+
+            found = await _rate(_club)
+            if found is not None:
+                return found
         if not completed and standings:
             h_st = _standings_row(standings, h)
             a_st = _standings_row(standings, a)
@@ -280,7 +305,8 @@ class PreMatchPrior:
         """
         comp = by_statsbomb(competition_id)
         if comp is not None and is_national_team_competition(comp.slug) and match_date:
-            est = _international_prior(await self.intl.get(), home, away, match_date, None, comp.slug)
+            intl = await self.intl.get()
+            est = await _rate(lambda: _international_prior(intl, home, away, match_date, None, comp.slug))
             if est is not None:
                 return est
         hit = self._statsbomb_club_priors().get(str(int(statsbomb_match_id)))
@@ -449,7 +475,8 @@ async def _fetch_club_results(today: date, window_days: int) -> list[ClubResult]
                 return []  # a division / season that does not exist yet
             resp.raise_for_status()
             text = resp.content.decode("utf-8", errors="replace")
-            return [r for r in parse_football_data_csv(text, div) if r.match_date >= cutoff]
+            rows = await asyncio.to_thread(parse_football_data_csv, text, div)  # ~50 files: keep the loop free
+            return [r for r in rows if r.match_date >= cutoff]
 
         parts = await asyncio.gather(*(_one(d, y) for d, y in _club_download_jobs(today, window_days)))
     return [r for part in parts for r in part]
@@ -470,7 +497,8 @@ async def _fetch_cup_fixtures(today: date, window_days: int) -> list[CupFixture]
             if resp.status_code == 404:
                 return []
             resp.raise_for_status()
-            return parse_openfootball_cup_txt(resp.content.decode("utf-8", errors="replace"), comp, y)
+            text = resp.content.decode("utf-8", errors="replace")
+            return await asyncio.to_thread(parse_openfootball_cup_txt, text, comp, y)
 
         parts = await asyncio.gather(*(_one(y, c, comp) for y, c, comp in jobs))
     return [f for part in parts for f in part]

@@ -79,6 +79,24 @@ cd frontend && npm run cap:sync:android && cd android && ./gradlew assembleDebug
 cd frontend && npm run cap:sync:ios && npx cap open ios
 ```
 
+### Hosted backend (Render)
+The phone builds have no backend of their own: they call the URL baked in at build time. The backend runs as a free
+Render web service from `render.yaml` (Docker, region Singapore, HTTPS + WebSockets). It needs ~260 MB of the 512 MB.
+Free instances have 0.1 CPU and spin down after 15 min without traffic: waking takes ~1 min, and the first ESPN sync
+after a start takes several minutes more (the lobby says so). `KEEP_AWAKE=true` (set in `render.yaml`) makes the app
+request its own `/api/v1/health` every 5 min so it does not spin down (~744 of the 750 free instance hours a month).
+The disk is wiped on every restart, so the prospective ledger keeps its rows in an external Postgres (`DATABASE_URL`).
+
+1. Deploy: Render Dashboard > New > Blueprint > connect this repo > pick the branch > Deploy Blueprint. Every push that
+   changes `backend/` redeploys. Provider keys (`FOOTBALL_DATA_API_TOKEN`) and `DATABASE_URL` go in the service's
+   Environment tab, never in `render.yaml`. Supabase (free): Connect > "Session pooler" URL (port 5432, IPv4) with
+   `?sslmode=require` (`backend/.env.example`). `GET /api/v1/health` shows `database.connected` and `keep_awake`; the
+   service log says why a database could not be reached, and the app tries again every minute.
+2. Phone builds: repository variable `BACKEND_URL=https://<service>.onrender.com`. The APK / IPA workflows then build
+   with `NEXT_PUBLIC_API_URL` and `NEXT_PUBLIC_WS_URL` (wss://) set.
+3. Local web app against the hosted backend:
+   `BACKEND_INTERNAL_URL=https://<service>.onrender.com NEXT_PUBLIC_WS_URL=wss://<service>.onrender.com npm run dev`.
+
 ### Machine-learning algorithm comparison (pre-match 1X2)
 `scripts/compare_ml_algorithms.py` trains every algorithm on the same leak-free features (club Elo; goals / points form over the last 5 and 20 league matches; shots and shots on target over the last 20; venue form; rest days; promotion; previous-season league averages — all from matches before kick-off) for 18 European divisions. Hyper-parameters are chosen on 2014/15–2015/16; every test season 2016/17–2025/26 (`62,144` matches) is predicted by a model refit on all earlier seasons. Bookmaker odds are never a feature. Report: `backend/reports/ml_algorithm_comparison.json`.
 

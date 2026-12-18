@@ -1,0 +1,13 @@
+# Build context = what the server needs at runtime (the StatsBomb cache alone is ~5.5 GB; .env holds local keys)
+.venv/
+.statsbomb_cache/
+**/__pycache__/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.db
+*.db-journal
+.env
+reports/
+scripts/
+tests/
