@@ -2,7 +2,9 @@
 - the poller refreshes in parallel within a deadline, on a start-to-start schedule, picks up kick-offs, and a match
   its feed stops answering for is flagged as not updated;
 - every chart point is drawn from what was known at its minute (each poll's statistics, and the score each poll
-  showed for feeds without events), so no point changes after it is drawn and no earlier minute sees a later one.
+  showed for feeds without events), so no point changes after it is drawn and no earlier minute sees a later one;
+- (item 12) once a match has kicked off its pre-match rates stay as they were, except an upgrade from the
+  league-average fallback, which the headline reports.
 """
 
 from __future__ import annotations
@@ -16,7 +18,14 @@ from typing import Any
 import httpx
 import pytest
 
-from app.schemas.match_schema import LiveTacticalStats, MatchEvent, MatchStateSnapshot, MatchStatus
+from app.schemas.match_schema import (
+    LiveTacticalStats,
+    MatchEvent,
+    MatchStateSnapshot,
+    MatchStatus,
+    PreMatchPriorInfo,
+    PriorSource,
+)
 from app.services.cache_service import cache_service
 from app.services.live_feed import ExternalFixtureData, LiveFeed, ProviderCapabilities, espn
 from app.services.live_feed.provider import FixtureListing
@@ -261,3 +270,51 @@ def test_real_events_replace_the_ones_made_from_the_score() -> None:
     goal = MatchEvent(id="espn-g1", minute=51.0, type="goal", team="home", player="Scorer")
     m = mgr._upsert_external_fixture(_fx("espn", 53.0, (1, 0), events=[goal]))
     assert [e.id for e in m.all_scripted_events] == ["espn-g1"]
+
+
+# --- item 12: the pre-match prior once the match has kicked off ------------------------------------------------------
+
+
+def _rated(fx: ExternalFixtureData, rates: tuple[float, float], source: PriorSource) -> ExternalFixtureData:
+    return replace(fx, lambda_home_pre=rates[0], lambda_away_pre=rates[1], prior=PreMatchPriorInfo(source=source))
+
+
+def test_a_kicked_off_match_keeps_its_prior() -> None:
+    mgr = LiveMatchManager()
+    mgr._upsert_external_fixture(_rated(_fx("espn", 0.0, status="pre_match"), (1.45, 1.12), "standings"))
+    mgr._upsert_external_fixture(_rated(_fx("espn", 10.0), (1.45, 1.12), "standings"))
+    at_10 = _point(mgr, "espn-1", 10.0)
+    # the hourly standings refresh moves the rates with no match event: they stay
+    m = mgr._upsert_external_fixture(_rated(_fx("espn", 30.0), (1.70, 0.95), "standings"))
+    assert (m.lambda_home_pre, m.lambda_away_pre, m.prior and m.prior.source) == (1.45, 1.12, "standings")
+    assert _point(mgr, "espn-1", 10.0).home_win == at_10.home_win  # so the chart is not redrawn
+    # finished: a finished fixture never uses standings, so the feed sends the fallback; the match keeps its prior
+    m = mgr._upsert_external_fixture(_rated(_fx("espn", 90.0, status="ft"), (1.50, 1.15), "fallback"))
+    assert (m.lambda_home_pre, m.lambda_away_pre, m.prior and m.prior.source) == (1.45, 1.12, "standings")
+    assert m.prior_upgraded_at is None and "updated at" not in m.headline_en
+
+
+def test_before_kick_off_the_prior_follows_each_poll() -> None:
+    mgr = LiveMatchManager()
+    mgr._upsert_external_fixture(_rated(_fx("espn", 0.0, status="pre_match"), (1.50, 1.15), "fallback"))
+    m = mgr._upsert_external_fixture(_rated(_fx("espn", 0.0, status="pre_match"), (1.62, 1.01), "club_elo_glm"))
+    assert (m.lambda_home_pre, m.prior_upgraded_at) == (1.62, None)
+    m = mgr._upsert_external_fixture(_rated(_fx("espn", 1.0), (1.60, 1.03), "club_elo_glm"))
+    assert m.lambda_home_pre == 1.60  # the first poll after kick-off is still the pre-match one
+
+
+def test_only_an_upgrade_from_the_fallback_is_taken_and_the_headline_says_so() -> None:
+    mgr = LiveMatchManager()
+    # a cold start: the ratings index is still loading at the first poll, so the fixture has the fallback
+    mgr._upsert_external_fixture(_rated(_fx("espn", 10.0), (1.50, 1.15), "fallback"))
+    m = mgr._upsert_external_fixture(_rated(_fx("espn", 25.0), (1.80, 0.90), "club_elo_glm"))
+    assert (m.lambda_home_pre, m.lambda_away_pre, m.prior_upgraded_at) == (1.80, 0.90, 25.0)
+    assert "updated at 25'" in m.headline_en and "phút 25'" in m.headline_vi
+    m = mgr._upsert_external_fixture(_rated(_fx("espn", 40.0), (1.20, 1.30), "standings"))
+    assert (m.lambda_home_pre, m.lambda_away_pre, m.prior_upgraded_at) == (1.80, 0.90, 25.0)
+    assert "updated at 25'" in m.headline_en
+    # a score-only feed taking over keeps the rates too
+    m = mgr._upsert_external_fixture(
+        _rated(replace(_fx("football-data.org", 50.0), match_id="espn-1"), (1.50, 1.15), "fallback")
+    )
+    assert (m.lambda_home_pre, m.prior and m.prior.source) == (1.80, "club_elo_glm")

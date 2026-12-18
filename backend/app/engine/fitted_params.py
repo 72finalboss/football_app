@@ -205,12 +205,25 @@ class ShotCountXgProxy(_Block):
     r2: float
 
 
-class ShootoutFit(_Block):
+class FirstKickerFit(_Block):
+    """Who wins a shoot-out when kicking first, over full-international shoot-outs (martj42's shootouts.csv)."""
+
+    source: str
     n_shootouts: int
+    win_rate: float | None
+    se: float | None
+    n_shootouts_after: int
+    win_rate_after: float | None
+    se_after: float | None
+
+
+class ShootoutFit(_Block):
+    n_shootouts: int  # StatsBomb shoot-outs (kick conversion, keeper saves)
     kicks: int
     conversion_rate: float
     keeper_save_share: float
-    first_kicker_win_rate: float
+    first_kicker_win_rate: float  # reported only: the shoot-out model is symmetric (the coin toss is not known before)
+    first_kicker: FirstKickerFit | None = None
 
 
 class PositionBaseline(_Block):
@@ -247,6 +260,9 @@ class FatigueFit(_Block):
 class ShotXgLogistic(_Block):
     features: tuple[str, ...]
     weights: tuple[float, ...]
+    l2_strength: float | None = None  # chosen by 5-fold cross-validation grouped by match
+    l2_cross_validation: dict[str, float] = Field(default_factory=dict)  # out-of-fold log-loss per shot by strength
+    single_team_seasons: dict[str, Any] = Field(default_factory=dict)  # the fit without them (report only)
     penalty_conversion_rate: float
     out_of_sample_brier: float
     out_of_sample_roc_auc: float

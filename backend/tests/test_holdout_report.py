@@ -3,6 +3,7 @@ input level keeps, how ESPN scoreboards become replays, and that a replay prices
 
 from __future__ import annotations
 
+import json
 import math
 import sys
 from datetime import UTC, datetime
@@ -13,6 +14,8 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import espn_scoreboards as es  # noqa: E402
+import fit_and_backtest as fb  # noqa: E402
 import holdout_report as hr  # noqa: E402
 
 from app.engine import inplay_model as im  # noqa: E402
@@ -154,3 +157,37 @@ def test_a_replay_knows_its_stoppage_from_the_final_clock() -> None:
     fixtures, _ = hr.parse_replay_month("eng.1", {"events": [long_, bare]})
     assert [f.stoppage_played for f in fixtures] == [6.5, None]
     assert hr.STOPPAGE_REPORT_FROM.isoformat() == "2025-08-01"  # after the served table's 2024/25 matches
+
+
+def test_goal_timing_bins_espn_goals_as_the_fit_bins_statsbomb_ones(tmp_path: Path) -> None:
+    """The served goal-timing curve (plan 07 item 12) comes from the scoreboards' goal minutes: "67'" is 66:xx, so
+    65'-70'; "45'+2'" is first-half stoppage; "90'+3'" second-half stoppage. Only matches whose details give the score
+    and whose final clock records the stoppage count, each once."""
+    goals = [
+        _detail("Goal", "5'", "10", scoringPlay=True),  # 4:xx -> 0'-5'
+        _detail("Goal", "45'", "20", scoringPlay=True),  # 44:xx -> 40'-45'
+        _detail("Goal", "45'+2'", "10", scoringPlay=True),
+        _detail("Goal", "67'", "10", scoringPlay=True),
+        _detail("Goal", "90'+3'", "20", scoringPlay=True),
+    ]
+    ok = _event("1", goals, (3, 2))
+    ok["status"] = {"displayClock": "90'+6'", "type": {"completed": True}}
+    unrecorded = _event("2", [_detail("Goal", "12'", "10", scoringPlay=True)], (1, 0))
+    unrecorded["status"] = {"displayClock": "90'", "type": {"completed": True}}
+    wrong = _event("3", [_detail("Goal", "30'", "10", scoringPlay=True)], (2, 0))  # a goal is missing
+    wrong["status"] = {"displayClock": "90'+4'", "type": {"completed": True}}
+    for month in ("202409", "202410"):  # the same match listed in two months counts once
+        (tmp_path / "eng.1").mkdir(exist_ok=True)
+        (tmp_path / "eng.1" / f"{month}.json").write_text(
+            json.dumps({"events": [ok, unrecorded, wrong]}), encoding="utf-8"
+        )
+    got = es.goal_timing(["202409", "202410"], cache=tmp_path)
+    assert got["n_matches"] == 1 and got["mean_stoppage_2h"] == 5.5
+    assert (got["stop_1h_goals"], got["stop_2h_goals"]) == (1.0, 1.0)
+    assert {int(i): v for i, v in enumerate(got["bins_5m"]) if v} == {0: 1.0, 8: 1.0, 13: 1.0}
+
+    t = fb.goal_timing_summary(got["bins_5m"], got["stop_1h_goals"], got["stop_2h_goals"], got["mean_stoppage_2h"])
+    # first-half stoppage folded into 40'-45': regular time is 4 goals and sums to 1
+    assert t["shares_5m"][8] == 0.5 and sum(t["shares_5m"]) == pytest.approx(1.0)
+    assert t["weight_per_min"] == round((1 / 4) / 5.5, 5) and t["n_goals"] == 5
+    assert t["weight_se"] == round((1 / 4) / 5.5, 5)  # one stoppage goal: the weight itself

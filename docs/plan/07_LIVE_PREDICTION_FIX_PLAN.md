@@ -4,7 +4,7 @@ How each problem found in the December 2026 review of the live predictions will 
 each fix will be proven.
 
 - **Written:** 2026-12-16, against `main` at `bc51e94`.
-- **Status:** PRs A to C open, PR D in progress.
+- **Status:** PRs A to D open, PR E in progress.
   - Item 1: PR #17 (branch `fix/live-stoppage-clock`), steps 1, 2, 3, 5 and 6. Step 4 waits for a captured live
     payload.
   - Items 2, 9 and 10: PR #18 (branch `fix/live-feed-sources`), stacked on item 1. Item 9's "never go backwards"
@@ -12,9 +12,10 @@ each fix will be proven.
   - PR B, items 6, 7 and 8: PR #19 (branch `fix/live-feed-history`), stacked on PR #18.
   - PR C, items 5, 11 and 4a: PR #20 (branch `fix/live-holdouts-ledger`), stacked on PR #19. Item 11's fix 2
     (where the ledger runs) is still to be chosen.
-  - PR D, item 3 and the stoppage table of item 12: branch `fix/live-inplay-refit`, stacked on PR #20. Items 4b and
-    4c were measured and not built: they gain nothing after the refit (see item 4).
-  - The rest of item 12 is plan only.
+  - PR D, item 3 and the stoppage table of item 12: PR #21 (branch `fix/live-inplay-refit`), stacked on PR #20.
+    Items 4b and 4c were measured and not built: they gain nothing after the refit (see item 4).
+  - PR E, the rest of item 12: branch `fix/live-lower-priority`, stacked on PR #21. Whether to drop the coach lab's
+    postures is still to be decided.
 - **Evidence:** every problem below was reproduced on the code and on the cached StatsBomb data before this plan was
   written. The numbers quoted come from those checks. The full test suite (225 tests) passes today and catches none of
   them.
@@ -461,7 +462,9 @@ reused:
     errors). From kick-off it predicts slightly too few (+0.039 ± 0.013 goals per match), so the gap is in goal
     timing, not the goal level. The likely cause is the goal-timing shares, which still come from the 2015/16–2022
     training matches: in 2024/25 the 40'–45' share (first-half stoppage included) is 9.2%, against 7.6%. Refitting
-    the shares is the rest of item 12's stoppage row.
+    the shares is the rest of item 12's stoppage row. **Done in PR E (item 12):** with the 2024/25 shares, the
+    mean error of the nine cells on 2025/26 matches drops from 0.023 to 0.015. Leaders from 75' are still
+    over-predicted, a game-state effect (see item 12).
   - Club holdout: within 2.5 standard errors (largest: level at 75', −0.10 ± 0.04).
 
 ---
@@ -615,7 +618,8 @@ All of these are report only, in `scripts/holdout_report.py`; the README has the
     their score. 237 matches whose listed goals don't give their score are left out.
   - Replay: score, clock and red cards only, with the served prior (`PreMatchPrior.resolve`, results before kick-off).
   - Results: 0'–75' log-loss 0.8241 ± 0.0039; −0.0362 ± 0.0019 against league-average rates.
-  - 4,094 matches get the league-average fallback prior: clubs not in the ratings data.
+  - 4,094 matches get the league-average fallback prior: clubs not in the ratings data. (Item 12 found that about
+    half were clubs whose ESPN names were not learned; 2,045 after its fix.)
   - Predictions of at least 99% at 85', 88' and 90' were wrong 0.25–0.46% of the time.
   - Stoppage checkpoints, added in PR D. PR C wrongly said the scoreboards don't give the stoppage played.
     - A finished match's final clock "90'+k'" gives it to within a minute: more than k − 1 and at most k. Checked on
@@ -998,10 +1002,103 @@ These matter much less than items 1–11 for live predictions.
 | **Values set by hand** | Fit them or justify them: the xG model's regularisation (0.20) by cross-validation on training shots; the default location for shots with no coordinates (count them first, and drop the rows if there are few); the formation-to-posture and position lookup tables (or drop postures, since their effects are within about 1 standard error of balanced); and the snapshot minutes (covered by items 3 and 5). |
 | **13 shoot-outs** | martj42's international results repo has a `shootouts.csv` (winner and first shooter). Check it at the pinned commit and use it to fit the first-kicker advantage on hundreds of shoot-outs. Kick conversion can stay on StatsBomb kicks plus the in-match penalty rate. |
 | **Single-team seasons in training** | Leverkusen 2023/24 and Arsenal 2003/04 (both unbeaten title seasons) feed the xG model, the shot-count xG estimate and the penalty rate. Refit without them and report the difference; drop them if it is beyond noise. |
-| **Stoppage data is old** | The stoppage figures (mean 4.0') come mostly from 2015/16–2022 matches. Stoppage has been longer since 2022/23. Refit the stoppage table and goal-timing shares on recent matches: finished ESPN matches (final clocks) or the prospective ledger. **Stoppage table done in PR D:** 7,786 ESPN matches of 2024/25, mean 6.1' (`espn_scoreboards.final_stoppage`). Goals per stoppage minute did not change (0.0131 against 0.0137), so that weight stays. One table for all competitions: per-competition tables gained almost nothing (error 2.40 → 2.38 minutes). On 2025/26 matches the old table was 2.0 minutes short on average, the new one is unbiased. **Still to do: the goal-timing shares**, which item 3's feed replay points to (40'–45': 9.2% in 2024/25 against 7.6%). The in-play fit would then need the training era's shares for training rows, as it does for the stoppage. |
+| **Stoppage data is old** | The stoppage figures (mean 4.0') come mostly from 2015/16–2022 matches. Stoppage has been longer since 2022/23. Refit the stoppage table and goal-timing shares on recent matches: finished ESPN matches (final clocks) or the prospective ledger. **Stoppage table done in PR D:** 7,786 ESPN matches of 2024/25, mean 6.1' (`espn_scoreboards.final_stoppage`). One table for all competitions: per-competition tables gained almost nothing (error 2.40 → 2.38 minutes). On 2025/26 matches the old table was 2.0 minutes short on average, the new one is unbiased. |
 | **The pre-match prior can change mid-match** | A feed match's pre-match rates are worked out again on every poll: `managed_from_external` takes `lambda_*_pre` from the new fixture. They change without any match event when the rating index finishes loading after a cold start (fallback to rated). They also change when the hourly standings cache refreshes with other results from the same day (standings tier only), and when the match ends: a finished match never uses standings, so it drops from standings to the fallback. Each time, the live probability moves and the whole chart is redrawn. Fix: once a match has kicked off, keep the prior from `existing`. Allow only an upgrade from the fallback, and say so in the headline. |
 
----
+### As implemented (branch `fix/live-lower-priority`)
+
+- **The prior is kept once a match has kicked off.** `live_feed_ingestor._pre_match_rates`: before kick-off the prior
+  follows each poll. After it, the match keeps its rates, with one exception: a fallback prior is replaced by a rated
+  one (the index finished loading). The headline then says "updated at 25' (was the league average)".
+  `ManagedMatch.prior_upgraded_at` keeps that minute. A switch from football-data.org to ESPN keeps the rates too.
+  Three tests in `test_live_feed_history.py`; two fail on the old code.
+- **Goal-timing shares from recent matches.** `espn_scoreboards.goal_timing` bins the goals of the 2024/25 ESPN
+  matches the way the fit bins StatsBomb goals: "67'" is the 66th minute; a goal at "45'+k'" counts in 40'–45',
+  and one at "90'+k'" in second-half stoppage. It counts only matches with a recorded final clock whose listed goals
+  give the score: 7,776 matches, 21,168 goals.
+  - The app serves these shares. As with the stoppage table, training rows keep their own era's shares
+    (`inplay_fit.training_era`), so the game-state effects are fitted on the shares their matches were played with.
+  - Goals per stoppage minute stay at the training value: 0.0131 ± 0.0003 in 2024/25 against 0.0137 ± 0.0009, which
+    is within noise, as PR D found. The fit now applies that as a rule (`served_stoppage_weight`): the recent value
+    is served only when it differs by more than 2 standard errors. A first version of this PR served 0.0131 anyway.
+    On the feed replay, that alone made win/draw/loss worse at 80'–90' (+0.0003 ± 0.0001) and in stoppage
+    (+0.0006 ± 0.0001). The replay was seen before the rule was written down, so this decision is not blind to it.
+  - Why: on 2025/26 matches (not used), the share of goals still to come at 60' is 0.388 ± 0.003. The shipped
+    shares said 0.410; the 2024/25 shares say 0.390. At 45': 0.555 actual, 0.574 shipped, 0.553 new. 40'–45' is
+    9.0% of goals in 2024/25 (9.4% in 2025/26), against 7.6%; 80'–85' is 5.5–5.7%, against 6.6%.
+  - Results, against PR D on the same matches and priors (log-loss, new minus old, clustered by match; negative is
+    better). The stoppage checkpoints do not change, since the shares end at 90'.
+
+    | Test | Matches | Win/draw/loss | Exact score | Over/under 2.5 |
+    |---|---|---|---|---|
+    | Old holdout (reused), 0'–75' | 138 | −0.0007 ± 0.0008 | −0.0006 ± 0.0019 | −0.0005 ± 0.0015 |
+    | Old holdout (reused), 80'–90' | 138 | +0.0005 ± 0.0007 | +0.0003 ± 0.0011 | −0.0004 ± 0.0006 |
+    | Club holdout, 0'–75' | 351 | −0.0005 ± 0.0004 | −0.0022 ± 0.0014 | −0.0014 ± 0.0009 |
+    | Club holdout, 80'–90' | 351 | −0.0002 ± 0.0003 | −0.0016 ± 0.0007 | −0.0007 ± 0.0004 |
+    | ESPN feed replay, 0'–75' | 15,256 | +0.0001 ± 0.0001 | −0.0006 ± 0.0002 | −0.0002 ± 0.0001 |
+    | ESPN feed replay, 80'–90' | 15,256 | +0.0001 ± 0.0000 | −0.0005 ± 0.0001 | −0.0002 ± 0.0000 |
+
+    Late goals per team on the feed replay's 2025/26 matches (actual minus predicted; the 2024/25 matches set the
+    shares). The mean absolute error of the nine cells drops from 0.023 to 0.015:
+
+    | From | Leading: PR D → PR E | Level | Trailing |
+    |---|---|---|---|
+    | 60' | −0.047 → −0.021 (± 0.010) | −0.027 → −0.003 (± 0.010) | −0.005 → +0.018 (± 0.010) |
+    | 75' | −0.053 → −0.029 (± 0.008) | −0.012 → +0.008 (± 0.008) | −0.012 → +0.007 (± 0.007) |
+    | 85' | −0.038 → −0.038 (± 0.006) | +0.009 → +0.010 (± 0.007) | +0.005 → +0.006 (± 0.006) |
+
+  - What is left is the game state, not the timing. Leaders from 75' still score less than predicted (−0.029 and
+    −0.038, 4 and 7 standard errors), while level and trailing teams are within 2. The 2015/16–2022 training matches
+    don't show this. From kick-off the model predicts slightly too few goals (+0.035 ± 0.010 per match), and from 45'
+    every state is now within 1.6 standard errors. A next step would be to fit the game-state effects on recent feed
+    matches: score, clock and red cards are enough for them.
+- **Values set by hand.**
+  - The xG model's regularisation is chosen by 5-fold cross-validation on the training shots, folds grouped by
+    match (`choose_xg_l2`, grid 0 to 100). Out of fold the log-loss per shot is flat from 0 to 1 (0.267255) and
+    worse from 10 on (+0.00003 at 10, +0.0012 at 100). The fit takes the smallest strength that ties the best:
+    0, no regularisation. The xG test scores did not change (3,304 holdout shots: ROC-AUC 0.7417, Brier 0.0705). The table is stored as `shot_xg_logistic.l2_cross_validation`.
+  - Shots with no coordinates: none in any corpus season. Such a shot is now left out of the xG rows (counted as
+    `shots_without_location`) instead of being put at (108, 40).
+  - Postures: each posture's fitted scoring and conceding rates, against balanced formations: low block
+    0.985 ± 0.034 and 1.000 ± 0.032, high press 1.034 ± 0.021 and 1.015 ± 0.020. All within noise. The postures
+    are only used in the coach lab, and nothing was changed: dropping them is the owner's decision.
+  - The position tables (`normalize_pos`, `_normalize_espn_pos`) only map each feed's position names onto the
+    app's roles. Nothing in them is fitted, so there is nothing to fit.
+- **Shoot-outs.** `shootouts.csv` at the pinned commit has 734 shoot-outs, 268 with a first shooter. The fit counts
+  those whose first shooter and winner are one of the two teams, before 2023 (the international validation's end):
+  the first-kicking team won 0.543 ± 0.036 of 197. From 2023: 0.479 ± 0.059 of 71. Stored as `shootout_fit.first_kicker`. The 13
+  StatsBomb shoot-outs gave 0.46. The app does not use the figure: its shoot-out model is symmetric.
+- **Single-team seasons.** Kept: leaving them out changes nothing beyond noise. Their 1,826 shots: the xG model's holdout log-loss without them minus with them is
+  −0.00008 ± 0.00005. The penalty rate is 0.751 with them (374 of 498) and 0.743 without; they scored 18 of 19.
+  The shot-count xG estimate does not change (0.193 per shot on target, 0.053 per other shot). Stored as
+  `shot_xg_logistic.single_team_seasons`.
+- **EDA.** `scripts/eda_report.py` writes `backend/reports/eda.md`: results, goals, stoppage and goal timing by
+  StatsBomb competition and by ESPN competition and season; the training vs holdout mix; missing shot counts per
+  football-data.co.uk division; and the feed team names the ratings data don't resolve. Nothing in it chose a
+  setting.
+- **Found by the EDA: ESPN club names the ratings did not resolve.** Flamengo, Botafogo, Braga, Sheffield Wednesday,
+  Oxford United, LAFC, LA Galaxy, Estudiantes, Charleroi and many more got the league-average prior. The
+  fixture-matching alias learner (`club_ratings.learn_aliases_from_fixtures`) found the right club for them, then
+  dropped it, for two reasons:
+  - It divided the winning club's votes by all candidate votes. On a busy matchday several results share the date
+    and score, so a club with a full season of matches (Sheffield Wednesday: 46 of 46) fell below the 60% purity.
+    It now divides by the name's fixtures that match any result.
+  - It assigned ids one-to-one, which dropped a club's second spelling ("Tottenham Hotspur FC" once "Tottenham
+    Hotspur" had the id). Every id that had several names was the same club, so several names may now share an id.
+  - The fit also learns from ESPN's own names: the 2024/25 league scoreboards, short and full names (not 2025/26,
+    whose matches are the feed replay's test).
+  - Aliases: 461 → 952 (138 StatsBomb, 567 openfootball and 477 ESPN names). No existing alias was lost or changed.
+    The European cups still have no unmatched club name; the fit's club tests did not move.
+  - On the feed replay, 2,045 matches moved from the league average to club ratings (fallback priors: 4,094 →
+    2,045). With the same in-play model, on the 2,059 matches whose prior changed:
+
+    | Matches | Win/draw/loss, 0'–75' | Exact score, 0'–75' |
+    |---|---|---|
+    | All (2,059) | 0.879 → 0.852 (−0.027 ± 0.005) | −0.057 ± 0.007 |
+    | 2025/26, not used to learn the names (945) | 0.862 → 0.833 (−0.029 ± 0.007) | −0.064 ± 0.010 |
+    | 2024/25 (1,114) | 0.893 → 0.868 (−0.026 ± 0.006) | −0.051 ± 0.009 |
+
+    At 0' the gain is −0.043 ± 0.007. On the whole replay, 0'–75' improves by 0.004.
 
 ## How the problems were verified
 
