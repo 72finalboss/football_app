@@ -4,9 +4,9 @@ How each problem found in the December 2026 review of the live predictions will 
 each fix will be proven.
 
 - **Written:** 2026-12-16, against `main` at `bc51e94`.
-- **Status:** PRs A to D open, PR E in progress.
-  - Item 1: PR #17 (branch `fix/live-stoppage-clock`), steps 1, 2, 3, 5 and 6. Step 4 waits for a captured live
-    payload.
+- **Status:** PRs A to E open, PR F in progress.
+  - Item 1: PR #17 (branch `fix/live-stoppage-clock`), steps 1, 2, 3, 5 and 6. Step 4 in PR F; ESPN's halftime
+    payload is still to be confirmed.
   - Items 2, 9 and 10: PR #18 (branch `fix/live-feed-sources`), stacked on item 1. Item 9's "never go backwards"
     guard is also the guard of item 1, step 4.
   - PR B, items 6, 7 and 8: PR #19 (branch `fix/live-feed-history`), stacked on PR #18.
@@ -14,8 +14,12 @@ each fix will be proven.
     (where the ledger runs) is still to be chosen.
   - PR D, item 3 and the stoppage table of item 12: PR #21 (branch `fix/live-inplay-refit`), stacked on PR #20.
     Items 4b and 4c were measured and not built: they gain nothing after the refit (see item 4).
-  - PR E, the rest of item 12: branch `fix/live-lower-priority`, stacked on PR #21. Whether to drop the coach lab's
-    postures is still to be decided.
+  - PR E, the rest of item 12: PR #22 (branch `fix/live-lower-priority`), stacked on PR #21. Whether to drop the
+    coach lab's postures is still to be decided.
+  - PR F, item 1 step 4 and item 13: branch `fix/live-game-state-recent`, stacked on PR #22. Item 13 was measured
+    and not built: its test failed one of the criteria set before it ran.
+  - Item 14 (scoring rose in 2026/27 and the priors lag behind): measured on the same branch and not built; its
+    test failed the first criterion set before it ran.
 - **Evidence:** every problem below was reproduced on the code and on the cached StatsBomb data before this plan was
   written. The numbers quoted come from those checks. The full test suite (225 tests) passes today and catches none of
   them.
@@ -232,6 +236,17 @@ there, add the new parameter to the offline parameter copy, and regenerate the p
   by about ±0.4 pp around its plateau (a 1-0 lead: 98.5% to 99.3%) instead of rising smoothly to a false 100%.
   Whole-minute clocks (ESPN, API-Football) are monotone. Removing the ripple needs fractional stoppage in the API
   schemas.
+- **Step 4 (PR F, branch `fix/live-game-state-recent`).**
+  - The guard came with item 9 (PR #18): a tracked match whose clock reads "HT" as 0' keeps its last minute.
+  - That left a match first seen during the break, such as after a backend cold start, priced at 0' with the
+    current score until the second half began. A 1-0 lead read 68.7% instead of 72.7%.
+  - `espn._parse_clock_minute` now reads a live clock that shows no number from the status: `STATUS_HALFTIME` is
+    45', otherwise `status.clock` in seconds (it counts regular time only), and 0' only when neither is there.
+  - A number on the clock still wins. The scoreboard path's default clock was "0'", which has a digit and so
+    bypassed this; it is now empty.
+  - Tests are in `test_live_clock.py`.
+  - ESPN's halftime payload has still not been seen. A read-only capture started on 2026-12-18 was stopped for low
+    memory before any match was live. The parse handles both "HT" and a numbered clock.
 
 ### Tests
 
@@ -1099,6 +1114,217 @@ These matter much less than items 1–11 for live predictions.
     | 2024/25 (1,114) | 0.893 → 0.868 (−0.026 ± 0.006) | −0.051 ± 0.009 |
 
     At 0' the gain is −0.043 ± 0.007. On the whole replay, 0'–75' improves by 0.004.
+
+## 13. Late leaders score less than the game-state effects say
+
+Found by item 12's refit (PR E).
+
+### What happens
+
+On the feed replay's 2025/26 matches, a team leading by one goal scores fewer late goals than predicted: −0.029 ±
+0.008 goals from 75', −0.038 ± 0.006 from 85'. Level and trailing teams are within 2 standard errors. The six
+game-state effects (`inplay_model._game_state_factors`) are fitted on the 2015/16–2022 StatsBomb matches, where a
+late one-goal leader scores at about its normal rate (`lead1_counter_late` +0.08). The goal timing is no longer the
+cause: item 12 fitted it on 2024/25.
+
+### What was measured (before writing this item)
+
+The feed replay's rows carry score, clock and red cards only, so κ, momentum and possession do not act on them; the
+game-state effects do. Scratch experiment: the six effects refitted on the 2024/25 matches (7,813, final-score
+likelihood, temperature 1, the rest as served), then the temperatures.
+
+- **Fitted values:** late one-goal leader −0.10 (served +0.08), late one-goal trailer +0.11 (+0.02), two-goal
+  leader −0.09 (−0.06), two-goal trailer +0.05 (+0.08). The fold standard deviations are 0.006–0.022.
+- **Cross-validation on 2024/25, out of fold:** mixed.
+  - From 80': win/draw/loss −0.0001 ± 0.0002, exact score −0.0007 ± 0.0004.
+  - 0'–75': win/draw/loss +0.0001 ± 0.0001, exact score +0.0004 ± 0.0002.
+  - In 2024/25 the served effects already fit the leaders better (−0.021 from 85').
+  - Refitting the temperatures alone gains nothing.
+- **2025/26 (fitted on 2024/25, served to the next season):** better everywhere.
+  - 80'–90': win/draw/loss −0.0007 ± 0.0002, exact score −0.0022 ± 0.0004.
+  - Stoppage: win/draw/loss −0.0005 ± 0.0002.
+  - 0'–75': win/draw/loss −0.0001 ± 0.0001.
+  - Leaders from 85': −0.038 → −0.018.
+- These matches have now been seen, so neither season can decide. The matches played since July 2026 are not in
+  the replay and have not been looked at; they decide.
+
+### The test, fixed before looking at it
+
+- **Candidate:** the six game-state effects by maximum final-score likelihood on the feed-replay rows after
+  kick-off of all 15,256 matches (August 2024 – June 2026), at temperature 1, the rest as served. Then the three
+  temperatures by the same likelihood on all those rows (the in-play fit's two steps, item 3).
+- **Test matches:** the finished matches of the followed competitions from 2026-07-01 to 2026-12-17, replayed as the
+  feed replay does (served prior from results before kick-off, score, clock and red cards, stoppage checkpoints
+  from the final clocks). Downloaded only after this section was written.
+- **Ship it if,** against the served model on the same rows (clustered by match):
+  - win/draw/loss is no worse by more than one standard error at 0'–75', 80'–90' and in stoppage;
+  - exact score is better by more than one standard error at 80'–90';
+  - the leading team's late goals from 75' and 85' are closer to the actual.
+- **Report only:** the StatsBomb holdouts with full data and with ESPN-like inputs. The effects would also apply to
+  ESPN matches with live counts, whose shot evidence already lowers a leader that stops shooting.
+- If it fails, the item is closed as measured and not built.
+
+### Result: not built (one criterion failed)
+
+The candidate: late one-goal leader −0.137, late trailer +0.146, two-goal leader −0.116, two-goal trailer +0.037,
+early leader −0.037, trailer +0.062; temperatures 1.003, 0.997, 0.993. Test: 3,616 matches, 16 July to 17 December
+2026, run once.
+
+| Checkpoints | Win/draw/loss | Exact score | Over/under 2.5 |
+|---|---|---|---|
+| 0'–75' | −0.0003 ± 0.0001 | −0.0017 ± 0.0003 | −0.0010 ± 0.0002 |
+| 80'–90' | −0.0006 ± 0.0005 | −0.0016 ± 0.0008 | −0.0001 ± 0.0002 |
+| Stoppage (3,585 matches) | −0.0001 ± 0.0004 | −0.0011 ± 0.0007 | −0.0002 ± 0.0001 |
+
+- **Win/draw/loss no worse by more than one standard error:** met (all better or level).
+- **Exact score better by more than one standard error at 80'–90':** met (2 standard errors).
+- **The leading team's late goals closer to the actual:** met from 85' (−0.023 → −0.000 ± 0.008), **failed from
+  75'** (+0.004 → +0.030 ± 0.011). This season every state scores more than predicted from 60' (+0.06 to +0.07
+  goals per team), so lowering the leader's late rate leaves leaders further under at 75'.
+- **Report only, StatsBomb holdouts:**
+  - Old holdout: 0'–75' +0.0007 ± 0.0007; 80'–90' −0.0047 ± 0.0027; stoppage −0.0048 ± 0.0024.
+  - Club holdout: +0.0004 ± 0.0004, +0.0004 ± 0.0013 and +0.0012 ± 0.0009.
+  - ESPN-like inputs move exactly as full data does, so there is no sign that the live counts double the effect.
+
+**A second run, and why.** The run above used the fit's cached club results, which end with 2025/26
+(`FD_LAST_SEASON`). The app downloads results up to the day before (`load_club_ratings_index`), so that run's priors
+were not the served ones the test called for. The test was run again with the app's own loaders, which gave
+results to 2026-12-16 and the latest internationals, still using only results before each kick-off. Same
+candidate, same matches:
+- 0'–75': win/draw/loss −0.0002 ± 0.0001, exact score −0.0013 ± 0.0003;
+- 80'–90': win/draw/loss −0.0006 ± 0.0005, exact score −0.0019 ± 0.0008;
+- stoppage: win/draw/loss −0.0001 ± 0.0004, exact score −0.0012 ± 0.0007;
+- leaders' late goals: from 85', −0.027 → −0.004; from 75', −0.002 → +0.025 ± 0.011, still failing.
+
+The verdict is the same.
+
+By the rule above the item is closed as measured and not built. Every log-loss in the test improved, so shipping
+it anyway is the owner's call; this section does not make it. The candidate is reproducible from the scratch
+experiment described above (fit on the August 2024 – June 2026 feed replay).
+
+Both runs found the same thing behind the 75' miss: in 2026/27 every state scores more than predicted. That is
+item 14.
+
+---
+
+## 14. Scoring rose in 2026/27 and the priors lag behind
+
+Found while testing item 13. Measured and not built (see the result below).
+
+### What happens
+
+- **More goals in July – December 2026, in almost every league,** in two independent sources:
+  - football-data.co.uk (29 divisions): 2.94 goals per match, against 2.72 and 2.68 in the same months of 2025 and
+    2024 (4,534, 4,574 and 4,625 matches);
+  - ESPN's scoreboards (the followed competitions): 2.96 against 2.72.
+  - For example: Serie A 2.33 → 3.07, La Liga 2.56 → 3.06, Eredivisie 3.28 → 3.73, Belgium 2.51 → 3.15, Turkey
+    2.56 → 3.05, Europa League 2.69 → 3.16. The cause is not in the data; a change that hits every league at once,
+    such as a law change, would look like this.
+- **The served prior lags.** With results up to the day before (the app's own loaders), it predicts 0.24 ± 0.03
+  goals per match too few on the 2026/27 feed matches: 2.69 against 2.96. It was +0.04 in 2024/25 and +0.07 in
+  2025/26.
+  - The club ratings weight results with a 270-day half-life, so a change at the start of a season takes most of
+    the season to show.
+  - Draws are over-predicted: 25.4% against 24.1%.
+
+### What it costs
+
+An illustration only, which chooses nothing: the served priors scaled by the season's own ratio of actual to
+predicted goals (1.089) on the 2026/27 feed matches.
+
+| Checkpoints | Win/draw/loss | Exact score | Over/under 2.5 |
+|---|---|---|---|
+| 0' | −0.0005 ± 0.0006 | −0.0107 ± 0.0025 | −0.0080 ± 0.0019 |
+| 0'–75' | −0.0010 ± 0.0005 | −0.0062 ± 0.0017 | −0.0043 ± 0.0013 |
+| 80'–90' | −0.0007 ± 0.0004 | +0.0025 ± 0.0007 | +0.0002 ± 0.0004 |
+
+That is several times item 13's gain on the score markets. Late, the exact score gets worse, so a fix has to be
+judged at every minute, not only at kick-off.
+
+### Fix (proposed)
+
+- Add a current-season goal level per division, from results before kick-off, shrunk towards the ratings' own
+  level.
+- Choose its weight on the club validation seasons (2010–2015) like the other club settings.
+- Test it on 2016–2026 and on the 2026/27 matches, at every checkpoint.
+- National teams and the fallback would need the same check.
+- The fit's cached club results end with 2025/26 (`FD_LAST_SEASON`). The fit would have to fetch the current season
+  too, as the app does.
+
+### The test, fixed before looking at it
+
+Written on 2026-12-18, before any of the runs below.
+
+**The candidate.** Both rates of a club fixture are multiplied by its division's level factor m (with two
+divisions, the mean of their log m, as for the bases):
+
+    m = (S_goals + κ) / (S_expected + κ)
+
+- S_goals: goals in the division's matches before kick-off, each weighted 0.5^(age / h).
+- S_expected: the goals the club ratings fit for that kick-off expects in the same matches (its own fitted rates).
+  The ratings weight results with a 270-day half-life, so the two sums agree while the level is steady. A shorter
+  h sees a change sooner.
+- κ, in goals, pulls m towards 1 where a division has few recent matches.
+- Settings tried: h of 30, 60, 120 or 240 days; κ of 30, 100, 300 or 1,000 goals.
+- European cups get a factor from their own matches the same way. They are reported, not tested, as in the fit's
+  other club tests.
+
+**The data.** All rated as the app rates them, with the served club settings (refitted weekly, as the fit's club
+checks do):
+- validation: league matches from 2010-07-01 to 2015-06-30;
+- test 1: league matches from 2016-07-01 to 2026-06-30;
+- test 2: league matches from 2026-07-01 to 2026-12-17, downloaded for this test (the fit's cache stops in June
+  2026);
+- test 3, the feed matches of 2026/27 at every checkpoint, only if tests 1 and 2 pass.
+
+**Scores.** Exact score, win/draw/loss and over/under 2.5 log-loss, from Dixon–Coles with the served ρ. Errors
+are clustered by division and season, since a level is shared within one.
+
+**The choice.** The (h, κ) with the lowest exact-score log-loss in validation.
+
+**Ship criteria, all required:**
+1. Validation: the exact-score gain is more than 2 SE.
+2. Test 1: the exact-score and over/under gains are above 0, and win/draw/loss is not worse by more than 2 SE.
+3. Test 2: the exact-score gain is above 0.
+4. Test 3, after refitting the in-play model on the 2024/25–2025/26 feed replay with the corrected priors (as the
+   fit would): at 0'–75', exact score and win/draw/loss gain; at 80'–90' and in stoppage time, neither is worse by
+   more than 2 SE. Both runs are compared with the served model and served priors.
+
+**Already seen:** the July–December goals per match by division for 2024 to 2026 (above), which is part of test 2,
+and the ×1.089 illustration on test 3's matches. No division levels from 2010 to 2026 had been looked at.
+
+### Result: not built (criterion 1 failed)
+
+Run on 2026-12-18 as a scratch experiment: the served club prior walked forward with weekly refits over 41,171
+validation, 95,469 test 1 and 4,515 test 2 league matches.
+
+- **Validation.** Every setting predicted exact scores worse than no factor, by 0.00001 (h 240 days, κ 1,000) to
+  0.0026 (h 30 days, κ 30). The choice, h 240 days with κ 1,000, is close to no factor at all. Criterion 1
+  failed, so tests 3 and 4 were not run.
+- **The tests, with that choice.** Exact score gained +0.00002 ± 0.00001 on test 1 and +0.00015 ± 0.00005 on
+  test 2: too little to matter.
+- **Check.** At the ratings' own 270-day half-life the two sums agreed, to within 7·10⁻⁵ at worst, as they
+  should.
+
+Information only, looked at after the verdict:
+- **This season is unusual.** From 2010/11 to 2025/26, the served club prior's goal bias per season, all leagues
+  pooled, stayed between −0.03 and +0.07 goals per match. 2026/27 so far is +0.15 ± 0.04 (2.94 against 2.79),
+  the largest of the 16 seasons.
+- **Short half-lives would have helped this season only.** On test 2, h of 30–60 days with κ of 30–100 gains
+  about +0.003 in exact score. In normal seasons the same settings cost 0.001–0.0026, because a division's recent
+  goals are mostly noise.
+
+So a factor per division costs in normal seasons and helps only in a rare shift like this one. A factor pooled
+over all leagues would carry less noise, since this shift hit almost every league at once. But it has no clean
+test left: what suggested it, and test 2, have both been seen. Only matches from 2026-12-19 on could test it.
+
+The options, for the owner:
+- leave it: the ratings catch up as the season goes (on these matches the served level already rose from 2.70
+  to 2.79 goals per match);
+- fix a pooled factor's test now and run it on matches from 2026-12-19 on;
+- ship a short per-division factor anyway, accepting its cost in normal seasons.
+
+---
 
 ## How the problems were verified
 

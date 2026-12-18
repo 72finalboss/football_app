@@ -124,9 +124,15 @@ def _espn_went_to_extra_time(status_obj: dict[str, Any], display_clock: str, max
     return bool(digits) and int(digits) > 90
 
 
-def _parse_clock_minute(display_clock: str, status_state: str) -> tuple[float, int]:
+def _parse_clock_minute(
+    display_clock: str, status_state: str, status: dict[str, Any] | None = None
+) -> tuple[float, int]:
     """Parse ESPN displayClock (e.g. "67'", "45'+3'", "90'+5'") into (minute, expected added time). When the clock
-    shows no stoppage figure, the expected second-half stoppage is the calibrated StatsBomb mean."""
+    shows no stoppage figure, the expected second-half stoppage is the calibrated StatsBomb mean.
+
+    A live match whose clock shows no number ("HT") takes its minute from `status` (plan 07, item 1, step 4): 45' at
+    halftime, otherwise ESPN's `status.clock` in seconds, which counts regular time only (it stays at 5400 through
+    second-half stoppage). Without either it reads 0'; the ingestor then keeps a tracked match at its last minute."""
     expected = default_added_time()
     clk = (display_clock or "").replace("'", "").strip()
     if "+" in clk:
@@ -143,6 +149,12 @@ def _parse_clock_minute(display_clock: str, status_state: str) -> tuple[float, i
         return float(digits), expected
     if status_state == "post":
         return 90.0, expected
+    if status_state == "in" and status:
+        if str((status.get("type") or {}).get("name") or "").upper() == "STATUS_HALFTIME":
+            return 45.0, expected
+        seconds = status.get("clock")
+        if isinstance(seconds, (int, float)) and not isinstance(seconds, bool) and seconds > 0:
+            return float(seconds) / 60.0, expected
     return 0.0, expected
 
 
@@ -285,7 +297,7 @@ async def parse_espn_summary_payload(
     status_obj = comp.get("status") or {}
     status_state = _espn_state(status_obj)
     disp_clock = str(status_obj.get("displayClock") or "")
-    cur_min, added_t = _parse_clock_minute(disp_clock, status_state)
+    cur_min, added_t = _parse_clock_minute(disp_clock, status_state, status_obj)
     m_status: MatchStatus = (
         "live" if status_state == "in" else ("ft" if status_state == "post" else "pre_match")
     )
@@ -640,8 +652,8 @@ async def _espn_scoreboard_event(
     away_c = next((c for c in competitors if c.get("homeAway") == "away"), competitors[1])
 
     status_type = _espn_state(comp.get("status") or {})
-    disp_clock = str((comp.get("status") or {}).get("displayClock") or "0'")
-    minute_val, added_t = _parse_clock_minute(disp_clock, status_type)
+    disp_clock = str((comp.get("status") or {}).get("displayClock") or "")
+    minute_val, added_t = _parse_clock_minute(disp_clock, status_type, comp.get("status") or {})
     m_status: MatchStatus = "live" if status_type == "in" else ("ft" if status_type == "post" else "pre_match")
     total_mins = 120 if _espn_went_to_extra_time(comp.get("status") or {}, disp_clock) else 90
     if m_status == "ft":

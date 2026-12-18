@@ -59,6 +59,33 @@ def _espn(clock: str, state: str = "in") -> EvaluatedSnapshot:
     return _served(_fixture(minute, added, total=total, status="ft" if state == "post" else "live"))
 
 
+# --- clocks with no number (step 4) ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("clock", "status", "minute"),
+    [
+        ("HT", {"type": {"name": "STATUS_HALFTIME"}}, 45.0),
+        ("HT", {"type": {"name": "STATUS_HALFTIME"}, "clock": 2700.0}, 45.0),
+        ("", {"type": {"name": "STATUS_FIRST_HALF"}, "clock": 1830.0}, 30.5),
+        ("", {"type": {"name": "STATUS_SECOND_HALF"}, "clock": 5400.0}, 90.0),
+        ("HT", {"type": {"name": "STATUS_HALFTIME_ET"}, "clock": 6300.0}, 105.0),
+        ("HT", {}, 0.0),  # nothing to go on: the ingestor keeps a tracked match at its last minute
+        ("67'", {"type": {"name": "STATUS_HALFTIME"}, "clock": 2700.0}, 67.0),  # a shown number wins
+    ],
+)
+def test_a_live_clock_with_no_number_reads_the_status(clock: str, status: dict, minute: float) -> None:
+    assert _parse_clock_minute(clock, "in", status)[0] == minute
+
+
+def test_a_match_first_seen_at_halftime_is_priced_at_45_not_at_kick_off() -> None:
+    # a cold start during the break has no earlier minute to keep: with a 1-0 lead, "HT" used to price as at 0'
+    at_45 = _served(_fixture(*_parse_clock_minute("45'", "in"))).query.probabilities.home_win
+    at_ht = _served(_fixture(*_parse_clock_minute("HT", "in", {"type": {"name": "STATUS_HALFTIME"}}))).query.probabilities.home_win
+    at_0 = _served(_fixture(0.0, default_added_time())).query.probabilities.home_win
+    assert at_ht == pytest.approx(at_45) and at_ht > at_0 + 0.03
+
+
 # --- the fitted table ---------------------------------------------------------------------------------------------
 
 
