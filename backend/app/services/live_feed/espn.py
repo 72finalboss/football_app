@@ -35,9 +35,10 @@ from app.services.live_feed.fixture import (
     FeedUnavailableError,
     abbr,
     final_whistle,
+    parse_kickoff,
     score_value,
 )
-from app.services.live_feed.provider import ProviderCapabilities
+from app.services.live_feed.provider import FixtureListing, ProviderCapabilities
 from app.services.prematch_prior import PreMatchPrior, TeamRef, prematch_prior
 
 # ESPN serves its public site API from two hosts, and some networks are refused by one (HTTP 403 Access Denied) while
@@ -490,6 +491,9 @@ async def parse_espn_summary_payload(
         roster=roster_out,
         substitutions=subs,
         knockout_enabled=is_ko,
+        home_alt_name=str(h_tm.get("shortDisplayName") or ""),
+        away_alt_name=str(a_tm.get("shortDisplayName") or ""),
+        kickoff=parse_kickoff(comp.get("date")),
     )
 
 
@@ -560,12 +564,14 @@ def _espn_refusal_message(code: int) -> str:
 
 async def _espn_scoreboard_fixtures(
     slugs: list[str], on: date | None, prior: PreMatchPrior | None = None
-) -> list[ExternalFixtureData]:
-    """Public ESPN scoreboards, fetched concurrently; a refusal (e.g. HTTP 403) is recorded, not hidden."""
+) -> FixtureListing:
+    """Public ESPN scoreboards, fetched concurrently, and the leagues that answered (a league that failed is left to
+    the next provider); a refusal of every league (e.g. HTTP 403) raises, so it is recorded, not hidden."""
     params_sb = {"dates": on.strftime("%Y%m%d")} if on else {}
     sem = asyncio.Semaphore(6)
     fixtures: list[ExternalFixtureData] = []
     codes: list[int] = []
+    answered: set[str] = set()
 
     async with httpx.AsyncClient(timeout=6.0) as client:
 
@@ -583,6 +589,7 @@ async def _espn_scoreboard_fixtures(
                     data = resp.json()
                 except ValueError:
                     return
+                answered.add(slug)
                 events_list = data.get("events") or []
                 if not events_list:
                     return
@@ -599,7 +606,7 @@ async def _espn_scoreboard_fixtures(
         raise FeedUnavailableError(
             _espn_refusal_message(worst) if worst > 0 else "ESPN could not be reached (network error)"
         )
-    return fixtures
+    return FixtureListing(fixtures, frozenset(answered))
 
 
 async def _espn_scoreboard_event(
@@ -695,6 +702,10 @@ async def _espn_scoreboard_event(
         live_stats=live_stats,
         provider="espn",
         provider_match_id=eid,
+        home_alt_name=str(h_tm.get("displayName") or ""),
+        away_alt_name=str(a_tm.get("displayName") or ""),
+        kickoff=parse_kickoff(comp.get("date") or event.get("date")),
+        events_known=False,  # a scoreboard entry has no key events, cards or roster
     )
 
 
@@ -715,7 +726,7 @@ class EspnProvider:
     def configured(self) -> bool:
         return get_settings().enable_public_scoreboard
 
-    async def list_fixtures(self, competitions: Sequence[str] | None, on: date | None) -> list[ExternalFixtureData]:
+    async def list_fixtures(self, competitions: Sequence[str] | None, on: date | None) -> FixtureListing:
         return await _espn_scoreboard_fixtures(list(competitions or DEFAULT_SYNC_SLUGS), on, self.prior)
 
     async def refresh(self, ids: Sequence[str]) -> list[ExternalFixtureData]:

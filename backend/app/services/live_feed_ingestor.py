@@ -8,9 +8,11 @@ import io
 import json
 import logging
 import math
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 from functools import cached_property
 from typing import Any
 
@@ -75,6 +77,7 @@ from app.schemas.match_schema import (
 from app.services.cache_service import cache_service
 from app.services.db_service import _alert_to_schema, db_service
 from app.services.live_feed import ExternalFixtureData, LiveFeed
+from app.services.live_feed.feed import same_match_keys
 from app.services.live_feed.provider import ProviderCapabilities
 from app.services.statsbomb_ingestor import (
     fetch_or_build_statsbomb_bundle,
@@ -87,6 +90,9 @@ _BOOT_ID = uuid.uuid4().hex[:8]
 
 SubscriberCallback = Callable[[MatchFullStateResponse], Awaitable[None]]
 ESPN_LIVE_POLL_INTERVAL_SECONDS: float = 20.0
+# a sync leaves a live match alone when the poller updated it this recently (the poller owns the matches it follows)
+POLLER_OWNS_LIVE_MATCH_SECONDS: float = 3 * ESPN_LIVE_POLL_INTERVAL_SECONDS
+_STATUS_ORDER: dict[str, int] = {"pre_match": 0, "paused": 1, "live": 1, "ft": 2}
 
 
 def _make_short(name: str) -> str:
@@ -237,6 +243,12 @@ class ManagedMatch:
     last_var_notice_vi: str = ""
     last_var_notice_en: str = ""
     prior: PreMatchPriorInfo | None = None  # where lambda_*_pre came from (feeds and StatsBomb imports)
+    # feed matches: the team keys and kick-off it is recognised by across feeds (`live_feed.feed.same_match_keys`),
+    # whether play is over with a shoot-out under way, and when a feed last updated it (time.monotonic())
+    identity: frozenset[tuple[str, str]] = frozenset()
+    kickoff: datetime | None = None
+    shootout: bool = False
+    fed_at: float = 0.0
     # bumped by every change to the match (see __setattr__ / touch); the evaluated snapshot is cached per version
     version: int = field(default=0, init=False, repr=False, compare=False)
     _snapshot: EvaluatedSnapshot | None = field(default=None, init=False, repr=False, compare=False)
@@ -414,7 +426,8 @@ class ManagedMatch:
           stoppage is what was played), so until they are known the model uses regulation (extra time once the clock
           is past 90') and the expected stoppage, and the real stoppage once the final whistle has gone.
         - A feed match at its current minute: the feed's length now; its stoppage figure is a lower bound, unless
-          the feed says the match is finished (then the feed's figures are the final whistle's). Its earlier minutes
+          the feed says the match is finished or play is over for a shoot-out (then the feed's figures are the
+          final whistle's). Its earlier minutes
           use regulation or extra time as a replay's do, and always the expected stoppage: the feed's figure was not
           the final one then (football-data.org's estimated clock runs past 90 + its figure).
         - A custom match's figures are the user's."""
@@ -423,7 +436,7 @@ class ManagedMatch:
             return self.total_minutes, self.added_time
         known = min(t, self.current_minute)
         if self.mode == "external" and t >= self.current_minute - 1e-9:
-            if self.status == "ft":
+            if self.status == "ft" or self.shootout:
                 return self.total_minutes, self.added_time
             return self.total_minutes, expected_stoppage(known, self.total_minutes, at_least=self.added_time)
         total = self.total_minutes if (self.total_minutes > 90 and known > 90.0) else 90
@@ -814,32 +827,45 @@ def managed_from_external(
     ext: ExternalFixtureData, caps: ProviderCapabilities, existing: ManagedMatch | None = None
 ) -> ManagedMatch:
     """The managed match a feed fixture becomes (VAR notices carried over from `existing`, its previous version);
-    not registered anywhere: the lobby registers it, the prospective ledger only evaluates it."""
+    not registered anywhere: the lobby registers it, the prospective ledger only evaluates it.
+
+    A fixture without the match's events (`events_known` False: a score-only feed, or ESPN's scoreboard entry when
+    its summary failed) updates only the score, clock and status of what `existing` knows: its events, red cards,
+    roster, names and pre-match rates stay. A suspended match's clock stands still. A VAR notice is raised only for
+    a real reversal: the same feed, at the same minute or later, reporting fewer goals or (with events) fewer reds."""
     src = caps.label
     ko_cfg = existing.knockout_config if existing else KnockoutConfig(enabled=ext.knockout_enabled)
     var_count = existing.var_rollback_count if existing else 0
     var_vi = existing.last_var_notice_vi if existing else ""
     var_en = existing.last_var_notice_en if existing else ""
+    keep = existing if (existing is not None and not ext.events_known) else None
+    minute = existing.current_minute if (existing is not None and ext.suspended) else ext.current_minute
 
-    if existing is not None:
+    state = ext.state
+    if keep is not None:
+        prev = keep.state_at(keep.current_minute)
+        state = MatchStateSnapshot(
+            home_goals=ext.state.home_goals,
+            away_goals=ext.state.away_goals,
+            home_reds=max(ext.state.home_reds, prev.home_reds),
+            away_reds=max(ext.state.away_reds, prev.away_reds),
+        )
+
+    if existing is not None and existing.provider == ext.provider and minute >= existing.current_minute - 1e-9:
         prev_st = existing.state_at(existing.current_minute)
-        goal_reverted = (
-            ext.state.home_goals < prev_st.home_goals or ext.state.away_goals < prev_st.away_goals
-        )
-        red_reverted = (
-            ext.state.home_reds < prev_st.home_reds or ext.state.away_reds < prev_st.away_reds
-        )
+        goal_reverted = state.home_goals < prev_st.home_goals or state.away_goals < prev_st.away_goals
+        red_reverted = ext.events_known and (state.home_reds < prev_st.home_reds or state.away_reds < prev_st.away_reds)
         if goal_reverted or red_reverted:
             var_count += 1
             kind_vi = "bàn thắng" if goal_reverted else "thẻ đỏ"
             kind_en = "goal" if goal_reverted else "red card"
             var_vi = (
-                f"VAR đồng bộ {src} ({ext.current_minute:.0f}'): hủy {kind_vi} — "
-                f"khôi phục trạng thái {ext.state.home_goals}–{ext.state.away_goals}."
+                f"VAR đồng bộ {src} ({minute:.0f}'): hủy {kind_vi} — "
+                f"khôi phục trạng thái {state.home_goals}–{state.away_goals}."
             )
             var_en = (
-                f"Live {src} VAR Overturn ({ext.current_minute:.0f}'): disallowed {kind_en} — "
-                f"restored {ext.state.home_goals}–{ext.state.away_goals} cleanly."
+                f"Live {src} VAR Overturn ({minute:.0f}'): disallowed {kind_en} — "
+                f"restored {state.home_goals}–{state.away_goals} cleanly."
             )
 
     has_stats = bool(
@@ -848,11 +874,24 @@ def managed_from_external(
         or ext.live_stats.home_corners
         or ext.live_stats.away_corners
     )
-    lam_txt = f"λ₀=({ext.lambda_home_pre:.2f}, {ext.lambda_away_pre:.2f})"
-    scope_vi = "" if caps.full_detail else " · chỉ tỉ số & thời gian"
-    scope_en = "" if caps.full_detail else " · score & clock only"
+    stats = ext.live_stats if has_stats else (keep.manual_stats_override if keep is not None else None)
+    lam_h, lam_a, prior = (
+        (keep.lambda_home_pre, keep.lambda_away_pre, keep.prior)
+        if keep is not None
+        else (ext.lambda_home_pre, ext.lambda_away_pre, ext.prior)
+    )
+    names = (
+        (keep.home_team, keep.away_team, keep.home_short, keep.away_short)
+        if keep is not None
+        else (ext.home_team, ext.away_team, ext.home_short, ext.away_short)
+    )
+    lam_txt = f"λ₀=({lam_h:.2f}, {lam_a:.2f})"
+    scope_vi = "" if caps.full_detail else " · chỉ tỉ số & thời gian, không có thẻ đỏ"
+    scope_en = "" if caps.full_detail else " · score & clock only, no red cards"
     est_vi = " · phút ước tính từ giờ bóng lăn" if ext.minute_estimated else ""
     est_en = " · minute estimated from kick-off time" if ext.minute_estimated else ""
+    est_vi += " · trận đấu tạm dừng" if ext.suspended else (" · đá luân lưu" if ext.shootout else "")
+    est_en += " · play suspended" if ext.suspended else (" · penalty shoot-out" if ext.shootout else "")
     hl_vi = (
         f"Trực tiếp {src} (tự động cập nhật {int(ESPN_LIVE_POLL_INTERVAL_SECONDS)}s){scope_vi}{est_vi} · {lam_txt}"
         if ext.status == "live"
@@ -872,30 +911,34 @@ def managed_from_external(
         telemetry_source=f"{ext.provider}_live" if ext.status == "live" else ext.provider,
         league_vi=ext.league_vi,
         league_en=ext.league_en,
-        home_team=ext.home_team,
-        away_team=ext.away_team,
-        home_short=ext.home_short,
-        away_short=ext.away_short,
-        lambda_home_pre=ext.lambda_home_pre,
-        lambda_away_pre=ext.lambda_away_pre,
-        prior=ext.prior,
-        current_minute=ext.current_minute,
-        initial_minute=ext.current_minute,
+        home_team=names[0],
+        away_team=names[1],
+        home_short=names[2],
+        away_short=names[3],
+        lambda_home_pre=lam_h,
+        lambda_away_pre=lam_a,
+        prior=prior,
+        current_minute=minute,
+        initial_minute=minute,
         total_minutes=ext.total_minutes,
         added_time=ext.added_time,
         status=ext.status,
         playback_speed=1.0,
         headline_vi=hl_vi,
         headline_en=hl_en,
-        all_scripted_events=ext.events,
+        all_scripted_events=keep.all_scripted_events if keep is not None else ext.events,
         base_roster=ext.roster if ext.roster else (existing.base_roster if existing else []),
         substitutions=ext.substitutions if ext.substitutions else (existing.substitutions if existing else []),
-        manual_state_override=ext.state,
-        manual_stats_override=ext.live_stats if has_stats else None,
+        manual_state_override=state,
+        manual_stats_override=stats,
         knockout_config=ko_cfg,
         var_rollback_count=var_count,
         last_var_notice_vi=var_vi,
         last_var_notice_en=var_en,
+        identity=ext.identity or (existing.identity if existing else frozenset()),
+        kickoff=ext.kickoff or (existing.kickoff if existing else None),
+        shootout=ext.shootout,
+        fed_at=time.monotonic(),
     )
     return managed
 
@@ -907,6 +950,8 @@ class LiveMatchManager:
         self.feed = feed or LiveFeed()
         self._matches: dict[str, ManagedMatch] = {m.match_id: m for m in _seed_real_statsbomb_matches()}
         self._subscribers: dict[str, set[SubscriberCallback]] = {}
+        # (provider, provider match id) -> the match id it updates: a match that switched feeds keeps its id
+        self._feed_aliases: dict[tuple[str, str], str] = {}
         self._ticker_task: asyncio.Task[None] | None = None
         self._espn_poll_task: asyncio.Task[None] | None = None
         self._auto_sync_task: asyncio.Task[None] | None = None
@@ -1468,15 +1513,70 @@ class LiveMatchManager:
         await self._broadcast(match_id, full)
         return full
 
-    def _upsert_external_fixture(self, ext: ExternalFixtureData) -> ManagedMatch:
-        managed = managed_from_external(ext, self.feed.capabilities(ext.provider), self._matches.get(ext.match_id))
+    def _tracked_match(self, ext: ExternalFixtureData) -> tuple[ManagedMatch | None, bool]:
+        """(the tracked match `ext` is a version of, whether `ext` may update it), pointing `ext.match_id` at it.
+        A fixture of a match already followed from another feed (`same_match_keys`) updates it only when its feed is
+        more detailed (ESPN coming back for a match followed from a score-only feed): the match then switches feed
+        and keeps its id, so subscribers and its ribbon carry over. A less detailed feed takes a match over only
+        while it is live and its own feed has stopped updating it."""
+        alias = self._feed_aliases.get((ext.provider, ext.provider_match_id))
+        if alias is not None and alias in self._matches:
+            ext.match_id = alias
+        existing = self._matches.get(ext.match_id)
+        if existing is not None and existing.mode == "external" and existing.provider != ext.provider:
+            richer = self.feed.capabilities(ext.provider).full_detail >= self.feed.capabilities(existing.provider).full_detail
+            stale = existing.status == "live" and time.monotonic() - existing.fed_at >= POLLER_OWNS_LIVE_MATCH_SECONDS
+            return existing, richer or stale
+        if existing is not None or not ext.identity:
+            return existing, True
+        twin = next(
+            (
+                m
+                for m in self._matches.values()
+                if m.mode == "external" and same_match_keys(m.identity, m.kickoff, ext.identity, ext.kickoff)
+            ),
+            None,
+        )
+        if twin is None:
+            return None, True
+        if self.feed.capabilities(ext.provider).full_detail and not self.feed.capabilities(twin.provider).full_detail:
+            self._feed_aliases[(ext.provider, ext.provider_match_id)] = twin.match_id
+            ext.match_id = twin.match_id
+            return twin, True
+        return twin, False
+
+    def _upsert_external_fixture(self, ext: ExternalFixtureData, from_sync: bool = False) -> ManagedMatch:
+        """Track `ext`'s match, or update it from `ext`; returns the match (unchanged when `ext` is ignored).
+        From one feed, a match never goes back: an earlier status, or an earlier minute of the same status and
+        length, is an older answer and is ignored (it only moves back when extra time starts, as the clock is
+        re-read for 120 minutes). A sync leaves a live match its feed's poller has just updated alone. A fixture
+        from another feed is decided by `_tracked_match`."""
+        existing, may_update = self._tracked_match(ext)
+        if existing is not None and not may_update:
+            return existing
+        if existing is not None and existing.mode == "external" and existing.provider == ext.provider:
+            if (
+                from_sync
+                and existing.status == "live"
+                and ext.status == "live"
+                and time.monotonic() - existing.fed_at < POLLER_OWNS_LIVE_MATCH_SECONDS
+            ):
+                return existing
+            before, after = _STATUS_ORDER.get(existing.status, 0), _STATUS_ORDER.get(ext.status, 0)
+            if after < before or (
+                after == before
+                and ext.total_minutes == existing.total_minutes
+                and ext.current_minute < existing.current_minute - 1e-9
+            ):
+                return existing
+        managed = managed_from_external(ext, self.feed.capabilities(ext.provider), existing)
         self._matches[ext.match_id] = managed
         return managed
 
     async def sync_external_matches(self, req: ExternalSyncRequest | None = None) -> list[MatchSummary]:
         ext_list = await self.feed.sync(req.leagues if req else None, req.date if req else None)
         for ext in ext_list:
-            self._upsert_external_fixture(ext)
+            self._upsert_external_fixture(ext, from_sync=True)
         return self.list_summaries()
 
     async def import_espn_match(self, event_id_or_url: str) -> MatchFullStateResponse | None:

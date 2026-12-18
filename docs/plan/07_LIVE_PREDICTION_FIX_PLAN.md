@@ -4,8 +4,12 @@ How each problem found in the December 2026 review of the live predictions will 
 each fix will be proven.
 
 - **Written:** 2026-12-16, against `main` at `bc51e94`.
-- **Status:** item 1 implemented on branch `fix/live-stoppage-clock` (PR A, steps 1, 2, 3, 5 and 6; step 4 waits
-  for a captured live payload). Items 2–12 are plan only.
+- **Status:** PR A in progress.
+  - Item 1: PR #17 (branch `fix/live-stoppage-clock`), steps 1, 2, 3, 5 and 6. Step 4 waits for a captured live
+    payload.
+  - Items 2, 9 and 10: branch `fix/live-feed-sources`, stacked on item 1. Item 9's "never go backwards" guard is
+    also the guard of item 1, step 4.
+  - Items 3–8, 11 and 12 are plan only.
 - **Evidence:** every problem below was reproduced on the code and on the cached StatsBomb data before this plan was
   written. The numbers quoted come from those checks. The full test suite (225 tests) passes today and catches none of
   them.
@@ -287,6 +291,25 @@ The token is empty in `.env.example`. Check whether the Render service sets it.
    - Then the next poll picks up the red cards and stats.
 6. **Score-only matches stay clearly labelled.** The "score & clock only" headline already exists. Add a note in the
    match screen that red cards are not tracked for this source.
+
+
+### As implemented (branch `fix/live-feed-sources`)
+
+- **Order:** ESPN, then football-data.org, then API-Football (`LiveFeed`).
+- **What answered:** `list_fixtures` returns a `FixtureListing`: the fixtures, and the competitions the provider
+  answered for (ESPN: the scoreboards that answered HTTP 200). Only those are marked covered. A provider with no
+  default list is asked for the competitions it carries that nobody answered for.
+- **Duplicates:**
+  - Each fixture carries its feed's second spelling of each team and its kick-off time.
+  - `PreMatchPrior.team_keys` gives every spelling's club id (from a ratings index already loaded, so it never
+    downloads) and its normalised name.
+  - Two fixtures are one match when their team keys meet and their kick-offs are at most a day apart. On the real
+    index, every full name and most short names in the five big leagues resolve to one id ("Manchester United FC",
+    "Man United", "Man Utd").
+- **Switch to ESPN:** when the sync brings an ESPN fixture of a match followed from a score-only feed, the match
+  switches to ESPN and keeps its id (an alias from ESPN's id to it). A less detailed feed takes a match back only
+  while it is live and ESPN has stopped updating it.
+- **Label:** the score-only headline now says "score & clock only, no red cards".
 
 ### Tests
 
@@ -654,6 +677,23 @@ away side down to ten men:
 4. **Raise a VAR notice only for a real reversal:** the same source, at the same or a later minute, reporting a lower
    score or fewer cards.
 
+
+### As implemented (branch `fix/live-feed-sources`)
+
+- **The poller owns the matches it follows:** a sync's fixture from the match's own feed leaves a live match alone
+  if the poller updated it in the last 60 s (three polls).
+- **Never less detail:** fixtures without the match's events are marked (`events_known` False: ESPN's scoreboard
+  entry, football-data.org and API-Football). They update only the score, clock and status; the events, red cards,
+  roster, team names and pre-match rates stay.
+- **Never backwards:** from one feed, an earlier status or, at the same status and match length, an earlier minute
+  is ignored. That covers ESPN's "HT" reading as 0'. The one move back is when extra time becomes known: the clock
+  is re-read for 120 minutes, so 90'+1' becomes 90'.
+- **VAR notices:** only from the same feed, at the same minute or later; red cards only from a fixture that has
+  them.
+- **Reproduced again through the manager:**
+  - The scoreboard fallback now keeps the home win at 87.6% (was 77.2%), with no notice.
+  - The stale 60' sync is ignored (was 50.4%, plus a lasting false notice).
+
 ### Tests
 
 - A live match with a red card, then a sync whose summary fails: the red card stays and no notice appears.
@@ -692,6 +732,21 @@ Only a later poll from the same source can lower a live match's score, cards or 
 - **`PAUSED`** more than about 100 minutes after kick-off: the break before extra time (90', 120-minute match), not
   half-time.
 - Check each status against a recorded payload before relying on it.
+
+
+### As implemented (branch `fix/live-feed-sources`)
+
+- **A 120-minute match:** `EXTRA_TIME`, `PENALTY_SHOOTOUT`, `PAUSED` more than 100 minutes after kick-off, and
+  `FINISHED` after extra time. Its score is `regularTime` + `extraTime` (else `fullTime` less `penalties`), as
+  ESPN's matches are scored.
+- **Extra-time clock:** estimated from kick-off, less both halves' mean stoppage, the 15-minute half-time interval
+  and the 5-minute interval before extra time. It is capped at 120 + 9.74'.
+- **`PENALTY_SHOOTOUT`:** live with `shootout` set. Play is over, so the clock takes the feed's figures and the
+  120-minute score is settled.
+- **`SUSPENDED`:** live with `suspended` set. The clock stands still at the last minute shown, and the headline
+  says "play suspended".
+- **Not checked against real payloads:** there is no football-data.org token here, so these follow the v4 status
+  list. Check them with a token before relying on them.
 
 ### Tests
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 
 from app.engine.competitions import by_slug
@@ -44,6 +45,27 @@ class ExternalFixtureData:
     provider: str = "espn"
     provider_match_id: str = ""
     minute_estimated: bool = False
+    # the feed's other spelling of each team ("Manchester United FC" / "Man United"), to recognise the same match
+    # listed by two feeds (`LiveFeed.sync`)
+    home_alt_name: str = ""
+    away_alt_name: str = ""
+    kickoff: datetime | None = None
+    # False: the fixture carries the score and clock but not the match's events, cards or roster (score-only feeds,
+    # ESPN's scoreboard entry when its summary failed); it then never replaces what the match already knows
+    events_known: bool = True
+    shootout: bool = False  # play is over and a penalty shoot-out decides the tie (the score is the final one)
+    suspended: bool = False  # play is suspended: the clock stands still
+    # the (home, away) team keys this fixture matches by across feeds, set by `LiveFeed.sync`
+    identity: frozenset[tuple[str, str]] = frozenset()
+
+
+def parse_kickoff(raw: Any) -> datetime | None:
+    """A feed's ISO 8601 kick-off time ("2026-12-16T18:00Z", "...+00:00") in UTC; None if absent or malformed."""
+    try:
+        when = datetime.fromisoformat(str(raw).strip().replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return (when if when.tzinfo else when.replace(tzinfo=UTC)).astimezone(UTC)
 
 
 class FeedUnavailableError(RuntimeError):
