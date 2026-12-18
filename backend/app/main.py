@@ -7,8 +7,9 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.api import coach_broadcast_router, match_router, whatif_router, ws_router
 from app.config import get_settings
@@ -62,6 +63,12 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    # Errors are JSON like every other answer, so the app can tell this backend's errors from a proxy with no backend
+    # behind it (frontend apiClient: a reply without JSON = no backend). Starlette still logs the exception.
+    @application.exception_handler(Exception)
+    async def json_internal_error(_request: Request, _exc: Exception) -> JSONResponse:
+        return JSONResponse({"detail": "Internal Server Error"}, status_code=500)
 
     application.include_router(match_router)
     application.include_router(coach_broadcast_router)

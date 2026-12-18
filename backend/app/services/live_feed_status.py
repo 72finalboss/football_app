@@ -74,7 +74,16 @@ class LiveFeedStatusRegistry:
         ]
         working = [p for p in providers if p.configured and p.last_ok is not None and p.last_error is None]
         hint_en = hint_vi = None
-        if not working:
+        first_sync_pending = settings.enable_live_auto_sync and not any(
+            p.last_checked for p in providers if p.configured
+        )
+        if not working and first_sync_pending:
+            # the auto-sync loads the rating indexes before its first pass: nothing has failed yet
+            hint_en = "Loading today's fixtures: the first sync after the backend starts takes one to several minutes."
+            hint_vi = (
+                "Đang tải lịch thi đấu hôm nay: lần đồng bộ đầu tiên sau khi backend khởi động mất từ một đến vài phút."
+            )
+        elif not working:
             espn_err = self._state["espn"].last_error or ""
             reason_en = (
                 "ESPN refuses requests from this network (HTTP 403)."

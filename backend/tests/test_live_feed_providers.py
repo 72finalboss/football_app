@@ -138,6 +138,20 @@ def test_espn_403_is_recorded_and_import_reports_it(monkeypatch: pytest.MonkeyPa
     assert not snap.live_available and snap.hint_en and "FOOTBALL_DATA_API_TOKEN" in snap.hint_en
 
 
+def test_status_says_loading_until_the_first_auto_sync_has_asked_a_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ENABLE_LIVE_AUTO_SYNC", "true")
+    get_settings.cache_clear()
+    try:
+        snap = live_feed_status.snapshot(live_matches=0)
+        assert not snap.live_available and snap.hint_en and snap.hint_en.startswith("Loading today's fixtures")
+        assert snap.hint_vi and "FOOTBALL_DATA_API_TOKEN" not in snap.hint_en
+        live_feed_status.record_error("espn", "ESPN refused the request (HTTP 403 Access Denied)")
+        snap = live_feed_status.snapshot(live_matches=0)
+        assert snap.hint_en and "403" in snap.hint_en and "FOOTBALL_DATA_API_TOKEN" in snap.hint_en
+    finally:
+        get_settings.cache_clear()
+
+
 def test_football_data_adapter_sends_the_token_and_asks_only_its_competitions(
     monkeypatch: pytest.MonkeyPatch, keys: Any
 ) -> None:

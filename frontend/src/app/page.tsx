@@ -81,7 +81,7 @@ export default function LobbyPage() {
     void load();
     void loadStatus();
     const timer = setInterval(() => void load(), 4500);
-    const statusTimer = setInterval(() => void loadStatus(), 30000);
+    const statusTimer = setInterval(() => void loadStatus(), 10000);
     return () => {
       active = false;
       clearInterval(timer);
@@ -384,8 +384,8 @@ export default function LobbyPage() {
             {offline ? (
               <p>
                 {lang === "vi"
-                  ? "Không kết nối được backend: đang hiển thị các trận phát lại có sẵn trong ứng dụng, không có dữ liệu trực tiếp."
-                  : "The backend is not reachable: showing the replays bundled with the app, no live data."}
+                  ? "Không kết nối được backend nên chưa có trận nào (trực tiếp, ESPN hay StatsBomb). Hãy khởi động backend (cổng 8000); trang sẽ tự kết nối lại. Trong lúc chờ, các trận bạn \"Tự tạo\" vẫn chạy ngoại tuyến."
+                  : "The backend is not reachable, so there are no matches (live, ESPN or StatsBomb). Start the backend (port 8000) and this page reconnects by itself. Meanwhile, matches you create with \"Custom\" run offline."}
               </p>
             ) : (
               <>
