@@ -32,6 +32,16 @@ def _no_rating_downloads() -> Any:
     set_prematch_prior(None)
 
 
+@pytest.fixture(autouse=True)
+def _no_remembered_live_summaries() -> Any:
+    """Each test starts with no remembered ESPN live summary, so no refresh asks a real scoreboard."""
+    from app.services.live_feed import espn
+
+    espn.forget_live_summaries()
+    yield
+    espn.forget_live_summaries()
+
+
 @pytest.fixture
 def fitted_block() -> Callable[[str, dict[str, Any]], Any]:
     """`fitted_block("club_prior", {"elo": {"cup_k": 40.0}})`: that block of the committed fit with the given fields

@@ -4,7 +4,7 @@ How each problem found in the December 2026 review of the live predictions will 
 each fix will be proven.
 
 - **Written:** 2026-12-16, against `main` at `bc51e94`.
-- **Status:** PRs A to E open, PR F in progress.
+- **Status:** PRs A to F open, PR G in progress.
   - Item 1: PR #17 (branch `fix/live-stoppage-clock`), steps 1, 2, 3, 5 and 6. Step 4 in PR F; ESPN's halftime
     payload is still to be confirmed.
   - Items 2, 9 and 10: PR #18 (branch `fix/live-feed-sources`), stacked on item 1. Item 9's "never go backwards"
@@ -16,10 +16,12 @@ each fix will be proven.
     Items 4b and 4c were measured and not built: they gain nothing after the refit (see item 4).
   - PR E, the rest of item 12: PR #22 (branch `fix/live-lower-priority`), stacked on PR #21. Whether to drop the
     coach lab's postures is still to be decided.
-  - PR F, item 1 step 4 and item 13: branch `fix/live-game-state-recent`, stacked on PR #22. Item 13 was measured
-    and not built: its test failed one of the criteria set before it ran.
-  - Item 14 (scoring rose in 2026/27 and the priors lag behind): measured on the same branch and not built; its
-    test failed the first criterion set before it ran.
+  - PR F, item 1 step 4 and item 13: PR #23 (branch `fix/live-game-state-recent`), stacked on PR #22. Item 13 was
+    measured and not built: its test failed one of the criteria set before it ran.
+  - Item 14 (scoring rose in 2026/27 and the priors lag behind): measured in PR F and not built; its test failed
+    the first criterion set before it ran.
+  - PR G, item 6 fix 8 (live matches refreshed from league scoreboards between summaries): branch
+    `fix/live-scoreboard-poll`, stacked on PR #23.
 - **Evidence:** every problem below was reproduced on the code and on the cached StatsBomb data before this plan was
   written. The numbers quoted come from those checks. The full test suite (225 tests) passes today and catches none of
   them.
@@ -714,7 +716,39 @@ each with clustered standard errors, and none of them was used to choose a setti
   - The same 60 s is when a sync may update the match (item 9).
 - **Fix 6:** standings are cached for an hour even when empty, and for five minutes after a failure.
 - **Fix 7:** the poller also refreshes a fixture still listed as not started up to three hours after its kick-off.
-- **Fix 8:** not done.
+- **Fix 8 (PR G, branch `fix/live-scoreboard-poll`).** Live matches are now refreshed from league scoreboards between
+  summaries.
+  - **The check the plan asked for first.** It used live payloads captured on 2026-12-16 and 2024/25 scoreboards. A
+    live scoreboard entry carries:
+    - the clock and the score;
+    - possession, shots, shots on target and corners;
+    - goals and cards with their players in `details`. Red cards are flagged `redCard`, and second yellows show as
+      red cards.
+
+    It lacks substitutions and line-ups. The app ignores yellow cards, so only goals and red cards must agree with
+    the summary.
+  - **The rule.** A live match's summary is remembered when it is fetched. While it is under 50 s old, a poll asks
+    the league's scoreboard (one request for all its matches). If the scoreboard shows the same score, the same red
+    cards, the same extra-time state and a clock:
+    - the clock and statistics come from the scoreboard;
+    - the events, substitutions, line-ups and prior come from the summary;
+    - minutes played move on with the clock for players on the pitch.
+
+    Otherwise the summary is fetched as before: after a goal, a red card or the final whistle, with no clock, when
+    the match is missing from the scoreboard, or when the scoreboard fails or takes over 5 s. The summary is fetched
+    again every third poll, so substitutions arrive at most about a minute late. Only matches with a recent summary
+    wait for the scoreboards; the others' summaries are fetched at once.
+  - **The sync.** The 60-second sync uses the same rule, so it no longer fetches again the summary of a live match
+    the poller has just fetched.
+  - **Requests.** A live match used to cost about four summaries a minute (three polls and the sync). Now it costs
+    about one, plus three scoreboard requests a minute for each league with live matches. A summary is about 340
+    KB; a scoreboard entry is about 14 KB.
+  - **Tests.** 11 new tests in `test_live_feed_history.py`. Each part of the rule was broken in turn (reuse, score,
+    red cards, age, minutes played, which matches wait) and a test failed each time.
+  - **On the captured payloads:**
+    - a summary and a scoreboard from the same moment give 55' with the scoreboard's statistics;
+    - 34 s later, with nothing changed, 58';
+    - 36 minutes later the scoreboard shows a goal, so the summary is fetched.
 - **Also:** the frontend did not show the match `headline`, so item 2's "score & clock only" label was invisible.
   The summary now carries `feed_note_vi/en`: score & clock only with no red cards, minute estimated, play
   suspended, shoot-out, not updated. The match header shows it like the VAR notice.
