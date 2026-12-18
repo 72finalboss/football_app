@@ -23,6 +23,7 @@ import gc
 import itertools
 import json
 import math
+import subprocess
 import sys
 from collections import defaultdict
 from collections.abc import Sequence
@@ -2082,6 +2083,7 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
             "goals": goal_evs,
             "reds": red_evs,
             "timeline": timeline,
+            "p2_extra": max(0.0, max_reg_min - 90.0),
         },
     }
 
@@ -2140,6 +2142,40 @@ def clustered_logloss_diff(
         "se_cluster": round(se_cluster, 5),
         "n_sd": round(n_sd, 3),
     }
+
+
+def snapshot_prior(
+    sn: dict[str, Any],
+    *,
+    intl_index: InternationalRatingsIndex,
+    sb_club_priors: dict[str, list[float]],
+    season_snaps: Sequence[dict[str, Any]],
+    fb_cfg: SeasonFallbackConfig,
+) -> tuple[tuple[float, float], str]:
+    """(pre-match prior, its source) of a StatsBomb match snapshot, leak-free for every match: national-team or club
+    Elo x GLM ratings built from results dated before kickoff; otherwise the in-competition walk-forward fallback
+    over `season_snaps` (the snapshots of its competition-season; earlier dates only). Shared with
+    `holdout_report.py`."""
+    pr: tuple[float, float] | None = None
+    src = "season_fallback"
+    if sn["cid"] in NATIONAL_TEAM_CIDS and sn.get("match_date"):
+        cutoff, host = intl_index.fixture_context(sn["h_team"], sn["a_team"], sn["match_date"])
+        pr = intl_index.predict_lambdas(
+            sn["h_team"], sn["a_team"], cutoff, host=None if host == "unknown" else host, major=True
+        )
+        src = "intl_elo_glm"
+    elif str(int(sn["mid"])) in sb_club_priors:
+        lam = sb_club_priors[str(int(sn["mid"]))]
+        pr, src = (float(lam[0]), float(lam[1])), "club_elo_glm"
+    if pr is None:
+        src = "season_fallback"
+        hist = [
+            (date.fromisoformat(o["match_date"][:10]), o["h_team"], o["a_team"], o["ft_h"], o["ft_a"])
+            for o in season_snaps
+            if o.get("match_date")
+        ]
+        pr = season_walkforward_lambdas(hist, sn["h_team"], sn["a_team"], sn["match_date"][:10], fb_cfg)
+    return pr, src
 
 
 def checkpoint_row(timeline: MatchTimeline, minute: float) -> dict[str, Any]:
@@ -2482,31 +2518,17 @@ def main() -> None:
     prior_sources: dict[str, int] = defaultdict(int)
 
     def _match_priors(sn: dict[str, Any]) -> tuple[float, float]:
-        """Pre-match prior, leak-free for every match: national-team or club Elo x GLM ratings built from results
-        dated before kickoff; otherwise the in-competition walk-forward fallback (earlier dates only)."""
         mid = int(sn["mid"])
         hit = prior_cache.get(mid)
         if hit is not None:
             return hit
-        pr: tuple[float, float] | None = None
-        src = "season_fallback"
-        if sn["cid"] in NATIONAL_TEAM_CIDS and sn.get("match_date"):
-            cutoff, host = intl_index.fixture_context(sn["h_team"], sn["a_team"], sn["match_date"])
-            pr = intl_index.predict_lambdas(
-                sn["h_team"], sn["a_team"], cutoff, host=None if host == "unknown" else host, major=True
-            )
-            src = "intl_elo_glm"
-        elif str(mid) in sb_club_priors:
-            lam = sb_club_priors[str(mid)]
-            pr, src = (float(lam[0]), float(lam[1])), "club_elo_glm"
-        if pr is None:
-            src = "season_fallback"
-            hist = [
-                (date.fromisoformat(o["match_date"][:10]), o["h_team"], o["a_team"], o["ft_h"], o["ft_a"])
-                for o in snaps_by_comp[(sn["cid"], sn["sid"])]
-                if o.get("match_date")
-            ]
-            pr = season_walkforward_lambdas(hist, sn["h_team"], sn["a_team"], sn["match_date"][:10], fb_cfg)
+        pr, src = snapshot_prior(
+            sn,
+            intl_index=intl_index,
+            sb_club_priors=sb_club_priors,
+            season_snaps=snaps_by_comp[(sn["cid"], sn["sid"])],
+            fb_cfg=fb_cfg,
+        )
         prior_sources[f"{src}:{sn['split']}"] += 1
         prior_cache[mid] = pr
         return pr
@@ -3382,6 +3404,19 @@ def main() -> None:
             out_path = BUNDLED_DIR / f"sb-{sb_id}.json"
             out_path.write_text(json.dumps(out_bundle, ensure_ascii=False, indent=2), encoding="utf-8")
             print(f"   Bundled {out_path.name}: {h_name} vs {a_name} ({len(feed.shots)} shots, {len(roster_list)} players)")
+
+
+    # 10. Report-only holdouts of the parameters just written (plan 07, items 4a and 5; nothing in them chooses a
+    #     setting): the holdout by the inputs each feed gives, its late and stoppage checkpoints, the club holdout and
+    #     the ESPN feed replay (when its scoreboards were collected), into backtest_metrics. In a fresh process: it
+    #     reads the written file, and this one holds the whole corpus in memory.
+    gc.collect()
+    report = subprocess.run(
+        [sys.executable, "-u", str(Path(__file__).with_name("holdout_report.py")), "--write", "--workers", "3"],
+        check=False,
+    )
+    if report.returncode != 0:
+        print(f"   holdout_report.py failed ({report.returncode}): run it again with --write")
 
 
 if __name__ == "__main__":

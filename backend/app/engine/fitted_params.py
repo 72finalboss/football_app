@@ -294,6 +294,11 @@ class BacktestMetrics(_Block):
     checkpoint_accuracy: tuple[CheckpointAccuracy, ...]
     reliability_bins: tuple[ReliabilityBin, ...]
     prior_comparison: dict[str, Any]
+    # report only (`scripts/holdout_report.py`; nothing in them chose a setting): the holdout by the inputs each feed
+    # gives the model, its checkpoints after 75' and in stoppage, and the club and ESPN feed-replay holdouts
+    by_input_profile: dict[str, Any] = Field(default_factory=dict)
+    late_checkpoints: dict[str, Any] = Field(default_factory=dict)
+    report_holdouts: dict[str, Any] = Field(default_factory=dict)
 
 
 class FittedParams(_Block):

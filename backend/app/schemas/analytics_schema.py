@@ -510,13 +510,17 @@ class ProspectiveInplayMetrics(ApiModel):
 
 
 class ProspectiveInplayScorecard(ProspectiveInplayMetrics):
-    by_minute: dict[str, ProspectiveInplayMetrics] = Field(default_factory=dict)  # "0-15", "15-30", ... "75-90"
+    by_minute: dict[str, ProspectiveInplayMetrics] = Field(default_factory=dict)  # "0-15", ... "75-90", "90+"
 
 
 class ProspectiveLedgerStatus(ApiModel):
     database_connected: bool
     prediction_rows: int
     inplay_rows: int = 0
+    # coverage: matches with an in-play row, and in-play rows per 5-minute bucket ("0-5", ... "85-90", "90+")
+    inplay_matches: int = 0
+    inplay_rows_by_bucket: dict[str, int] = Field(default_factory=dict)
+    inplay_rows_from_poller: int = 0  # added by this process's live poller (the rest: the sweep)
     result_rows: int
     last_sweep_utc: datetime | None = None
     last_sweep_counts: dict[str, int] = Field(default_factory=dict)

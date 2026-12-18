@@ -5154,6 +5154,23 @@
             "title": "Inplay Rows",
             "default": 0
           },
+          "inplay_matches": {
+            "type": "integer",
+            "title": "Inplay Matches",
+            "default": 0
+          },
+          "inplay_rows_by_bucket": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Inplay Rows By Bucket"
+          },
+          "inplay_rows_from_poller": {
+            "type": "integer",
+            "title": "Inplay Rows From Poller",
+            "default": 0
+          },
           "result_rows": {
             "type": "integer",
             "title": "Result Rows"
@@ -5183,6 +5200,9 @@
           "database_connected",
           "prediction_rows",
           "inplay_rows",
+          "inplay_matches",
+          "inplay_rows_by_bucket",
+          "inplay_rows_from_poller",
           "result_rows",
           "last_sweep_utc",
           "last_sweep_counts"

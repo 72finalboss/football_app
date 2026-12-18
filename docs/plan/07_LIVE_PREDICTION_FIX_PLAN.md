@@ -9,8 +9,10 @@ each fix will be proven.
     payload.
   - Items 2, 9 and 10: PR #18 (branch `fix/live-feed-sources`), stacked on item 1. Item 9's "never go backwards"
     guard is also the guard of item 1, step 4.
-  - PR B, items 6, 7 and 8: branch `fix/live-feed-history`, stacked on PR #18.
-  - Items 3–5, 11 and 12 are plan only.
+  - PR B, items 6, 7 and 8: PR #19 (branch `fix/live-feed-history`), stacked on PR #18.
+  - PR C, items 5, 11 and 4a: branch `fix/live-holdouts-ledger`, stacked on PR #19. Item 11's fix 2 (where the
+    ledger runs) is still to be chosen.
+  - Items 3, 4b, 4c and 12 are plan only.
 - **Evidence:** every problem below was reproduced on the code and on the cached StatsBomb data before this plan was
   written. The numbers quoted come from those checks. The full test suite (225 tests) passes today and catches none of
   them.
@@ -445,6 +447,15 @@ inputs that are always 0 when served from ESPN. That is a training/serving misma
 **Expected gain is small:** live stats are worth at most about 0.0035 log-loss on this holdout. (a) matters most; (b)
 and (c) remove the mismatch but won't move accuracy much.
 
+### As implemented (branch `fix/live-holdouts-ledger`)
+
+- **(a) done.** `scripts/holdout_report.py` scores the holdout with each feed's inputs:
+  - The ESPN-like level keeps exactly what the ESPN path fills: shots, shots on target, corners, possession.
+  - The table above is reproduced exactly: 0.8479 / 0.8504 / 0.8507 / 0.8515.
+  - Results go to `backtest_metrics.by_input_profile` and to a new README section.
+  - The fit runs the report after writing its parameters, in a fresh process.
+- **(b), (c):** PR D.
+
 ### Done when
 
 - The fit output and the README report accuracy per input level.
@@ -494,6 +505,38 @@ and (c) remove the mismatch but won't move accuracy much.
 5. **Add regression tests for the live path:** item 1's invariant test, item 2's provider tests, item 6's timing test,
    the ribbon-stability tests of items 7 and 8, item 9's sync-versus-poll tests and item 10's status tests. They run in
    the existing `backend-tests.yml` workflow.
+
+### As implemented (branch `fix/live-holdouts-ledger`)
+
+All of these are report only, in `scripts/holdout_report.py`; the README has the tables.
+
+- **Fix 1:** the holdout is also scored at 80', 85', 88' and 90'+1 to 90'+5 (`late_checkpoints`).
+  - A 90'+k checkpoint exists only for matches still being played then. It uses the stoppage known at that moment
+    (`expected_stoppage`).
+  - Extra-time matches are read on the 90-minute clock: the fit's timeline puts extra time right after 90'.
+  - **Finding:** predictions of at least 99% at 90'+3 to 90'+5 were wrong 6 times out of 166, from three matches
+    with 6 to 13 minutes of stoppage, each equalised after 90'+3. The app expects about one minute left at 90'+3,
+    because feeds give the stoppage played, not the stoppage announced. This is the remaining part of item 1 and
+    touches item 3.
+- **Fix 2:** `report_holdouts.club_statsbomb`, 351 matches. ISL 2021/22, Barcelona 2016–21, PSG 2021–23, MLS 2023.
+  0'–75' log-loss 0.6989 ± 0.0299, broken down by competition.
+- **Fix 3:** `report_holdouts.feed_replay`.
+  - Data: 15,256 finished ESPN matches, August 2024 – June 2026, from the 32 followed competitions. One scoreboard
+    request per competition and month, cached in `backend/.espn_replay_cache/`.
+  - Goal and red-card minutes come from each scoreboard event's `details`, timed by the app's own parser
+    (`espn._event_clock`). Own goals are credited to the benefiting team: 1,229 of 1,230 own-goal matches match
+    their score. 237 matches whose listed goals don't give their score are left out.
+  - Replay: score, clock and red cards only, with the served prior (`PreMatchPrior.resolve`, results before kick-off).
+  - Results: 0'–75' log-loss 0.8241 ± 0.0039; −0.0362 ± 0.0019 against league-average rates.
+  - 4,094 matches get the league-average fallback prior: clubs not in the ratings data.
+  - Predictions of at least 99% at 85', 88' and 90' were wrong 0.25–0.46% of the time.
+  - Not possible here: stoppage checkpoints. The scoreboards don't give the stoppage played.
+  - Martj42's `goalscorers.csv` was not needed: ESPN covers the international competitions the app follows.
+- **Fix 4:** item 1 (the "90+" bucket) and item 11 (the poller logs every bucket).
+- **Fix 5:** the regression tests of items 1, 2 and 6–10 run in `backend-tests.yml`.
+  - `tests/test_holdout_report.py` checks which checkpoints exist, the ESPN-like inputs, the scoreboard parsing
+    and the clustered standard error.
+  - It also checks that a replayed checkpoint gets the same 1X2 as a score-only feed match in the app (no skew).
 
 ### Done when
 
@@ -832,6 +875,21 @@ No football-data.org match that is still being played stops updating.
    
    Choose one in PR C: the refit in PR D needs months of rows.
 3. **Make its coverage visible.** Report the number of in-play rows per bucket next to the scorecard.
+
+### As implemented (branch `fix/live-holdouts-ledger`)
+
+- **Fix 1:**
+  - Each poll logs every followed ESPN match it answered for (`ProspectiveLedger.log_polled`), at most once per
+    5-minute bucket, plus "90+". The rows are exactly what the app shows.
+  - A match without an ESPN event id is skipped: its result comes from the ESPN scoreboards.
+  - The 30-minute sweep still logs pre-match predictions, results, and live matches the app does not follow. The
+    database keeps one row per (match, bucket), so the two never double-log.
+  - Buckets are now 5 minutes (0-18, 18 = "90+"). The scorecard groups rows by 15 minutes from the stored minute,
+    so rows logged under the old 15-minute buckets still score correctly.
+- **Fix 2:** not chosen yet. The code needs nothing more: `asyncpg` is already a dependency, and a `postgres://`
+  `DATABASE_URL` works. See the options above.
+- **Fix 3:** the scorecard's ledger status reports matches with in-play rows, in-play rows per 5-minute bucket and
+  rows added by the poller. `/scorecard` draws the per-bucket coverage, with empty buckets marked.
 
 ### Done when
 

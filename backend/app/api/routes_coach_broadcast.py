@@ -24,7 +24,12 @@ from app.schemas.analytics_schema import (
 from app.schemas.match_schema import LiveTacticalStats, MatchFullStateResponse, TeamSide
 from app.services.db_service import db_service
 from app.services.live_feed_ingestor import live_match_manager
-from app.services.prospective_ledger import prospective_ledger, score_inplay_pairs, score_prospective_pairs
+from app.services.prospective_ledger import (
+    inplay_coverage,
+    prospective_ledger,
+    score_inplay_pairs,
+    score_prospective_pairs,
+)
 
 router = APIRouter(prefix="/api/v1", tags=["coach-broadcast"])
 
@@ -76,10 +81,14 @@ async def get_prospective_scorecard() -> ProspectiveScorecardResponse:
     n_pred, n_res = await db_service.count_prospective_rows()
     card = score_prospective_pairs(pairs)
     card["inplay"] = score_inplay_pairs(await db_service.load_prospective_inplay_pairs())
+    inplay_minutes = await db_service.prospective_inplay_minutes()
     card["ledger"] = {
         "database_connected": db_service.health_status()["connected"],
         "prediction_rows": n_pred,
-        "inplay_rows": await db_service.count_prospective_inplay_rows(),
+        "inplay_rows": len(inplay_minutes),
+        "inplay_matches": len({e for e, _ in inplay_minutes}),
+        "inplay_rows_by_bucket": inplay_coverage(m for _, m in inplay_minutes),
+        "inplay_rows_from_poller": prospective_ledger.poller_rows_added,
         "result_rows": n_res,
         "last_sweep_utc": prospective_ledger.last_sweep_utc.isoformat() if prospective_ledger.last_sweep_utc else None,
         "last_sweep_counts": prospective_ledger.last_sweep_counts,

@@ -232,6 +232,7 @@ class ManagedMatch:
     headline_en: str = ""
     telemetry_source: str = "statsbomb"
     espn_event_id: str | None = None
+    league_slug: str = ""  # feed matches: the competition's ESPN slug (the prospective ledger's key with the event id)
     provider: str = ""
     provider_match_id: str = ""
     all_scripted_events: list[MatchEvent] = field(default_factory=list)
@@ -986,7 +987,8 @@ def managed_from_external(
     managed = ManagedMatch(
         match_id=ext.match_id,
         mode="external",
-        espn_event_id=ext.espn_event_id,
+        espn_event_id=ext.espn_event_id or (existing.espn_event_id if existing else None),
+        league_slug=ext.league_slug or (existing.league_slug if existing else ""),
         provider=ext.provider,
         provider_match_id=ext.provider_match_id,
         telemetry_source=f"{ext.provider}_live" if ext.status == "live" else ext.provider,
@@ -1727,6 +1729,12 @@ class LiveMatchManager:
                 and current.feed_stale_seconds() is not None
             ):
                 await self._broadcast(current.match_id, current.to_full_state())
+        from app.services.prospective_ledger import prospective_ledger  # import cycle
+
+        try:
+            await prospective_ledger.log_polled(self._matches[i] for i in answered if i in self._matches)
+        except Exception:
+            logger.exception("prospective ledger: logging the polled matches failed")
         return len(updated)
 
     def subscribe(self, match_id: str, callback: SubscriberCallback) -> None:

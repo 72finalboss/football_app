@@ -2355,6 +2355,20 @@ export interface components {
              * @default 0
              */
             inplay_rows: number;
+            /**
+             * Inplay Matches
+             * @default 0
+             */
+            inplay_matches: number;
+            /** Inplay Rows By Bucket */
+            inplay_rows_by_bucket: {
+                [key: string]: number;
+            };
+            /**
+             * Inplay Rows From Poller
+             * @default 0
+             */
+            inplay_rows_from_poller: number;
             /** Result Rows */
             result_rows: number;
             /** Last Sweep Utc */
