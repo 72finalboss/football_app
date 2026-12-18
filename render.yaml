@@ -1,6 +1,7 @@
 # Render Blueprint: the backend as one free Docker web service (Dashboard > New > Blueprint > this repo).
-# Free instances: 0.1 CPU / 512 MB, spin down after 15 min without traffic (~1 min to wake), and the disk (SQLite) is
-# wiped on every restart. Provider keys (FOOTBALL_DATA_API_TOKEN, FOOTBALL_API_KEY) go in the service's Environment tab.
+# Free instances: 0.1 CPU / 512 MB, and the disk is wiped on every restart: the prospective ledger keeps its rows in an
+# external Postgres (DATABASE_URL). They spin down after 15 min without traffic (~1 min to wake) unless kept awake
+# (KEEP_AWAKE). Provider keys (FOOTBALL_DATA_API_TOKEN, FOOTBALL_API_KEY) go in the service's Environment tab.
 services:
   - type: web
     name: liveprob-api
@@ -11,7 +12,15 @@ services:
     healthCheckPath: /api/v1/health
     autoDeployTrigger: commit
     envVars:
-      # the ledger scores logged predictions after full time: pointless on a disk wiped at every spin-down, and it
-      # costs CPU the free 0.1 CPU does not have
+      # the ledger logs predictions before kick-off and in play, then the results (app/services/prospective_ledger.py);
+      # about 1 CPU-second per 30-minute sweep on a desktop, 10-20 s at 0.1 CPU
       - key: ENABLE_PROSPECTIVE_LEDGER
-        value: "false"
+        value: "true"
+      # Supabase's "Session pooler" URL with ?sslmode=require (backend/.env.example). It holds the password: set it in
+      # the Dashboard (Render asks for it when the Blueprint syncs), never here
+      - key: DATABASE_URL
+        sync: false
+      # the app requests its own /api/v1/health every 5 min so the instance does not spin down (keep_awake.py); an
+      # always-awake service uses ~744 of the workspace's 750 free instance hours in a 31-day month
+      - key: KEEP_AWAKE
+        value: "true"

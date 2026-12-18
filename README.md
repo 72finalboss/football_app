@@ -83,10 +83,15 @@ cd frontend && npm run cap:sync:ios && npx cap open ios
 The phone builds have no backend of their own: they call the URL baked in at build time. The backend runs as a free
 Render web service from `render.yaml` (Docker, region Singapore, HTTPS + WebSockets). It needs ~260 MB of the 512 MB.
 Free instances have 0.1 CPU and spin down after 15 min without traffic: waking takes ~1 min, and the first ESPN sync
-after a start takes several minutes more (the lobby says so). The SQLite disk is wiped on every restart.
+after a start takes several minutes more (the lobby says so). `KEEP_AWAKE=true` (set in `render.yaml`) makes the app
+request its own `/api/v1/health` every 5 min so it does not spin down (~744 of the 750 free instance hours a month).
+The disk is wiped on every restart, so the prospective ledger keeps its rows in an external Postgres (`DATABASE_URL`).
 
 1. Deploy: Render Dashboard > New > Blueprint > connect this repo > pick the branch > Deploy Blueprint. Every push that
-   changes `backend/` redeploys. Provider keys (`FOOTBALL_DATA_API_TOKEN`) go in the service's Environment tab.
+   changes `backend/` redeploys. Provider keys (`FOOTBALL_DATA_API_TOKEN`) and `DATABASE_URL` go in the service's
+   Environment tab, never in `render.yaml`. Supabase (free): Connect > "Session pooler" URL (port 5432, IPv4) with
+   `?sslmode=require` (`backend/.env.example`). `GET /api/v1/health` shows `database.connected` and `keep_awake`; the
+   service log says why a database could not be reached, and the app tries again every minute.
 2. Phone builds: repository variable `BACKEND_URL=https://<service>.onrender.com`. The APK / IPA workflows then build
    with `NEXT_PUBLIC_API_URL` and `NEXT_PUBLIC_WS_URL` (wss://) set.
 3. Local web app against the hosted backend:
