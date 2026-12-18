@@ -6,7 +6,9 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import time
 from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any
 
@@ -35,9 +37,10 @@ from app.services.live_feed.fixture import (
     FeedUnavailableError,
     abbr,
     final_whistle,
+    parse_kickoff,
     score_value,
 )
-from app.services.live_feed.provider import ProviderCapabilities
+from app.services.live_feed.provider import FixtureListing, ProviderCapabilities
 from app.services.prematch_prior import PreMatchPrior, TeamRef, prematch_prior
 
 # ESPN serves its public site API from two hosts, and some networks are refused by one (HTTP 403 Access Denied) while
@@ -47,6 +50,19 @@ ESPN_SITE_PATH = "/apis/site/v2/sports/soccer"
 ESPN_STANDINGS_PATH = "/apis/v2/sports/soccer"
 _HOST_REFUSED = frozenset({401, 403})
 _preferred_host = ESPN_HOSTS[0]
+# Refreshing followed matches: at most this many requests at once, and a poll waits at most this long for them (a
+# match that has not answered is left for the next poll, so one slow match does not hold up the others)
+REFRESH_CONCURRENCY = 6
+REFRESH_DEADLINE_SECONDS = 15.0
+STANDINGS_TTL_SECONDS = 3600  # standings, empty ones too (friendlies and some cups have none)
+STANDINGS_RETRY_SECONDS = 300  # after a failed standings request
+# A live match's summary (events, red cards, substitutions, line-ups) is fetched again once it is this old: every
+# third 20-second poll. In between, a poll brings it up to date from the league's scoreboard (clock and statistics,
+# one request for all the league's matches) as long as the scoreboard shows the same score and red cards (plan 07,
+# item 6, fix 8).
+LIVE_SUMMARY_MAX_AGE_SECONDS = 50.0
+SCOREBOARD_DEADLINE_SECONDS = 5.0  # a poll waits at most this long for the scoreboards, then fetches summaries
+_LIVE_SUMMARY_FORGET_SECONDS = 4 * 3600.0
 
 
 async def espn_get(client: httpx.AsyncClient, path: str, params: dict[str, str] | None = None) -> httpx.Response:
@@ -72,6 +88,161 @@ async def espn_get(client: httpx.AsyncClient, path: str, params: dict[str, str] 
     raise error
 
 _COMP_LABELS_BY_SLUG: dict[str, tuple[str, str]] = {c.slug: c.labels for c in ESPN_SYNC_COMPETITIONS if c.labels}
+
+
+@dataclass
+class _LiveSummary:
+    fixture: ExternalFixtureData  # as parsed from the summary
+    fetched: float  # time.monotonic()
+
+
+_live_summaries: dict[str, _LiveSummary] = {}  # by ESPN event id: the last summary of each live match
+
+
+def forget_live_summaries() -> None:
+    """Forget every remembered live summary, so the next refresh fetches each one (tests)."""
+    _live_summaries.clear()
+
+
+def _remember_live_summary(eid: str, parsed: ExternalFixtureData) -> None:
+    now = time.monotonic()
+    for old in [k for k, v in _live_summaries.items() if now - v.fetched > _LIVE_SUMMARY_FORGET_SECONDS]:
+        del _live_summaries[old]
+    if parsed.status == "live":
+        _live_summaries[eid] = _LiveSummary(parsed, now)
+    else:
+        _live_summaries.pop(eid, None)
+
+
+def _fresh_live_summary(eid: str) -> _LiveSummary | None:
+    kept = _live_summaries.get(eid)
+    if kept is None or time.monotonic() - kept.fetched > LIVE_SUMMARY_MAX_AGE_SECONDS:
+        return None
+    return kept
+
+
+def _competitor_stat(competitor: dict[str, Any], name: str) -> float | None:
+    """A scoreboard competitor's statistic (`possessionPct`, `totalShots`, ...), None when absent or not a number."""
+    for st in competitor.get("statistics") or []:
+        if st.get("name") == name:
+            try:
+                return float(st.get("displayValue"))
+            except (TypeError, ValueError):
+                return None
+    return None
+
+
+def _scoreboard_stats(home_c: dict[str, Any], away_c: dict[str, Any], base: LiveTacticalStats) -> LiveTacticalStats:
+    """Possession, shots, shots on target and corners of a scoreboard entry; any it lacks stay as in `base`."""
+    update: dict[str, Any] = {}
+    h_poss = _competitor_stat(home_c, "possessionPct")
+    if h_poss is not None:
+        update["home_possession"] = max(0.0, min(100.0, h_poss))
+        update["away_possession"] = round(100.0 - update["home_possession"], 1)
+    for name, field_name in (("totalShots", "shots"), ("shotsOnTarget", "sot"), ("wonCorners", "corners")):
+        h, a = _competitor_stat(home_c, name), _competitor_stat(away_c, name)
+        if h is not None and a is not None:
+            update[f"home_{field_name}"], update[f"away_{field_name}"] = int(h), int(a)
+    return base.model_copy(update=update)
+
+
+def _scoreboard_reds(comp: dict[str, Any], team_id: str) -> int:
+    """Red cards of one team listed in a scoreboard entry's `details` (second yellows show as red cards there)."""
+    reds = 0
+    for d in comp.get("details") or []:
+        text = str((d.get("type") or {}).get("text") or "").lower()
+        if str((d.get("team") or {}).get("id") or "") == team_id and (
+            bool(d.get("redCard")) or "red card" in text or "second yellow" in text
+        ):
+            reds += 1
+    return reds
+
+
+def _live_from_scoreboard(event: dict[str, Any]) -> ExternalFixtureData | None:
+    """A live match's last summary brought up to date from its scoreboard entry: the clock and statistics from the
+    scoreboard; events, substitutions, line-ups and the prior from the summary (on-pitch minutes moved on with the
+    clock). None, so the summary is fetched, when no summary under `LIVE_SUMMARY_MAX_AGE_SECONDS` old is known or
+    the scoreboard shows the match not live, another score, other red cards, extra time the summary did not, or no
+    clock."""
+    kept = _fresh_live_summary(str(event.get("id") or ""))
+    if kept is None:
+        return None
+    comp = (event.get("competitions") or [{}])[0]
+    status = comp.get("status") or {}
+    competitors = comp.get("competitors") or []
+    if _espn_state(status) != "in" or len(competitors) < 2:
+        return None
+    home_c = next((c for c in competitors if c.get("homeAway") == "home"), competitors[0])
+    away_c = next((c for c in competitors if c.get("homeAway") == "away"), competitors[1])
+    fx = kept.fixture
+    seen = (
+        score_value(home_c.get("score")),
+        score_value(away_c.get("score")),
+        _scoreboard_reds(comp, str((home_c.get("team") or {}).get("id") or home_c.get("id") or "")),
+        _scoreboard_reds(comp, str((away_c.get("team") or {}).get("id") or away_c.get("id") or "")),
+    )
+    if seen != (fx.state.home_goals, fx.state.away_goals, fx.state.home_reds, fx.state.away_reds):
+        return None
+    display_clock = str(status.get("displayClock") or "")
+    if (120 if _espn_went_to_extra_time(status, display_clock) else 90) != fx.total_minutes:
+        return None
+    minute, added = _parse_clock_minute(display_clock, "in", status)
+    if minute <= 0.0:
+        return None
+    gained = max(0.0, minute - fx.current_minute)
+    return replace(
+        fx,
+        current_minute=minute,
+        added_time=added,
+        state=fx.state.model_copy(),
+        live_stats=_scoreboard_stats(home_c, away_c, fx.live_stats),
+        events=list(fx.events),
+        substitutions=[dict(sub) for sub in fx.substitutions],
+        roster=[
+            p.model_copy(update={"minutes_played": p.minutes_played + gained}) if p.is_on_pitch else p
+            for p in fx.roster
+        ],
+    )
+
+
+async def _live_scoreboard_entries(client: httpx.AsyncClient, ids: Sequence[str]) -> dict[str, dict[str, Any]]:
+    """The scoreboard entries of those `ids` that have a live summary under `LIVE_SUMMARY_MAX_AGE_SECONDS` old, one
+    request per league; a league that fails or does not answer within `SCOREBOARD_DEADLINE_SECONDS` is left to the
+    summaries."""
+    slugs = sorted(
+        {kept.fixture.league_slug for eid in ids if (kept := _fresh_live_summary(eid)) and kept.fixture.league_slug}
+    )
+    if not slugs:
+        return {}
+
+    async def board(slug: str) -> list[dict[str, Any]]:
+        try:
+            resp = await espn_get(client, f"{ESPN_SITE_PATH}/{slug}/scoreboard")
+        except httpx.HTTPError:
+            return []
+        if resp.status_code != 200:
+            return []
+        try:
+            data = resp.json()
+        except ValueError:
+            return []
+        events = data.get("events") if isinstance(data, dict) else None
+        return [e for e in events or [] if isinstance(e, dict)]
+
+    tasks = [asyncio.create_task(board(slug)) for slug in slugs]
+    done, pending = await asyncio.wait(tasks, timeout=SCOREBOARD_DEADLINE_SECONDS)
+    for task in pending:
+        task.cancel()
+    await asyncio.gather(*pending, return_exceptions=True)
+    wanted = set(ids)
+    out: dict[str, dict[str, Any]] = {}
+    for task in done:
+        if task.exception() is None:
+            for event in task.result():
+                eid = str(event.get("id") or "")
+                if eid in wanted:
+                    out[eid] = event
+    return out
 
 
 def _espn_date(raw: Any) -> str | None:
@@ -117,9 +288,15 @@ def _espn_went_to_extra_time(status_obj: dict[str, Any], display_clock: str, max
     return bool(digits) and int(digits) > 90
 
 
-def _parse_clock_minute(display_clock: str, status_state: str) -> tuple[float, int]:
+def _parse_clock_minute(
+    display_clock: str, status_state: str, status: dict[str, Any] | None = None
+) -> tuple[float, int]:
     """Parse ESPN displayClock (e.g. "67'", "45'+3'", "90'+5'") into (minute, expected added time). When the clock
-    shows no stoppage figure, the expected second-half stoppage is the calibrated StatsBomb mean."""
+    shows no stoppage figure, the expected second-half stoppage is the calibrated StatsBomb mean.
+
+    A live match whose clock shows no number ("HT") takes its minute from `status` (plan 07, item 1, step 4): 45' at
+    halftime, otherwise ESPN's `status.clock` in seconds, which counts regular time only (it stays at 5400 through
+    second-half stoppage). Without either it reads 0'; the ingestor then keeps a tracked match at its last minute."""
     expected = default_added_time()
     clk = (display_clock or "").replace("'", "").strip()
     if "+" in clk:
@@ -136,6 +313,12 @@ def _parse_clock_minute(display_clock: str, status_state: str) -> tuple[float, i
         return float(digits), expected
     if status_state == "post":
         return 90.0, expected
+    if status_state == "in" and status:
+        if str((status.get("type") or {}).get("name") or "").upper() == "STATUS_HALFTIME":
+            return 45.0, expected
+        seconds = status.get("clock")
+        if isinstance(seconds, (int, float)) and not isinstance(seconds, bool) and seconds > 0:
+            return float(seconds) / 60.0, expected
     return 0.0, expected
 
 
@@ -182,7 +365,9 @@ async def fetch_league_standings_priors(
     league_slug: str,
 ) -> dict[str, TeamSeasonStatsInput]:
     """
-    Fetch and cache (1h TTL) league standings (MP, GF, GA) for Empirical-Bayes pre-match priors.
+    Fetch and cache league standings (MP, GF, GA) for Empirical-Bayes pre-match priors: an answer for an hour, even
+    an empty one (friendlies and some cups have no standings), a failure for five minutes, so a match's refresh does
+    not ask for them every time.
     """
     if not league_slug:
         return {}
@@ -196,9 +381,11 @@ async def fetch_league_standings_priors(
             pass
 
     out: dict[str, TeamSeasonStatsInput] = {}
+    ttl = STANDINGS_RETRY_SECONDS
     try:
         resp = await espn_get(client, f"{ESPN_STANDINGS_PATH}/{league_slug}/standings")
         if resp.status_code == 200:
+            ttl = STANDINGS_TTL_SECONDS
             payload = resp.json()
             children = payload.get("children") or [payload]
             for grp in children:
@@ -229,14 +416,9 @@ async def fetch_league_standings_priors(
                     ):
                         if key_cand:
                             out[key_cand] = inp
-            if out:
-                await cache_service.set(
-                    cache_key,
-                    json.dumps({k: v.model_dump() for k, v in out.items()}),
-                    ttl_seconds=3600,
-                )
     except Exception:
-        pass
+        out = {}
+    await cache_service.set(cache_key, json.dumps({k: v.model_dump() for k, v in out.items()}), ttl_seconds=ttl)
     return out
 
 
@@ -279,7 +461,7 @@ async def parse_espn_summary_payload(
     status_obj = comp.get("status") or {}
     status_state = _espn_state(status_obj)
     disp_clock = str(status_obj.get("displayClock") or "")
-    cur_min, added_t = _parse_clock_minute(disp_clock, status_state)
+    cur_min, added_t = _parse_clock_minute(disp_clock, status_state, status_obj)
     m_status: MatchStatus = (
         "live" if status_state == "in" else ("ft" if status_state == "post" else "pre_match")
     )
@@ -490,6 +672,9 @@ async def parse_espn_summary_payload(
         roster=roster_out,
         substitutions=subs,
         knockout_enabled=is_ko,
+        home_alt_name=str(h_tm.get("shortDisplayName") or ""),
+        away_alt_name=str(a_tm.get("shortDisplayName") or ""),
+        kickoff=parse_kickoff(comp.get("date")),
     )
 
 
@@ -497,9 +682,11 @@ async def fetch_espn_match_by_id_or_url(
     event_id_or_url: str,
     force_fresh: bool = False,
     prior: PreMatchPrior | None = None,
+    client: httpx.AsyncClient | None = None,
 ) -> ExternalFixtureData | None:
     """
-    Fetch and parse one ESPN match by event id or URL.
+    Fetch and parse one ESPN match by event id or URL (through `client` when given, so a poll's requests share its
+    connections).
 
     Caching policy:
     - Finished (`ft`) and scheduled (`pre_match`) fixtures are cached in Redis for 1 hour (`ttl=3600s`).
@@ -509,16 +696,23 @@ async def fetch_espn_match_by_id_or_url(
     eid = extract_espn_event_id(event_id_or_url)
     if not eid:
         return None
+    if client is None:
+        async with httpx.AsyncClient(timeout=6.0) as own:
+            return await _fetch_espn_match(eid, force_fresh, prior, own)
+    return await _fetch_espn_match(eid, force_fresh, prior, client)
 
+
+async def _fetch_espn_match(
+    eid: str, force_fresh: bool, prior: PreMatchPrior | None, client: httpx.AsyncClient
+) -> ExternalFixtureData | None:
     cache_key = f"espn_summary_v3:{eid}"
     if not force_fresh:
         cached = await cache_service.get(cache_key)
         if cached:
             try:
                 raw_summary = json.loads(cached)
-                async with httpx.AsyncClient(timeout=4.0) as client:
-                    slug_c = str(((raw_summary.get("header") or {}).get("league") or {}).get("slug") or "")
-                    standings_c = await fetch_league_standings_priors(client, slug_c)
+                slug_c = str(((raw_summary.get("header") or {}).get("league") or {}).get("slug") or "")
+                standings_c = await fetch_league_standings_priors(client, slug_c)
                 parsed_c = await parse_espn_summary_payload(eid, raw_summary, standings_c, prior)
                 if parsed_c and parsed_c.status != "live":
                     return parsed_c
@@ -526,8 +720,7 @@ async def fetch_espn_match_by_id_or_url(
                 pass
 
     try:
-        async with httpx.AsyncClient(timeout=6.0) as client:
-            resp = await espn_get(client, f"{ESPN_SITE_PATH}/all/summary", params={"event": eid})
+        resp = await espn_get(client, f"{ESPN_SITE_PATH}/all/summary", params={"event": eid})
     except httpx.HTTPError as exc:
         raise FeedUnavailableError(f"ESPN could not be reached ({type(exc).__name__}).") from exc
     if resp.status_code in (401, 403, 429) or resp.status_code >= 500:
@@ -535,17 +728,17 @@ async def fetch_espn_match_by_id_or_url(
     if resp.status_code != 200:
         return None
     try:
-        async with httpx.AsyncClient(timeout=6.0) as client:
-            summary = resp.json()
-            slug = str(((summary.get("header") or {}).get("league") or {}).get("slug") or "")
-            standings = await fetch_league_standings_priors(client, slug)
-            parsed = await parse_espn_summary_payload(eid, summary, standings, prior)
-            if parsed is None:
-                return None
-            # live matches are never cached
-            if parsed.status in ("ft", "pre_match"):
-                await cache_service.set(cache_key, json.dumps(summary), ttl_seconds=3600)
-            return parsed
+        summary = resp.json()
+        slug = str(((summary.get("header") or {}).get("league") or {}).get("slug") or "")
+        standings = await fetch_league_standings_priors(client, slug)
+        parsed = await parse_espn_summary_payload(eid, summary, standings, prior)
+        if parsed is None:
+            return None
+        _remember_live_summary(eid, parsed)
+        # live matches are never cached
+        if parsed.status in ("ft", "pre_match"):
+            await cache_service.set(cache_key, json.dumps(summary), ttl_seconds=3600)
+        return parsed
     except Exception:
         return None
 
@@ -560,12 +753,15 @@ def _espn_refusal_message(code: int) -> str:
 
 async def _espn_scoreboard_fixtures(
     slugs: list[str], on: date | None, prior: PreMatchPrior | None = None
-) -> list[ExternalFixtureData]:
-    """Public ESPN scoreboards, fetched concurrently; a refusal (e.g. HTTP 403) is recorded, not hidden."""
+) -> FixtureListing:
+    """Public ESPN scoreboards, fetched concurrently, and the leagues that answered (a league that failed is left to
+    the next provider); a refusal of every league (e.g. HTTP 403) raises, so it is recorded, not hidden."""
     params_sb = {"dates": on.strftime("%Y%m%d")} if on else {}
     sem = asyncio.Semaphore(6)
+    summaries = asyncio.Semaphore(REFRESH_CONCURRENCY)
     fixtures: list[ExternalFixtureData] = []
     codes: list[int] = []
+    answered: set[str] = set()
 
     async with httpx.AsyncClient(timeout=6.0) as client:
 
@@ -583,14 +779,15 @@ async def _espn_scoreboard_fixtures(
                     data = resp.json()
                 except ValueError:
                     return
+                answered.add(slug)
                 events_list = data.get("events") or []
                 if not events_list:
                     return
                 standings = await fetch_league_standings_priors(client, slug)
-                for event in events_list:
-                    fx = await _espn_scoreboard_event(event, slug, standings, prior)
-                    if fx is not None:
-                        fixtures.append(fx)
+                got = await asyncio.gather(
+                    *(_espn_scoreboard_event(event, slug, standings, prior, client, summaries) for event in events_list)
+                )
+                fixtures.extend(fx for fx in got if fx is not None)
 
         await asyncio.gather(*(_one(slug) for slug in slugs))
 
@@ -599,7 +796,7 @@ async def _espn_scoreboard_fixtures(
         raise FeedUnavailableError(
             _espn_refusal_message(worst) if worst > 0 else "ESPN could not be reached (network error)"
         )
-    return fixtures
+    return FixtureListing(fixtures, frozenset(answered))
 
 
 async def _espn_scoreboard_event(
@@ -607,6 +804,8 @@ async def _espn_scoreboard_event(
     slug: str,
     standings: dict[str, TeamSeasonStatsInput],
     prior: PreMatchPrior | None = None,
+    client: httpx.AsyncClient | None = None,
+    summaries: asyncio.Semaphore | None = None,
 ) -> ExternalFixtureData | None:
     lg_vi, lg_en = _COMP_LABELS_BY_SLUG[slug]
     eid = str(event.get("id") or "")
@@ -618,17 +817,21 @@ async def _espn_scoreboard_event(
     away_c = next((c for c in competitors if c.get("homeAway") == "away"), competitors[1])
 
     status_type = _espn_state(comp.get("status") or {})
-    disp_clock = str((comp.get("status") or {}).get("displayClock") or "0'")
-    minute_val, added_t = _parse_clock_minute(disp_clock, status_type)
+    disp_clock = str((comp.get("status") or {}).get("displayClock") or "")
+    minute_val, added_t = _parse_clock_minute(disp_clock, status_type, comp.get("status") or {})
     m_status: MatchStatus = "live" if status_type == "in" else ("ft" if status_type == "post" else "pre_match")
     total_mins = 120 if _espn_went_to_extra_time(comp.get("status") or {}, disp_clock) else 90
     if m_status == "ft":
         minute_val, added_t = _final_clock(disp_clock, minute_val, total_mins, 0.0)
 
-    # Live matches: the full summary carries events, cards and rosters
+    # Live matches: the full summary carries events, cards and rosters (a recent one is brought up to date instead)
     if m_status == "live":
+        current = _live_from_scoreboard(event)
+        if current is not None:
+            return current
         try:
-            rich = await fetch_espn_match_by_id_or_url(eid, force_fresh=True, prior=prior)
+            async with summaries or asyncio.Semaphore(1):
+                rich = await fetch_espn_match_by_id_or_url(eid, force_fresh=True, prior=prior, client=client)
         except FeedUnavailableError:
             rich = None
         if rich is not None:
@@ -649,26 +852,7 @@ async def _espn_scoreboard_event(
     )
     lam_h0, lam_a0 = est.lambdas
 
-    def _stat(comp_obj: dict[str, Any], name: str) -> float | None:
-        for st in comp_obj.get("statistics") or []:
-            if st.get("name") == name:
-                try:
-                    return float(st.get("displayValue"))
-                except (TypeError, ValueError):
-                    return None
-        return None
-
-    h_poss = _stat(home_c, "possessionPct")
-    h_shots, a_shots = _stat(home_c, "totalShots"), _stat(away_c, "totalShots")
-    h_sot, a_sot = _stat(home_c, "shotsOnTarget"), _stat(away_c, "shotsOnTarget")
-    live_stats = LiveTacticalStats()
-    if h_poss is not None:
-        live_stats.home_possession = max(0.0, min(100.0, h_poss))
-        live_stats.away_possession = round(100.0 - live_stats.home_possession, 1)
-    if h_shots is not None and a_shots is not None:
-        live_stats.home_shots, live_stats.away_shots = int(h_shots), int(a_shots)
-    if h_sot is not None and a_sot is not None:
-        live_stats.home_sot, live_stats.away_sot = int(h_sot), int(a_sot)
+    live_stats = _scoreboard_stats(home_c, away_c, LiveTacticalStats())
     # Scoreboards carry no shot locations, so no xG is derived here (the summary path has real shot data)
 
     return ExternalFixtureData(
@@ -695,6 +879,10 @@ async def _espn_scoreboard_event(
         live_stats=live_stats,
         provider="espn",
         provider_match_id=eid,
+        home_alt_name=str(h_tm.get("displayName") or ""),
+        away_alt_name=str(a_tm.get("displayName") or ""),
+        kickoff=parse_kickoff(comp.get("date") or event.get("date")),
+        events_known=False,  # a scoreboard entry has no key events, cards or roster
     )
 
 
@@ -715,22 +903,49 @@ class EspnProvider:
     def configured(self) -> bool:
         return get_settings().enable_public_scoreboard
 
-    async def list_fixtures(self, competitions: Sequence[str] | None, on: date | None) -> list[ExternalFixtureData]:
+    async def list_fixtures(self, competitions: Sequence[str] | None, on: date | None) -> FixtureListing:
         return await _espn_scoreboard_fixtures(list(competitions or DEFAULT_SYNC_SLUGS), on, self.prior)
 
     async def refresh(self, ids: Sequence[str]) -> list[ExternalFixtureData]:
+        """The matches as they stand: a live match with a summary under `LIVE_SUMMARY_MAX_AGE_SECONDS` old is brought
+        up to date from its league's scoreboard when that shows the same score and red cards; any other match's
+        summary is fetched, `REFRESH_CONCURRENCY` at a time over one connection pool. A match that has not answered
+        within `REFRESH_DEADLINE_SECONDS` (scoreboards included) is skipped this time. Raises when none answered
+        because ESPN refused or could not be reached."""
+        if not ids:
+            return []
+        sem = asyncio.Semaphore(REFRESH_CONCURRENCY)
+        async with httpx.AsyncClient(timeout=6.0) as client:
+            boards = asyncio.create_task(_live_scoreboard_entries(client, ids))
+
+            async def one(eid: str) -> ExternalFixtureData | None:
+                if _fresh_live_summary(eid) is not None:  # only these wait for the scoreboards
+                    entry = (await asyncio.shield(boards)).get(eid)
+                    current = _live_from_scoreboard(entry) if entry is not None else None
+                    if current is not None:
+                        return current
+                async with sem:
+                    return await fetch_espn_match_by_id_or_url(eid, force_fresh=True, prior=self.prior, client=client)
+
+            tasks = [asyncio.create_task(one(eid)) for eid in ids]
+            done, pending = await asyncio.wait(tasks, timeout=REFRESH_DEADLINE_SECONDS)
+            for task in (*pending, boards):
+                task.cancel()
+            await asyncio.gather(*pending, boards, return_exceptions=True)
         out: list[ExternalFixtureData] = []
         refusals: list[str] = []
-        for eid in ids:
-            try:
-                fresh = await fetch_espn_match_by_id_or_url(eid, force_fresh=True, prior=self.prior)
-            except FeedUnavailableError as exc:
-                refusals.append(str(exc))
+        for task in tasks:
+            if task not in done:
                 continue
-            if fresh is not None:
-                out.append(fresh)
-        if refusals and not out:
+            exc = task.exception()
+            if isinstance(exc, FeedUnavailableError):
+                refusals.append(str(exc))
+            elif exc is None and task.result() is not None:
+                out.append(task.result())  # type: ignore[arg-type]
+        if not out and refusals:
             raise FeedUnavailableError(refusals[-1])
+        if not out and pending:
+            raise FeedUnavailableError(f"ESPN did not answer within {REFRESH_DEADLINE_SECONDS:.0f} s")
         return out
 
     async def fetch_match(self, event_id_or_url: str, force_fresh: bool = False) -> ExternalFixtureData | None:

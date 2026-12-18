@@ -3,6 +3,7 @@ variants of the committed fit (`fitted_block`)."""
 
 from __future__ import annotations
 
+import asyncio
 import os
 import tempfile
 from collections.abc import Callable
@@ -30,6 +31,38 @@ def _no_rating_downloads() -> Any:
     set_prematch_prior(PreMatchPrior.offline())
     yield
     set_prematch_prior(None)
+
+
+@pytest.fixture(autouse=True)
+def _no_remembered_live_summaries() -> Any:
+    """Each test starts with no remembered ESPN live summary, so no refresh asks a real scoreboard."""
+    from app.services.live_feed import espn
+
+    espn.forget_live_summaries()
+    yield
+    espn.forget_live_summaries()
+
+
+@pytest.fixture
+def empty_db_url(tmp_path: Path) -> str:
+    """A database with no tables yet: SQLite in the test's folder, or the Postgres at TEST_POSTGRES_URL with every
+    table of the app dropped (CI runs the database tests on both)."""
+    postgres = os.environ.get("TEST_POSTGRES_URL")
+    if not postgres:
+        return f"sqlite+aiosqlite:///{(tmp_path / 'test.db').as_posix()}"
+    from sqlalchemy.ext.asyncio import create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from app.services.db_service import Base, _normalize_async_db_url
+
+    async def drop_tables() -> None:
+        engine = create_async_engine(_normalize_async_db_url(postgres), poolclass=NullPool)
+        async with engine.begin() as conn:
+            await conn.run_sync(Base.metadata.drop_all)
+        await engine.dispose()
+
+    asyncio.run(drop_tables())
+    return postgres
 
 
 @pytest.fixture

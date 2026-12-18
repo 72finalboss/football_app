@@ -203,33 +203,6 @@ class MatchAnalyticsResponse(ApiModel):
     roster: list[PlayerProfile] = Field(default_factory=list)
 
 
-PostureKey = Literal["low_block", "balanced", "high_press"]
-
-
-class TacticalPostureOption(ApiModel):
-    """Evaluated tactical posture showing exact Win%, Clean Sheet%, Conceding Risk & Qualify% tradeoffs."""
-
-    posture: PostureKey
-    label_vi: str
-    label_en: str
-    formation_hint: str
-    attack_mult: float
-    defense_mult: float
-    sample_minutes: float = 0.0
-    win_prob: float
-    draw_prob: float
-    loss_prob: float
-    win_delta: float
-    not_lose_delta: float
-    clean_sheet_prob: float
-    concede_10m_prob: float
-    qualify_prob: float | None = None
-    qualify_delta: float | None = None
-    is_recommended: bool = False
-    rationale_vi: str
-    rationale_en: str
-
-
 class SubstitutionImpactOption(ApiModel):
     """Evaluated substitution impact card (backed by real Starter Out -> Sub In roster swaps)."""
 
@@ -283,18 +256,8 @@ class RosterUpdateRequest(ApiModel):
     csv_text: str | None = None
 
 
-class PivotMinutePoint(ApiModel):
-    """Projected win/qualify advantage of Low Block vs Balanced vs High Press at future match minutes."""
-
-    minute: int
-    low_block_win: float
-    balanced_win: float
-    high_press_win: float
-    optimal_posture: PostureKey
-
-
 class CoachDecisionLabResponse(ApiModel):
-    """Coach's Sideline War Room: Calibrated Postures, Real Starter->Sub Swaps & Optimal Pivot-Minute Curve."""
+    """Coach's Sideline War Room: Real Starter->Sub Swaps from the feed's line-up, with the coach call they imply."""
 
     match_id: str
     minute: float
@@ -305,17 +268,12 @@ class CoachDecisionLabResponse(ApiModel):
     baseline_draw_prob: float
     baseline_loss_prob: float
     baseline_qualify_prob: float | None = None
-    recommended_posture: PostureKey
     headline_call_vi: str
     headline_call_en: str
-    optimal_lockdown_minute: int | None = None
-    posture_source: str = "statsbomb_calibrated"
-    postures: list[TacticalPostureOption]
     substitutions: list[SubstitutionImpactOption]
     player_swaps: list[PlayerSwapRecommendation] = Field(default_factory=list)
     on_pitch_roster: list[PlayerProfile] = Field(default_factory=list)
     bench_roster: list[PlayerProfile] = Field(default_factory=list)
-    pivot_curve: list[PivotMinutePoint]
 
 
 class NextGoalSwingPreview(ApiModel):
@@ -480,7 +438,6 @@ class ModelCalibrationReport(ApiModel):
     goal_mae_inplay: float
     checkpoint_accuracy: list[CheckpointAccuracyItem] = Field(default_factory=list)
     reliability_bins: list[CalibrationReliabilityBin] = Field(default_factory=list)
-    formation_postures: dict[str, dict[str, float]] = Field(default_factory=dict)
 
 
 class ProspectiveMetrics(ApiModel):
@@ -510,13 +467,17 @@ class ProspectiveInplayMetrics(ApiModel):
 
 
 class ProspectiveInplayScorecard(ProspectiveInplayMetrics):
-    by_minute: dict[str, ProspectiveInplayMetrics] = Field(default_factory=dict)  # "0-15", "15-30", ... "75-90"
+    by_minute: dict[str, ProspectiveInplayMetrics] = Field(default_factory=dict)  # "0-15", ... "75-90", "90+"
 
 
 class ProspectiveLedgerStatus(ApiModel):
     database_connected: bool
     prediction_rows: int
     inplay_rows: int = 0
+    # coverage: matches with an in-play row, and in-play rows per 5-minute bucket ("0-5", ... "85-90", "90+")
+    inplay_matches: int = 0
+    inplay_rows_by_bucket: dict[str, int] = Field(default_factory=dict)
+    inplay_rows_from_poller: int = 0  # added by this process's live poller (the rest: the sweep)
     result_rows: int
     last_sweep_utc: datetime | None = None
     last_sweep_counts: dict[str, int] = Field(default_factory=dict)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+import random
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import date, timedelta
@@ -124,6 +125,25 @@ def test_alias_learning_by_fixture_matching(index: ClubRatingsIndex) -> None:
     learned = learn_aliases_from_fixtures(index, fixtures)
     assert learned["Alpha Athletic FC"] == "ENG/Alpha" and learned["Delta Rovers"] == "ENG/Delta"
 
+
+
+def test_alias_learning_counts_fixtures_on_a_busy_matchday_and_keeps_every_spelling() -> None:
+    # plan 07, item 12: every match of every round ends 1-0, so each fixture matches ten results; the club still
+    # appears in all of its fixtures, under two spellings (one each round in turn)
+    clubs = [f"Club{i}" for i in range(20)]
+    rng = random.Random(7)
+    rows, fixtures = [], []
+    for rnd in range(16):
+        d0 = date(2022, 8, 6) + timedelta(days=7 * rnd)
+        order = rng.sample(clubs, len(clubs))
+        ext = {"Club0": "Club Zero Wanderers" if rnd % 2 else "Club Zero W."}
+        for j in range(10):
+            h, a = order[2 * j], order[2 * j + 1]
+            rows.append(ClubResult(d0, team_id("E1", h), team_id("E1", a), 1, 0, "E1"))
+            fixtures.append((d0, ext.get(h, h), ext.get(a, a), 1, 0, "E1"))
+    learned = learn_aliases_from_fixtures(ClubRatingsIndex(rows), fixtures)
+    assert learned["Club Zero Wanderers"] == "ENG/Club0"
+    assert learned["Club Zero W."] == "ENG/Club0"
 
 def test_season_fallback_ignores_same_day_and_later_results() -> None:
     d0 = date(2023, 8, 1)

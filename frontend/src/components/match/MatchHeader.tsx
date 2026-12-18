@@ -155,12 +155,16 @@ export function MatchHeader({
           <span className="hidden sm:inline-flex items-center gap-1.5 font-mono text-[10px] text-[#646B78] shrink-0">
             <span
               className={`w-1.5 h-1.5 rounded-full ${
-                connected ? "bg-emerald-400" : "bg-amber-400"
+                connected && !match.feed_stale_seconds ? "bg-emerald-400" : "bg-amber-400"
               }`}
             />
             <span>
               {match.auto_polling_seconds
-                ? `ESPN AUTO ${match.auto_polling_seconds}s`
+                ? match.feed_stale_seconds
+                  ? lang === "vi"
+                    ? "CHƯA CẬP NHẬT"
+                    : "NOT UPDATED"
+                  : `AUTO ${match.auto_polling_seconds}s`
                 : connected
                 ? "LIVE SYNC"
                 : "SYNC"}
@@ -585,6 +589,22 @@ export function MatchHeader({
             )}
           </div>
         </div>
+
+        {(match.feed_note_vi || match.feed_note_en) && (
+          <div
+            id="feed-note"
+            className={`mt-3 px-3 py-2 rounded-xl border text-[11px] flex items-center gap-2 ${
+              match.feed_stale_seconds
+                ? "border-amber-400/30 bg-amber-500/[0.08] text-amber-200"
+                : "border-white/10 bg-white/[0.03] text-[#9CA3AF]"
+            }`}
+          >
+            <span className="font-mono text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-white/10 shrink-0">
+              {lang === "vi" ? "NGUỒN" : "FEED"}
+            </span>
+            <span className="truncate">{lang === "vi" ? match.feed_note_vi : match.feed_note_en}</span>
+          </div>
+        )}
 
         {(match.last_var_notice_vi || match.last_var_notice_en) && (
           <div

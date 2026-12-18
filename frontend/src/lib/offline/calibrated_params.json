@@ -1,5 +1,5 @@
 {
-  "schema_version": "3.4.0",
+  "schema_version": "3.6.0",
   "dataset_summary": {
     "source": "Hudl / StatsBomb Open Data (Official Event & Lineup Streams)",
     "competitions": [
@@ -1456,12 +1456,12 @@
       }
     },
     "statsbomb_catalog_coverage": {
-      "not_covered": 134,
-      "club_elo_glm": 2183
+      "not_covered": 130,
+      "club_elo_glm": 2187
     },
     "aliases_learned": {
-      "statsbomb": 126,
-      "openfootball": 374
+      "statsbomb": 138,
+      "openfootball": 567
     },
     "cup_linking": {
       "cup_validation_window": [
@@ -1533,7 +1533,6 @@
         "FC Nordsj\u00e6lland (DEN)": "DEN/Nordsjaelland",
         "FC Red Bull Salzburg (AUT)": "AUT/Salzburg",
         "FK Bod\u00f8/Glimt (NOR)": "NOR/Bodo/Glimt",
-        "Feyenoord Rotterdam (NED)": "NED/Feyenoord",
         "Fredrikstad FK (NOR)": "NOR/Fredrikstad",
         "Galatasaray SK (TUR)": "TUR/Galatasaray",
         "Hammarby IF (SWE)": "SWE/Hammarby",
@@ -1544,13 +1543,11 @@
         "Olympiakos Piraeus (GRE)": "GRE/Olympiakos",
         "PAE Olympiakos SFP (GRE)": "GRE/Olympiakos",
         "PAOK Saloniki (GRE)": "GRE/PAOK",
-        "PSV (NED)": "NED/PSV Eindhoven",
         "Rak\u00f3w Cz\u0119stochowa (POL)": "POL/Rakow",
         "Rosenborg BK (NOR)": "NOR/Rosenborg",
         "SK Brann (NOR)": "NOR/Brann",
         "SK Sturm Graz (AUT)": "AUT/Sturm Graz",
         "Silkeborg IF (DEN)": "DEN/Silkeborg",
-        "Sport Lisboa e Benfica (POR)": "POR/Benfica",
         "Troms\u00f8 IL (NOR)": "NOR/Tromso",
         "Viking FK (NOR)": "NOR/Viking",
         "\u015al\u0105sk Wroc\u0142aw (POL)": "POL/Slask Wroclaw"
@@ -1600,7 +1597,7 @@
       "DEN": -0.0186,
       "ENG": 0.2932,
       "ESP": 0.2171,
-      "FRA": 0.1898,
+      "FRA": 0.1897,
       "GER": 0.1804,
       "GRE": -0.1742,
       "ITA": 0.1141,
@@ -1753,50 +1750,487 @@
     "club_elo_glm:test_full": 3
   },
   "time_intensity_15min_shares": [
-    0.13344,
-    0.14848,
-    0.17924,
-    0.17738,
-    0.17623,
-    0.18525
+    0.13699,
+    0.15128,
+    0.19368,
+    0.17561,
+    0.17331,
+    0.16913
   ],
   "time_intensity_5min_shares": [
-    0.03747,
-    0.0481,
-    0.04787,
-    0.05065,
-    0.04903,
-    0.0488,
-    0.05389,
-    0.04949,
-    0.07586,
-    0.05342,
-    0.05828,
-    0.06568,
-    0.05759,
-    0.05944,
-    0.0592,
-    0.0599,
-    0.06568,
-    0.05967
+    0.03944,
+    0.04867,
+    0.04888,
+    0.04934,
+    0.05066,
+    0.05128,
+    0.0523,
+    0.05148,
+    0.0899,
+    0.0524,
+    0.06265,
+    0.06056,
+    0.06005,
+    0.05668,
+    0.05658,
+    0.05505,
+    0.05454,
+    0.05954
   ],
-  "stoppage_1h_goal_share": 0.0182,
-  "stoppage_2h_goal_share": 0.0522,
+  "stoppage_1h_goal_share": 0.0345,
+  "stoppage_2h_goal_share": 0.0741,
   "mean_stoppage_1h_min": 1.47,
-  "mean_stoppage_2h_min": 4.01,
+  "mean_stoppage_2h_min": 6.1,
   "stoppage_2h_weight_per_min": 0.01373,
+  "stoppage_2h_remaining": {
+    "played_min": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14
+    ],
+    "expected_remaining_min": [
+      6.097,
+      5.136,
+      4.179,
+      3.325,
+      2.703,
+      2.3,
+      2.156,
+      2.156,
+      2.156,
+      2.156,
+      2.156,
+      2.156,
+      2.156,
+      2.156,
+      2.156
+    ],
+    "matches_still_playing": [
+      7786,
+      7732,
+      7660,
+      7368,
+      6499,
+      5113,
+      3477,
+      2204,
+      1342,
+      805,
+      494,
+      317,
+      208,
+      124,
+      80
+    ],
+    "p99_min": 14.5,
+    "source": "ESPN final clocks (90'+k: k - 0.5 minutes), finished matches 2024-08..2025-07 of the followed competitions",
+    "n_matches": 7786
+  },
   "extra_time_intensity_factor": 0.2936,
   "dixon_coles_rho": -0.0498,
-  "bayesian_prior_kappa": 0.1142,
-  "possession_pace_coef": -0.5595,
+  "bayesian_prior_kappa": 0.2084,
+  "possession_pace_coef": 2.3837,
   "momentum_scales": {
-    "shots_10m": 1.9471,
-    "xg_5m_decay": 0.1629,
-    "xg_15m_decay": 0.2795,
-    "box_shots_15m": 1.8082,
-    "field_tilt_15m": 0.1379
+    "shots_10m": 2.0086,
+    "xg_5m_decay": 0.1669,
+    "xg_15m_decay": 0.2915,
+    "box_shots_15m": 1.8823,
+    "field_tilt_15m": 0.1423
   },
   "inplay_params_at_bound": [],
+  "inplay_fit": {
+    "objective": "log-likelihood of the 90' final score (stoppage included) under the served score matrix",
+    "checkpoints": [
+      0,
+      15,
+      30,
+      45,
+      60,
+      75,
+      80,
+      85,
+      88,
+      "90+1",
+      "90+2",
+      "90+3",
+      "90+4",
+      "90+5"
+    ],
+    "stoppage_checkpoints": "90'+k only for matches still being played then, with the stoppage known then",
+    "folds": 5,
+    "n_matches": 1730,
+    "n_checkpoints": 21564,
+    "fold_sd": [
+      0.0214,
+      0.0349,
+      0.0152,
+      0.0262,
+      0.0184,
+      0.0326,
+      0.0536,
+      0.2438,
+      0.1269,
+      0.1199,
+      0.2423,
+      0.1088,
+      0.902
+    ],
+    "training_era": {
+      "about": "second-half stoppage and goal timing of the training matches (StatsBomb train_full, 2015/16-2022), what their checkpoints use; the app serves the recent matches' instead (stoppage_2h_remaining, time_intensity_5min_shares; stoppage_2h_weight_per_min only when it differs beyond noise, see served_goal_timing)",
+      "mean_stoppage_2h_min": 4.01,
+      "stoppage_2h_remaining": {
+        "played_min": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9
+        ],
+        "expected_remaining_min": [
+          4.016,
+          3.069,
+          2.129,
+          1.378,
+          1.183,
+          1.183,
+          1.183,
+          1.183,
+          1.183,
+          1.183
+        ],
+        "matches_still_playing": [
+          1728,
+          1704,
+          1659,
+          1428,
+          853,
+          350,
+          144,
+          66,
+          31,
+          22
+        ],
+        "p99_min": 9.74
+      },
+      "time_intensity_5min_shares": [
+        0.03747,
+        0.0481,
+        0.04787,
+        0.05065,
+        0.04903,
+        0.0488,
+        0.05389,
+        0.04949,
+        0.07586,
+        0.05342,
+        0.05828,
+        0.06568,
+        0.05759,
+        0.05944,
+        0.0592,
+        0.0599,
+        0.06568,
+        0.05967
+      ],
+      "stoppage_2h_weight_per_min": 0.01373
+    },
+    "served_goal_timing": {
+      "n_goals": 21168,
+      "source": "ESPN scoreboard goal minutes, finished matches 2024-08..2025-07 of the followed competitions whose details give the 90' score and whose final clock records the stoppage",
+      "n_matches": 7776,
+      "stoppage_2h_weight_per_min": {
+        "recent": 0.01311,
+        "recent_se": 0.00033,
+        "training": 0.01373,
+        "training_se": 0.00089,
+        "served": 0.01373,
+        "rule": "the recent value only if it differs from the training one by more than 2 standard errors"
+      }
+    },
+    "cross_validation_out_of_fold": {
+      "checkpoints_0_75": {
+        "n_matches": 1730,
+        "n_predictions": 10380,
+        "1x2": {
+          "log_loss": 0.8051,
+          "se": 0.0121
+        },
+        "exact": {
+          "log_loss": 2.238,
+          "se": 0.02
+        },
+        "ou25": {
+          "log_loss": 0.5137,
+          "se": 0.0071
+        }
+      },
+      "checkpoints_80_90": {
+        "n_matches": 1730,
+        "n_predictions": 5190,
+        "1x2": {
+          "log_loss": 0.34,
+          "se": 0.0147
+        },
+        "exact": {
+          "log_loss": 0.872,
+          "se": 0.0228
+        },
+        "ou25": {
+          "log_loss": 0.1839,
+          "se": 0.01
+        }
+      },
+      "stoppage_90_plus": {
+        "n_matches": 1704,
+        "n_predictions": 5994,
+        "1x2": {
+          "log_loss": 0.1306,
+          "se": 0.014
+        },
+        "exact": {
+          "log_loss": 0.3118,
+          "se": 0.0218
+        },
+        "ou25": {
+          "log_loss": 0.061,
+          "se": 0.0082
+        }
+      },
+      "late_goals": [
+        {
+          "minute": 60,
+          "team": "leading",
+          "n_team_rows": 1136,
+          "predicted": 0.5987,
+          "actual": 0.5942,
+          "actual_minus_predicted": -0.0045,
+          "se": 0.0227
+        },
+        {
+          "minute": 60,
+          "team": "level",
+          "n_team_rows": 1188,
+          "predicted": 0.5023,
+          "actual": 0.4815,
+          "actual_minus_predicted": -0.0208,
+          "se": 0.0201
+        },
+        {
+          "minute": 60,
+          "team": "trailing",
+          "n_team_rows": 1136,
+          "predicted": 0.4643,
+          "actual": 0.485,
+          "actual_minus_predicted": 0.0208,
+          "se": 0.0201
+        },
+        {
+          "minute": 75,
+          "team": "leading",
+          "n_team_rows": 1221,
+          "predicted": 0.3637,
+          "actual": 0.3563,
+          "actual_minus_predicted": -0.0074,
+          "se": 0.0163
+        },
+        {
+          "minute": 75,
+          "team": "level",
+          "n_team_rows": 1018,
+          "predicted": 0.2953,
+          "actual": 0.2711,
+          "actual_minus_predicted": -0.0242,
+          "se": 0.0162
+        },
+        {
+          "minute": 75,
+          "team": "trailing",
+          "n_team_rows": 1221,
+          "predicted": 0.2695,
+          "actual": 0.2678,
+          "actual_minus_predicted": -0.0017,
+          "se": 0.0146
+        },
+        {
+          "minute": 85,
+          "team": "leading",
+          "n_team_rows": 1252,
+          "predicted": 0.1803,
+          "actual": 0.1757,
+          "actual_minus_predicted": -0.0045,
+          "se": 0.0117
+        },
+        {
+          "minute": 85,
+          "team": "level",
+          "n_team_rows": 956,
+          "predicted": 0.141,
+          "actual": 0.1245,
+          "actual_minus_predicted": -0.0165,
+          "se": 0.0113
+        },
+        {
+          "minute": 85,
+          "team": "trailing",
+          "n_team_rows": 1252,
+          "predicted": 0.1269,
+          "actual": 0.1246,
+          "actual_minus_predicted": -0.0023,
+          "se": 0.0097
+        }
+      ]
+    },
+    "holdout": {
+      "checkpoints_0_75": {
+        "n_matches": 138,
+        "n_predictions": 828,
+        "1x2": {
+          "log_loss": 0.8527,
+          "se": 0.0421
+        },
+        "exact": {
+          "log_loss": 2.1058,
+          "se": 0.0735
+        },
+        "ou25": {
+          "log_loss": 0.5227,
+          "se": 0.0259
+        }
+      },
+      "checkpoints_80_90": {
+        "n_matches": 138,
+        "n_predictions": 414,
+        "1x2": {
+          "log_loss": 0.5235,
+          "se": 0.0706
+        },
+        "exact": {
+          "log_loss": 1.0001,
+          "se": 0.0864
+        },
+        "ou25": {
+          "log_loss": 0.1839,
+          "se": 0.0291
+        }
+      },
+      "stoppage_90_plus": {
+        "n_matches": 138,
+        "n_predictions": 615,
+        "1x2": {
+          "log_loss": 0.2994,
+          "se": 0.0656
+        },
+        "exact": {
+          "log_loss": 0.4975,
+          "se": 0.0799
+        },
+        "ou25": {
+          "log_loss": 0.0591,
+          "se": 0.014
+        }
+      },
+      "late_goals": [
+        {
+          "minute": 60,
+          "team": "leading",
+          "n_team_rows": 80,
+          "predicted": 0.5611,
+          "actual": 0.625,
+          "actual_minus_predicted": 0.0639,
+          "se": 0.0832
+        },
+        {
+          "minute": 60,
+          "team": "level",
+          "n_team_rows": 116,
+          "predicted": 0.4573,
+          "actual": 0.3793,
+          "actual_minus_predicted": -0.078,
+          "se": 0.0546
+        },
+        {
+          "minute": 60,
+          "team": "trailing",
+          "n_team_rows": 80,
+          "predicted": 0.417,
+          "actual": 0.475,
+          "actual_minus_predicted": 0.058,
+          "se": 0.0722
+        },
+        {
+          "minute": 75,
+          "team": "leading",
+          "n_team_rows": 84,
+          "predicted": 0.3542,
+          "actual": 0.3571,
+          "actual_minus_predicted": 0.003,
+          "se": 0.0622
+        },
+        {
+          "minute": 75,
+          "team": "level",
+          "n_team_rows": 108,
+          "predicted": 0.2738,
+          "actual": 0.2685,
+          "actual_minus_predicted": -0.0053,
+          "se": 0.0486
+        },
+        {
+          "minute": 75,
+          "team": "trailing",
+          "n_team_rows": 84,
+          "predicted": 0.2425,
+          "actual": 0.2619,
+          "actual_minus_predicted": 0.0194,
+          "se": 0.0517
+        },
+        {
+          "minute": 85,
+          "team": "leading",
+          "n_team_rows": 91,
+          "predicted": 0.2032,
+          "actual": 0.2088,
+          "actual_minus_predicted": 0.0056,
+          "se": 0.0421
+        },
+        {
+          "minute": 85,
+          "team": "level",
+          "n_team_rows": 94,
+          "predicted": 0.1527,
+          "actual": 0.1383,
+          "actual_minus_predicted": -0.0144,
+          "se": 0.0363
+        },
+        {
+          "minute": 85,
+          "team": "trailing",
+          "n_team_rows": 91,
+          "predicted": 0.1398,
+          "actual": 0.2308,
+          "actual_minus_predicted": 0.0909,
+          "se": 0.0489
+        }
+      ]
+    }
+  },
   "shot_count_xg_proxy": {
     "per_shot_on_target": 0.193,
     "per_other_shot": 0.0532,
@@ -1808,27 +2242,36 @@
     "kicks": 118,
     "conversion_rate": 0.6441,
     "keeper_save_share": 0.2542,
-    "first_kicker_win_rate": 0.4615
+    "first_kicker_win_rate": 0.5431,
+    "first_kicker": {
+      "source": "martj42/international_results shootouts.csv @ ca84241bb3ee, shoot-outs before 2023-01-01",
+      "n_shootouts": 197,
+      "win_rate": 0.5431,
+      "se": 0.0355,
+      "n_shootouts_after": 71,
+      "win_rate_after": 0.4789,
+      "se_after": 0.0593
+    }
   },
   "game_state_params": {
-    "lead1_early": -0.4135,
-    "lead1_counter_late": -0.9085,
-    "trail1_base": -0.0685,
-    "trail1_late": -0.0648,
-    "lead2plus": -0.1927,
-    "trail2plus": 0.154
+    "lead1_early": -0.0364,
+    "lead1_counter_late": 0.0839,
+    "trail1_base": 0.0693,
+    "trail1_late": 0.0159,
+    "lead2plus": -0.0551,
+    "trail2plus": 0.0774
   },
   "momentum_weights": {
-    "w_shots_10m": 0.0988,
-    "w_xg_5m_decay": -0.6866,
-    "w_xg_15m_decay": 0.4511,
-    "w_box_shots_15m": 0.1902,
-    "w_field_tilt_15m": 0.7545
+    "w_shots_10m": 0.13,
+    "w_xg_5m_decay": 0.249,
+    "w_xg_15m_decay": -0.3471,
+    "w_box_shots_15m": -0.2809,
+    "w_field_tilt_15m": 0.0013
   },
   "time_bucket_temperatures": {
-    "t_0_30": 0.9222,
-    "t_30_60": 0.9334,
-    "t_60_90p": 0.9569
+    "t_0_30": 0.9666,
+    "t_30_60": 0.9665,
+    "t_60_90p": 0.9918
   },
   "player_position_baselines": {
     "DF": {
@@ -1922,211 +2365,1231 @@
       "under_pressure"
     ],
     "weights": [
-      -1.32703,
-      -0.14044,
-      1.18294,
-      0.11393,
-      -1.27145,
-      0.99437,
-      -0.24614
+      -1.328,
+      -0.14039,
+      1.18481,
+      0.11381,
+      -1.27227,
+      0.99606,
+      -0.246
     ],
+    "l2_strength": 0.0,
+    "l2_cross_validation": {
+      "0": 0.267255,
+      "0.2": 0.267255,
+      "1": 0.267255,
+      "3": 0.267257,
+      "10": 0.267287,
+      "30": 0.267485,
+      "100": 0.268464
+    },
+    "single_team_seasons": {
+      "about": "the xG model and the penalty rate refitted without the single-team seasons (train_shots); report only: they stay unless the difference is beyond noise",
+      "seasons": [
+        "1. Bundesliga 2023/2024 (Bayer Leverkusen)",
+        "Premier League 2003/2004 (Arsenal Invincibles)"
+      ],
+      "n_shots": 1826,
+      "xg_holdout_log_loss": 0.25687,
+      "xg_holdout_log_loss_without_minus_with": {
+        "diff": -8e-05,
+        "se": 5e-05
+      },
+      "penalty_conversion_without": 0.7432,
+      "penalties": {
+        "attempts": 19,
+        "goals": 18
+      }
+    },
     "penalty_conversion_rate": 0.751,
     "out_of_sample_brier": 0.0705,
     "out_of_sample_roc_auc": 0.7417,
     "out_of_sample_pr_auc": 0.2314,
     "out_of_sample_f1_max": 0.285
   },
-  "formation_postures": {
-    "low_block": {
-      "attack_mult": 0.9854,
-      "defense_mult": 0.9997,
-      "sample_minutes": 28638.9,
-      "attack_se": 0.0328,
-      "defense_se": 0.0315
-    },
-    "balanced": {
-      "attack_mult": 1.0,
-      "defense_mult": 1.0,
-      "sample_minutes": 173744.9,
-      "attack_se": 0.0,
-      "defense_se": 0.0
-    },
-    "high_press": {
-      "attack_mult": 1.0337,
-      "defense_mult": 1.0148,
-      "sample_minutes": 109010.3,
-      "attack_se": 0.0199,
-      "defense_se": 0.0205
-    }
-  },
   "backtest_metrics": {
-    "multiclass_brier": 0.514,
-    "multiclass_log_loss": 0.8479,
-    "rps_overall": 0.1485,
-    "rps_inplay": 0.1404,
-    "macro_f1_overall": 0.5734,
+    "multiclass_brier": 0.5159,
+    "multiclass_log_loss": 0.8527,
+    "rps_overall": 0.1488,
+    "rps_inplay": 0.1408,
+    "macro_f1_overall": 0.573,
     "weighted_f1_overall": 0.571,
-    "macro_roc_auc_overall": 0.7869,
-    "macro_f1_inplay": 0.601,
-    "macro_roc_auc_inplay": 0.8041,
-    "calibration_ece": 0.0373,
+    "macro_roc_auc_overall": 0.7866,
+    "macro_f1_inplay": 0.6001,
+    "macro_roc_auc_inplay": 0.804,
+    "calibration_ece": 0.034,
     "exact_score_top1_prematch_pct": 19.57,
     "exact_score_top3_prematch_pct": 47.83,
     "goal_mae_prematch": 0.7947,
-    "exact_score_top1_inplay_pct": 31.45,
-    "exact_score_top3_inplay_pct": 66.96,
-    "goal_mae_inplay": 0.611,
+    "exact_score_top1_inplay_pct": 32.61,
+    "exact_score_top3_inplay_pct": 66.52,
+    "goal_mae_inplay": 0.616,
     "checkpoint_accuracy": [
       {
         "minute": 0,
         "top1_exact_pct": 19.57,
         "top3_exact_pct": 47.83,
         "goal_mae": 0.7947,
-        "brier": 0.6143
+        "brier": 0.6155
       },
       {
         "minute": 15,
-        "top1_exact_pct": 19.57,
-        "top3_exact_pct": 50.0,
-        "goal_mae": 0.7571,
-        "brier": 0.5935
+        "top1_exact_pct": 20.29,
+        "top3_exact_pct": 48.55,
+        "goal_mae": 0.7667,
+        "brier": 0.5994
       },
       {
         "minute": 30,
-        "top1_exact_pct": 21.74,
-        "top3_exact_pct": 52.9,
-        "goal_mae": 0.7167,
-        "brier": 0.5508
+        "top1_exact_pct": 22.46,
+        "top3_exact_pct": 53.62,
+        "goal_mae": 0.7213,
+        "brier": 0.5554
       },
       {
         "minute": 45,
-        "top1_exact_pct": 26.09,
-        "top3_exact_pct": 63.77,
-        "goal_mae": 0.6469,
-        "brier": 0.5113
+        "top1_exact_pct": 30.43,
+        "top3_exact_pct": 63.04,
+        "goal_mae": 0.6458,
+        "brier": 0.5146
       },
       {
         "minute": 60,
         "top1_exact_pct": 37.68,
-        "top3_exact_pct": 76.81,
-        "goal_mae": 0.5435,
-        "brier": 0.4254
+        "top3_exact_pct": 76.09,
+        "goal_mae": 0.5434,
+        "brier": 0.4256
       },
       {
         "minute": 75,
         "top1_exact_pct": 52.17,
         "top3_exact_pct": 91.3,
-        "goal_mae": 0.391,
-        "brier": 0.3887
+        "goal_mae": 0.4029,
+        "brier": 0.3852
       }
     ],
     "reliability_bins": [
       {
         "bin_label": "0\u201310%",
-        "predicted_mean": 0.0365,
-        "observed_freq": 0.0345,
-        "count": 435
+        "predicted_mean": 0.038,
+        "observed_freq": 0.0497,
+        "count": 443
       },
       {
         "bin_label": "10\u201320%",
-        "predicted_mean": 0.1481,
-        "observed_freq": 0.1589,
-        "count": 409
+        "predicted_mean": 0.1506,
+        "observed_freq": 0.1493,
+        "count": 402
       },
       {
         "bin_label": "20\u201330%",
-        "predicted_mean": 0.2549,
-        "observed_freq": 0.2552,
-        "count": 482
+        "predicted_mean": 0.2543,
+        "observed_freq": 0.2705,
+        "count": 488
       },
       {
         "bin_label": "30\u201340%",
-        "predicted_mean": 0.3438,
-        "observed_freq": 0.4069,
-        "count": 408
+        "predicted_mean": 0.3424,
+        "observed_freq": 0.392,
+        "count": 398
       },
       {
         "bin_label": "40\u201350%",
-        "predicted_mean": 0.4481,
-        "observed_freq": 0.5194,
-        "count": 206
+        "predicted_mean": 0.4472,
+        "observed_freq": 0.4904,
+        "count": 208
       },
       {
         "bin_label": "50\u201360%",
-        "predicted_mean": 0.5444,
-        "observed_freq": 0.4214,
-        "count": 140
+        "predicted_mean": 0.5438,
+        "observed_freq": 0.4514,
+        "count": 144
       },
       {
         "bin_label": "60\u201370%",
-        "predicted_mean": 0.6509,
-        "observed_freq": 0.5865,
-        "count": 133
+        "predicted_mean": 0.6464,
+        "observed_freq": 0.5714,
+        "count": 126
       },
       {
         "bin_label": "70\u201380%",
-        "predicted_mean": 0.7499,
-        "observed_freq": 0.7143,
-        "count": 77
+        "predicted_mean": 0.7515,
+        "observed_freq": 0.7195,
+        "count": 82
       },
       {
         "bin_label": "80\u201390%",
-        "predicted_mean": 0.8532,
-        "observed_freq": 0.6893,
-        "count": 103
+        "predicted_mean": 0.8571,
+        "observed_freq": 0.6875,
+        "count": 96
       },
       {
         "bin_label": "90\u2013100%",
-        "predicted_mean": 0.9636,
-        "observed_freq": 0.978,
-        "count": 91
+        "predicted_mean": 0.9643,
+        "observed_freq": 0.9691,
+        "count": 97
       }
     ],
     "prior_comparison": {
       "baseline": "average home / away goals, no team information",
       "prematch_brier_vs_base_rate_prior": {
         "n_matches": 138,
-        "brier_new": 0.6143,
-        "brier_base_rate_prior": 0.6787,
-        "diff": 0.0643,
-        "se": 0.0299,
-        "n_sd": 2.15
+        "brier_new": 0.6155,
+        "brier_base_rate_prior": 0.6796,
+        "diff": 0.0642,
+        "se": 0.0292,
+        "n_sd": 2.2
       },
       "base_rate_prior_checkpoint_brier": [
         {
           "minute": 0,
-          "brier": 0.6787
+          "brier": 0.6796
         },
         {
           "minute": 15,
-          "brier": 0.6366
+          "brier": 0.6399
         },
         {
           "minute": 30,
-          "brier": 0.5866
+          "brier": 0.5885
         },
         {
           "minute": 45,
-          "brier": 0.5458
+          "brier": 0.545
         },
         {
           "minute": 60,
-          "brier": 0.4475
+          "brier": 0.4474
         },
         {
           "minute": 75,
-          "brier": 0.4027
+          "brier": 0.4013
         }
       ],
-      "base_rate_prior_multiclass_brier": 0.5496,
+      "base_rate_prior_multiclass_brier": 0.5503,
       "cluster_se_logloss_vs_base_rate_prior": {
         "n_rows": 828,
         "n_matches": 138,
-        "ll_model": 0.84794,
-        "ll_baseline": 0.90634,
-        "diff": 0.0584,
-        "se_cluster": 0.0281,
-        "n_sd": 2.078
+        "ll_model": 0.85273,
+        "ll_baseline": 0.90905,
+        "diff": 0.05632,
+        "se_cluster": 0.02753,
+        "n_sd": 2.046
+      }
+    },
+    "by_input_profile": {
+      "about": "fit's StatsBomb holdout, checkpoints 0'-75' (the headline's), each feed's inputs; report only",
+      "checkpoints": [
+        0,
+        15,
+        30,
+        45,
+        60,
+        75
+      ],
+      "app_paths": {
+        "statsbomb replays": "full",
+        "espn": "counts",
+        "football-data.org / api-football": "score_only"
+      },
+      "profiles": {
+        "full": {
+          "label": "Full StatsBomb data (what the README's headline uses)",
+          "n_matches": 138,
+          "n_predictions": 828,
+          "log_loss": 0.8527,
+          "log_loss_se": 0.0421,
+          "brier": 0.5159
+        },
+        "full_no_momentum": {
+          "label": "Full StatsBomb data without the five momentum inputs",
+          "n_matches": 138,
+          "n_predictions": 828,
+          "log_loss": 0.8525,
+          "log_loss_se": 0.0421,
+          "brier": 0.516,
+          "vs_full": {
+            "diff": -0.0002,
+            "se": 0.0006
+          }
+        },
+        "counts": {
+          "label": "ESPN-like: shots, shots on target, corners and possession",
+          "n_matches": 138,
+          "n_predictions": 828,
+          "log_loss": 0.8522,
+          "log_loss_se": 0.0424,
+          "brier": 0.5151,
+          "vs_full": {
+            "diff": -0.0006,
+            "se": 0.0017
+          }
+        },
+        "score_only": {
+          "label": "Score, clock and red cards only (football-data.org, API-Football)",
+          "n_matches": 138,
+          "n_predictions": 828,
+          "log_loss": 0.8567,
+          "log_loss_se": 0.0424,
+          "brier": 0.5175,
+          "vs_full": {
+            "diff": 0.004,
+            "se": 0.0022
+          }
+        }
+      }
+    },
+    "late_checkpoints": {
+      "about": "fit's StatsBomb holdout after 75': 90'+k only for matches still being played then, with the stoppage known at that moment (expected_stoppage); report only",
+      "by_minute": [
+        {
+          "minute": "80",
+          "full": {
+            "n_matches": 138,
+            "n_predictions": 138,
+            "log_loss": 0.5678,
+            "log_loss_se": 0.0664,
+            "brier": 0.3391,
+            "n_at_least_99pct": 24,
+            "n_at_least_99pct_wrong": 1
+          },
+          "counts": {
+            "n_matches": 138,
+            "n_predictions": 138,
+            "log_loss": 0.5665,
+            "log_loss_se": 0.0662,
+            "brier": 0.3376,
+            "n_at_least_99pct": 25,
+            "n_at_least_99pct_wrong": 1
+          },
+          "score_only": {
+            "n_matches": 138,
+            "n_predictions": 138,
+            "log_loss": 0.5741,
+            "log_loss_se": 0.0672,
+            "brier": 0.3404,
+            "n_at_least_99pct": 25,
+            "n_at_least_99pct_wrong": 1
+          }
+        },
+        {
+          "minute": "85",
+          "full": {
+            "n_matches": 138,
+            "n_predictions": 138,
+            "log_loss": 0.5479,
+            "log_loss_se": 0.0779,
+            "brier": 0.3145,
+            "n_at_least_99pct": 28,
+            "n_at_least_99pct_wrong": 1
+          },
+          "counts": {
+            "n_matches": 138,
+            "n_predictions": 138,
+            "log_loss": 0.548,
+            "log_loss_se": 0.0779,
+            "brier": 0.3139,
+            "n_at_least_99pct": 29,
+            "n_at_least_99pct_wrong": 1
+          },
+          "score_only": {
+            "n_matches": 138,
+            "n_predictions": 138,
+            "log_loss": 0.552,
+            "log_loss_se": 0.0783,
+            "brier": 0.3149,
+            "n_at_least_99pct": 29,
+            "n_at_least_99pct_wrong": 1
+          }
+        },
+        {
+          "minute": "88",
+          "full": {
+            "n_matches": 138,
+            "n_predictions": 138,
+            "log_loss": 0.4548,
+            "log_loss_se": 0.0765,
+            "brier": 0.2553,
+            "n_at_least_99pct": 34,
+            "n_at_least_99pct_wrong": 1
+          },
+          "counts": {
+            "n_matches": 138,
+            "n_predictions": 138,
+            "log_loss": 0.4547,
+            "log_loss_se": 0.0761,
+            "brier": 0.2552,
+            "n_at_least_99pct": 34,
+            "n_at_least_99pct_wrong": 1
+          },
+          "score_only": {
+            "n_matches": 138,
+            "n_predictions": 138,
+            "log_loss": 0.4573,
+            "log_loss_se": 0.0766,
+            "brier": 0.2557,
+            "n_at_least_99pct": 34,
+            "n_at_least_99pct_wrong": 1
+          }
+        },
+        {
+          "minute": "90+1",
+          "full": {
+            "n_matches": 138,
+            "n_predictions": 138,
+            "log_loss": 0.3344,
+            "log_loss_se": 0.0653,
+            "brier": 0.1883,
+            "n_at_least_99pct": 37,
+            "n_at_least_99pct_wrong": 0
+          },
+          "counts": {
+            "n_matches": 138,
+            "n_predictions": 138,
+            "log_loss": 0.3336,
+            "log_loss_se": 0.0649,
+            "brier": 0.188,
+            "n_at_least_99pct": 37,
+            "n_at_least_99pct_wrong": 0
+          },
+          "score_only": {
+            "n_matches": 138,
+            "n_predictions": 138,
+            "log_loss": 0.3369,
+            "log_loss_se": 0.0656,
+            "brier": 0.1885,
+            "n_at_least_99pct": 37,
+            "n_at_least_99pct_wrong": 0
+          }
+        },
+        {
+          "minute": "90+2",
+          "full": {
+            "n_matches": 136,
+            "n_predictions": 136,
+            "log_loss": 0.2727,
+            "log_loss_se": 0.0632,
+            "brier": 0.1455,
+            "n_at_least_99pct": 38,
+            "n_at_least_99pct_wrong": 0
+          },
+          "counts": {
+            "n_matches": 136,
+            "n_predictions": 136,
+            "log_loss": 0.2724,
+            "log_loss_se": 0.0629,
+            "brier": 0.1454,
+            "n_at_least_99pct": 38,
+            "n_at_least_99pct_wrong": 0
+          },
+          "score_only": {
+            "n_matches": 136,
+            "n_predictions": 136,
+            "log_loss": 0.2747,
+            "log_loss_se": 0.0634,
+            "brier": 0.1457,
+            "n_at_least_99pct": 38,
+            "n_at_least_99pct_wrong": 0
+          }
+        },
+        {
+          "minute": "90+3",
+          "full": {
+            "n_matches": 132,
+            "n_predictions": 132,
+            "log_loss": 0.3156,
+            "log_loss_se": 0.0759,
+            "brier": 0.1664,
+            "n_at_least_99pct": 36,
+            "n_at_least_99pct_wrong": 0
+          },
+          "counts": {
+            "n_matches": 132,
+            "n_predictions": 132,
+            "log_loss": 0.3149,
+            "log_loss_se": 0.0756,
+            "brier": 0.1663,
+            "n_at_least_99pct": 36,
+            "n_at_least_99pct_wrong": 0
+          },
+          "score_only": {
+            "n_matches": 132,
+            "n_predictions": 132,
+            "log_loss": 0.3167,
+            "log_loss_se": 0.076,
+            "brier": 0.1664,
+            "n_at_least_99pct": 36,
+            "n_at_least_99pct_wrong": 0
+          }
+        },
+        {
+          "minute": "90+4",
+          "full": {
+            "n_matches": 119,
+            "n_predictions": 119,
+            "log_loss": 0.2993,
+            "log_loss_se": 0.0777,
+            "brier": 0.1551,
+            "n_at_least_99pct": 28,
+            "n_at_least_99pct_wrong": 0
+          },
+          "counts": {
+            "n_matches": 119,
+            "n_predictions": 119,
+            "log_loss": 0.2978,
+            "log_loss_se": 0.0771,
+            "brier": 0.1549,
+            "n_at_least_99pct": 28,
+            "n_at_least_99pct_wrong": 0
+          },
+          "score_only": {
+            "n_matches": 119,
+            "n_predictions": 119,
+            "log_loss": 0.2977,
+            "log_loss_se": 0.077,
+            "brier": 0.1547,
+            "n_at_least_99pct": 28,
+            "n_at_least_99pct_wrong": 0
+          }
+        },
+        {
+          "minute": "90+5",
+          "full": {
+            "n_matches": 90,
+            "n_predictions": 90,
+            "log_loss": 0.2626,
+            "log_loss_se": 0.0917,
+            "brier": 0.1261,
+            "n_at_least_99pct": 18,
+            "n_at_least_99pct_wrong": 0
+          },
+          "counts": {
+            "n_matches": 90,
+            "n_predictions": 90,
+            "log_loss": 0.2583,
+            "log_loss_se": 0.09,
+            "brier": 0.1255,
+            "n_at_least_99pct": 18,
+            "n_at_least_99pct_wrong": 0
+          },
+          "score_only": {
+            "n_matches": 90,
+            "n_predictions": 90,
+            "log_loss": 0.2568,
+            "log_loss_se": 0.0893,
+            "brier": 0.1252,
+            "n_at_least_99pct": 18,
+            "n_at_least_99pct_wrong": 0
+          }
+        }
+      ]
+    },
+    "report_holdouts": {
+      "club_statsbomb": {
+        "about": "StatsBomb club matches no setting was fitted or tuned on (ISL 2021/22, Barcelona 2016-21, PSG 2021-23, MLS 2023); not representative; report only",
+        "prior_sources": {
+          "season_fallback": 115,
+          "club_elo_glm": 236
+        },
+        "checkpoints_0_75": {
+          "full": {
+            "n_matches": 351,
+            "n_predictions": 2106,
+            "log_loss": 0.6981,
+            "log_loss_se": 0.0306,
+            "brier": 0.4054
+          },
+          "counts": {
+            "n_matches": 351,
+            "n_predictions": 2106,
+            "log_loss": 0.6971,
+            "log_loss_se": 0.0306,
+            "brier": 0.4047,
+            "vs_full": {
+              "diff": -0.001,
+              "se": 0.001
+            }
+          },
+          "score_only": {
+            "n_matches": 351,
+            "n_predictions": 2106,
+            "log_loss": 0.7012,
+            "log_loss_se": 0.0305,
+            "brier": 0.4074,
+            "vs_full": {
+              "diff": 0.0031,
+              "se": 0.0014
+            }
+          }
+        },
+        "checkpoints_80_on": {
+          "full": {
+            "n_matches": 351,
+            "n_predictions": 2361,
+            "log_loss": 0.2209,
+            "log_loss_se": 0.0242,
+            "brier": 0.1157
+          },
+          "counts": {
+            "n_matches": 351,
+            "n_predictions": 2361,
+            "log_loss": 0.2205,
+            "log_loss_se": 0.0241,
+            "brier": 0.1156
+          },
+          "score_only": {
+            "n_matches": 351,
+            "n_predictions": 2361,
+            "log_loss": 0.2217,
+            "log_loss_se": 0.0241,
+            "brier": 0.1162
+          }
+        },
+        "scores_full": {
+          "checkpoints_0_75": {
+            "n_matches": 351,
+            "n_predictions": 2106,
+            "1x2": {
+              "log_loss": 0.6981,
+              "se": 0.0306
+            },
+            "exact": {
+              "log_loss": 2.411,
+              "se": 0.0455
+            },
+            "ou25": {
+              "log_loss": 0.4734,
+              "se": 0.0171
+            }
+          },
+          "checkpoints_80_on": {
+            "n_matches": 351,
+            "n_predictions": 2361,
+            "1x2": {
+              "log_loss": 0.2209,
+              "se": 0.0242
+            },
+            "exact": {
+              "log_loss": 0.6321,
+              "se": 0.0335
+            },
+            "ou25": {
+              "log_loss": 0.1243,
+              "se": 0.0155
+            }
+          },
+          "late_goals": [
+            {
+              "minute": 60,
+              "team": "leading",
+              "n_team_rows": 246,
+              "predicted": 0.7932,
+              "actual": 0.7967,
+              "actual_minus_predicted": 0.0035,
+              "se": 0.0559
+            },
+            {
+              "minute": 60,
+              "team": "level",
+              "n_team_rows": 210,
+              "predicted": 0.6107,
+              "actual": 0.5905,
+              "actual_minus_predicted": -0.0202,
+              "se": 0.0508
+            },
+            {
+              "minute": 60,
+              "team": "trailing",
+              "n_team_rows": 246,
+              "predicted": 0.4928,
+              "actual": 0.439,
+              "actual_minus_predicted": -0.0538,
+              "se": 0.0439
+            },
+            {
+              "minute": 75,
+              "team": "leading",
+              "n_team_rows": 263,
+              "predicted": 0.4955,
+              "actual": 0.4525,
+              "actual_minus_predicted": -0.0431,
+              "se": 0.0394
+            },
+            {
+              "minute": 75,
+              "team": "level",
+              "n_team_rows": 176,
+              "predicted": 0.3705,
+              "actual": 0.2955,
+              "actual_minus_predicted": -0.0751,
+              "se": 0.0399
+            },
+            {
+              "minute": 75,
+              "team": "trailing",
+              "n_team_rows": 263,
+              "predicted": 0.289,
+              "actual": 0.2471,
+              "actual_minus_predicted": -0.0418,
+              "se": 0.0294
+            },
+            {
+              "minute": 85,
+              "team": "leading",
+              "n_team_rows": 277,
+              "predicted": 0.2901,
+              "actual": 0.2563,
+              "actual_minus_predicted": -0.0337,
+              "se": 0.0285
+            },
+            {
+              "minute": 85,
+              "team": "level",
+              "n_team_rows": 148,
+              "predicted": 0.2069,
+              "actual": 0.1284,
+              "actual_minus_predicted": -0.0785,
+              "se": 0.0272
+            },
+            {
+              "minute": 85,
+              "team": "trailing",
+              "n_team_rows": 277,
+              "predicted": 0.1569,
+              "actual": 0.1697,
+              "actual_minus_predicted": 0.0127,
+              "se": 0.0247
+            }
+          ]
+        },
+        "by_competition_0_75_full": {
+          "Indian Super League 2021/22": {
+            "n_matches": 115,
+            "n_predictions": 690,
+            "log_loss": 0.8183,
+            "log_loss_se": 0.0368,
+            "brier": 0.4851
+          },
+          "La Liga 2016/17 (Barcelona)": {
+            "n_matches": 34,
+            "n_predictions": 204,
+            "log_loss": 0.582,
+            "log_loss_se": 0.1198,
+            "brier": 0.3285
+          },
+          "La Liga 2017/18 (Barcelona)": {
+            "n_matches": 36,
+            "n_predictions": 216,
+            "log_loss": 0.5674,
+            "log_loss_se": 0.1,
+            "brier": 0.3425
+          },
+          "La Liga 2018/19 (Barcelona)": {
+            "n_matches": 34,
+            "n_predictions": 204,
+            "log_loss": 0.6342,
+            "log_loss_se": 0.1078,
+            "brier": 0.3551
+          },
+          "La Liga 2019/20 (Barcelona)": {
+            "n_matches": 33,
+            "n_predictions": 198,
+            "log_loss": 0.6491,
+            "log_loss_se": 0.1054,
+            "brier": 0.3729
+          },
+          "La Liga 2020/21 (Barcelona)": {
+            "n_matches": 35,
+            "n_predictions": 210,
+            "log_loss": 0.769,
+            "log_loss_se": 0.1363,
+            "brier": 0.4303
+          },
+          "Ligue 1 2021/22 (PSG)": {
+            "n_matches": 26,
+            "n_predictions": 156,
+            "log_loss": 0.7205,
+            "log_loss_se": 0.1164,
+            "brier": 0.4316
+          },
+          "Ligue 1 2022/23 (PSG)": {
+            "n_matches": 32,
+            "n_predictions": 192,
+            "log_loss": 0.5357,
+            "log_loss_se": 0.0886,
+            "brier": 0.2972
+          },
+          "MLS 2023": {
+            "n_matches": 6,
+            "n_predictions": 36,
+            "log_loss": 0.8243,
+            "log_loss_se": 0.1673,
+            "brier": 0.472
+          }
+        }
+      },
+      "feed_replay": {
+        "about": "finished ESPN matches 2024-08 .. 2026-06 of the followed competitions, replayed with score, clock and red cards only and the served prior (results before kick-off); vs_league_average_prior < 0: the prior helps; report only",
+        "matches_by_competition": {
+          "afc.champions": 218,
+          "arg.1": 1020,
+          "aus.1": 335,
+          "bel.1": 615,
+          "bra.1": 748,
+          "concacaf.champions": 101,
+          "conmebol.libertadores": 293,
+          "conmebol.sudamericana": 274,
+          "eng.1": 760,
+          "eng.2": 1109,
+          "esp.1": 760,
+          "fifa.cwc": 60,
+          "fifa.friendly": 357,
+          "fifa.worldq.conmebol": 60,
+          "fifa.worldq.uefa": 200,
+          "fra.1": 611,
+          "ger.1": 611,
+          "ita.1": 760,
+          "jpn.1": 667,
+          "ksa.1": 612,
+          "mex.1": 637,
+          "ned.1": 616,
+          "por.1": 612,
+          "sco.1": 455,
+          "tur.1": 647,
+          "uefa.champions": 371,
+          "uefa.europa": 368,
+          "uefa.europa.conf": 296,
+          "uefa.nations": 180,
+          "usa.1": 903
+        },
+        "skipped": {
+          "not_finished_or_no_90_score": 258,
+          "details_do_not_give_the_score": 237
+        },
+        "prior_sources": {
+          "club_elo_glm": 12053,
+          "fallback": 2045,
+          "intl_elo_glm": 797,
+          "club_cup_only": 361
+        },
+        "checkpoints_0_75": {
+          "n_matches": 15256,
+          "n_predictions": 91536,
+          "log_loss": 0.8197,
+          "log_loss_se": 0.004,
+          "brier": 0.4833,
+          "vs_league_average_prior": {
+            "diff": -0.0389,
+            "se": 0.002
+          }
+        },
+        "by_minute": [
+          {
+            "minute": "0",
+            "n_matches": 15256,
+            "n_predictions": 15256,
+            "log_loss": 0.9996,
+            "log_loss_se": 0.0034,
+            "brier": 0.5976,
+            "n_at_least_99pct": 9,
+            "n_at_least_99pct_wrong": 0,
+            "vs_league_average_prior": {
+              "diff": -0.0692,
+              "se": 0.0029
+            }
+          },
+          {
+            "minute": "15",
+            "n_matches": 15256,
+            "n_predictions": 15256,
+            "log_loss": 0.9563,
+            "log_loss_se": 0.0041,
+            "brier": 0.5682,
+            "n_at_least_99pct": 25,
+            "n_at_least_99pct_wrong": 0,
+            "vs_league_average_prior": {
+              "diff": -0.0579,
+              "se": 0.0027
+            }
+          },
+          {
+            "minute": "30",
+            "n_matches": 15256,
+            "n_predictions": 15256,
+            "log_loss": 0.902,
+            "log_loss_se": 0.0047,
+            "brier": 0.5329,
+            "n_at_least_99pct": 106,
+            "n_at_least_99pct_wrong": 0,
+            "vs_league_average_prior": {
+              "diff": -0.0449,
+              "se": 0.0024
+            }
+          },
+          {
+            "minute": "45",
+            "n_matches": 15256,
+            "n_predictions": 15256,
+            "log_loss": 0.8103,
+            "log_loss_se": 0.0053,
+            "brier": 0.4758,
+            "n_at_least_99pct": 393,
+            "n_at_least_99pct_wrong": 4,
+            "vs_league_average_prior": {
+              "diff": -0.0316,
+              "se": 0.0021
+            }
+          },
+          {
+            "minute": "60",
+            "n_matches": 15256,
+            "n_predictions": 15256,
+            "log_loss": 0.7029,
+            "log_loss_se": 0.0058,
+            "brier": 0.41,
+            "n_at_least_99pct": 997,
+            "n_at_least_99pct_wrong": 6,
+            "vs_league_average_prior": {
+              "diff": -0.0197,
+              "se": 0.0017
+            }
+          },
+          {
+            "minute": "75",
+            "n_matches": 15256,
+            "n_predictions": 15256,
+            "log_loss": 0.547,
+            "log_loss_se": 0.0059,
+            "brier": 0.3152,
+            "n_at_least_99pct": 1978,
+            "n_at_least_99pct_wrong": 10,
+            "vs_league_average_prior": {
+              "diff": -0.0102,
+              "se": 0.0012
+            }
+          },
+          {
+            "minute": "80",
+            "n_matches": 15256,
+            "n_predictions": 15256,
+            "log_loss": 0.4848,
+            "log_loss_se": 0.006,
+            "brier": 0.2758,
+            "n_at_least_99pct": 2494,
+            "n_at_least_99pct_wrong": 11,
+            "vs_league_average_prior": {
+              "diff": -0.0067,
+              "se": 0.0011
+            }
+          },
+          {
+            "minute": "85",
+            "n_matches": 15256,
+            "n_predictions": 15256,
+            "log_loss": 0.4066,
+            "log_loss_se": 0.006,
+            "brier": 0.2262,
+            "n_at_least_99pct": 3738,
+            "n_at_least_99pct_wrong": 13,
+            "vs_league_average_prior": {
+              "diff": -0.0052,
+              "se": 0.0009
+            }
+          },
+          {
+            "minute": "88",
+            "n_matches": 15256,
+            "n_predictions": 15256,
+            "log_loss": 0.349,
+            "log_loss_se": 0.006,
+            "brier": 0.1891,
+            "n_at_least_99pct": 4708,
+            "n_at_least_99pct_wrong": 17,
+            "vs_league_average_prior": {
+              "diff": -0.0039,
+              "se": 0.0008
+            }
+          },
+          {
+            "minute": "90",
+            "n_matches": 15256,
+            "n_predictions": 15256,
+            "log_loss": 0.299,
+            "log_loss_se": 0.0058,
+            "brier": 0.1573,
+            "n_at_least_99pct": 5077,
+            "n_at_least_99pct_wrong": 13,
+            "vs_league_average_prior": {
+              "diff": -0.0029,
+              "se": 0.0007
+            }
+          },
+          {
+            "minute": "90+1",
+            "n_matches": 7343,
+            "n_predictions": 7343,
+            "log_loss": 0.2825,
+            "log_loss_se": 0.0086,
+            "brier": 0.1463,
+            "n_at_least_99pct": 2469,
+            "n_at_least_99pct_wrong": 9,
+            "vs_league_average_prior": {
+              "diff": -0.0033,
+              "se": 0.001
+            }
+          },
+          {
+            "minute": "90+2",
+            "n_matches": 7274,
+            "n_predictions": 7274,
+            "log_loss": 0.2627,
+            "log_loss_se": 0.0088,
+            "brier": 0.1337,
+            "n_at_least_99pct": 2454,
+            "n_at_least_99pct_wrong": 7,
+            "vs_league_average_prior": {
+              "diff": -0.0021,
+              "se": 0.0009
+            }
+          },
+          {
+            "minute": "90+3",
+            "n_matches": 6987,
+            "n_predictions": 6987,
+            "log_loss": 0.2326,
+            "log_loss_se": 0.009,
+            "brier": 0.1137,
+            "n_at_least_99pct": 2256,
+            "n_at_least_99pct_wrong": 6,
+            "vs_league_average_prior": {
+              "diff": -0.0018,
+              "se": 0.0008
+            }
+          },
+          {
+            "minute": "90+4",
+            "n_matches": 6157,
+            "n_predictions": 6157,
+            "log_loss": 0.2018,
+            "log_loss_se": 0.0087,
+            "brier": 0.0959,
+            "n_at_least_99pct": 1778,
+            "n_at_least_99pct_wrong": 2,
+            "vs_league_average_prior": {
+              "diff": -0.0021,
+              "se": 0.0008
+            }
+          },
+          {
+            "minute": "90+5",
+            "n_matches": 4811,
+            "n_predictions": 4811,
+            "log_loss": 0.19,
+            "log_loss_se": 0.0105,
+            "brier": 0.0869,
+            "n_at_least_99pct": 1243,
+            "n_at_least_99pct_wrong": 1,
+            "vs_league_average_prior": {
+              "diff": -0.0017,
+              "se": 0.0009
+            }
+          }
+        ],
+        "stoppage_checkpoints_from": "2025-08-01",
+        "stoppage_90_plus": {
+          "n_matches": 7343,
+          "n_predictions": 32572,
+          "log_loss": 0.2385,
+          "log_loss_se": 0.0081,
+          "brier": 0.1182,
+          "n_at_least_99pct": 10200,
+          "n_at_least_99pct_wrong": 25,
+          "vs_league_average_prior": {
+            "diff": -0.0023,
+            "se": 0.0008
+          }
+        },
+        "scores_0_75": {
+          "n_matches": 15256,
+          "n_predictions": 91536,
+          "1x2": {
+            "log_loss": 0.8197,
+            "se": 0.004
+          },
+          "exact": {
+            "log_loss": 2.2858,
+            "se": 0.007
+          },
+          "ou25": {
+            "log_loss": 0.5093,
+            "se": 0.0024
+          }
+        },
+        "late_goals_from": "2025-08-01",
+        "late_goals": [
+          {
+            "minute": 60,
+            "team": "leading",
+            "n_team_rows": 4995,
+            "predicted": 0.5854,
+            "actual": 0.5648,
+            "actual_minus_predicted": -0.0207,
+            "se": 0.0104
+          },
+          {
+            "minute": 60,
+            "team": "level",
+            "n_team_rows": 4896,
+            "predicted": 0.5201,
+            "actual": 0.5172,
+            "actual_minus_predicted": -0.0029,
+            "se": 0.0098
+          },
+          {
+            "minute": 60,
+            "team": "trailing",
+            "n_team_rows": 4995,
+            "predicted": 0.4931,
+            "actual": 0.5107,
+            "actual_minus_predicted": 0.0176,
+            "se": 0.0101
+          },
+          {
+            "minute": 75,
+            "team": "leading",
+            "n_team_rows": 5303,
+            "predicted": 0.365,
+            "actual": 0.3358,
+            "actual_minus_predicted": -0.0292,
+            "se": 0.0078
+          },
+          {
+            "minute": 75,
+            "team": "level",
+            "n_team_rows": 4280,
+            "predicted": 0.3125,
+            "actual": 0.3203,
+            "actual_minus_predicted": 0.0078,
+            "se": 0.0083
+          },
+          {
+            "minute": 75,
+            "team": "trailing",
+            "n_team_rows": 5303,
+            "predicted": 0.2929,
+            "actual": 0.3,
+            "actual_minus_predicted": 0.0071,
+            "se": 0.0074
+          },
+          {
+            "minute": 85,
+            "team": "leading",
+            "n_team_rows": 5475,
+            "predicted": 0.2128,
+            "actual": 0.1748,
+            "actual_minus_predicted": -0.038,
+            "se": 0.0055
+          },
+          {
+            "minute": 85,
+            "team": "level",
+            "n_team_rows": 3936,
+            "predicted": 0.177,
+            "actual": 0.1865,
+            "actual_minus_predicted": 0.0095,
+            "se": 0.0065
+          },
+          {
+            "minute": 85,
+            "team": "trailing",
+            "n_team_rows": 5475,
+            "predicted": 0.1638,
+            "actual": 0.1693,
+            "actual_minus_predicted": 0.0055,
+            "se": 0.0055
+          }
+        ],
+        "by_group_0_75": {
+          "club leagues": {
+            "n_matches": 12478,
+            "n_predictions": 74868,
+            "log_loss": 0.8321,
+            "log_loss_se": 0.0044,
+            "brier": 0.4912,
+            "vs_league_average_prior": {
+              "diff": -0.0369,
+              "se": 0.0021
+            }
+          },
+          "club cups": {
+            "n_matches": 1981,
+            "n_predictions": 11886,
+            "log_loss": 0.799,
+            "log_loss_se": 0.0106,
+            "brier": 0.4686,
+            "vs_league_average_prior": {
+              "diff": -0.0233,
+              "se": 0.0048
+            }
+          },
+          "national teams": {
+            "n_matches": 797,
+            "n_predictions": 4782,
+            "log_loss": 0.6766,
+            "log_loss_se": 0.0202,
+            "brier": 0.3956,
+            "vs_league_average_prior": {
+              "diff": -0.11,
+              "se": 0.0125
+            }
+          }
+        },
+        "by_prior_source_0_75": {
+          "club_elo_glm": {
+            "n_matches": 12053,
+            "n_predictions": 72318,
+            "log_loss": 0.8243,
+            "log_loss_se": 0.0045,
+            "brier": 0.4862,
+            "vs_league_average_prior": {
+              "diff": -0.0405,
+              "se": 0.0023
+            }
+          },
+          "fallback": {
+            "n_matches": 2045,
+            "n_predictions": 12270,
+            "log_loss": 0.8626,
+            "log_loss_se": 0.0093,
+            "brier": 0.51,
+            "vs_league_average_prior": {
+              "diff": 0.0,
+              "se": 0.0
+            }
+          },
+          "intl_elo_glm": {
+            "n_matches": 797,
+            "n_predictions": 4782,
+            "log_loss": 0.6766,
+            "log_loss_se": 0.0202,
+            "brier": 0.3956,
+            "vs_league_average_prior": {
+              "diff": -0.11,
+              "se": 0.0125
+            }
+          },
+          "club_cup_only": {
+            "n_matches": 361,
+            "n_predictions": 2166,
+            "log_loss": 0.7381,
+            "log_loss_se": 0.0307,
+            "brier": 0.4293,
+            "vs_league_average_prior": {
+              "diff": -0.0504,
+              "se": 0.0207
+            }
+          }
+        }
       }
     }
   }

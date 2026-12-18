@@ -1317,33 +1317,36 @@ def learn_aliases_from_fixtures(
     """Learn external-name -> team-id aliases by matching played fixtures on (date ± tol, exact score, division).
 
     `fixtures`: (date, home name, away name, home goals, away goals, football-data division or None). A name maps to
-    the team id it co-occurs with most often, kept only with >= `min_votes` agreeing fixtures and >= `min_purity`
-    share of its votes; ids are assigned one-to-one, strongest evidence first.
+    the team id found in most of its fixtures that match any result, kept only when that is >= `min_votes` fixtures
+    and >= `min_purity` of them. The share counts fixtures, not candidates: on a busy matchday several results share
+    the score, and counting each of them against the name (as before plan 07, item 12) kept a club with a full season
+    of fixtures, such as ESPN's "Sheffield Wed", from ever reaching it. Several names may map to one id (a club's
+    spellings, "Tottenham Hotspur" and "Tottenham Hotspur FC").
     """
     votes: dict[str, Counter[str]] = defaultdict(Counter)
+    matched: Counter[str] = Counter()
     for d0, h_name, a_name, hs, as_, div in fixtures:
         o = d0.toordinal()
         lo = int(np.searchsorted(index.d, o - tol_days, side="left"))
         hi_end = int(np.searchsorted(index.d, o + tol_days, side="right"))
+        cands_h: set[str] = set()
+        cands_a: set[str] = set()
         for k_idx in range(lo, hi_end):
             if index.yh[k_idx] != hs or index.ya[k_idx] != as_:
                 continue
             if div is not None and index.divisions[int(index.di[k_idx])] != div:
                 continue
-            votes[h_name][index.teams[int(index.hi[k_idx])]] += 1
-            votes[a_name][index.teams[int(index.ai[k_idx])]] += 1
-    ranked: list[tuple[int, str, str]] = []
+            cands_h.add(index.teams[int(index.hi[k_idx])])
+            cands_a.add(index.teams[int(index.ai[k_idx])])
+        for nm, cands in ((h_name, cands_h), (a_name, cands_a)):
+            if cands:
+                matched[nm] += 1
+                votes[nm].update(cands)
+    out: dict[str, str] = {}
     for nm, cnt in votes.items():
         tid, top = cnt.most_common(1)[0]
-        if top >= min_votes and top / max(1, sum(cnt.values())) >= min_purity:
-            ranked.append((top, nm, tid))
-    out: dict[str, str] = {}
-    taken: set[str] = set()
-    for _, nm, tid in sorted(ranked, reverse=True):
-        if tid in taken:
-            continue
-        out[nm] = tid
-        taken.add(tid)
+        if top >= min_votes and top / matched[nm] >= min_purity:
+            out[nm] = tid
     return out
 
 

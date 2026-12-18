@@ -24,7 +24,12 @@ from app.schemas.analytics_schema import (
 from app.schemas.match_schema import LiveTacticalStats, MatchFullStateResponse, TeamSide
 from app.services.db_service import db_service
 from app.services.live_feed_ingestor import live_match_manager
-from app.services.prospective_ledger import prospective_ledger, score_inplay_pairs, score_prospective_pairs
+from app.services.prospective_ledger import (
+    inplay_coverage,
+    prospective_ledger,
+    score_inplay_pairs,
+    score_prospective_pairs,
+)
 
 router = APIRouter(prefix="/api/v1", tags=["coach-broadcast"])
 
@@ -64,7 +69,6 @@ async def get_model_calibration_report() -> ModelCalibrationReport:
         goal_mae_inplay=bt.goal_mae_inplay,
         checkpoint_accuracy=[CheckpointAccuracyItem(**c.model_dump()) for c in bt.checkpoint_accuracy],
         reliability_bins=[CalibrationReliabilityBin(**b.model_dump()) for b in bt.reliability_bins],
-        formation_postures={k: p.model_dump() for k, p in fp.formation_postures.items()},
     )
 
 
@@ -76,10 +80,14 @@ async def get_prospective_scorecard() -> ProspectiveScorecardResponse:
     n_pred, n_res = await db_service.count_prospective_rows()
     card = score_prospective_pairs(pairs)
     card["inplay"] = score_inplay_pairs(await db_service.load_prospective_inplay_pairs())
+    inplay_minutes = await db_service.prospective_inplay_minutes()
     card["ledger"] = {
         "database_connected": db_service.health_status()["connected"],
         "prediction_rows": n_pred,
-        "inplay_rows": await db_service.count_prospective_inplay_rows(),
+        "inplay_rows": len(inplay_minutes),
+        "inplay_matches": len({e for e, _ in inplay_minutes}),
+        "inplay_rows_by_bucket": inplay_coverage(m for _, m in inplay_minutes),
+        "inplay_rows_from_poller": prospective_ledger.poller_rows_added,
         "result_rows": n_res,
         "last_sweep_utc": prospective_ledger.last_sweep_utc.isoformat() if prospective_ledger.last_sweep_utc else None,
         "last_sweep_counts": prospective_ledger.last_sweep_counts,
@@ -101,7 +109,7 @@ async def get_coach_decision_lab(
     match_id: str,
     side: TeamSide = Query(default="home"),
 ) -> CoachDecisionLabResponse:
-    """Evaluate StatsBomb-calibrated Tactical Postures, Real Starter->Sub Swaps & Optimal Pivot-Minute Curve."""
+    """Evaluate the feed line-up's real Starter->Sub swaps for one side, with the coach call they imply."""
     match = live_match_manager.get_match(match_id)
     if match is None:
         raise HTTPException(status_code=404, detail=f"Match '{match_id}' not found")

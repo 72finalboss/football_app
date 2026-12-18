@@ -542,7 +542,9 @@ export default function LobbyPage() {
         >
           {filteredMatches.map((m) => {
             const statusLabel = m.auto_polling_seconds
-              ? `LIVE · ${m.auto_polling_seconds}s`
+              ? m.feed_stale_seconds
+                ? `LIVE · ${Math.max(1, Math.round(m.feed_stale_seconds / 60))}m OLD`
+                : `LIVE · ${m.auto_polling_seconds}s`
               : m.knockout.enabled
               ? "KNOCKOUT"
               : m.mode === "custom"

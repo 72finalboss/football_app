@@ -1,4 +1,4 @@
-"""Coach's Tactical Lab: Calibrated Formation Postures, Real Starter->Sub Roster Swaps & Pitch Zone Diagnostics."""
+"""Coach's Tactical Lab: Real Starter->Sub Roster Swaps & Pitch Zone Diagnostics."""
 
 from __future__ import annotations
 
@@ -14,12 +14,9 @@ from app.schemas.analytics_schema import (
     GoalThreatOutlook,
     PitchZoneKey,
     PitchZoneMetric,
-    PivotMinutePoint,
     PlayerSwapRecommendation,
-    PostureKey,
     ShotEvent,
     SubstitutionImpactOption,
-    TacticalPostureOption,
     TeamFinishingDiagnostic,
 )
 from app.schemas.match_schema import (
@@ -32,28 +29,6 @@ from app.schemas.match_schema import (
     TeamSide,
     TrajectoryQueryResult,
 )
-
-POSTURE_LABELS: list[tuple[PostureKey, str, str, str]] = [
-    ("low_block", "Khối Thấp Bảo Toàn", "Low Block (5-Back Lock)", "5-4-1 / 3-5-2"),
-    ("balanced", "Cân Bằng Khối Trung Bình", "Balanced Mid-Block", "4-3-3"),
-    ("high_press", "Pressing Tầm Cao", "High Press & Counter-Press", "4-2-3-1"),
-]
-
-
-def get_calibrated_posture_specs() -> list[tuple[PostureKey, str, str, str, float, float, float]]:
-    """Return (posture_key, label_vi, label_en, formation_hint, attack_mult, defense_mult, sample_minutes).
-
-    Only postures with fitted multipliers in `calibrated_params.json` are offered (the calibration drops any posture
-    with too few StatsBomb minutes to estimate).
-    """
-    fitted = get_fitted_params().formation_postures
-    specs: list[tuple[PostureKey, str, str, str, float, float, float]] = []
-    for p_key, l_vi, l_en, hint in POSTURE_LABELS:
-        row = fitted.get(p_key)
-        if row is None:
-            continue
-        specs.append((p_key, l_vi, l_en, hint, row.attack_mult, row.defense_mult, row.sample_minutes))
-    return specs
 
 
 def compute_player_fatigue_factor(minutes_played: float) -> float:
@@ -431,7 +406,7 @@ def evaluate_coach_decision_lab(
     knockout_config: KnockoutConfig | None = None,
     roster: list[PlayerProfile] | None = None,
 ) -> CoachDecisionLabResponse:
-    """Evaluate StatsBomb-calibrated Tactical Postures, Real Starter->Sub Swaps & Optimal Switch-Minute Timeline."""
+    """Evaluate the feed line-up's real Starter->Sub swaps for `focus_side`; the coach call names the best one."""
     ko_cfg = knockout_config or KnockoutConfig()
     focus_team = home_team if focus_side == "home" else away_team
     opp_team = away_team if focus_side == "home" else home_team
@@ -448,96 +423,6 @@ def evaluate_coach_decision_lab(
         knockout_config=ko_cfg,
         roster_override=effective_roster,
     )
-
-    def _objective(win_p: float, draw_p: float, qual_p: float | None) -> float:
-        if ko_cfg.enabled and qual_p is not None:
-            return qual_p
-        return (3.0 * win_p + 1.0 * draw_p) / 3.0
-
-    posture_specs = get_calibrated_posture_specs()
-    postures: list[TacticalPostureOption] = []
-    best_obj = -1.0
-    best_posture: PostureKey = "balanced"
-
-    for p_key, l_vi, l_en, formation, att_m, def_m, s_mins in posture_specs:
-        w, d, loss, cs, c10, qp = _evaluate_modified_rates(
-            engine=engine,
-            base_q=query_result,
-            focus_side=focus_side,
-            attack_mult=att_m,
-            defense_mult=def_m,
-            knockout_config=ko_cfg,
-            roster_override=effective_roster,
-        )
-        obj = _objective(w, d, qp)
-        if obj > best_obj + 1e-6:
-            best_obj = obj
-            best_posture = p_key
-
-        w_delta = round(w - base_win, 4)
-        nl_delta = round((w + d) - (base_win + base_draw), 4)
-        q_delta = round(qp - base_qual, 4) if (qp is not None and base_qual is not None) else None
-        att_pct = int(round((att_m - 1.0) * 100))
-
-        if p_key == "low_block":
-            r_vi = f"Hiệu chỉnh StatsBomb: Giảm nguy cơ thủng lưới 10' còn {c10 * 100:.1f}%, sạch lưới {cs * 100:.1f}%."
-            r_en = f"StatsBomb-fitted block: cuts next-10' conceding risk to {c10 * 100:.1f}% ({cs * 100:.1f}% clean sheet)."
-        elif p_key == "high_press":
-            r_vi = f"Đẩy tốc độ tạo xG {att_pct:+d}% (Thắng {w * 100:.1f}%), rủi ro chuyển trạng thái {c10 * 100:.1f}%/10'."
-            r_en = f"Boosts xG creation {att_pct:+d}% ({w * 100:.1f}% win), with {c10 * 100:.1f}%/10' transition exposure."
-        else:
-            r_vi = "Duy trì cự ly đội hình tiêu chuẩn (tham chiếu 1.00× trên tập dữ liệu StatsBomb)."
-            r_en = "Maintains baseline spacing (1.00× reference posture across StatsBomb match corpus)."
-
-        postures.append(
-            TacticalPostureOption(
-                posture=p_key,
-                label_vi=l_vi,
-                label_en=l_en,
-                formation_hint=formation,
-                attack_mult=att_m,
-                defense_mult=def_m,
-                sample_minutes=s_mins,
-                win_prob=round(w, 4),
-                draw_prob=round(d, 4),
-                loss_prob=round(loss, 4),
-                win_delta=w_delta,
-                not_lose_delta=nl_delta,
-                clean_sheet_prob=round(cs, 4),
-                concede_10m_prob=round(c10, 4),
-                qualify_prob=round(qp, 4) if qp is not None else None,
-                qualify_delta=q_delta,
-                is_recommended=False,
-                rationale_vi=r_vi,
-                rationale_en=r_en,
-            )
-        )
-
-    for opt in postures:
-        if opt.posture == best_posture:
-            opt.is_recommended = True
-
-    rec_opt = next(o for o in postures if o.posture == best_posture)
-    if ko_cfg.enabled and rec_opt.qualify_delta is not None and rec_opt.qualify_prob is not None:
-        qd_pct = rec_opt.qualify_delta * 100.0
-        call_vi = (
-            f"Khuyến nghị cho HLV {focus_team}: Chuyển sang {rec_opt.label_vi} ({rec_opt.formation_hint}) "
-            f"→ xác suất đi tiếp {rec_opt.qualify_prob * 100:.1f}% ({qd_pct:+.1f}%)."
-        )
-        call_en = (
-            f"Coach call for {focus_team}: Shift to {rec_opt.label_en} ({rec_opt.formation_hint}) "
-            f"→ {rec_opt.qualify_prob * 100:.1f}% to qualify ({qd_pct:+.1f}%)."
-        )
-    else:
-        wd_pct = rec_opt.win_delta * 100.0
-        call_vi = (
-            f"Khuyến nghị cho HLV {focus_team}: {rec_opt.label_vi} ({rec_opt.formation_hint}) "
-            f"tối ưu điểm kỳ vọng — Xác suất thắng {rec_opt.win_prob * 100:.1f}% ({wd_pct:+.1f}%)."
-        )
-        call_en = (
-            f"Coach call for {focus_team}: {rec_opt.label_en} ({rec_opt.formation_hint}) "
-            f"maximizes expected match points — {rec_opt.win_prob * 100:.1f}% win ({wd_pct:+.1f}%)."
-        )
 
     # Evaluate Real Starter Out -> Bench Player In Swaps
     on_pitch_side = [p for p in effective_roster if p.team == focus_side and p.is_on_pitch]
@@ -603,54 +488,7 @@ def evaluate_coach_decision_lab(
         for sw in top_swaps
     ]
 
-    # Optimal Pivot-Minute Curve across remaining checkpoints
-    # a posture the calibration did not ship is shown at the balanced reference (1.0x) rather than invented
-    spec_mults = {s[0]: (s[4], s[5]) for s in posture_specs}
-    lb_spec = spec_mults.get("low_block", (1.0, 1.0))
-    hp_spec = spec_mults.get("high_press", (1.0, 1.0))
-    cur_m = int(math.floor(query_result.minute))
-    full_end = engine.total_minutes + query_result.added_time
-    checkpoints = sorted(set(range(max(5, cur_m), min(full_end, 90) + 1, 5)) | {min(full_end, max(1, cur_m))})
-    pivot_curve: list[PivotMinutePoint] = []
-    optimal_lockdown_minute: int | None = None
-    st = query_result.state
-
-    for m_pt in checkpoints:
-        q_pt = engine.query(
-            minute=float(m_pt),
-            home_goals=st.home_goals,
-            away_goals=st.away_goals,
-            home_reds=st.home_reds,
-            away_reds=st.away_reds,
-            added_time=query_result.added_time,
-        )
-        lb_w, lb_d, _, _, _, lb_q = _evaluate_modified_rates(
-            engine, q_pt, focus_side, lb_spec[0], lb_spec[1], ko_cfg, effective_roster
-        )
-        bal_w, bal_d, _, _, _, bal_q = _evaluate_modified_rates(
-            engine, q_pt, focus_side, 1.00, 1.00, ko_cfg, effective_roster
-        )
-        hp_w, hp_d, _, _, _, hp_q = _evaluate_modified_rates(
-            engine, q_pt, focus_side, hp_spec[0], hp_spec[1], ko_cfg, effective_roster
-        )
-
-        scores: dict[PostureKey, float] = {
-            "low_block": _objective(lb_w, lb_d, lb_q),
-            "balanced": _objective(bal_w, bal_d, bal_q),
-            "high_press": _objective(hp_w, hp_d, hp_q),
-        }
-        opt_p: PostureKey = max(scores, key=lambda k: scores[k])
-        if opt_p == "low_block" and optimal_lockdown_minute is None:
-            optimal_lockdown_minute = m_pt
-        pivot_curve.append(
-            PivotMinutePoint(
-                minute=m_pt,
-                low_block_win=round(lb_q if (ko_cfg.enabled and lb_q is not None) else lb_w, 4),
-                balanced_win=round(bal_q if (ko_cfg.enabled and bal_q is not None) else bal_w, 4),
-                high_press_win=round(hp_q if (ko_cfg.enabled and hp_q is not None) else hp_w, 4),
-                optimal_posture=opt_p,
-            )
-        )
+    call_vi, call_en = _coach_call(focus_team, top_swaps, ko_cfg, base_qual)
 
     return CoachDecisionLabResponse(
         match_id=match_id,
@@ -662,15 +500,46 @@ def evaluate_coach_decision_lab(
         baseline_draw_prob=round(base_draw, 4),
         baseline_loss_prob=round(base_loss, 4),
         baseline_qualify_prob=round(base_qual, 4) if base_qual is not None else None,
-        recommended_posture=best_posture,
         headline_call_vi=call_vi,
         headline_call_en=call_en,
-        optimal_lockdown_minute=optimal_lockdown_minute,
-        posture_source="statsbomb_calibrated",
-        postures=postures,
         substitutions=substitutions,
         player_swaps=top_swaps,
         on_pitch_roster=on_pitch_side,
         bench_roster=bench_side,
-        pivot_curve=pivot_curve,
+    )
+
+
+def _coach_call(
+    focus_team: str,
+    top_swaps: list[PlayerSwapRecommendation],
+    ko_cfg: KnockoutConfig,
+    base_qual: float | None,
+) -> tuple[str, str]:
+    """(vi, en) headline: the best substitution and what it does to the win chance (the chance to qualify in a
+    knockout tie), or why there is none to suggest."""
+    if not top_swaps:
+        return (
+            f"Chưa có đội hình từ nguồn dữ liệu cho {focus_team}: không có phương án thay người để so sánh.",
+            f"No line-up from the feed for {focus_team}: no substitution to weigh.",
+        )
+    top = top_swaps[0]
+    knockout = ko_cfg.enabled and top.qualify_delta is not None and base_qual is not None
+    gain = top.qualify_delta if knockout and top.qualify_delta is not None else top.win_delta
+    if gain <= 0.0:
+        what_vi, what_en = ("xác suất đi tiếp", "chance to qualify") if knockout else ("xác suất thắng", "win chance")
+        return (
+            f"Khuyến nghị cho HLV {focus_team}: chưa có thay người nào tăng {what_vi}.",
+            f"Coach call for {focus_team}: no substitution raises the {what_en}.",
+        )
+    swap_vi = f"{top.sub_in.name} thay {top.starter_out.name}"
+    swap_en = f"{top.sub_in.name} for {top.starter_out.name}"
+    if knockout and base_qual is not None:
+        qual = (base_qual + gain) * 100.0
+        return (
+            f"Khuyến nghị cho HLV {focus_team}: {swap_vi} → xác suất đi tiếp {qual:.1f}% ({gain * 100.0:+.1f}%).",
+            f"Coach call for {focus_team}: {swap_en} → {qual:.1f}% to qualify ({gain * 100.0:+.1f}%).",
+        )
+    return (
+        f"Khuyến nghị cho HLV {focus_team}: {swap_vi} → xác suất thắng {top.win_prob * 100.0:.1f}% ({gain * 100.0:+.1f}%).",
+        f"Coach call for {focus_team}: {swap_en} → {top.win_prob * 100.0:.1f}% win ({gain * 100.0:+.1f}%).",
     )

@@ -192,6 +192,9 @@ function createCustomMatch(req: CustomMatchCreateRequest): MatchFullStateRespons
       playback_speed: 1,
       telemetry_source: solved ? "season_stats" : "custom_xg",
       auto_polling_seconds: null,
+      feed_stale_seconds: null,
+      feed_note_vi: null,
+      feed_note_en: null,
       headline_vi: lam,
       headline_en: lam,
       live_stats: NO_STATS,
@@ -246,7 +249,6 @@ function calibrationReport(): ModelCalibrationReport {
     goal_mae_inplay: bt.goal_mae_inplay,
     checkpoint_accuracy: bt.checkpoint_accuracy,
     reliability_bins: bt.reliability_bins,
-    formation_postures: cal.formation_postures,
   };
 }
 

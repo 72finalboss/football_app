@@ -2,7 +2,6 @@
 
 from fastapi.testclient import TestClient
 
-from app.engine.fitted_params import get_fitted_params
 from app.main import app
 
 
@@ -24,13 +23,12 @@ def test_coach_lab_broadcast_desk_and_analytics_endpoints() -> None:
         coach_h = client.get("/api/v1/matches/sb-3943043/coach-lab?side=home")
         assert coach_h.status_code == 200
         ch_data = coach_h.json()
-        assert {p["posture"] for p in ch_data["postures"]} == set(get_fitted_params().formation_postures)
-        assert sum(1 for p in ch_data["postures"] if p["is_recommended"]) == 1
+        assert "postures" not in ch_data and "pivot_curve" not in ch_data  # formation postures were dropped
+        assert ch_data["headline_call_en"].startswith("Coach call for ")
         assert len(ch_data["substitutions"]) == 5
         assert len(ch_data["player_swaps"]) == 5
         assert len(ch_data["on_pitch_roster"]) >= 10
         assert len(ch_data["bench_roster"]) >= 5
-        assert len(ch_data["pivot_curve"]) >= 2
 
         coach_a = client.get("/api/v1/matches/sb-3943043/coach-lab?side=away")
         assert coach_a.status_code == 200

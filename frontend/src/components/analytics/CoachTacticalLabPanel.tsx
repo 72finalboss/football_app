@@ -1,7 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
-import * as echarts from "echarts";
+import React, { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowRightLeft, FileSpreadsheet } from "lucide-react";
 import {
@@ -40,8 +39,6 @@ export function CoachTacticalLabPanel({
   const lang = useMatchStore((s) => s.lang);
   const showProMetrics = useMatchStore((s) => s.showProMetrics);
   const setCoachLab = useMatchStore((s) => s.setCoachLab);
-  const chartRef = useRef<HTMLDivElement | null>(null);
-  const chartInst = useRef<echarts.ECharts | null>(null);
 
   const onPitch = coachLab.on_pitch_roster;
   const bench = coachLab.bench_roster;
@@ -65,95 +62,6 @@ export function CoachTacticalLabPanel({
     setSelectedInId(outfieldBench[0]?.player_id ?? "");
     setCustomSwapResult(null);
   }, [focusSide, match.match_id, outfieldOnPitch.length, outfieldBench.length]);
-
-  useEffect(() => {
-    if (!chartRef.current || coachLab.pivot_curve.length === 0) return;
-    if (!chartInst.current) {
-      chartInst.current = echarts.init(chartRef.current);
-    }
-    const xs = coachLab.pivot_curve.map((p) => `${p.minute}'`);
-    chartInst.current.setOption({
-      backgroundColor: "transparent",
-      animationDuration: 340,
-      tooltip: {
-        trigger: "axis",
-        backgroundColor: "rgba(13, 15, 19, 0.96)",
-        borderColor: "rgba(255, 255, 255, 0.12)",
-        textStyle: { color: "#F5F6F8", fontSize: 11 },
-        valueFormatter: (v: number) => `${(Number(v) * 100).toFixed(1)}%`,
-      },
-      legend: {
-        top: 0,
-        left: 0,
-        icon: "circle",
-        itemWidth: 7,
-        itemHeight: 7,
-        textStyle: { color: "#9CA3AF", fontSize: 11 },
-      },
-      grid: { top: 32, left: 40, right: 14, bottom: 24 },
-      xAxis: {
-        type: "category",
-        data: xs,
-        axisLine: { lineStyle: { color: "rgba(255,255,255,0.08)" } },
-        axisLabel: { color: "#646B78", fontSize: 10 },
-      },
-      yAxis: {
-        type: "value",
-        min: (v: { min: number }) => Math.max(0, Math.floor(v.min * 100 - 4) / 100),
-        max: (v: { max: number }) => Math.min(1, Math.ceil(v.max * 100 + 4) / 100),
-        axisLabel: {
-          color: "#646B78",
-          fontSize: 10,
-          formatter: (val: number) => `${Math.round(val * 100)}%`,
-        },
-        splitLine: { lineStyle: { color: "rgba(255,255,255,0.05)" } },
-      },
-      series: [
-        {
-          name: lang === "vi" ? "Khối Thấp (5-4-1)" : "Low Block (5-4-1)",
-          type: "line",
-          smooth: true,
-          symbol: "circle",
-          symbolSize: 5,
-          lineStyle: { width: 2, color: "#E5E7EB" },
-          itemStyle: { color: "#E5E7EB" },
-          data: coachLab.pivot_curve.map((p) => p.low_block_win),
-        },
-        {
-          name: lang === "vi" ? "Cân Bằng (4-3-3)" : "Balanced (4-3-3)",
-          type: "line",
-          smooth: true,
-          symbol: "none",
-          lineStyle: { width: 1.5, type: "dashed", color: "rgba(255,255,255,0.35)" },
-          itemStyle: { color: "#9CA3AF" },
-          data: coachLab.pivot_curve.map((p) => p.balanced_win),
-        },
-        {
-          name:
-            lang === "vi"
-              ? `Pressing Cao (${isKo ? "Đi tiếp" : "Thắng"})`
-              : `High Press (${isKo ? "Qualify" : "Win"})`,
-          type: "line",
-          smooth: true,
-          symbol: "circle",
-          symbolSize: 5,
-          lineStyle: { width: 2.2, color: "#10B981" },
-          itemStyle: { color: "#10B981" },
-          data: coachLab.pivot_curve.map((p) => p.high_press_win),
-        },
-      ],
-    });
-    const onResize = () => chartInst.current?.resize();
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, [coachLab, lang]);
-
-  useEffect(() => {
-    return () => {
-      chartInst.current?.dispose();
-      chartInst.current = null;
-    };
-  }, []);
 
   const handleSimulatePair = async (applyToMatch: boolean) => {
     if (!selectedOutId || !selectedInId || swapBusy) return;
@@ -214,7 +122,7 @@ export function CoachTacticalLabPanel({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#646B78]">
-              StatsBomb 21,000+ Tactical Minutes
+              Line-up From the Feed · Per-90 + Fatigue
             </p>
             <h2 className="text-base sm:text-lg font-semibold tracking-tight text-[#F5F6F8] mt-0.5">
               {lang === "vi" ? "Phòng quyết định chiến thuật HLV" : "Coach's Sideline Decision Lab"}
@@ -258,94 +166,13 @@ export function CoachTacticalLabPanel({
           <div className="text-xs sm:text-sm text-[#F5F6F8] font-medium leading-relaxed">
             {lang === "vi" ? coachLab.headline_call_vi : coachLab.headline_call_en}
           </div>
-          {coachLab.optimal_lockdown_minute != null && (
-            <span className="font-mono text-[11px] text-emerald-400 shrink-0">
-              {lang === "vi"
-                ? `Mốc khóa trận: ${coachLab.optimal_lockdown_minute}'`
-                : `Optimal Pivot: ${coachLab.optimal_lockdown_minute}'`}
-            </span>
-          )}
-        </div>
-
-        {/* Tactical postures */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-          {coachLab.postures.map((p) => {
-            const primaryProb = isKo && p.qualify_prob != null ? p.qualify_prob : p.win_prob;
-            const primaryDelta = isKo && p.qualify_delta != null ? p.qualify_delta : p.win_delta;
-            return (
-              <motion.div
-                key={p.posture}
-                id={`coach-posture-${p.posture}`}
-                whileHover={{ y: -1 }}
-                transition={SPRING_SNAPPY}
-                className={`rounded-xl p-4 border space-y-3 transition-colors ${
-                  p.is_recommended
-                    ? "bg-white/[0.045] border-white/[0.22]"
-                    : "bg-white/[0.015] border-white/[0.06]"
-                }`}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-semibold text-[#F5F6F8]">
-                        {lang === "vi" ? p.label_vi : p.label_en}
-                      </span>
-                      <span className="font-mono text-[10px] text-[#646B78]">
-                        {p.formation_hint}
-                      </span>
-                    </div>
-                    {p.is_recommended && (
-                      <div className="font-mono text-[10px] uppercase tracking-wider text-emerald-400">
-                        {lang === "vi" ? "Khuyến nghị tối ưu" : "Optimal Call"}
-                      </div>
-                    )}
-                  </div>
-                  <div className="text-right font-mono tabular-nums">
-                    <div className="text-lg font-medium text-[#F5F6F8]">
-                      <AnimatedNumber value={primaryProb * 100} decimals={1} suffix="%" />
-                    </div>
-                    <div
-                      className={`text-[11px] ${
-                        primaryDelta > 0.001
-                          ? "text-emerald-400"
-                          : primaryDelta < -0.001
-                          ? "text-rose-400"
-                          : "text-[#646B78]"
-                      }`}
-                    >
-                      {isKo ? (lang === "vi" ? "Đi tiếp " : "Qual ") : ""}
-                      {formatSignedDelta(primaryDelta)}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-3 gap-2 pt-2.5 hairline-t text-[11px] font-mono tabular-nums">
-                  <div>
-                    <span className="text-[#646B78] block font-sans text-[10px]">
-                      {lang === "vi" ? "Thắng 90'" : "Win 90'"}
-                    </span>
-                    <span className="text-[#E5E7EB]">{formatPct(p.win_prob)}</span>
-                  </div>
-                  <div>
-                    <span className="text-[#646B78] block font-sans text-[10px]">
-                      {lang === "vi" ? "Sạch lưới" : "Clean Sheet"}
-                    </span>
-                    <span className="text-[#D1D5DB]">{formatPct(p.clean_sheet_prob)}</span>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-[#646B78] block font-sans text-[10px]">
-                      {lang === "vi" ? "Thủng 10'" : "Concede 10'"}
-                    </span>
-                    <span className="text-amber-400">{formatPct(p.concede_10m_prob)}</span>
-                  </div>
-                </div>
-
-                <p className="text-[11px] text-[#9CA3AF] leading-relaxed">
-                  {lang === "vi" ? p.rationale_vi : p.rationale_en}
-                </p>
-              </motion.div>
-            );
-          })}
+          <span id="coach-baseline" className="font-mono tabular-nums text-[11px] text-[#9CA3AF] shrink-0">
+            {isKo && coachLab.baseline_qualify_prob != null
+              ? `${lang === "vi" ? "Đi tiếp" : "Qualify"} ${formatPct(coachLab.baseline_qualify_prob)}`
+              : lang === "vi"
+              ? `Thắng ${formatPct(coachLab.baseline_win_prob)} · Hòa ${formatPct(coachLab.baseline_draw_prob)} · Thua ${formatPct(coachLab.baseline_loss_prob)}`
+              : `Win ${formatPct(coachLab.baseline_win_prob)} · Draw ${formatPct(coachLab.baseline_draw_prob)} · Loss ${formatPct(coachLab.baseline_loss_prob)}`}
+          </span>
         </div>
       </section>
 
@@ -583,20 +410,6 @@ export function CoachTacticalLabPanel({
                 </div>
               ))}
         </div>
-      </section>
-
-      <section className="surface-card rounded-2xl p-5 sm:p-6 space-y-3">
-        <div>
-          <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#646B78]">
-            5-Minute Horizon Simulation
-          </p>
-          <h3 className="text-base font-semibold tracking-tight text-[#F5F6F8] mt-0.5">
-            {lang === "vi"
-              ? "Đường cong thời điểm chuyển trạng thái"
-              : "Optimal Tactical Pivot Timeline"}
-          </h3>
-        </div>
-        <div ref={chartRef} className="w-full h-56" />
       </section>
 
       <section className="surface-card rounded-2xl p-5 sm:p-6 space-y-6">

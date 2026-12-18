@@ -325,6 +325,22 @@ def _match_cases() -> list[dict[str, Any]]:
             },
             [{"minute": 45.0}, {"minute": 88.0}, {"minute": 91.0}, {"minute": 94.0}, {"minute": 95.5}],
         ),
+        # feed matches in stoppage time ("90'+4'", "90'+6'"): the feed's stoppage figure is only a lower bound, so the
+        # leader's win is never certain before the final whistle (`ManagedMatch.clock_at`)
+        *(
+            (
+                {
+                    "match_id": f"fixture-feed-90+{shown}", "mode": "external", "home_team": "Rivertown",
+                    "away_team": "Hillford", "home_short": "RIV", "away_short": "HIL", "lambda_home_pre": 1.45,
+                    "lambda_away_pre": 1.12, "current_minute": 90.0 + shown, "total_minutes": 90,
+                    "added_time": max(4, shown), "events": events[:1],
+                    "live_stats": LIVE_STATS_VARIANTS["shot_counts"].model_dump(mode="json"),  # type: ignore[union-attr]
+                    "manual_state_override": {"home_goals": 1, "away_goals": 0, "home_reds": 0, "away_reds": 0},
+                },
+                [{"minute": 60.0}, {"minute": 91.0}, {"minute": 92.5}, {"minute": 90.0 + shown}],
+            )
+            for shown in (4, 6)
+        ),
     ]
     mgr = LiveMatchManager()
     out: list[dict[str, Any]] = []

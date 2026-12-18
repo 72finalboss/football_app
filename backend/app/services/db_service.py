@@ -2,18 +2,24 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import Boolean, DateTime, Float, Integer, String, Text, UniqueConstraint, select
+from sqlalchemy import Boolean, DateTime, Float, Integer, String, Text, UniqueConstraint, func, select
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.pool import NullPool
 
 from app.config import get_settings
 from app.engine.fitted_params import default_prematch_lambdas
 from app.schemas.analytics_schema import AlertRuleCreateRequest, AlertRuleResponse
 from app.schemas.match_schema import MatchEvent
+
+logger = logging.getLogger(__name__)
 
 
 class Base(DeclarativeBase):
@@ -122,8 +128,9 @@ class ProspectiveResultRecord(Base):
 
 
 class ProspectiveInplayRecord(Base):
-    """Append-only in-play prediction of a live fixture, at most one per 15-minute bucket of regulation time, logged
-    while the match was being played (its result did not exist yet); scored against the 90' result."""
+    """Append-only in-play prediction of a live fixture, at most one per 5-minute bucket of regulation time or its
+    stoppage ("90+"), logged while the match was being played (its result did not exist yet); scored against the 90'
+    result."""
 
     __tablename__ = "prospective_inplay"
     __table_args__ = (UniqueConstraint("event_id", "minute_bucket", name="uq_prospective_inplay_bucket"),)
@@ -136,7 +143,8 @@ class ProspectiveInplayRecord(Base):
     kickoff_utc: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     predicted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     minute: Mapped[float] = mapped_column(Float)
-    minute_bucket: Mapped[int] = mapped_column(Integer)  # 0: 0-15', 1: 15-30', ... 5: 75-90'
+    # 0: 0-5', 1: 5-10', ... 17: 85-90', 18: 90+ (rows before 2026-12-16: 15-minute buckets 0-6; read `minute`)
+    minute_bucket: Mapped[int] = mapped_column(Integer)
     home_goals: Mapped[int] = mapped_column(Integer)
     away_goals: Mapped[int] = mapped_column(Integer)
     home_reds: Mapped[int] = mapped_column(Integer)
@@ -160,13 +168,30 @@ def _as_utc(dt: datetime) -> datetime:
 
 
 def _normalize_async_db_url(raw_url: str) -> str:
-    if raw_url.startswith("postgresql://"):
-        return raw_url.replace("postgresql://", "postgresql+asyncpg://", 1)
-    if raw_url.startswith("postgres://"):
-        return raw_url.replace("postgres://", "postgresql+asyncpg://", 1)
+    """The async driver's URL for a configured DATABASE_URL. A Postgres URL as hosts hand it out (Neon:
+    `postgresql://...?sslmode=require&channel_binding=require`) also has its libpq options rewritten: SQLAlchemy passes
+    the query string to asyncpg.connect as keyword arguments, and asyncpg takes neither. `sslmode` is asyncpg's `ssl`
+    (same mode names); `channel_binding` has no asyncpg equivalent and is dropped (asyncpg signs in with plain
+    SCRAM-SHA-256 over the TLS connection)."""
     if raw_url.startswith("sqlite:///") and "+aiosqlite" not in raw_url:
         return raw_url.replace("sqlite:///", "sqlite+aiosqlite:///", 1)
-    return raw_url
+    if not raw_url.startswith(("postgres://", "postgresql://", "postgresql+asyncpg://")):
+        return raw_url
+    url = make_url("postgresql://" + raw_url.split("://", 1)[1]).set(drivername="postgresql+asyncpg")
+    query = dict(url.query)
+    sslmode = query.pop("sslmode", None)
+    query.pop("channel_binding", None)
+    if sslmode is not None and "ssl" not in query:
+        query["ssl"] = sslmode
+    return url.set(query=query).render_as_string(hide_password=False)
+
+
+def _masked(raw_url: str) -> str:
+    """The URL for a log line: the password hidden, nothing at all if it does not parse."""
+    try:
+        return make_url(_normalize_async_db_url(raw_url)).render_as_string(hide_password=True)
+    except Exception:
+        return "<DATABASE_URL that does not parse>"
 
 
 def _alert_to_schema(rec: AlertRuleRecord, current_value: float | None = None) -> AlertRuleResponse:
@@ -192,21 +217,53 @@ class DatabaseService:
         self._session_factory: async_sessionmaker[AsyncSession] | None = None
         self._connected: bool = False
         self._dialect: str = "sqlite"
+        self._raw_url: str | None = None
+        self._retry: asyncio.Task[None] | None = None
 
     async def init(self, db_url_override: str | None = None) -> None:
         raw_url = db_url_override or get_settings().database_url
-        url = _normalize_async_db_url(raw_url)
-        self._dialect = "postgresql" if "postgresql" in url else "sqlite"
+        self._raw_url = raw_url
+        self._dialect = "postgresql" if raw_url.startswith(("postgres:", "postgresql")) else "sqlite"
         try:
-            self._engine = create_async_engine(url, echo=False, future=True)
+            url = _normalize_async_db_url(raw_url)  # inside the try: a malformed DATABASE_URL must not stop the app
+            # Postgres (a hosted database, e.g. for the ledger): a new connection per session, none kept open. The
+            # app writes rarely (the ledger: once per live match and 5-minute bucket, a sweep every 30 minutes), and a
+            # kept connection goes stale whenever the host suspends an idle database (Neon: after 5 minutes).
+            pool = {"poolclass": NullPool} if self._dialect == "postgresql" else {}
+            self._engine = create_async_engine(url, echo=False, future=True, **pool)
             self._session_factory = async_sessionmaker(self._engine, expire_on_commit=False)
             async with self._engine.begin() as conn:
                 await conn.run_sync(Base.metadata.create_all)
             self._connected = True
-        except Exception:
+        except Exception as exc:
+            if self._engine is not None:
+                await self._engine.dispose()
+            self._engine = None
+            self._session_factory = None
             self._connected = False
+            # without this the app runs on with no custom matches, alerts or ledger and nothing says why
+            logger.error("Database unavailable at %s (%s: %s)", _masked(raw_url), type(exc).__name__, exc)
+
+    def start_retrying(self) -> None:
+        """Try a database that could not be reached again every `database_retry_seconds` until it answers (a hosted
+        one may be paused or restarting when the app starts). Nothing to do once connected."""
+        if not self._connected and (self._retry is None or self._retry.done()):
+            self._retry = asyncio.create_task(self._retry_until_connected())
+
+    async def _retry_until_connected(self) -> None:
+        while not self._connected:
+            await asyncio.sleep(get_settings().database_retry_seconds)
+            await self.init(self._raw_url)
+        logger.info("Database connected at %s", _masked(self._raw_url or ""))
 
     async def close(self) -> None:
+        if self._retry is not None:
+            self._retry.cancel()
+            try:
+                await self._retry
+            except asyncio.CancelledError:
+                pass
+            self._retry = None
         if self._engine is not None:
             await self._engine.dispose()
         self._engine = None
@@ -395,13 +452,9 @@ class DatabaseService:
             if not results:
                 return []
             by_event: dict[str, list[ProspectivePredictionRecord]] = {}
-            preds = (
-                await session.execute(
-                    select(ProspectivePredictionRecord).where(
-                        ProspectivePredictionRecord.event_id.in_([r.event_id for r in results])
-                    )
-                )
-            ).scalars().all()
+            # every prediction, not an IN list of the finished fixtures: that takes one bind parameter per fixture,
+            # and the drivers refuse more than about 32,000 (a few seasons of results)
+            preds = (await session.execute(select(ProspectivePredictionRecord))).scalars().all()
             for pr in preds:
                 by_event.setdefault(pr.event_id, []).append(pr)
         pairs: list[dict[str, Any]] = []
@@ -431,13 +484,13 @@ class DatabaseService:
         if not self._connected or self._session_factory is None:
             return 0, 0
         async with self._session_factory() as session:
-            n_pred = len((await session.execute(select(ProspectivePredictionRecord.id))).all())
-            n_res = len((await session.execute(select(ProspectiveResultRecord.event_id))).all())
+            n_pred = (await session.execute(select(func.count()).select_from(ProspectivePredictionRecord))).scalar_one()
+            n_res = (await session.execute(select(func.count()).select_from(ProspectiveResultRecord))).scalar_one()
         return n_pred, n_res
 
     async def add_prospective_inplay(self, row: dict[str, Any]) -> bool:
         """Append an in-play prediction; refused once the fixture has a result, kept only for the first sighting of
-        each (fixture, 15-minute bucket)."""
+        each (fixture, bucket)."""
         if not self._connected or self._session_factory is None:
             return False
         async with self._session_factory() as session:
@@ -465,15 +518,12 @@ class DatabaseService:
             results = {r.event_id: r for r in (await session.execute(select(ProspectiveResultRecord))).scalars().all()}
             if not results:
                 return []
-            rows = (
-                await session.execute(
-                    select(ProspectiveInplayRecord).where(ProspectiveInplayRecord.event_id.in_(list(results)))
-                )
-            ).scalars().all()
+            # every row, not an IN list of the finished fixtures (see load_prospective_pairs)
+            rows = (await session.execute(select(ProspectiveInplayRecord))).scalars().all()
         pairs: list[dict[str, Any]] = []
         for r in rows:
-            res = results[r.event_id]
-            if _as_utc(r.predicted_at) >= _as_utc(res.recorded_at):
+            res = results.get(r.event_id)
+            if res is None or _as_utc(r.predicted_at) >= _as_utc(res.recorded_at):
                 continue
             pairs.append(
                 {
@@ -494,7 +544,15 @@ class DatabaseService:
         if not self._connected or self._session_factory is None:
             return 0
         async with self._session_factory() as session:
-            return len((await session.execute(select(ProspectiveInplayRecord.id))).all())
+            return (await session.execute(select(func.count()).select_from(ProspectiveInplayRecord))).scalar_one()
+
+    async def prospective_inplay_minutes(self) -> list[tuple[str, float]]:
+        """(event id, minute) of every in-play row: the ledger's coverage."""
+        if not self._connected or self._session_factory is None:
+            return []
+        async with self._session_factory() as session:
+            rows = await session.execute(select(ProspectiveInplayRecord.event_id, ProspectiveInplayRecord.minute))
+            return [(str(e), float(m)) for e, m in rows.all()]
 
     def health_status(self) -> dict[str, Any]:
         return {

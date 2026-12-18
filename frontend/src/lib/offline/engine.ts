@@ -9,7 +9,6 @@ import type {
   MatchProbabilities,
   MatchStateSnapshot,
   PenaltyShootoutDetail,
-  PostureKey,
   ScorelinePredictionSummary,
   TeamSeasonStatsInput,
   TeamSide,
@@ -34,29 +33,49 @@ export interface MatchClock {
   added_time: number;
 }
 
+// backend match_timeline._interp: piecewise-linear through (xs, ys), flat beyond the ends
+function interp(x: number, xs: readonly number[], ys: readonly number[]): number {
+  if (x <= xs[0]) return ys[0];
+  if (x >= xs[xs.length - 1]) return ys[ys.length - 1];
+  let j = 0;
+  while (j + 1 < xs.length && xs[j + 1] <= x) j++;
+  const slope = (ys[j + 1] - ys[j]) / (xs[j + 1] - xs[j]);
+  return slope * (x - xs[j]) + ys[j];
+}
+
+/**
+ * backend match_timeline.expected_stoppage: the final period's stoppage expected at `minute` of a match still being
+ * played; the calibrated mean before the period's end, then the stoppage played plus the fitted time still to come,
+ * always ending after `minute`; at least `atLeast`.
+ */
+export function expectedStoppage(minute: number, regulationMinutes: number, atLeast = 0): number {
+  const played = minute - regulationMinutes;
+  let expected = DEFAULT_ADDED_TIME;
+  if (played >= 0) {
+    const table = CAL.stoppage_2h_remaining;
+    const remaining = interp(played, table.played_min, table.expected_remaining_min);
+    expected = Math.max(pyRound(played + remaining), Math.floor(played) + 1);
+  }
+  return Math.max(expected, atLeast);
+}
+
 /**
  * backend ManagedMatch.clock_at, from what the summary says now: [match length, stoppage] as known at `minute`.
- * From the current minute on, and for a custom match, the summary's own; before it, regulation until the clock is
- * past 90' of a match now in extra time, and the expected stoppage, at least as long as the clock had run past the
- * period end. (The backend also gives the real stoppage at or after a replay's final whistle; the summary at the
- * current minute already carries it.)
+ * From the current minute on, and for a custom match, the summary's own (the backend has already applied its rule);
+ * before it, regulation until the clock is past 90' of a match now in extra time, and the expected stoppage
+ * (`expectedStoppage`). (The backend also gives the real stoppage at or after a replay's final whistle; the summary at
+ * the current minute already carries it.)
  */
 export function clockAt(s: MatchClock, minute: number): [number, number] {
   if (s.mode === "custom" || minute >= s.current_minute - 1e-9) return [s.total_minutes, s.added_time];
   const total = s.total_minutes > 90 && minute > 90 ? s.total_minutes : 90;
-  return [total, minute > total ? Math.max(DEFAULT_ADDED_TIME, Math.floor(minute - total) + 1) : DEFAULT_ADDED_TIME];
+  return [total, expectedStoppage(minute, total)];
 }
 export const GLOBAL_GOALS: [number, number] = [
   CAL.club_prior.season_fallback.global_home_goals,
   CAL.club_prior.season_fallback.global_away_goals,
 ];
 export const MOMENTUM_SCALES = CAL.momentum_scales;
-export const POSTURE_MULTS: Partial<Record<PostureKey, [number, number]>> = Object.fromEntries(
-  Object.entries(CAL.formation_postures).map(([k, v]) => [k, [v.attack_mult, v.defense_mult]])
-);
-export const POSTURE_SAMPLE_MINUTES: Partial<Record<PostureKey, number>> = Object.fromEntries(
-  Object.entries(CAL.formation_postures).map(([k, v]) => [k, v.sample_minutes])
-);
 const GAME_STATE: number[] = [
   CAL.game_state_params.lead1_early,
   CAL.game_state_params.lead1_counter_late,
@@ -760,7 +779,7 @@ export function knockoutQualification(
   };
 }
 
-/** Final-score matrix and 1X2 for given remaining-goal rates (coach lab: posture-scaled rates of a query). */
+/** Final-score matrix and 1X2 for given remaining-goal rates (coach lab: the current rates of a query). */
 export function scoreMatrixFromRates(
   lamH: number,
   lamA: number,

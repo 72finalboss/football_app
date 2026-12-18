@@ -51,3 +51,6 @@ backend/.statsbomb_cache/
 
 # Claude Code worktrees
 .claude/worktrees/
+
+# ESPN monthly scoreboards for the feed-replay holdout (scripts/holdout_report.py --collect)
+backend/.espn_replay_cache/

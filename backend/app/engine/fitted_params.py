@@ -9,13 +9,39 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 FITTED_PARAMS_PATH = Path(__file__).resolve().parent / "calibrated_params.json"
 
 
 class _Block(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class StoppageRemaining(_Block):
+    """Second-half stoppage still to come once `played_min[k]` minutes of it have been played and the match is still
+    being played: the mean over the matches whose stoppage lasted longer, made non-increasing in k (weights:
+    `matches_still_playing`); past the last grid minute the last value carries on. `p99_min`: the 99th percentile of
+    the stoppage, the latest an estimated clock runs to. `source`: which matches (the served table: recent ESPN
+    matches; the in-play fit's training matches keep their own, `inplay_fit.training_stoppage`)."""
+
+    played_min: tuple[float, ...]
+    expected_remaining_min: tuple[float, ...]
+    matches_still_playing: tuple[int, ...]
+    p99_min: float
+    source: str | None = None
+    n_matches: int | None = None
+
+    @model_validator(mode="after")
+    def _check(self) -> StoppageRemaining:
+        played, remaining = self.played_min, self.expected_remaining_min
+        if not played or played[0] != 0 or len(remaining) != len(played) or len(self.matches_still_playing) != len(played):
+            raise ValueError("stoppage_2h_remaining: one value per played minute, starting at 0")
+        if any(b <= a for a, b in zip(played, played[1:], strict=False)):
+            raise ValueError("stoppage_2h_remaining: played minutes must increase")
+        if any(r <= 0 for r in remaining) or any(b > a for a, b in zip(remaining, remaining[1:], strict=False)):
+            raise ValueError("stoppage_2h_remaining: the time left must be positive and never grow")
+        return self
 
 
 class DatasetSummary(_Block):
@@ -179,12 +205,25 @@ class ShotCountXgProxy(_Block):
     r2: float
 
 
-class ShootoutFit(_Block):
+class FirstKickerFit(_Block):
+    """Who wins a shoot-out when kicking first, over full-international shoot-outs (martj42's shootouts.csv)."""
+
+    source: str
     n_shootouts: int
+    win_rate: float | None
+    se: float | None
+    n_shootouts_after: int
+    win_rate_after: float | None
+    se_after: float | None
+
+
+class ShootoutFit(_Block):
+    n_shootouts: int  # StatsBomb shoot-outs (kick conversion, keeper saves)
     kicks: int
     conversion_rate: float
     keeper_save_share: float
-    first_kicker_win_rate: float
+    first_kicker_win_rate: float  # reported only: the shoot-out model is symmetric (the coin toss is not known before)
+    first_kicker: FirstKickerFit | None = None
 
 
 class PositionBaseline(_Block):
@@ -221,19 +260,14 @@ class FatigueFit(_Block):
 class ShotXgLogistic(_Block):
     features: tuple[str, ...]
     weights: tuple[float, ...]
+    l2_strength: float | None = None  # chosen by 5-fold cross-validation grouped by match
+    l2_cross_validation: dict[str, float] = Field(default_factory=dict)  # out-of-fold log-loss per shot by strength
+    single_team_seasons: dict[str, Any] = Field(default_factory=dict)  # the fit without them (report only)
     penalty_conversion_rate: float
     out_of_sample_brier: float
     out_of_sample_roc_auc: float
     out_of_sample_pr_auc: float
     out_of_sample_f1_max: float
-
-
-class PostureFit(_Block):
-    attack_mult: float
-    defense_mult: float
-    sample_minutes: float
-    attack_se: float
-    defense_se: float
 
 
 class CheckpointAccuracy(_Block):
@@ -271,6 +305,11 @@ class BacktestMetrics(_Block):
     checkpoint_accuracy: tuple[CheckpointAccuracy, ...]
     reliability_bins: tuple[ReliabilityBin, ...]
     prior_comparison: dict[str, Any]
+    # report only (`scripts/holdout_report.py`; nothing in them chose a setting): the holdout by the inputs each feed
+    # gives the model, its checkpoints after 75' and in stoppage, and the club and ESPN feed-replay holdouts
+    by_input_profile: dict[str, Any] = Field(default_factory=dict)
+    late_checkpoints: dict[str, Any] = Field(default_factory=dict)
+    report_holdouts: dict[str, Any] = Field(default_factory=dict)
 
 
 class FittedParams(_Block):
@@ -286,12 +325,15 @@ class FittedParams(_Block):
     mean_stoppage_1h_min: float
     mean_stoppage_2h_min: float
     stoppage_2h_weight_per_min: float
+    stoppage_2h_remaining: StoppageRemaining
     extra_time_intensity_factor: float
     dixon_coles_rho: float
     bayesian_prior_kappa: float
     possession_pace_coef: float
     momentum_scales: MomentumScales
     inplay_params_at_bound: tuple[int, ...]
+    # how the in-play settings were fitted, and the plan 07 item 3 diagnostics (out of fold and on the holdout)
+    inplay_fit: dict[str, Any] = Field(default_factory=dict)
     shot_count_xg_proxy: ShotCountXgProxy
     shootout: ShootoutFit
     game_state_params: GameStateParams
@@ -307,7 +349,6 @@ class FittedParams(_Block):
     fatigue_floor: float
     fatigue_fit: FatigueFit
     shot_xg_logistic: ShotXgLogistic
-    formation_postures: dict[str, PostureFit]  # postures with too few minutes to estimate are left out
     backtest_metrics: BacktestMetrics
 
 
@@ -330,5 +371,6 @@ def default_prematch_lambdas() -> tuple[float, float]:
 
 
 def default_added_time() -> int:
-    """Expected second-half stoppage when nothing else is known: the calibrated StatsBomb mean, rounded."""
+    """Expected second-half stoppage when nothing else is known: the mean of recent matches (ESPN final clocks),
+    rounded."""
     return int(round(get_fitted_params().mean_stoppage_2h_min))

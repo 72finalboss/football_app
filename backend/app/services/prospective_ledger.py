@@ -9,8 +9,12 @@ forward-in-time accuracy of exactly what the app shows at 0'.
 
 Sweep: every `prospective_ledger_interval_seconds`, read the ESPN scoreboards of every supported competition for
 yesterday / today / tomorrow (UTC); log a prediction for each fixture not yet kicked off (deduplicated: a new row
-only when the prediction changes), the app's in-play prediction of each fixture in play (regulation time only, at
-most one per 15-minute bucket) and the 90' result of each finished one.
+only when the prediction changes), the app's in-play prediction of each fixture in play and the 90' result of each
+finished one.
+
+In-play rows: at most one per 5-minute bucket of regulation time, plus one "90+" for all of the second half's
+stoppage. The live poller logs the matches the app follows at every poll (`log_polled`, so each of them fills every
+bucket); the sweep logs the others it finds in play. The scorecard groups them by 15 minutes.
 
 The in-play rows are the clean in-play test: the fit's 138-match holdout has been reused to compare versions.
 """
@@ -22,7 +26,7 @@ import math
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 
@@ -35,13 +39,45 @@ from app.services.db_service import db_service
 from app.services.live_feed.espn import ESPN_SITE_PATH, espn_get, fetch_league_standings_priors
 from app.services.prematch_prior import PreMatchPrior, PriorEstimate, TeamRef, fallback_lambdas, prematch_prior
 
+if TYPE_CHECKING:
+    from app.services.live_feed_ingestor import ManagedMatch
+
 # ESPN soccer status names of a finished match. After extra time / penalties the reported score includes extra
 # time, so the 90' score is only usable when per-period linescores are present.
 FINAL_REGULATION_STATUSES = frozenset({"STATUS_FULL_TIME", "STATUS_FINAL"})
 FINAL_AFTER_EXTRA_TIME_STATUSES = frozenset({"STATUS_FINAL_AET", "STATUS_FINAL_PEN"})
 SWEEP_DAY_OFFSETS = (-1, 0, 1)
-INPLAY_BUCKET_MINUTES = 15.0
+# One in-play row per fixture and bucket: 0: 0-5', 1: 5-10', ... 17: 85-90', 18: the second half's stoppage ("90+").
+# (Rows logged before 2026-12-16 used 15-minute buckets 0-6; every reader goes by the stored minute instead.)
+INPLAY_BUCKET_MINUTES = 5.0
+STOPPAGE_BUCKET = 18
+REPORT_GROUP_MINUTES = 15  # the scorecard's groups: "0-15", ... "75-90", "90+"
 _MAX_CONCURRENT_REQUESTS = 4
+
+
+def inplay_bucket(minute: float) -> int:
+    return min(STOPPAGE_BUCKET, int(minute // INPLAY_BUCKET_MINUTES))
+
+
+def inplay_bucket_label(bucket: int) -> str:
+    w = int(INPLAY_BUCKET_MINUTES)
+    return "90+" if bucket >= STOPPAGE_BUCKET else f"{bucket * w}-{(bucket + 1) * w}"
+
+
+def inplay_coverage(minutes: Iterable[float]) -> dict[str, int]:
+    """In-play rows per 5-minute bucket, in clock order, every bucket listed (an empty one shows a gap)."""
+    counts = [0] * (STOPPAGE_BUCKET + 1)
+    for m in minutes:
+        counts[inplay_bucket(m)] += 1
+    return {inplay_bucket_label(b): n for b, n in enumerate(counts)}
+
+
+def report_group_label(minute: float) -> str:
+    """The scorecard group of an in-play prediction at `minute`: "0-15", "15-30", ... "75-90", or "90+"."""
+    if minute >= 90.0:
+        return "90+"
+    g = int(minute // REPORT_GROUP_MINUTES) * REPORT_GROUP_MINUTES
+    return f"{g}-{g + REPORT_GROUP_MINUTES}"
 
 
 @dataclass(frozen=True)
@@ -232,7 +268,11 @@ async def evaluate_live_espn_event(event_id: str) -> InplayView | None:
     ext = await feed.import_espn(event_id)
     if ext is None or ext.status not in ("live", "paused"):
         return None
-    match = managed_from_external(ext, feed.capabilities(ext.provider))
+    return inplay_view_of(managed_from_external(ext, feed.capabilities(ext.provider)))
+
+
+def inplay_view_of(match: ManagedMatch) -> InplayView:
+    """What the app shows for `match` now."""
     snap = match.snapshot()
     st, pr = snap.state, snap.query.probabilities
     return InplayView(
@@ -270,20 +310,30 @@ def inplay_baseline_probabilities(league_slug: str, view: InplayView) -> tuple[f
 
 
 def build_inplay_row(fx: ScoreboardFixture, now: datetime, view: InplayView) -> dict[str, Any] | None:
-    """The in-play ledger row of a fixture in play at `now`; None outside regulation time of a 90-minute match (the
-    target is the 90' result: after 90' or once extra time is known, the app's 1X2 is about something else)."""
-    if fx.state != "in" or view.total_minutes != 90 or not 0.0 <= view.minute < 90.0:
+    """The in-play ledger row of a fixture in play at `now`, in regulation time or its stoppage (all of the
+    stoppage is one "90+" bucket); None once extra time is known (the target is the 90' result, stoppage included:
+    in extra time the app's 1X2 is about something else)."""
+    if fx.state != "in":
         return None
-    b_h, b_d, b_a = inplay_baseline_probabilities(fx.league_slug, view)
+    return inplay_row(fx.event_id, fx.league_slug, fx.home_name, fx.away_name, fx.kickoff_utc, now, view)
+
+
+def inplay_row(
+    event_id: str, league_slug: str, home: str, away: str, kickoff: datetime, now: datetime, view: InplayView
+) -> dict[str, Any] | None:
+    """`build_inplay_row` from its parts (the poller has a followed match, not a scoreboard entry)."""
+    if view.total_minutes != 90 or view.minute < 0.0:
+        return None
+    b_h, b_d, b_a = inplay_baseline_probabilities(league_slug, view)
     return {
-        "event_id": fx.event_id,
-        "league_slug": fx.league_slug,
-        "home_team": fx.home_name[:80],
-        "away_team": fx.away_name[:80],
-        "kickoff_utc": fx.kickoff_utc,
+        "event_id": event_id,
+        "league_slug": league_slug,
+        "home_team": home[:80],
+        "away_team": away[:80],
+        "kickoff_utc": kickoff,
         "predicted_at": now,
         "minute": round(view.minute, 2),
-        "minute_bucket": int(view.minute // INPLAY_BUCKET_MINUTES),
+        "minute_bucket": inplay_bucket(view.minute),
         "home_goals": view.home_goals,
         "away_goals": view.away_goals,
         "home_reds": view.home_reds,
@@ -376,9 +426,9 @@ def score_prospective_pairs(pairs: Iterable[dict[str, Any]]) -> dict[str, Any]:
 
 
 def score_inplay_pairs(pairs: Iterable[dict[str, Any]]) -> dict[str, Any] | None:
-    """Brier / log-loss of the logged in-play predictions vs the league-average baseline, overall and per 15-minute
-    bucket. A match contributes up to six correlated predictions, so the gain's standard error is clustered by match
-    (per-match mean gain); within a bucket each match has one prediction. None until a prediction has a result."""
+    """Brier / log-loss of the logged in-play predictions vs the league-average baseline, overall and per 15 minutes
+    and "90+" (grouped by the stored minute). A match contributes up to 19 correlated predictions, three in a group,
+    so every standard error is clustered by match (per-match mean gain). None until a prediction has a result."""
     rows = [p for p in pairs if p["predicted_at"] < p["result_recorded_at"]]  # defence in depth
     if not rows:
         return None
@@ -402,11 +452,10 @@ def score_inplay_pairs(pairs: Iterable[dict[str, Any]]) -> dict[str, Any] | None
         }
 
     out = _metrics(rows)
-    by_bucket: dict[int, list[dict[str, Any]]] = {}
-    for r in rows:
-        by_bucket.setdefault(int(r["minute_bucket"]), []).append(r)
-    w = int(INPLAY_BUCKET_MINUTES)
-    out["by_minute"] = {f"{k * w}-{(k + 1) * w}": _metrics(v) for k, v in sorted(by_bucket.items())}
+    by_group: dict[str, list[dict[str, Any]]] = {}
+    for r in sorted(rows, key=lambda r: float(r["minute"])):
+        by_group.setdefault(report_group_label(float(r["minute"])), []).append(r)
+    out["by_minute"] = {k: _metrics(v) for k, v in by_group.items()}
     return out
 
 
@@ -426,6 +475,42 @@ class ProspectiveLedger:
         self._task: asyncio.Task[None] | None = None
         self.last_sweep_utc: datetime | None = None
         self.last_sweep_counts: dict[str, int] = {}
+        self._polled: set[tuple[str, int]] = set()  # (event id, bucket) the poller already offered to the database
+        self.poller_rows_added = 0
+
+    async def log_polled(self, matches: Iterable[ManagedMatch], now: datetime | None = None) -> int:
+        """Log the in-play prediction of each followed ESPN match in play, once per 5-minute bucket (the poller calls
+        this after every poll, so a followed match fills every bucket). Only matches whose result the sweep will
+        record: with an ESPN event id, in a competition it reads. Returns the rows added."""
+        if not get_settings().enable_prospective_ledger or not db_service.health_status()["connected"]:
+            return 0
+        swept = {c.slug for c in ESPN_SYNC_COMPETITIONS}
+        added = 0
+        for m in matches:
+            event_id = m.espn_event_id or (m.provider_match_id if m.provider == "espn" else None)
+            if (
+                m.mode != "external"
+                or m.status != "live"
+                or m.shootout
+                or not event_id
+                or m.league_slug not in swept
+                or m.kickoff is None
+            ):
+                continue
+            key = (str(event_id), inplay_bucket(m.current_minute))
+            if key in self._polled:
+                continue
+            row = inplay_row(
+                str(event_id), m.league_slug, m.home_team, m.away_team, m.kickoff, now or datetime.now(UTC),
+                inplay_view_of(m),
+            )
+            if row is None:
+                continue
+            self._polled.add(key)
+            if await db_service.add_prospective_inplay(row):
+                added += 1
+        self.poller_rows_added += added
+        return added
 
     async def _fetch_scoreboard(
         self, client: httpx.AsyncClient, sem: asyncio.Semaphore, slug: str, day: str

@@ -321,7 +321,15 @@ function ScorecardBody({ card, lang }: { card: ProspectiveScorecardResponse; lan
           </div>
           <div className="flex items-center justify-between gap-3">
             <span className="text-[#9CA3AF]">{vi ? "Dự báo trong trận đã ghi" : "In-play predictions logged"}</span>
-            <span className="font-mono tabular-nums text-[#E5E7EB]">{ledger.inplay_rows}</span>
+            <span className="font-mono tabular-nums text-[#E5E7EB]">
+              {ledger.inplay_rows}
+              {ledger.inplay_matches ? (
+                <span className="text-[#646B78]">
+                  {" "}
+                  · {ledger.inplay_matches} {vi ? "trận" : ledger.inplay_matches === 1 ? "match" : "matches"}
+                </span>
+              ) : null}
+            </span>
           </div>
           <div className="flex items-center justify-between gap-3">
             <span className="text-[#9CA3AF]">{vi ? "Kết quả đã ghi" : "Results logged"}</span>
@@ -334,6 +342,33 @@ function ScorecardBody({ card, lang }: { card: ProspectiveScorecardResponse; lan
                   {k.replaceAll("_", " ")} <span className="text-[#9CA3AF]">{v}</span>
                 </span>
               ))}
+            </div>
+          )}
+          {ledger.inplay_rows > 0 && Object.keys(ledger.inplay_rows_by_bucket ?? {}).length > 0 && (
+            <div id="scorecard-inplay-coverage" className="sm:col-span-2 space-y-1.5 pt-1">
+              <div className="text-[11px] text-[#646B78]">
+                {vi
+                  ? "Dự báo trong trận theo mốc 5 phút (mỗi trận đang theo dõi được ghi một lần mỗi mốc)"
+                  : "In-play predictions per 5-minute bucket (each followed match is logged once per bucket)"}
+              </div>
+              <div className="flex items-end gap-1 h-12">
+                {Object.entries(ledger.inplay_rows_by_bucket ?? {}).map(([bucket, n]) => {
+                  const most = Math.max(1, ...Object.values(ledger.inplay_rows_by_bucket ?? {}));
+                  return (
+                    <div
+                      key={bucket}
+                      title={`${bucket}': ${n}`}
+                      className={`flex-1 rounded-sm ${n > 0 ? "bg-sky-400/60" : "bg-amber-400/40"}`}
+                      style={{ height: `${Math.max(8, (n / most) * 100)}%` }}
+                    />
+                  );
+                })}
+              </div>
+              <div className="flex justify-between font-mono text-[10px] text-[#646B78]">
+                <span>0&apos;</span>
+                <span>45&apos;</span>
+                <span>90+&apos;</span>
+              </div>
             </div>
           )}
           {card.model_versions.length > 0 && (

@@ -69,7 +69,7 @@ from app.engine.international_ratings import (
     parse_international_results_csv,
 )
 from app.engine.strength_model import compute_lambdas_from_season_stats
-from app.engine.team_names import canonical_club_name
+from app.engine.team_names import canonical_club_name, norm_key, strip_affixes
 from app.schemas.match_schema import PreMatchPriorInfo, PriorSource, TeamSeasonStatsInput
 
 _DATA_DIR = Path(__file__).resolve().parents[1] / "data"
@@ -205,6 +205,27 @@ class PreMatchPrior:
             await self.intl.get()
         if any(is_club_rating_competition(s) for s in slugs):
             await self.club.get()
+
+    def team_keys(self, competition: str | None, *names: str) -> frozenset[str]:
+        """Keys two feeds' spellings of one team share ("Manchester United FC", "Man United"): the ratings data's
+        team id of every spelling that resolves (in an index already loaded: this never downloads), and each
+        spelling normalised without club affixes."""
+        spellings = [n for n in names if n]
+        keys = {f"name:{strip_affixes(norm_key(canonical_club_name(n))) or norm_key(n)}" for n in spellings}
+        try:
+            if is_national_team_competition(competition):
+                intl = self.intl.current
+                ids = [intl.resolve(n) for n in spellings] if intl is not None else []
+            elif is_club_rating_competition(competition):
+                club = self.club.current
+                division = club_division(competition)
+                country = ALL_DIVISIONS[division][0] if division in ALL_DIVISIONS else None
+                ids = [club.resolve(n, country) for n in spellings] if club is not None else []
+            else:
+                ids = []
+        except Exception:
+            ids = []
+        return frozenset(keys | {f"id:{i}" for i in ids if i})
 
     def fallback(self, competition: str | None = None) -> PriorEstimate:
         return PriorEstimate(*fallback_lambdas(competition), "fallback")
