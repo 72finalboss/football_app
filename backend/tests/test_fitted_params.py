@@ -77,4 +77,3 @@ def test_calibration_report_serves_the_fitted_values() -> None:
     assert body["dixon_coles_rho"] == raw["dixon_coles_rho"]
     assert body["bayesian_prior_kappa"] == raw["bayesian_prior_kappa"]
     assert body["shot_xg_brier"] == raw["shot_xg_logistic"]["out_of_sample_brier"]
-    assert body["formation_postures"] == raw["formation_postures"]

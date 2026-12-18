@@ -114,8 +114,6 @@ CLUB_ALIASES_OUT = ROOT_DIR / "app" / "data" / "club_name_aliases.json"
 SB_CLUB_PRIORS_OUT = ROOT_DIR / "app" / "data" / "statsbomb_club_priors.json"
 # Fatigue telemetry grid: 5-minute bins of elapsed match time x minutes on the pitch (0-100')
 FAT_BINS = 20
-# A posture needs at least 20 full matches of data before its multipliers are shipped
-POSTURE_MIN_MINUTES = 1800.0
 FD_FIRST_SEASON = 1997  # 1997/98
 FD_LAST_SEASON = 2025  # 2025/26 (last completed season)
 FD_HISTORY_END = date(2026, 7, 1)
@@ -300,23 +298,6 @@ def normalize_pos(sb_pos_name: str) -> str:
     if "forward" in p or "striker" in p or "wing" in p:
         return "FW"
     return "MF"
-
-
-def classify_formation_posture(formation_val: int | str | None) -> str:
-    if not formation_val:
-        return "balanced"
-    s = "".join(ch for ch in str(formation_val) if ch.isdigit())
-    if not s:
-        return "balanced"
-    defenders = int(s[0])
-    forwards = int(s[-1])
-    if defenders >= 5 or s in ("352", "3511", "3412", "451"):
-        return "low_block"
-    if s in ("424", "325", "334", "3142", "4132") or forwards >= 4:
-        return "all_out_attack"
-    if s.startswith("4231") or s.startswith("4222") or s in ("343", "3421"):
-        return "high_press"
-    return "balanced"
 
 
 def roc_auc_binary(y_true: np.ndarray, y_prob: np.ndarray) -> float:
@@ -1226,44 +1207,6 @@ def fit_season_fallback(results: list[ClubResult], *, rho: float) -> dict[str, A
     }
 
 
-def fit_posture_multipliers(
-    acc: dict[str, list[float]],
-    by_match: dict[str, dict[int, list[float]]],
-    n_boot: int = 400,
-    seed: int = 7,
-) -> dict[str, dict[str, float]]:
-    """Posture multipliers = (xG for / prior-expected for) and (xG against / prior-expected against), relative to
-    'balanced'. `acc[p]` = [minutes, xG for, xG against, expected for, expected against]; `by_match[p][mid]` holds the
-    same four sums per match for a match-cluster bootstrap standard error."""
-    rng = np.random.default_rng(seed)
-    bal = acc["balanced"]
-    base_att, base_def = bal[1] / bal[3], bal[2] / bal[4]
-    bal_rows = np.array(list(by_match["balanced"].values()))
-    out: dict[str, dict[str, float]] = {}
-    for posture in ("low_block", "balanced", "high_press", "all_out_attack"):
-        a = acc.get(posture)
-        if a is None or a[0] < POSTURE_MIN_MINUTES:
-            continue
-        if posture == "balanced":
-            out[posture] = {"attack_mult": 1.0, "defense_mult": 1.0, "sample_minutes": round(a[0], 1), "attack_se": 0.0, "defense_se": 0.0}
-            continue
-        rows = np.array(list(by_match[posture].values()))
-        boots = []
-        for _ in range(n_boot):
-            r = rows[rng.integers(0, len(rows), len(rows))].sum(axis=0)
-            b = bal_rows[rng.integers(0, len(bal_rows), len(bal_rows))].sum(axis=0)
-            boots.append(((r[0] / r[2]) / (b[0] / b[2]), (r[1] / r[3]) / (b[1] / b[3])))
-        bt = np.array(boots)
-        out[posture] = {
-            "attack_mult": round((a[1] / a[3]) / base_att, 4),
-            "defense_mult": round((a[2] / a[4]) / base_def, 4),
-            "sample_minutes": round(a[0], 1),
-            "attack_se": round(float(bt[:, 0].std(ddof=1)), 4),
-            "defense_se": round(float(bt[:, 1].std(ddof=1)), 4),
-        }
-    return out
-
-
 def fit_red_card_effects(snaps: list[dict[str, Any]], prior_fn: Any) -> dict[str, Any]:
     """Poisson regression of each team's goals per match-minute on its own / the opponent's red cards, with the
     leak-free pre-match prior as offset and 5-minute time bins + game state (lead / trail by 1 / 2+) as controls:
@@ -1870,11 +1813,6 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
     g_h_90 = 0
     g_a_90 = 0
 
-    cur_form = {h_team: "balanced", a_team: "balanced"}
-    last_form_min = 0.0
-    # (team, posture) -> [minutes, xG for, xG against]; strength-adjusted later against each team's pre-match prior
-    form_team: dict[tuple[str, str], list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])
-
     # Fatigue telemetry (outfield players, regulation time): pressing actions & exposure by
     # (elapsed-match 5' bin, minutes-on-pitch 5' bin)
     track_fatigue = split == "train_full"
@@ -1954,9 +1892,6 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
         etype = e["type"]["name"]
         tname = e.get("team", {}).get("name", "")
         if etype == "Starting XI":
-            form = e.get("tactics", {}).get("formation")
-            if tname in cur_form:
-                cur_form[tname] = classify_formation_posture(form)
             if track_fatigue:
                 for pl in e.get("tactics", {}).get("lineup", []):
                     if "Goalkeeper" in pl.get("position", {}).get("name", ""):
@@ -1968,15 +1903,6 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
                     pn = pl["player"]["name"]
                     flagship_player_deltas[pn]["pos"] = normalize_pos(pl.get("position", {}).get("name", ""))
                     on_pitch_start[pn] = 0.0
-        elif etype == "Tactical Shift" and period <= 2:
-            dt = max(0.0, min(90.0, raw_t) - last_form_min)
-            if dt > 0:
-                form_team[(h_team, cur_form[h_team])][0] += dt
-                form_team[(a_team, cur_form[a_team])][0] += dt
-                last_form_min = min(90.0, raw_t)
-            form = e.get("tactics", {}).get("formation")
-            if tname in cur_form:
-                cur_form[tname] = classify_formation_posture(form)
         elif collect_players and etype == "Substitution" and "player" in e:
             p_out = e["player"]["name"]
             p_in = e.get("substitution", {}).get("replacement", {}).get("name")
@@ -2036,11 +1962,6 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
                 tally = team_shot_tally[tname]
                 tally[0] += sb_xg
                 tally[1 if outcome in SHOT_ON_TARGET_OUTCOMES else 2] += 1.0
-            if period <= 2:
-                opp = a_team if tname == h_team else h_team
-                if tname in cur_form and opp in cur_form:
-                    form_team[(tname, cur_form[tname])][1] += sb_xg
-                    form_team[(opp, cur_form[opp])][2] += sb_xg
 
             if is_goal:
                 if period <= 2:
@@ -2077,10 +1998,6 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
                 is_sp = 1.0 if stype != "Open Play" else 0.0
                 u_press = 1.0 if e.get("under_pressure") else 0.0
                 shot_rows.append(([1.0, dist_m, angle_rad, dist_m * angle_rad, is_header, is_sp, u_press], is_goal))
-
-    rem_dt = max(0.0, 90.0 - last_form_min)
-    form_team[(h_team, cur_form[h_team])][0] += rem_dt
-    form_team[(a_team, cur_form[a_team])][0] += rem_dt
 
     if track_fatigue and not has_et:
         end_el = max_reg_min + (p1_len - 45.0)
@@ -2129,7 +2046,6 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
         "reg_total_goals": reg_total_goals,
         "et_total_goals": et_total_goals,
         "has_et": has_et,
-        "form_team": {k: list(v) for k, v in form_team.items()},
         "fat_count": fat_count,
         "fat_expo": fat_expo,
         "player_deltas": dict(flagship_player_deltas),
@@ -2753,8 +2669,6 @@ def main() -> None:
         et_matches_count = 0
         reg_total_goals = 0
         et_total_goals = 0
-        # per (match, team, posture): minutes / xG for / xG against (training matches only)
-        posture_rows: list[tuple[int, str, str, float, float, float]] = []
         fat_count_tr = np.zeros((FAT_BINS, FAT_BINS), dtype=np.float64)
         fat_expo_tr = np.zeros((FAT_BINS, FAT_BINS), dtype=np.float64)
 
@@ -2801,8 +2715,6 @@ def main() -> None:
                         et_matches_count += 1
                         et_total_goals += res["et_total_goals"]
                 if split == "train_full":
-                    for (tm_name, posture), (f_min, f_xg, f_xga) in res["form_team"].items():
-                        posture_rows.append((int(res["mid"]), tm_name, posture, f_min, f_xg, f_xga))
                     fat_count_tr += res["fat_count"]
                     fat_expo_tr += res["fat_expo"]
 
@@ -3053,27 +2965,6 @@ def main() -> None:
         prior_sources[f"{src}:{sn['split']}"] += 1
         prior_cache[mid] = pr
         return pr
-
-    # 5. Strength-adjusted tactical posture multipliers (training matches only): xG for / against while in a posture
-    #    relative to what the team's and opponent's leak-free pre-match priors predict for those minutes, normalised so
-    #    'balanced' = 1. Postures with fewer than POSTURE_MIN_MINUTES of data are not shipped.
-    snap_by_mid = {int(s_c["mid"]): s_c for s_c in match_snapshots}
-    post_acc: dict[str, list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0, 0.0, 0.0])
-    post_by_match: dict[str, dict[int, list[float]]] = defaultdict(lambda: defaultdict(lambda: [0.0, 0.0, 0.0, 0.0]))
-    for p_mid, p_team, posture, f_min, f_xg, f_xga in posture_rows:
-        sn_p = snap_by_mid[p_mid]
-        lh_p, la_p = _match_priors(sn_p)
-        own, opp = (lh_p, la_p) if p_team == sn_p["h_team"] else (la_p, lh_p)
-        acc = post_acc[posture]
-        acc[0] += f_min
-        for j_v, v in enumerate((f_xg, f_xga, own * f_min / 90.0, opp * f_min / 90.0)):
-            acc[1 + j_v] += v
-            post_by_match[posture][p_mid][j_v] += v
-    fitted_postures = fit_posture_multipliers(post_acc, post_by_match)
-    print(
-        "3d. Strength-adjusted postures (train only): "
-        + ", ".join(f"{k}: att={v['attack_mult']} def={v['defense_mult']} ({v['sample_minutes']:.0f} min)" for k, v in fitted_postures.items())
-    )
 
     # 5a. Position baselines for player profiles (training matches only): per-90 xG / xA and defensive actions
     # Per-player totals over the non-holdout matches -> position means + empirical-Bayes prior minutes
@@ -3747,7 +3638,6 @@ def main() -> None:
             "out_of_sample_pr_auc": round(shot_pr_auc, 4),
             "out_of_sample_f1_max": round(shot_f1_max, 4),
         },
-        "formation_postures": fitted_postures,
         "backtest_metrics": test_eval,
     }
     FittedParams.model_validate(calibrated_payload)

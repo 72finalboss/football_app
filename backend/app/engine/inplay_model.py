@@ -20,7 +20,7 @@ change linearly over the last 25 minutes of regulation ("late" share 0 -> 1 from
 structural choice of this model (like choosing a basis), not a fitted number.
 
 Entry points: `rates` / `batch` (vectorised over rows, used by the fit), `query` (one state, used by
-`TrajectoryEngine`), `scenario_matrix` (the score grid for rates someone else modified: Coach Lab postures, season
+`TrajectoryEngine`), `scenario_matrix` (the score grid for rates someone else modified: Coach Lab substitutions, season
 records), `extra_time_matrix` (knockout extra time), `expected_goals_between` (an interval, for hold-the-score
 survival) and `kickoff_outcome_probs` (the pre-match prior fits' likelihood, before temperature scaling exists).
 """
@@ -378,8 +378,8 @@ def scenario_matrix(
     minute: float,
     total_minutes: int = 90,
 ) -> np.ndarray:
-    """(11, 11) final-score matrix for remaining rates someone modified (a Coach Lab posture, season records, extra
-    time), built exactly like `query`'s."""
+    """(11, 11) final-score matrix for remaining rates someone modified (a Coach Lab substitution, season records,
+    extra time), built exactly like `query`'s."""
     return score_matrices(
         p, np.array([lam_home_rem]), lam_away_rem, home_goals, away_goals, intensity_share, minute, total_minutes
     )[0]

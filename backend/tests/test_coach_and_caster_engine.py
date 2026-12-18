@@ -5,9 +5,9 @@ import pytest
 
 from app.engine.bayesian_live_stats import compute_bayesian_lambda_multipliers
 from app.engine.broadcast_caster import build_caster_desk, compute_next_goal_swing
-from app.engine.fitted_params import get_fitted_params
 from app.engine.knockout_engine import evaluate_knockout_qualification
 from app.engine.momentum import build_ribbon_and_markers
+from app.engine.player_profiles import default_profile_fields
 from app.engine.tactical_coach import (
     compute_goal_timing_threat,
     compute_zone_and_finishing_diagnostics,
@@ -16,43 +16,63 @@ from app.engine.tactical_coach import (
 from app.engine.trajectory import TrajectoryEngine
 from app.engine.wpa_analytics import compute_player_wpa_leaderboard
 from app.schemas.analytics_schema import ShotEvent
-from app.schemas.match_schema import KnockoutConfig, LiveTacticalStats, MatchEvent
+from app.schemas.match_schema import KnockoutConfig, LiveTacticalStats, MatchEvent, PlayerProfile
 
 
-def test_coach_decision_lab_leading_vs_trailing_postures() -> None:
+def _player(pid: str, pos: str, on: bool, xg: float) -> PlayerProfile:
+    return PlayerProfile(
+        player_id=pid, name=pid, team="home", position=pos, is_starter=on, is_on_pitch=on,
+        minutes_played=78.0 if on else 0.0, **{**default_profile_fields(pos), "xg_per90": xg},
+    )
+
+
+def test_coach_decision_lab_offers_real_swaps_only() -> None:
     tr = TrajectoryEngine(lambda_home_pre=1.55, lambda_away_pre=1.40)
-    fitted = get_fitted_params().formation_postures
-
-    # Leading 1-0 late at 78': only fitted postures are offered, and the most defensively solid one
-    # (lowest fitted defense_mult) carries the lowest next-10' conceding risk
     q_lead = tr.query(minute=78.0, home_goals=1, away_goals=0, added_time=4)
-    lab_lead = evaluate_coach_decision_lab("m1", tr, q_lead, "Arsenal", "Liverpool", focus_side="home")
-    assert {p.posture for p in lab_lead.postures} == set(fitted)
-    safest = min(fitted, key=lambda k: fitted[k].defense_mult)
-    by_risk = min(lab_lead.postures, key=lambda p: p.concede_10m_prob)
-    assert by_risk.posture == safest
-    assert lab_lead.substitutions == [] and lab_lead.player_swaps == []  # no line-up known -> no invented swaps
-    assert len(lab_lead.pivot_curve) >= 2
+
+    # No line-up known: no invented swaps, and the call says why (formation postures were dropped: their fitted
+    # effects were within noise of a balanced shape)
+    lab = evaluate_coach_decision_lab("m1", tr, q_lead, "Arsenal", "Liverpool", focus_side="home")
+    assert lab.substitutions == [] and lab.player_swaps == []
+    assert lab.headline_call_en == "No line-up from the feed for Arsenal: no substitution to weigh."
+    assert not {"postures", "pivot_curve", "recommended_posture"} & set(type(lab).model_fields)
 
     # With a real line-up, swaps are offered for the players actually on the pitch / on the bench
-    from app.engine.player_profiles import default_profile_fields
-    from app.schemas.match_schema import PlayerProfile
-
-    def player(pid: str, pos: str, on: bool, xg: float) -> PlayerProfile:
-        return PlayerProfile(
-            player_id=pid, name=pid, team="home", position=pos, is_starter=on, is_on_pitch=on,
-            minutes_played=78.0 if on else 0.0, **{**default_profile_fields(pos), "xg_per90": xg},
-        )
-
-    roster = [player("st9", "FW", True, 0.30), player("cm8", "MF", True, 0.10), player("sub19", "FW", False, 0.45)]
+    roster = [_player("st9", "FW", True, 0.30), _player("cm8", "MF", True, 0.10), _player("sub19", "FW", False, 0.45)]
     lab_roster = evaluate_coach_decision_lab("m1", tr, q_lead, "Arsenal", "Liverpool", focus_side="home", roster=roster)
     assert lab_roster.player_swaps and {s.sub_in.player_id for s in lab_roster.player_swaps} == {"sub19"}
 
-    # Trailing 0-1 late at 78': the most attacking fitted posture gives the best chance of a comeback win
+    # Trailing 0-1 late: a sharper striker for the weakest outfield player raises the win chance, and the call names it
     q_trail = tr.query(minute=78.0, home_goals=0, away_goals=1, added_time=4)
-    lab_trail = evaluate_coach_decision_lab("m1", tr, q_trail, "Arsenal", "Liverpool", focus_side="home")
-    boldest = max(fitted, key=lambda k: fitted[k].attack_mult)
-    assert max(lab_trail.postures, key=lambda p: p.win_prob).posture == boldest
+    lab_trail = evaluate_coach_decision_lab("m1", tr, q_trail, "Arsenal", "Liverpool", focus_side="home", roster=roster)
+    top = lab_trail.player_swaps[0]
+    assert top.win_delta > 0 and top.win_delta == max(s.win_delta for s in lab_trail.player_swaps)
+    assert lab_trail.headline_call_en.startswith(f"Coach call for Arsenal: {top.sub_in.name} for {top.starter_out.name} → ")
+    assert lab_trail.headline_call_en.endswith(f"% win ({top.win_delta * 100:+.1f}%).")
+
+
+def test_the_coach_call_says_when_no_swap_helps() -> None:
+    tr = TrajectoryEngine(lambda_home_pre=1.55, lambda_away_pre=1.40)
+    q = tr.query(minute=78.0, home_goals=0, away_goals=1, added_time=4)
+    roster = [_player("st9", "FW", True, 0.60), _player("dm6", "DF", False, 0.01)]  # only a weaker player to bring on
+    lab = evaluate_coach_decision_lab("m1", tr, q, "Arsenal", "Liverpool", focus_side="home", roster=roster)
+    assert lab.player_swaps and lab.player_swaps[0].win_delta <= 0
+    assert lab.headline_call_en == "Coach call for Arsenal: no substitution raises the win chance."
+
+
+def test_the_coach_call_in_a_knockout_tie_is_about_qualifying() -> None:
+    tr = TrajectoryEngine(lambda_home_pre=1.55, lambda_away_pre=1.40)
+    q = tr.query(minute=78.0, home_goals=0, away_goals=1, added_time=4)
+    roster = [_player("st9", "FW", True, 0.30), _player("cm8", "MF", True, 0.10), _player("sub19", "FW", False, 0.45)]
+    lab = evaluate_coach_decision_lab(
+        "m1", tr, q, "Arsenal", "Liverpool", focus_side="home", knockout_config=KnockoutConfig(enabled=True), roster=roster
+    )
+    top = lab.player_swaps[0]
+    assert top.qualify_delta is not None and top.qualify_delta > 0
+    assert lab.baseline_qualify_prob is not None
+    qual = (lab.baseline_qualify_prob + top.qualify_delta) * 100
+    assert abs(float(lab.headline_call_en.split("→ ")[1].split("%")[0]) - qual) < 0.06
+    assert lab.headline_call_en.endswith(f"% to qualify ({top.qualify_delta * 100:+.1f}%).")
 
 
 def test_bayesian_monotonicity_zones_finishing_and_goal_threat() -> None:

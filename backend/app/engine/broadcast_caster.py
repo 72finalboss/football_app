@@ -103,6 +103,15 @@ def compute_next_goal_swing(
     )
 
 
+def _best_swap_gain(coach_lab: CoachDecisionLabResponse) -> str:
+    """The best substitution's change to the win chance (to the chance to qualify in a knockout tie), or a dash."""
+    if not coach_lab.player_swaps:
+        return "—"
+    top = coach_lab.player_swaps[0]
+    gain = top.qualify_delta if top.qualify_delta is not None else top.win_delta
+    return f"{gain * 100.0:+.1f}%"
+
+
 def build_caster_desk(
     match_id: str,
     home_team: str,
@@ -297,7 +306,7 @@ def build_caster_desk(
                 f"From the touchline, {coach_lab.headline_call_en} "
                 f"{home_team}'s primary shot threat is concentrated in the {home_finishing.primary_zone_en.lower()}."
             ),
-            metric_highlight=coach_lab.recommended_posture.replace("_", " ").upper(),
+            metric_highlight=_best_swap_gain(coach_lab),
         )
     )
 
@@ -351,7 +360,7 @@ def build_caster_desk(
             f"- **Cập nhật Bayesian**: {bayesian.signal_summary_vi}",
             "",
             "## 2. Khuyến Nghị Cho Huấn Luyện Viên",
-            f"- **Thế trận tối ưu**: {coach_lab.headline_call_vi}",
+            f"- **Khuyến nghị HLV**: {coach_lab.headline_call_vi}",
             f"- **Thay người thực tế tốt nhất**: {top_sub.label_vi} ({top_sub.summary_vi})" if top_sub else "- Chưa có đề xuất thay người.",
             f"- **Vùng nguy hiểm chủ lực**: {home_team} → {top_zone_h.label_vi if top_zone_h else 'N/A'} | {away_team} → {top_zone_a.label_vi if top_zone_a else 'N/A'}",
             "",
@@ -373,7 +382,7 @@ def build_caster_desk(
             f"- **Bayesian Tempo Read**: {bayesian.signal_summary_en}",
             "",
             "## 2. Sideline Coaching Recommendations",
-            f"- **Optimal Tactical Posture**: {coach_lab.headline_call_en}",
+            f"- **Coach Call**: {coach_lab.headline_call_en}",
             f"- **Top Roster Sub Swap**: {top_sub.label_en} ({top_sub.summary_en})" if top_sub else "- No substitution lift.",
             f"- **Primary Threat Zones**: {home_team} → {top_zone_h.label_en if top_zone_h else 'N/A'} | {away_team} → {top_zone_a.label_en if top_zone_a else 'N/A'}",
             "",

@@ -4,7 +4,7 @@ How each problem found in the December 2026 review of the live predictions will 
 each fix will be proven.
 
 - **Written:** 2026-12-16, against `main` at `bc51e94`.
-- **Status:** PRs A to F open, PR G in progress.
+- **Status:** PRs A to G open, PR H in progress.
   - Item 1: PR #17 (branch `fix/live-stoppage-clock`), steps 1, 2, 3, 5 and 6. Step 4 in PR F; ESPN's halftime
     payload is still to be confirmed.
   - Items 2, 9 and 10: PR #18 (branch `fix/live-feed-sources`), stacked on item 1. Item 9's "never go backwards"
@@ -14,14 +14,17 @@ each fix will be proven.
     (where the ledger runs) is still to be chosen.
   - PR D, item 3 and the stoppage table of item 12: PR #21 (branch `fix/live-inplay-refit`), stacked on PR #20.
     Items 4b and 4c were measured and not built: they gain nothing after the refit (see item 4).
-  - PR E, the rest of item 12: PR #22 (branch `fix/live-lower-priority`), stacked on PR #21. Whether to drop the
-    coach lab's postures is still to be decided.
+  - PR E, the rest of item 12: PR #22 (branch `fix/live-lower-priority`), stacked on PR #21. The owner then chose
+    to drop the coach lab's postures: PR H.
   - PR F, item 1 step 4 and item 13: PR #23 (branch `fix/live-game-state-recent`), stacked on PR #22. Item 13 was
-    measured and not built: its test failed one of the criteria set before it ran.
+    measured and not built: its test failed one of the criteria set before it ran. The owner chose not to ship it
+    anyway (2026-12-18).
   - Item 14 (scoring rose in 2026/27 and the priors lag behind): measured in PR F and not built; its test failed
-    the first criterion set before it ran.
-  - PR G, item 6 fix 8 (live matches refreshed from league scoreboards between summaries): branch
-    `fix/live-scoreboard-poll`, stacked on PR #23.
+    the first criterion set before it ran. The owner chose to leave it: the ratings catch up as the season goes
+    (2026-12-18).
+  - PR G, item 6 fix 8 (live matches refreshed from league scoreboards between summaries): PR #24 (branch
+    `fix/live-scoreboard-poll`), stacked on PR #23.
+  - PR H, the coach lab's postures dropped (item 12): branch `fix/live-drop-postures`, stacked on PR #24.
 - **Evidence:** every problem below was reproduced on the code and on the cached StatsBomb data before this plan was
   written. The numbers quoted come from those checks. The full test suite (225 tests) passes today and catches none of
   them.
@@ -1110,7 +1113,18 @@ These matter much less than items 1–11 for live predictions.
     `shots_without_location`) instead of being put at (108, 40).
   - Postures: each posture's fitted scoring and conceding rates, against balanced formations: low block
     0.985 ± 0.034 and 1.000 ± 0.032, high press 1.034 ± 0.021 and 1.015 ± 0.020. All within noise. The postures
-    are only used in the coach lab, and nothing was changed: dropping them is the owner's decision.
+    are only used in the coach lab, and nothing was changed in PR E: dropping them was the owner's decision.
+  - **Postures dropped (PR H, branch `fix/live-drop-postures`).** The owner chose this on 2026-12-18.
+    - **Removed from the coach lab:** the three posture cards, the recommended posture, and the "optimal pivot"
+      curve with its lockdown minute. They were all built on the posture multipliers.
+    - **Removed from the fit and the parameters:** the formation-to-posture table and the posture fit, and
+      `formation_postures` from `calibrated_params.json` (both copies) and from the calibration report.
+    - **The coach call now names the best substitution** and what it does to the win chance (the chance to
+      qualify in a knockout tie). It says so when no substitution helps, or when the feed gives no line-up. The
+      broadcast desk's coach card shows that change in place of the posture's name.
+    - **The panel** shows the baseline win / draw / loss (or the chance to qualify) next to the call, since the
+      posture cards no longer show it.
+    - **Offline engine:** the same changes, so the dashboard reads the same when the backend is down.
   - The position tables (`normalize_pos`, `_normalize_espn_pos`) only map each feed's position names onto the
     app's roles. Nothing in them is fitted, so there is nothing to fit.
 - **Shoot-outs.** `shootouts.csv` at the pinned commit has 734 shoot-outs, 268 with a first shooter. The fit counts
@@ -1234,7 +1248,8 @@ The verdict is the same.
 
 By the rule above the item is closed as measured and not built. Every log-loss in the test improved, so shipping
 it anyway is the owner's call; this section does not make it. The candidate is reproducible from the scratch
-experiment described above (fit on the August 2024 – June 2026 feed replay).
+experiment described above (fit on the August 2024 – June 2026 feed replay). **The owner chose not to ship it
+(2026-12-18).**
 
 Both runs found the same thing behind the 75' miss: in 2026/27 every state scores more than predicted. That is
 item 14.
@@ -1357,6 +1372,8 @@ The options, for the owner:
   to 2.79 goals per match);
 - fix a pooled factor's test now and run it on matches from 2026-12-19 on;
 - ship a short per-division factor anyway, accepting its cost in normal seasons.
+
+**The owner chose to leave it (2026-12-18).**
 
 ---
 

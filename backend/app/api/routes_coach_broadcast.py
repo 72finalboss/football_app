@@ -69,7 +69,6 @@ async def get_model_calibration_report() -> ModelCalibrationReport:
         goal_mae_inplay=bt.goal_mae_inplay,
         checkpoint_accuracy=[CheckpointAccuracyItem(**c.model_dump()) for c in bt.checkpoint_accuracy],
         reliability_bins=[CalibrationReliabilityBin(**b.model_dump()) for b in bt.reliability_bins],
-        formation_postures={k: p.model_dump() for k, p in fp.formation_postures.items()},
     )
 
 
@@ -110,7 +109,7 @@ async def get_coach_decision_lab(
     match_id: str,
     side: TeamSide = Query(default="home"),
 ) -> CoachDecisionLabResponse:
-    """Evaluate StatsBomb-calibrated Tactical Postures, Real Starter->Sub Swaps & Optimal Pivot-Minute Curve."""
+    """Evaluate the feed line-up's real Starter->Sub swaps for one side, with the coach call they imply."""
     match = live_match_manager.get_match(match_id)
     if match is None:
         raise HTTPException(status_code=404, detail=f"Match '{match_id}' not found")
