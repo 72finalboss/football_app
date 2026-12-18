@@ -7,9 +7,10 @@ each fix will be proven.
 - **Status:** PR A in progress.
   - Item 1: PR #17 (branch `fix/live-stoppage-clock`), steps 1, 2, 3, 5 and 6. Step 4 waits for a captured live
     payload.
-  - Items 2, 9 and 10: branch `fix/live-feed-sources`, stacked on item 1. Item 9's "never go backwards" guard is
-    also the guard of item 1, step 4.
-  - Items 3–8, 11 and 12 are plan only.
+  - Items 2, 9 and 10: PR #18 (branch `fix/live-feed-sources`), stacked on item 1. Item 9's "never go backwards"
+    guard is also the guard of item 1, step 4.
+  - PR B, items 6, 7 and 8: branch `fix/live-feed-history`, stacked on PR #18.
+  - Items 3–5, 11 and 12 are plan only.
 - **Evidence:** every problem below was reproduced on the code and on the cached StatsBomb data before this plan was
   written. The numbers quoted come from those checks. The full test suite (225 tests) passes today and catches none of
   them.
@@ -544,6 +545,28 @@ each with clustered standard errors, and none of them was used to choose a setti
    per-match summary would then only be needed when the score or cards change. First check whether the scoreboard's
    `details` field lists red cards.
 
+
+### As implemented (branch `fix/live-feed-history`)
+
+- **Fixes 1 and 2:** `EspnProvider.refresh` fetches six summaries at a time over one connection pool. A match that
+  has not answered within 15 s is skipped until the next poll. `LiveFeed.refresh` asks the providers at the same
+  time. A sync fetches a league's live summaries in parallel too.
+- **Fix 3:** polls are scheduled start to start; a poll that overruns is followed at once.
+- **Fix 4:** `live_feed_status` reports `last_poll_seconds`, `polls` and `late_polls`.
+- **Fix 5:**
+  - A live feed match its feed has not answered for three polls (60 s) is flagged. `MatchSummary.feed_stale_seconds`
+    is set, and the header's "AUTO 20s" becomes "NOT UPDATED", with "not updated for N min" in the feed note.
+  - An answer the match ignores as older (ESPN's "HT" read as 0') still counts as the feed answering.
+  - The match page gets its updates only by WebSocket push, and a stale match never changes. So each poll pushes
+    a stale match's state to its subscribers anyway; the lobby refetches every 4.5 s.
+  - The same 60 s is when a sync may update the match (item 9).
+- **Fix 6:** standings are cached for an hour even when empty, and for five minutes after a failure.
+- **Fix 7:** the poller also refreshes a fixture still listed as not started up to three hours after its kick-off.
+- **Fix 8:** not done.
+- **Also:** the frontend did not show the match `headline`, so item 2's "score & clock only" label was invisible.
+  The summary now carries `feed_note_vi/en`: score & clock only with no red cards, minute estimated, play
+  suspended, shoot-out, not updated. The match header shows it like the VAR notice.
+
 ### Tests
 
 - 10 fake matches that each take 3 s refresh in under 6 s.
@@ -589,6 +612,16 @@ differently.
    that record would also stop the jump. But it would mix model versions after a redeploy, and it bypasses the
    `view_at` design that the leakage fixes rely on. Use it only if the history approach proves too heavy.
 
+
+### As implemented (branch `fix/live-feed-history`)
+
+- `ManagedMatch.stats_history` holds each poll's (minute, running statistics), carried from one version of the
+  match to the next.
+- `live_stats_at(t)` before the current minute returns the last entry at or before t, or None before the first
+  poll (after a restart, too). A feed that takes over with an earlier clock drops the later entries.
+- The 20' point is identical after the 30' poll. The scrubber at 25' uses the 20' poll's statistics. Nothing was
+  persisted; option 4 was not needed.
+
 ### Tests
 
 - Polls at 10', 20' and 30' with changing box scores: the chart point at 20' is identical before and after the 30'
@@ -629,6 +662,17 @@ Past chart points of a live ESPN match never change after they are drawn, and th
 3. **Real events win.** When ESPN takes over the match (item 2, fix 5), its key events replace the derived ones.
 4. **After a restart,** a match already in progress gets its derived events at the first poll's minute, and the
    points before that are drawn as today.
+
+
+### As implemented (branch `fix/live-feed-history`)
+
+- **Derived events:** `events_from_polls` gives a fixture without events (`events_known` False) the previous
+  version's events, plus a goal or red card for each one its score shows more of. The new event goes at the poll's
+  minute, floored to the ribbon's 0.01'.
+- **Reversals:** a lower score removes the latest derived events (and raises the VAR notice, item 9).
+- **Real events win:** a fixture with events replaces them all. Derived ids start with `poll-`.
+- **Known limit:** a derived goal in second-half stoppage is stored at its minute (e.g. 93.4). If the match then
+  goes to extra time, it is drawn at 93.4' of extra time instead of at 90'.
 
 ### Tests
 

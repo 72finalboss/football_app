@@ -3100,6 +3100,27 @@
               }
             ],
             "title": "Hint Vi"
+          },
+          "last_poll_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Poll Seconds"
+          },
+          "polls": {
+            "type": "integer",
+            "title": "Polls",
+            "default": 0
+          },
+          "late_polls": {
+            "type": "integer",
+            "title": "Late Polls",
+            "default": 0
           }
         },
         "type": "object",
@@ -3109,7 +3130,10 @@
           "last_sync_at",
           "live_matches",
           "hint_en",
-          "hint_vi"
+          "hint_vi",
+          "last_poll_seconds",
+          "polls",
+          "late_polls"
         ],
         "title": "LiveFeedStatus",
         "description": "Whether any live-score provider works right now, and what to do if none does."
@@ -3965,6 +3989,39 @@
             ],
             "title": "Auto Polling Seconds"
           },
+          "feed_stale_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feed Stale Seconds"
+          },
+          "feed_note_vi": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feed Note Vi"
+          },
+          "feed_note_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feed Note En"
+          },
           "headline_vi": {
             "type": "string",
             "title": "Headline Vi",
@@ -4042,6 +4099,9 @@
           "projected_final_goals",
           "telemetry_source",
           "auto_polling_seconds",
+          "feed_stale_seconds",
+          "feed_note_vi",
+          "feed_note_en",
           "headline_vi",
           "headline_en",
           "live_stats",

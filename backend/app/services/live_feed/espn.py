@@ -48,6 +48,12 @@ ESPN_SITE_PATH = "/apis/site/v2/sports/soccer"
 ESPN_STANDINGS_PATH = "/apis/v2/sports/soccer"
 _HOST_REFUSED = frozenset({401, 403})
 _preferred_host = ESPN_HOSTS[0]
+# Refreshing followed matches: at most this many requests at once, and a poll waits at most this long for them (a
+# match that has not answered is left for the next poll, so one slow match does not hold up the others)
+REFRESH_CONCURRENCY = 6
+REFRESH_DEADLINE_SECONDS = 15.0
+STANDINGS_TTL_SECONDS = 3600  # standings, empty ones too (friendlies and some cups have none)
+STANDINGS_RETRY_SECONDS = 300  # after a failed standings request
 
 
 async def espn_get(client: httpx.AsyncClient, path: str, params: dict[str, str] | None = None) -> httpx.Response:
@@ -183,7 +189,9 @@ async def fetch_league_standings_priors(
     league_slug: str,
 ) -> dict[str, TeamSeasonStatsInput]:
     """
-    Fetch and cache (1h TTL) league standings (MP, GF, GA) for Empirical-Bayes pre-match priors.
+    Fetch and cache league standings (MP, GF, GA) for Empirical-Bayes pre-match priors: an answer for an hour, even
+    an empty one (friendlies and some cups have no standings), a failure for five minutes, so a match's refresh does
+    not ask for them every time.
     """
     if not league_slug:
         return {}
@@ -197,9 +205,11 @@ async def fetch_league_standings_priors(
             pass
 
     out: dict[str, TeamSeasonStatsInput] = {}
+    ttl = STANDINGS_RETRY_SECONDS
     try:
         resp = await espn_get(client, f"{ESPN_STANDINGS_PATH}/{league_slug}/standings")
         if resp.status_code == 200:
+            ttl = STANDINGS_TTL_SECONDS
             payload = resp.json()
             children = payload.get("children") or [payload]
             for grp in children:
@@ -230,14 +240,9 @@ async def fetch_league_standings_priors(
                     ):
                         if key_cand:
                             out[key_cand] = inp
-            if out:
-                await cache_service.set(
-                    cache_key,
-                    json.dumps({k: v.model_dump() for k, v in out.items()}),
-                    ttl_seconds=3600,
-                )
     except Exception:
-        pass
+        out = {}
+    await cache_service.set(cache_key, json.dumps({k: v.model_dump() for k, v in out.items()}), ttl_seconds=ttl)
     return out
 
 
@@ -501,9 +506,11 @@ async def fetch_espn_match_by_id_or_url(
     event_id_or_url: str,
     force_fresh: bool = False,
     prior: PreMatchPrior | None = None,
+    client: httpx.AsyncClient | None = None,
 ) -> ExternalFixtureData | None:
     """
-    Fetch and parse one ESPN match by event id or URL.
+    Fetch and parse one ESPN match by event id or URL (through `client` when given, so a poll's requests share its
+    connections).
 
     Caching policy:
     - Finished (`ft`) and scheduled (`pre_match`) fixtures are cached in Redis for 1 hour (`ttl=3600s`).
@@ -513,16 +520,23 @@ async def fetch_espn_match_by_id_or_url(
     eid = extract_espn_event_id(event_id_or_url)
     if not eid:
         return None
+    if client is None:
+        async with httpx.AsyncClient(timeout=6.0) as own:
+            return await _fetch_espn_match(eid, force_fresh, prior, own)
+    return await _fetch_espn_match(eid, force_fresh, prior, client)
 
+
+async def _fetch_espn_match(
+    eid: str, force_fresh: bool, prior: PreMatchPrior | None, client: httpx.AsyncClient
+) -> ExternalFixtureData | None:
     cache_key = f"espn_summary_v3:{eid}"
     if not force_fresh:
         cached = await cache_service.get(cache_key)
         if cached:
             try:
                 raw_summary = json.loads(cached)
-                async with httpx.AsyncClient(timeout=4.0) as client:
-                    slug_c = str(((raw_summary.get("header") or {}).get("league") or {}).get("slug") or "")
-                    standings_c = await fetch_league_standings_priors(client, slug_c)
+                slug_c = str(((raw_summary.get("header") or {}).get("league") or {}).get("slug") or "")
+                standings_c = await fetch_league_standings_priors(client, slug_c)
                 parsed_c = await parse_espn_summary_payload(eid, raw_summary, standings_c, prior)
                 if parsed_c and parsed_c.status != "live":
                     return parsed_c
@@ -530,8 +544,7 @@ async def fetch_espn_match_by_id_or_url(
                 pass
 
     try:
-        async with httpx.AsyncClient(timeout=6.0) as client:
-            resp = await espn_get(client, f"{ESPN_SITE_PATH}/all/summary", params={"event": eid})
+        resp = await espn_get(client, f"{ESPN_SITE_PATH}/all/summary", params={"event": eid})
     except httpx.HTTPError as exc:
         raise FeedUnavailableError(f"ESPN could not be reached ({type(exc).__name__}).") from exc
     if resp.status_code in (401, 403, 429) or resp.status_code >= 500:
@@ -539,17 +552,16 @@ async def fetch_espn_match_by_id_or_url(
     if resp.status_code != 200:
         return None
     try:
-        async with httpx.AsyncClient(timeout=6.0) as client:
-            summary = resp.json()
-            slug = str(((summary.get("header") or {}).get("league") or {}).get("slug") or "")
-            standings = await fetch_league_standings_priors(client, slug)
-            parsed = await parse_espn_summary_payload(eid, summary, standings, prior)
-            if parsed is None:
-                return None
-            # live matches are never cached
-            if parsed.status in ("ft", "pre_match"):
-                await cache_service.set(cache_key, json.dumps(summary), ttl_seconds=3600)
-            return parsed
+        summary = resp.json()
+        slug = str(((summary.get("header") or {}).get("league") or {}).get("slug") or "")
+        standings = await fetch_league_standings_priors(client, slug)
+        parsed = await parse_espn_summary_payload(eid, summary, standings, prior)
+        if parsed is None:
+            return None
+        # live matches are never cached
+        if parsed.status in ("ft", "pre_match"):
+            await cache_service.set(cache_key, json.dumps(summary), ttl_seconds=3600)
+        return parsed
     except Exception:
         return None
 
@@ -569,6 +581,7 @@ async def _espn_scoreboard_fixtures(
     the next provider); a refusal of every league (e.g. HTTP 403) raises, so it is recorded, not hidden."""
     params_sb = {"dates": on.strftime("%Y%m%d")} if on else {}
     sem = asyncio.Semaphore(6)
+    summaries = asyncio.Semaphore(REFRESH_CONCURRENCY)
     fixtures: list[ExternalFixtureData] = []
     codes: list[int] = []
     answered: set[str] = set()
@@ -594,10 +607,10 @@ async def _espn_scoreboard_fixtures(
                 if not events_list:
                     return
                 standings = await fetch_league_standings_priors(client, slug)
-                for event in events_list:
-                    fx = await _espn_scoreboard_event(event, slug, standings, prior)
-                    if fx is not None:
-                        fixtures.append(fx)
+                got = await asyncio.gather(
+                    *(_espn_scoreboard_event(event, slug, standings, prior, client, summaries) for event in events_list)
+                )
+                fixtures.extend(fx for fx in got if fx is not None)
 
         await asyncio.gather(*(_one(slug) for slug in slugs))
 
@@ -614,6 +627,8 @@ async def _espn_scoreboard_event(
     slug: str,
     standings: dict[str, TeamSeasonStatsInput],
     prior: PreMatchPrior | None = None,
+    client: httpx.AsyncClient | None = None,
+    summaries: asyncio.Semaphore | None = None,
 ) -> ExternalFixtureData | None:
     lg_vi, lg_en = _COMP_LABELS_BY_SLUG[slug]
     eid = str(event.get("id") or "")
@@ -635,7 +650,8 @@ async def _espn_scoreboard_event(
     # Live matches: the full summary carries events, cards and rosters
     if m_status == "live":
         try:
-            rich = await fetch_espn_match_by_id_or_url(eid, force_fresh=True, prior=prior)
+            async with summaries or asyncio.Semaphore(1):
+                rich = await fetch_espn_match_by_id_or_url(eid, force_fresh=True, prior=prior, client=client)
         except FeedUnavailableError:
             rich = None
         if rich is not None:
@@ -730,18 +746,37 @@ class EspnProvider:
         return await _espn_scoreboard_fixtures(list(competitions or DEFAULT_SYNC_SLUGS), on, self.prior)
 
     async def refresh(self, ids: Sequence[str]) -> list[ExternalFixtureData]:
+        """The matches' summaries, `REFRESH_CONCURRENCY` at a time over one connection pool; a match that has not
+        answered within `REFRESH_DEADLINE_SECONDS` is skipped this time. Raises when none answered because ESPN
+        refused or could not be reached."""
+        if not ids:
+            return []
+        sem = asyncio.Semaphore(REFRESH_CONCURRENCY)
+        async with httpx.AsyncClient(timeout=6.0) as client:
+
+            async def one(eid: str) -> ExternalFixtureData | None:
+                async with sem:
+                    return await fetch_espn_match_by_id_or_url(eid, force_fresh=True, prior=self.prior, client=client)
+
+            tasks = [asyncio.create_task(one(eid)) for eid in ids]
+            done, pending = await asyncio.wait(tasks, timeout=REFRESH_DEADLINE_SECONDS)
+            for task in pending:
+                task.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
         out: list[ExternalFixtureData] = []
         refusals: list[str] = []
-        for eid in ids:
-            try:
-                fresh = await fetch_espn_match_by_id_or_url(eid, force_fresh=True, prior=self.prior)
-            except FeedUnavailableError as exc:
-                refusals.append(str(exc))
+        for task in tasks:
+            if task not in done:
                 continue
-            if fresh is not None:
-                out.append(fresh)
-        if refusals and not out:
+            exc = task.exception()
+            if isinstance(exc, FeedUnavailableError):
+                refusals.append(str(exc))
+            elif exc is None and task.result() is not None:
+                out.append(task.result())  # type: ignore[arg-type]
+        if not out and refusals:
             raise FeedUnavailableError(refusals[-1])
+        if not out and pending:
+            raise FeedUnavailableError(f"ESPN did not answer within {REFRESH_DEADLINE_SECONDS:.0f} s")
         return out
 
     async def fetch_match(self, event_id_or_url: str, force_fresh: bool = False) -> ExternalFixtureData | None:

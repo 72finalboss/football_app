@@ -24,6 +24,9 @@ class LiveFeedStatusRegistry:
     def __init__(self) -> None:
         self._state: dict[str, _ProviderState] = {p: _ProviderState() for p in PROVIDERS}
         self.last_sync_at: datetime | None = None
+        self.last_poll_seconds: float | None = None
+        self.polls = 0
+        self.late_polls = 0
 
     def record_ok(self, provider: str, fixtures: int) -> None:
         st = self._state[provider]
@@ -38,6 +41,12 @@ class LiveFeedStatusRegistry:
 
     def last_error(self, provider: str) -> str | None:
         return self._state[provider].last_error
+
+    def record_poll(self, seconds: float, interval: float) -> None:
+        """One pass of the live poller that took `seconds`; late when longer than its `interval`."""
+        self.last_poll_seconds = round(seconds, 2)
+        self.polls += 1
+        self.late_polls += int(seconds > interval)
 
     def mark_synced(self) -> None:
         self.last_sync_at = datetime.now(UTC)
@@ -97,6 +106,9 @@ class LiveFeedStatusRegistry:
             live_matches=live_matches,
             hint_en=hint_en,
             hint_vi=hint_vi,
+            last_poll_seconds=self.last_poll_seconds,
+            polls=self.polls,
+            late_polls=self.late_polls,
         )
 
 

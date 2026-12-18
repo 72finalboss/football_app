@@ -1353,6 +1353,18 @@ export interface components {
             hint_en: string | null;
             /** Hint Vi */
             hint_vi: string | null;
+            /** Last Poll Seconds */
+            last_poll_seconds: number | null;
+            /**
+             * Polls
+             * @default 0
+             */
+            polls: number;
+            /**
+             * Late Polls
+             * @default 0
+             */
+            late_polls: number;
         };
         /**
          * LiveTacticalStats
@@ -1810,6 +1822,12 @@ export interface components {
             telemetry_source: string;
             /** Auto Polling Seconds */
             auto_polling_seconds: number | null;
+            /** Feed Stale Seconds */
+            feed_stale_seconds: number | null;
+            /** Feed Note Vi */
+            feed_note_vi: string | null;
+            /** Feed Note En */
+            feed_note_en: string | null;
             /**
              * Headline Vi
              * @default
