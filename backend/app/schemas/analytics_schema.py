@@ -9,7 +9,10 @@ from app.schemas.base import ApiModel
 from app.schemas.match_schema import (
     KnockoutConfig,
     LiveTacticalStats,
+    MatchEvent,
     MatchProbabilities,
+    MatchStateSnapshot,
+    MatchSummary,
     PlayerProfile,
     ShotOutcome,
     TeamSide,
@@ -501,3 +504,62 @@ class ProspectiveScorecardResponse(ApiModel):
     model_versions: list[str] = Field(default_factory=list)
     inplay: ProspectiveInplayScorecard | None = None  # in-play predictions of live matches (None until one is scored)
     ledger: ProspectiveLedgerStatus
+
+
+class Substitution(ApiModel):
+    """A substitution made in a match (StatsBomb's line-up changes, or one applied from the coach lab)."""
+
+    minute: float
+    team: TeamSide
+    player_out: str
+    player_in: str
+
+
+class MinuteCounts(ApiModel):
+    """Passes, final-third entries and corners of one whole minute k of a replay (the clock interval (k-1, k])."""
+
+    h_passes: int = 0
+    a_passes: int = 0
+    h_f3: int = 0
+    a_f3: int = 0
+    h_cor: int = 0
+    a_cor: int = 0
+
+
+class StatsHistoryPoint(ApiModel):
+    """A live feed's running statistics at one poll."""
+
+    minute: float
+    stats: LiveTacticalStats
+
+
+class MatchSeed(ApiModel):
+    """Everything a match shows is computed from: the device evaluates, plays and changes its own copy of it.
+
+    `summary` is the match as the server shows it now. The other figures are the match's own (its real length and
+    stoppage, its pre-match rates before any applied substitution, its minute unrounded): what is known at a minute is
+    computed from them, as the server does.
+    """
+
+    summary: MatchSummary
+    lambda_home_pre: float
+    lambda_away_pre: float
+    current_minute: float
+    total_minutes: int
+    added_time: int
+    all_events: list[MatchEvent]
+    shots: list[ShotEvent]
+    # score / red cards given by a feed (or entered by hand): the state now
+    manual_state_override: MatchStateSnapshot | None = None
+    # live statistics given by a feed (or entered by hand): the statistics now
+    manual_stats_override: LiveTacticalStats | None = None
+    minute_telemetry: dict[str, MinuteCounts] = Field(default_factory=dict)
+    stats_history: list[StatsHistoryPoint] = Field(default_factory=list)
+    roster: list[PlayerProfile] = Field(default_factory=list)
+    substitutions: list[Substitution] = Field(default_factory=list)
+    shootout_takers: dict[str, list[str]] = Field(default_factory=dict)
+    # scoring-rate multipliers from applied substitutions
+    rate_mult_home: float = 1.0
+    rate_mult_away: float = 1.0
+    # a feed match whose play is over with a shoot-out under way
+    shootout: bool = False

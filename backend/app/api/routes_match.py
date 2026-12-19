@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Body, HTTPException, Query
+from fastapi import APIRouter, Body, HTTPException, Query, Response
 
+from app.api.read_only import CUSTOM_MATCH_ON_DEVICE, READ_ONLY_RESPONSES, read_only_error
 from app.engine.competitions import DEFAULT_SYNC_SLUGS, ESPN_SYNC_COMPETITIONS
 from app.engine.strength_model import compute_lambdas_from_season_stats
+from app.schemas.analytics_schema import MatchSeed
 from app.schemas.match_schema import (
     CustomMatchCreateRequest,
     ESPNImportRequest,
@@ -36,7 +38,8 @@ router = APIRouter(prefix="/api/v1", tags=["matches"])
 
 @router.get("/matches", response_model=list[MatchSummary])
 async def list_matches() -> list[MatchSummary]:
-    """List all real StatsBomb, ESPN live/synced, and custom tracked matches."""
+    """List the server's matches: the StatsBomb replays and the ESPN live / synced fixtures (custom matches are kept
+    on each device)."""
     return live_match_manager.list_summaries()
 
 
@@ -118,10 +121,14 @@ async def import_statsbomb_open_data_match(payload: StatsBombImportRequest) -> M
         raise HTTPException(status_code=404, detail=f"StatsBomb match import failed: {exc}") from exc
 
 
-@router.post("/matches/custom", response_model=MatchFullStateResponse)
-async def create_custom_match(payload: CustomMatchCreateRequest) -> MatchFullStateResponse:
-    """Create a custom match from season records (MP, GF, GA) or directly entered pre-match expected goals."""
-    return await live_match_manager.create_custom_match(payload)
+@router.post(
+    "/matches/custom",
+    deprecated=True,
+    responses={410: {"description": "Custom matches are created and kept on the device"}},
+)
+async def create_custom_match(payload: CustomMatchCreateRequest) -> None:
+    """Retired: a custom match is created, played and kept on the device, so nobody else sees it (410)."""
+    raise HTTPException(status_code=410, detail=CUSTOM_MATCH_ON_DEVICE)
 
 
 @router.post("/strength/convert", response_model=TeamStrengthConvertResponse)
@@ -137,6 +144,17 @@ async def get_match_state(match_id: str) -> MatchFullStateResponse:
     if state is None:
         raise HTTPException(status_code=404, detail=f"Match '{match_id}' not found")
     return state
+
+
+@router.get("/matches/{match_id}/seed", response_model=MatchSeed)
+async def get_match_seed(match_id: str, response: Response) -> MatchSeed:
+    """The match's own data, for the device to play, scrub and change its own copy: a replay plays on each viewer's
+    device, and "Open in Sandbox" copies a live match there. A replay's data never changes (cacheable for a day)."""
+    match = live_match_manager.get_match(match_id)
+    if match is None:
+        raise HTTPException(status_code=404, detail=f"Match '{match_id}' not found")
+    response.headers["Cache-Control"] = "public, max-age=86400" if match.mode == "replay" else "no-store"
+    return match.to_seed()
 
 
 @router.get("/matches/{match_id}/query", response_model=TrajectoryQueryResult)
@@ -164,47 +182,20 @@ async def query_match_trajectory(
     return res
 
 
-@router.post("/matches/{match_id}/events", response_model=MatchFullStateResponse)
-async def log_match_event(
-    match_id: str,
-    payload: MatchEventCreateRequest,
-) -> MatchFullStateResponse:
-    """Inject a live Goal or Red Card event into a match and broadcast the swing."""
-    updated = await live_match_manager.add_live_event(match_id, payload)
-    if updated is None:
-        raise HTTPException(status_code=404, detail=f"Match '{match_id}' not found")
-    return updated
+@router.post("/matches/{match_id}/events", deprecated=True, responses=READ_ONLY_RESPONSES)
+async def log_match_event(match_id: str, payload: MatchEventCreateRequest) -> None:
+    """Retired: a goal or red card is added on the device, in its own copy of the match (403 for every server
+    match)."""
+    raise read_only_error(match_id)
 
 
-@router.post("/matches/{match_id}/var-rollback", response_model=MatchFullStateResponse)
-async def rollback_var_event(
-    match_id: str,
-    payload: VarRollbackRequest | None = Body(default=None),
-) -> MatchFullStateResponse:
-    """Roll back the latest major event (Goal, Red Card, or Shot) after VAR overturn, restoring pre-event score, xG, and momentum."""
-    match = live_match_manager.get_match(match_id)
-    if match is None:
-        raise HTTPException(status_code=404, detail=f"Match '{match_id}' not found")
-    updated = await live_match_manager.rollback_var_event(
-        match_id=match_id,
-        reason=payload.reason if payload else "VAR Disallowed / Overturned",
-        snapshot_id=payload.snapshot_id if payload else None,
-    )
-    if updated is None:
-        raise HTTPException(
-            status_code=409,
-            detail="No VAR state snapshot is available to roll back for this match.",
-        )
-    return updated
+@router.post("/matches/{match_id}/var-rollback", deprecated=True, responses=READ_ONLY_RESPONSES)
+async def rollback_var_event(match_id: str, payload: VarRollbackRequest | None = Body(default=None)) -> None:
+    """Retired: VAR undo is done on the device, in its own copy of the match (403 for every server match)."""
+    raise read_only_error(match_id)
 
 
-@router.post("/matches/{match_id}/control", response_model=MatchFullStateResponse)
-async def control_match_playback(
-    match_id: str,
-    payload: MatchControlRequest,
-) -> MatchFullStateResponse:
-    """Control replay/live clock playback (play, pause, reset, seek, speed 1x/5x/10x)."""
-    updated = await live_match_manager.control_match(match_id, payload)
-    if updated is None:
-        raise HTTPException(status_code=404, detail=f"Match '{match_id}' not found")
-    return updated
+@router.post("/matches/{match_id}/control", deprecated=True, responses=READ_ONLY_RESPONSES)
+async def control_match_playback(match_id: str, payload: MatchControlRequest) -> None:
+    """Retired: play, pause, seek, speed and reset run on each viewer's device (403 for every server match)."""
+    raise read_only_error(match_id)

@@ -43,7 +43,7 @@ def test_health_and_real_statsbomb_matches_endpoints() -> None:
         assert len(st_data["markers"]) >= 1
 
 
-def test_custom_match_strength_conversion_events_and_what_if() -> None:
+def test_strength_conversion_and_what_if_on_a_server_match() -> None:
     with TestClient(app) as client:
         # 1. Convert Empirical Season Stats (MP, GF, GA) into pre-match xG & #1 Scoreline
         strength_resp = client.post(
@@ -58,75 +58,47 @@ def test_custom_match_strength_conversion_events_and_what_if() -> None:
         assert strength_data["lambda_home_pre"] > strength_data["lambda_away_pre"]
         assert strength_data["most_likely_score"] is not None
 
-        # 2. Create custom match using Empirical Season Stats + CSV Squad Roster
-        create_resp = client.post(
-            "/api/v1/matches/custom",
-            json={
-                "home_team": "Real Madrid",
-                "away_team": "Bayern Munich",
-                "home_season_stats": {"matches_played": 30, "goals_for": 71, "goals_against": 26},
-                "away_season_stats": {"matches_played": 30, "goals_for": 68, "goals_against": 33},
-                "initial_minute": 55.0,
-                "home_goals": 1,
-                "away_goals": 0,
-                "added_time": 4,
-                "roster_csv": "home,Vinicius Junior,FW,true,0.52,0.34,0.84\nhome,Brahim Diaz,FW,false\naway,Harry Kane,FW,true,0.68,0.22,0.90",
-            },
-        )
-        assert create_resp.status_code == 200
-        created = create_resp.json()
-        custom_id = created["match"]["match_id"]
-        assert created["match"]["state"]["home_goals"] == 1
-        p_before = created["match"]["probabilities"]["home_win"]
+        # 2. Custom matches are made on the device now: the server says so (410), and lists none
+        gone = client.post("/api/v1/matches/custom", json={"home_team": "Real Madrid", "away_team": "Bayern Munich"})
+        assert gone.status_code == 410
+        assert gone.json()["detail"].startswith("custom_match_on_device")
+        assert all(m["mode"] != "custom" for m in client.get("/api/v1/matches").json())
 
-        # 3. Log live away equalizer at minute 64
-        ev_resp = client.post(
-            f"/api/v1/matches/{custom_id}/events",
-            json={"minute": 64.0, "type": "goal", "team": "away", "player": "Harry Kane"},
-        )
-        assert ev_resp.status_code == 200
-        after_ev = ev_resp.json()
-        assert after_ev["match"]["state"]["away_goals"] == 1
-        assert after_ev["match"]["probabilities"]["home_win"] < p_before
-
-        # 4. Run What-If query in Vietnamese
+        # 3. What-If in Vietnamese on a replay (the route stays for other clients; the app runs it on the device)
         wi_vi = client.post(
-            f"/api/v1/matches/{custom_id}/what-if",
-            json={
-                "question": "Nếu Real Madrid nâng tỉ số lên 2-1 ở phút 75 thì sao?",
-                "lang": "vi",
-            },
+            "/api/v1/matches/sb-3869685/what-if",
+            json={"question": "Nếu Argentina nâng tỉ số lên 3-0 ở phút 79 thì sao?", "lang": "vi"},
         )
         assert wi_vi.status_code == 200
         wi_data = wi_vi.json()
-        assert wi_data["counterfactual"]["state"]["home_goals"] == 2
-        assert wi_data["deltas"]["home_win"] > 0.25
-        assert "Real Madrid" in wi_data["answer_vi"]
+        assert wi_data["counterfactual"]["state"]["home_goals"] == 3
+        assert wi_data["deltas"]["home_win"] > 0
+        assert "Argentina" in wi_data["answer_vi"]
 
-        # 5. Scrub historical query endpoint
-        q_resp = client.get(f"/api/v1/matches/{custom_id}/query?minute=30")
+        # 4. Scrub historical query endpoint
+        q_resp = client.get("/api/v1/matches/sb-3869685/query?minute=30")
         assert q_resp.status_code == 200
         assert q_resp.json()["minute"] == 30.0
 
 
-def test_websocket_live_stream_and_playback_controls() -> None:
+def test_websocket_streams_a_match_and_ignores_playback_commands() -> None:
     with TestClient(app) as client:
         # WC 2022 Final Argentina vs France starts at 78.0' (2-0) before Mbappe's 80' & 81' brace
         with client.websocket_connect("/ws/matches/sb-3869685") as ws:
             initial = ws.receive_json()
             assert initial["match"]["match_id"] == "sb-3869685"
+            assert initial["match"]["current_minute"] == 78.0
             assert initial["match"]["state"]["home_goals"] == 2
-            assert initial["match"]["state"]["away_goals"] == 0
 
+            # playback runs on each viewer's device: a seek from an old app changes nothing for anyone
             ws.send_json({"action": "seek", "minute": 85.0})
-            updated = ws.receive_json()
-            assert updated["match"]["current_minute"] == 85.0
-            # By minute 85 in WC 2022 Final, France have equalized 2-2!
-            assert updated["match"]["state"]["away_goals"] == 2
-
-            ws.send_json({"action": "reset"})
-            reset_msg = ws.receive_json()
-            assert reset_msg["match"]["current_minute"] == 78.0
+            ws.send_json({"action": "play", "speed": 10})
+            ws.send_json({"action": "ping"})
+            assert ws.receive_json() == {"type": "pong"}  # nothing was pushed for the seek / play
+        state = client.get("/api/v1/matches/sb-3869685/state").json()
+        assert state["match"]["current_minute"] == 78.0
+        assert state["match"]["status"] == "paused"
+        assert state["match"]["state"]["away_goals"] == 0
 
 
 def test_sync_competitions_come_from_the_competition_table() -> None:

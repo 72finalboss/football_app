@@ -15,6 +15,7 @@ import type {
   LiveTacticalStats,
   MatchAnalyticsResponse,
   MatchFullStateResponse,
+  MatchSeed,
   MatchSummary,
   ModelCalibrationReport,
   PlayerSwapRecommendation,
@@ -33,12 +34,15 @@ import type {
   WhatIfQueryRequest,
   WhatIfSimulationResponse,
 } from "@/types/match";
-import { isOfflineMatchId, offlineAdapter } from "@/lib/offline/adapter";
+import { localMatches, type PlaybackAction } from "@/lib/local/controller";
+import { customMatch, newLocalId, replayOf, sandboxOf } from "@/lib/local/seeds";
+import { REPLAY_ID_PREFIX, isLocalMatchId, type LocalMatch } from "@/lib/local/types";
+import { offlineAdapter } from "@/lib/offline/adapter";
 import type { ShotFlags, ShotGeometry } from "@/lib/offline/engine";
 import type { TrajectoryQueryParams } from "@/lib/offline/match";
 
-export { isOfflineMatchId };
-export type { ShotGeometry, TrajectoryQueryParams };
+export { isLocalMatchId };
+export type { LocalMatch, PlaybackAction, ShotGeometry, TrajectoryQueryParams };
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL
   ? `${process.env.NEXT_PUBLIC_API_URL.replace(/\/$/, "")}/api/v1`
@@ -118,16 +122,11 @@ function isUnreachable(err: unknown): boolean {
 }
 
 /**
- * The one backend / offline-engine seam: a match created offline never touches the network; otherwise the backend
- * answers, and the offline engine stands in only when the backend cannot be reached (status 0). HTTP errors
- * (4xx / 5xx) are rethrown: the backend answered and the offline engine must not paper over it.
+ * The backend / offline-engine seam for what the server computes: the backend answers, and the offline engine stands
+ * in only when the backend cannot be reached (status 0). HTTP errors (4xx / 5xx) are rethrown: the backend answered
+ * and the offline engine must not paper over it.
  */
-async function withOffline<T>(
-  matchId: string | null,
-  http: () => Promise<T>,
-  offline: () => T | Promise<T>
-): Promise<T> {
-  if (matchId !== null && isOfflineMatchId(matchId)) return offline();
+async function withOffline<T>(http: () => Promise<T>, offline: () => T | Promise<T>): Promise<T> {
   try {
     return await http();
   } catch (err) {
@@ -136,14 +135,12 @@ async function withOffline<T>(
   }
 }
 
-/** Writes with no offline equivalent: null when the match exists only offline or the request fails. */
-async function writeOrNull<T>(matchId: string, http: () => Promise<T>): Promise<T | null> {
-  if (isOfflineMatchId(matchId)) return null;
-  try {
-    return await http();
-  } catch {
-    return null;
-  }
+/** What this device computes itself for a match it plays (`local`), or asks the server for (`server`). */
+async function bySource<T>(matchId: string, local: () => T | null, server: () => Promise<T>): Promise<T> {
+  if (!isLocalMatchId(matchId)) return server();
+  const value = local();
+  if (value === null) throw new ApiError(404, `Match '${matchId}' is not on this device`);
+  return value;
 }
 
 function matchUrl(matchId: string, path: string): string {
@@ -155,17 +152,35 @@ function postJson(body: unknown): RequestInit {
 }
 
 export interface MatchListResult {
+  /** the server's matches (shared by every viewer, read-only) */
   matches: MatchSummary[];
-  /** true when the backend could not be reached and only the matches created offline are shown */
+  /** true when the backend could not be reached (only this device's own matches can be shown) */
   offline: boolean;
 }
 
 export async function fetchMatchList(): Promise<MatchListResult> {
   return withOffline<MatchListResult>(
-    null,
     async () => ({ matches: await fetchJsonWithTimeout<MatchSummary[]>(`${API_BASE}/matches`), offline: false }),
-    () => ({ matches: offlineAdapter.matchList(), offline: true })
+    () => ({ matches: [], offline: true })
   );
+}
+
+/** A match kept on this device, with its summary now. */
+export interface DeviceMatch {
+  match: LocalMatch;
+  summary: MatchSummary;
+}
+
+/** This device's own matches (custom matches, sandboxes, replays played here), changed most recently first. */
+export function listDeviceMatches(): DeviceMatch[] {
+  return localMatches
+    .list()
+    .map((match) => ({ match, summary: localMatches.summary(match.id) }))
+    .filter((d): d is DeviceMatch => d.summary !== null);
+}
+
+export function deleteDeviceMatch(matchId: string): void {
+  localMatches.remove(matchId);
 }
 
 export async function fetchMatches(): Promise<MatchSummary[]> {
@@ -234,7 +249,6 @@ export function bundledStatsBombSeasons(): StatsBombSeasonEntry[] {
 
 export async function fetchStatsBombCompetitions(): Promise<StatsBombSeasonEntry[]> {
   return withOffline(
-    null,
     () => fetchJsonWithTimeout<StatsBombSeasonEntry[]>(`${API_BASE}/statsbomb/competitions`, undefined, 8000),
     offlineAdapter.statsBombSeasons
   );
@@ -245,7 +259,6 @@ export async function fetchStatsBombCatalog(
   seasonId = 282
 ): Promise<StatsBombCatalogEntry[]> {
   return withOffline<StatsBombCatalogEntry[]>(
-    null,
     () =>
       fetchJsonWithTimeout<StatsBombCatalogEntry[]>(
         `${API_BASE}/statsbomb/catalog?competition_id=${competitionId}&season_id=${seasonId}`,
@@ -263,7 +276,6 @@ export async function fetchTeamPresets(
   const qs = new URLSearchParams({ season });
   if (league) qs.set("league", league);
   return withOffline(
-    null,
     () => fetchJsonWithTimeout<TeamPresetEntry[]>(`${API_BASE}/team-presets?${qs.toString()}`, undefined, 8000),
     offlineAdapter.teamPresets
   );
@@ -281,15 +293,14 @@ export async function importStatsBombMatch(
     );
     return { data };
   } catch (err) {
-    // Offline: only matches that exist offline can open — never substitute a different match
-    const local = isUnreachable(err) ? offlineAdapter.matchState(`sb-${payload.statsbomb_match_id}`) : null;
+    // Offline: a replay already on this device still opens — never substitute a different match
+    const local = isUnreachable(err) ? localMatches.fullState(`${REPLAY_ID_PREFIX}${payload.statsbomb_match_id}`) : null;
     return local ? { data: local } : { data: null, error: errorText(err) };
   }
 }
 
 export async function fetchModelCalibration(): Promise<ModelCalibrationReport> {
   return withOffline(
-    null,
     () => fetchJsonWithTimeout<ModelCalibrationReport>(`${API_BASE}/model/calibration`),
     offlineAdapter.calibrationReport
   );
@@ -308,13 +319,13 @@ export async function fetchMatchFullState(matchId: string): Promise<MatchFullSta
   return (await fetchMatchFullStateResult(matchId)).data;
 }
 
-/** `notFound`: the match does not exist (the backend answered 404, or an offline match from an earlier session). */
+/** `notFound`: the match does not exist (the backend answered 404, or a local match this device no longer has). */
 export async function fetchMatchFullStateResult(
   matchId: string
 ): Promise<ApiResult<MatchFullStateResponse> & { notFound?: boolean }> {
-  if (isOfflineMatchId(matchId)) {
-    const data = offlineAdapter.matchState(matchId);
-    return data ? { data } : { data: null, error: `Match '${matchId}' only existed offline`, notFound: true };
+  if (isLocalMatchId(matchId)) {
+    const opened = await openDeviceMatch(matchId);
+    return opened.data ? { data: localMatches.fullState(matchId) } : { ...opened, data: null };
   }
   try {
     return { data: await fetchJsonWithTimeout<MatchFullStateResponse>(matchUrl(matchId, "state")) };
@@ -322,8 +333,46 @@ export async function fetchMatchFullStateResult(
     if (err instanceof ApiError && err.status === 404) {
       return { data: null, error: err.message, notFound: true };
     }
-    // Backend unreachable: matches that exist offline still open; any other match id has no local copy
-    return { data: isUnreachable(err) ? offlineAdapter.matchState(matchId) : null, error: errorText(err) };
+    return { data: null, error: errorText(err) };
+  }
+}
+
+/** The data a match's copy on a device is made from (`GET /matches/{id}/seed`). */
+async function fetchMatchSeed(matchId: string): Promise<MatchSeed> {
+  return fetchJsonWithTimeout<MatchSeed>(matchUrl(matchId, "seed"), undefined, 30000);
+}
+
+/**
+ * Make sure a match played on this device is here: a replay not played here before is fetched from the server once
+ * (its data never changes); a custom match or sandbox exists only on the device that made it.
+ */
+export async function openDeviceMatch(matchId: string): Promise<ApiResult<LocalMatch> & { notFound?: boolean }> {
+  const kept = localMatches.get(matchId);
+  if (kept) return { data: kept };
+  if (!matchId.startsWith(REPLAY_ID_PREFIX)) {
+    return { data: null, error: `Match '${matchId}' is not on this device`, notFound: true };
+  }
+  try {
+    const replay = replayOf(await fetchMatchSeed(matchId), new Date().toISOString());
+    localMatches.add(replay);
+    return { data: replay };
+  } catch (err) {
+    const notFound = err instanceof ApiError && err.status === 404;
+    return { data: null, error: errorText(err), notFound };
+  }
+}
+
+/**
+ * "Open in Sandbox": copy a server match to this device, at the minute it is at now. Every control works on the copy,
+ * and nobody else sees it. Returns the sandbox's id.
+ */
+export async function openSandbox(matchId: string): Promise<ApiResult<string>> {
+  try {
+    const sandbox = sandboxOf(await fetchMatchSeed(matchId), newLocalId(), new Date().toISOString());
+    localMatches.add(sandbox);
+    return { data: sandbox.id };
+  } catch (err) {
+    return { data: null, error: errorText(err) };
   }
 }
 
@@ -331,10 +380,14 @@ export async function fetchMatchAnalytics(
   fullState: MatchFullStateResponse
 ): Promise<MatchAnalyticsResponse> {
   const id = fullState.match.match_id;
-  return withOffline(
+  return bySource(
     id,
-    () => fetchJsonWithTimeout<MatchAnalyticsResponse>(matchUrl(id, "analytics")),
-    () => offlineAdapter.analytics(fullState)
+    () => localMatches.analytics(id),
+    () =>
+      withOffline(
+        () => fetchJsonWithTimeout<MatchAnalyticsResponse>(matchUrl(id, "analytics")),
+        () => offlineAdapter.analytics(fullState)
+      )
   );
 }
 
@@ -343,10 +396,14 @@ export async function fetchCoachDecisionLab(
   side: TeamSide = "home"
 ): Promise<CoachDecisionLabResponse> {
   const id = fullState.match.match_id;
-  return withOffline(
+  return bySource(
     id,
-    () => fetchJsonWithTimeout<CoachDecisionLabResponse>(matchUrl(id, `coach-lab?side=${side}`)),
-    () => offlineAdapter.coachLab(fullState, side)
+    () => localMatches.coachLab(id, side),
+    () =>
+      withOffline(
+        () => fetchJsonWithTimeout<CoachDecisionLabResponse>(matchUrl(id, `coach-lab?side=${side}`)),
+        () => offlineAdapter.coachLab(fullState, side)
+      )
   );
 }
 
@@ -354,10 +411,14 @@ export async function fetchBroadcastCasterDesk(
   fullState: MatchFullStateResponse
 ): Promise<BroadcastCasterDeskResponse> {
   const id = fullState.match.match_id;
-  return withOffline(
+  return bySource(
     id,
-    () => fetchJsonWithTimeout<BroadcastCasterDeskResponse>(matchUrl(id, "broadcast-desk")),
-    () => offlineAdapter.broadcastDesk(fullState)
+    () => localMatches.broadcastDesk(id),
+    () =>
+      withOffline(
+        () => fetchJsonWithTimeout<BroadcastCasterDeskResponse>(matchUrl(id, "broadcast-desk")),
+        () => offlineAdapter.broadcastDesk(fullState)
+      )
   );
 }
 
@@ -375,10 +436,14 @@ export async function fetchTrajectoryQuery(
   for (const [k, v] of Object.entries(params)) {
     if (v !== undefined && v !== null) qs.set(k, String(v));
   }
-  return withOffline(
+  return bySource(
     id,
-    () => fetchJsonWithTimeout<TrajectoryQueryResult>(matchUrl(id, `query?${qs.toString()}`), { signal }),
-    () => offlineAdapter.trajectoryQuery(fullState, params)
+    () => localMatches.query(id, params),
+    () =>
+      withOffline(
+        () => fetchJsonWithTimeout<TrajectoryQueryResult>(matchUrl(id, `query?${qs.toString()}`), { signal }),
+        () => offlineAdapter.trajectoryQuery(fullState, params)
+      )
   );
 }
 
@@ -387,49 +452,65 @@ export function previewShotXg(x: number, y: number, team: TeamSide, flags: ShotF
   return offlineAdapter.shotXgPreview(x, y, team, flags);
 }
 
-export async function postPitchShot(
-  matchId: string,
-  payload: ShotLogCreateRequest
-): Promise<MatchFullStateResponse | null> {
-  return writeOrNull(matchId, () =>
-    fetchJsonWithTimeout<MatchFullStateResponse>(matchUrl(matchId, "shots"), postJson(payload))
-  );
+// ---- Changes: only a match played on this device can be changed (the server's matches are read-only). Each returns
+// null for a server match, which the UI never offers to change.
+
+export function logPitchShot(matchId: string, payload: ShotLogCreateRequest): MatchFullStateResponse | null {
+  return isLocalMatchId(matchId) ? localMatches.addShot(matchId, payload) : null;
 }
 
-export async function postMatchRoster(
-  matchId: string,
-  payload: RosterUpdateRequest
-): Promise<CoachDecisionLabResponse | null> {
-  return writeOrNull(matchId, () =>
-    fetchJsonWithTimeout<CoachDecisionLabResponse>(matchUrl(matchId, "roster"), postJson(payload))
-  );
+export function updateMatchRoster(matchId: string, payload: RosterUpdateRequest): CoachDecisionLabResponse | null {
+  return isLocalMatchId(matchId) ? localMatches.updateRoster(matchId, payload) : null;
 }
 
-export async function postSimulateSwap(
+/** A substitution's effect; `apply_to_match` makes it, on a match played on this device only. */
+export async function simulateSwap(
   matchId: string,
   payload: SwapSimulateRequest
 ): Promise<PlayerSwapRecommendation | null> {
-  return writeOrNull(matchId, () =>
-    fetchJsonWithTimeout<PlayerSwapRecommendation>(matchUrl(matchId, "simulate-swap"), postJson(payload))
-  );
+  if (isLocalMatchId(matchId)) return localMatches.simulateSwap(matchId, payload);
+  if (payload.apply_to_match) return null;
+  try {
+    return await fetchJsonWithTimeout<PlayerSwapRecommendation>(matchUrl(matchId, "simulate-swap"), postJson(payload));
+  } catch {
+    return null;
+  }
 }
 
-export async function postLiveTacticalStats(
-  matchId: string,
-  stats: LiveTacticalStats
-): Promise<MatchFullStateResponse | null> {
-  return writeOrNull(matchId, () =>
-    fetchJsonWithTimeout<MatchFullStateResponse>(matchUrl(matchId, "stats"), postJson(stats))
-  );
+export function updateLiveStats(matchId: string, stats: LiveTacticalStats): MatchFullStateResponse | null {
+  return isLocalMatchId(matchId) ? localMatches.updateStats(matchId, stats) : null;
 }
 
-export async function postKnockoutConfig(
+export function updateKnockoutConfig(matchId: string, config: KnockoutConfig): MatchFullStateResponse | null {
+  return isLocalMatchId(matchId) ? localMatches.updateKnockout(matchId, config) : null;
+}
+
+export function controlMatch(
   matchId: string,
-  config: KnockoutConfig
-): Promise<MatchFullStateResponse | null> {
-  return writeOrNull(matchId, () =>
-    fetchJsonWithTimeout<MatchFullStateResponse>(matchUrl(matchId, "knockout"), postJson(config))
-  );
+  action: PlaybackAction,
+  opts?: { minute?: number; speed?: number }
+): MatchFullStateResponse | null {
+  return isLocalMatchId(matchId) ? localMatches.control(matchId, action, opts) : null;
+}
+
+export function addMatchEvent(
+  matchId: string,
+  payload: { minute?: number; type: EventType; team: TeamSide; player?: string }
+): MatchFullStateResponse | null {
+  return isLocalMatchId(matchId) ? localMatches.addEvent(matchId, payload) : null;
+}
+
+export function rollbackVar(matchId: string, reason = "VAR Disallowed / Overturned"): MatchFullStateResponse | null {
+  return isLocalMatchId(matchId) ? localMatches.varRollback(matchId, reason) : null;
+}
+
+/** A custom match, made and kept on this device (nobody else sees it). */
+export function createCustomMatch(payload: CustomMatchCreateRequest): MatchFullStateResponse {
+  const match = customMatch(payload, newLocalId(), new Date().toISOString());
+  localMatches.add(match);
+  const fs = localMatches.fullState(match.id);
+  if (!fs) throw new Error("The custom match could not be made");
+  return fs;
 }
 
 export async function convertTeamSeasonStats(
@@ -437,7 +518,6 @@ export async function convertTeamSeasonStats(
   awaySeasonStats: TeamSeasonStatsInput
 ): Promise<TeamStrengthConvertResponse> {
   return withOffline(
-    null,
     () =>
       fetchJsonWithTimeout<TeamStrengthConvertResponse>(
         `${API_BASE}/strength/convert`,
@@ -447,89 +527,32 @@ export async function convertTeamSeasonStats(
   );
 }
 
-export async function createCustomMatch(
-  payload: CustomMatchCreateRequest
-): Promise<MatchFullStateResponse> {
-  return withOffline(
-    null,
-    () => fetchJsonWithTimeout<MatchFullStateResponse>(`${API_BASE}/matches/custom`, postJson(payload)),
-    () => offlineAdapter.createCustomMatch(payload)
-  );
+/** What-If runs on this device (the same engine the backend has): it costs the server nothing. */
+export async function runWhatIf(match: MatchSummary, payload: WhatIfQueryRequest): Promise<WhatIfSimulationResponse> {
+  return offlineAdapter.whatIf(match, payload);
 }
 
-export async function postMatchControl(
-  matchId: string,
-  action: "play" | "pause" | "reset" | "seek" | "speed",
-  opts?: { minute?: number; speed?: number }
-): Promise<MatchFullStateResponse | null> {
-  return writeOrNull(matchId, () =>
-    fetchJsonWithTimeout<MatchFullStateResponse>(
-      matchUrl(matchId, "control"),
-      postJson({ action, minute: opts?.minute, speed: opts?.speed })
-    )
-  );
-}
-
-export async function postLiveMatchEvent(
-  matchId: string,
-  payload: { minute?: number; type: EventType; team: TeamSide; player?: string }
-): Promise<MatchFullStateResponse | null> {
-  return writeOrNull(matchId, () =>
-    fetchJsonWithTimeout<MatchFullStateResponse>(matchUrl(matchId, "events"), postJson(payload))
-  );
-}
-
-export async function postVarRollback(
-  matchId: string,
-  reason = "VAR Disallowed / Overturned"
-): Promise<MatchFullStateResponse | null> {
-  return writeOrNull(matchId, () =>
-    fetchJsonWithTimeout<MatchFullStateResponse>(matchUrl(matchId, "var-rollback"), postJson({ reason }))
-  );
-}
-
-export async function postWhatIfSimulation(
-  match: MatchSummary,
-  payload: WhatIfQueryRequest
-): Promise<WhatIfSimulationResponse> {
-  return withOffline(
-    match.match_id,
-    () => fetchJsonWithTimeout<WhatIfSimulationResponse>(matchUrl(match.match_id, "what-if"), postJson(payload)),
-    () => offlineAdapter.whatIf(match, payload)
-  );
-}
-
-export async function postChainedWhatIf(
+export async function runChainedWhatIf(
   match: MatchSummary,
   steps: ChainedScenarioStep[],
   lang: Language
 ): Promise<ChainedWhatIfResponse> {
-  return withOffline(
-    match.match_id,
-    () =>
-      fetchJsonWithTimeout<ChainedWhatIfResponse>(
-        matchUrl(match.match_id, "what-if/chain"),
-        postJson({ steps, lang, added_time: match.added_time })
-      ),
-    () => offlineAdapter.chainedWhatIf(match, steps, lang)
-  );
+  return offlineAdapter.chainedWhatIf(match, steps, lang);
 }
 
 export async function fetchAlerts(matchId?: string): Promise<AlertRuleResponse[]> {
+  if (matchId && isLocalMatchId(matchId)) return [];
   const qs = matchId ? `?match_id=${encodeURIComponent(matchId)}` : "";
-  return withOffline(
-    matchId ?? null,
-    () => fetchJsonWithTimeout<AlertRuleResponse[]>(`${API_BASE}/alerts${qs}`),
-    offlineAdapter.alerts
-  );
+  return withOffline(() => fetchJsonWithTimeout<AlertRuleResponse[]>(`${API_BASE}/alerts${qs}`), offlineAdapter.alerts);
 }
 
-export async function postAlertRule(
-  payload: AlertRuleCreateRequest
-): Promise<AlertRuleResponse | null> {
-  return writeOrNull(payload.match_id, () =>
-    fetchJsonWithTimeout<AlertRuleResponse>(`${API_BASE}/alerts`, postJson(payload))
-  );
+export async function postAlertRule(payload: AlertRuleCreateRequest): Promise<AlertRuleResponse | null> {
+  if (isLocalMatchId(payload.match_id)) return null;
+  try {
+    return await fetchJsonWithTimeout<AlertRuleResponse>(`${API_BASE}/alerts`, postJson(payload));
+  } catch {
+    return null;
+  }
 }
 
 export async function deleteAlertRule(alertId: number): Promise<boolean> {
@@ -544,7 +567,7 @@ export async function deleteAlertRule(alertId: number): Promise<boolean> {
 }
 
 export function resolveWebSocketUrl(matchId: string): string | null {
-  if (typeof window === "undefined" || isOfflineMatchId(matchId)) return null;
+  if (typeof window === "undefined" || isLocalMatchId(matchId)) return null;
   if (process.env.NEXT_PUBLIC_WS_URL) {
     return `${process.env.NEXT_PUBLIC_WS_URL.replace(/\/$/, "")}/ws/matches/${encodeURIComponent(matchId)}`;
   }

@@ -10,6 +10,7 @@ import type {
   MatchAnalyticsResponse,
   MatchEvent,
   MatchFullStateResponse,
+  MatchSeed,
   MatchStateSnapshot,
   MatchSummary,
   PlayerProfile,
@@ -55,6 +56,42 @@ export interface OfflineMatchSeed {
   rateMult: { home: number; away: number };
   /** A feed match whose play is over with a shoot-out under way (backend ManagedMatch.shootout). */
   shootout: boolean;
+}
+
+/**
+ * The engine's seed of a match the server sent (`GET /matches/{id}/seed`): its summary keeps everything but what is
+ * computed at the current minute, with the match's own figures (pre-match rates, length, stoppage, minute) in place of
+ * the summary's rounded / as-known-now ones.
+ */
+export function seedFromApi(s: MatchSeed): OfflineMatchSeed {
+  const {
+    state: _state,
+    probabilities: _probabilities,
+    most_likely_score: _mls,
+    projected_final_goals: _pfg,
+    ...summary
+  } = s.summary;
+  return {
+    summary: {
+      ...summary,
+      lambda_home_pre: s.lambda_home_pre,
+      lambda_away_pre: s.lambda_away_pre,
+      current_minute: s.current_minute,
+      total_minutes: s.total_minutes,
+      added_time: s.added_time,
+    },
+    allEvents: s.all_events,
+    shots: s.shots,
+    manualStateOverride: s.manual_state_override,
+    manualStatsOverride: s.manual_stats_override,
+    minuteTelemetry: s.minute_telemetry,
+    statsHistory: s.stats_history,
+    roster: s.roster,
+    substitutions: s.substitutions,
+    shootoutTakers: s.shootout_takers,
+    rateMult: { home: s.rate_mult_home, away: s.rate_mult_away },
+    shootout: s.shootout,
+  };
 }
 
 export interface TrajectoryQueryParams {

@@ -1,0 +1,315 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+import type { MatchFullStateResponse, MatchSeed } from "@/types/match";
+import { shotGeometryXg } from "@/lib/offline/engine";
+import { LocalMatches, TICK_MS, type Clock } from "./controller";
+import { customMatch, replayOf, sandboxOf } from "./seeds";
+import { MAX_LOCAL_MATCHES, createLocalStore, type KeyValueStorage } from "./store";
+import type { LocalMatch } from "./types";
+
+const replay = JSON.parse(
+  readFileSync(fileURLToPath(new URL("../offline/__fixtures__/replay.json", import.meta.url)), "utf-8")
+) as {
+  seeds: MatchSeed[];
+  snapshots: { match_id: string; minute: number; output: { full_state: MatchFullStateResponse } }[];
+};
+
+function sent(id: string): MatchSeed {
+  const s = replay.seeds.find((x) => x.summary.match_id === id);
+  if (!s) throw new Error(`no seed ${id}`);
+  return JSON.parse(JSON.stringify(s)) as MatchSeed;
+}
+
+/** localStorage stand-in; `capacity` (characters over all values) makes it throw like a full browser storage. */
+class MemoryStorage implements KeyValueStorage {
+  readonly map = new Map<string, string>();
+  constructor(private readonly capacity = Infinity) {}
+  get length() {
+    return this.map.size;
+  }
+  key(i: number) {
+    return [...this.map.keys()][i] ?? null;
+  }
+  getItem(k: string) {
+    return this.map.get(k) ?? null;
+  }
+  setItem(k: string, v: string) {
+    const used = [...this.map].reduce((n, [key, val]) => n + (key === k ? 0 : val.length), 0);
+    if (used + v.length > this.capacity) throw new DOMException("full", "QuotaExceededError");
+    this.map.set(k, v);
+  }
+  removeItem(k: string) {
+    this.map.delete(k);
+  }
+}
+
+class FakeClock implements Clock {
+  t = Date.parse("2026-12-19T10:00:00Z");
+  private timers = new Map<number, () => void>();
+  private next = 1;
+  setInterval(fn: () => void) {
+    const id = this.next++;
+    this.timers.set(id, fn);
+    return id;
+  }
+  clearInterval(h: unknown) {
+    this.timers.delete(h as number);
+  }
+  now() {
+    return this.t;
+  }
+  get running() {
+    return this.timers.size;
+  }
+  advance(ms: number) {
+    for (let elapsed = 0; elapsed + TICK_MS <= ms; elapsed += TICK_MS) {
+      this.t += TICK_MS;
+      for (const fn of [...this.timers.values()]) fn();
+    }
+  }
+}
+
+function setup(storage = new MemoryStorage()) {
+  const clock = new FakeClock();
+  const matches = new LocalMatches(createLocalStore(storage), clock);
+  return { storage, clock, matches };
+}
+
+const NOW = "2026-12-19T10:00:00.000Z";
+
+function custom(id = "local-aaaaaaaaaaaa"): LocalMatch {
+  return customMatch(
+    { home_team: "Rivertown", away_team: "Hillford", initial_minute: 30, home_goals: 1, lambda_home_pre: 1.5, lambda_away_pre: 1.1 },
+    id,
+    NOW
+  );
+}
+
+describe("a custom match on the device", () => {
+  it("starts as the backend made it", () => {
+    const { matches } = setup();
+    const m = custom();
+    matches.add(m);
+    const fs = matches.fullState(m.id)!;
+    expect(fs.match).toMatchObject({
+      match_id: m.id,
+      mode: "custom",
+      status: "paused",
+      current_minute: 30,
+      state: { home_goals: 1, away_goals: 0 },
+      headline_en: "λ₀ = (1.50, 1.10) · Live Exact Scoreline forecast & tap-on-pitch shot logger!",
+      auto_polling_seconds: null,
+    });
+    expect(fs.events).toHaveLength(1);
+  });
+
+  it("adds a goal and undoes it with VAR", () => {
+    const { matches } = setup();
+    const m = custom();
+    matches.add(m);
+    const before = matches.fullState(m.id)!;
+    const after = matches.addEvent(m.id, { type: "goal", team: "away", player: "  " })!;
+    expect(after.match.state.away_goals).toBe(1);
+    expect(after.match.var_rollback_depth).toBe(1);
+    expect(after.events.at(-1)).toMatchObject({ minute: 30, added_minute: 0, team: "away", player: "Hillford" });
+    expect(after.match.probabilities.home_win).toBeLessThan(before.match.probabilities.home_win);
+
+    const undone = matches.varRollback(m.id, "Offside")!;
+    expect(undone.match.state).toEqual(before.match.state);
+    expect(undone.match.probabilities).toEqual(before.match.probabilities);
+    expect(undone.match).toMatchObject({ var_rollback_depth: 0, var_rollback_count: 1 });
+    expect(undone.match.last_var_notice_en).toBe(
+      "VAR Rollback (Offside): overturned Goal HIL (30') — restored exact score, xG counter & matrix."
+    );
+    expect(matches.varRollback(m.id)).toBeNull();
+  });
+
+  it("logs a tapped shot with the fitted shot model", () => {
+    const { matches } = setup();
+    const m = custom();
+    matches.add(m);
+    const fs = matches.addShot(m.id, { team: "home", player: "A. Vance", x: 92, y: 51, outcome: "goal" })!;
+    const geo = shotGeometryXg(92, 51, "home", {});
+    expect(fs.match.state.home_goals).toBe(2);
+    expect(fs.match.live_stats.home_shots).toBe(1);
+    expect(fs.match.live_stats.home_xg).toBeCloseTo(geo.xg, 6);
+    expect(fs.events.at(-1)?.detail_en).toBe(`xG ${geo.xg.toFixed(2)} (${geo.distance_m.toFixed(1)}m)`);
+  });
+
+  it("takes statistics, a knockout set-up and a line-up", () => {
+    const { matches } = setup();
+    const m = custom();
+    matches.add(m);
+    const stats = { ...matches.fullState(m.id)!.match.live_stats, home_xg: 1.4, home_shots: 9 };
+    expect(matches.updateStats(m.id, stats)!.match.live_stats).toMatchObject({ home_xg: 1.4, home_shots: 9 });
+    const ko = { enabled: true, is_two_leg: true, first_leg_home_goals: 0, first_leg_away_goals: 2, home_penalty_skill: 0.5 };
+    expect(matches.updateKnockout(m.id, ko)!.match.knockout).toEqual(ko);
+    expect(matches.analytics(m.id)!.knockout.enabled).toBe(true);
+    const lab = matches.updateRoster(m.id, {
+      csv_text: "home,A. Vance,FW,true\nhome,J. Okafor,FW,false\naway,L. Brandt,FW,true\naway,R. Lind,MF,false",
+    })!;
+    expect(lab.on_pitch_roster.map((p) => p.name)).toContain("A. Vance");
+    expect(lab.bench_roster.map((p) => p.name)).toContain("J. Okafor");
+  });
+});
+
+describe("playback on the device", () => {
+  it("plays at 0.4 minutes per second x speed, only while open, and stops at full time", () => {
+    const { matches, clock } = setup();
+    const m = custom();
+    matches.add(m);
+    matches.control(m.id, "play", { speed: 5 });
+    expect(clock.running).toBe(0); // nobody has it open
+    const seen: number[] = [];
+    const stop = matches.subscribe(m.id, (fs) => seen.push(fs.match.current_minute));
+    expect(clock.running).toBe(1);
+    clock.advance(3 * TICK_MS);
+    expect(seen).toEqual([32, 34, 36]);
+    matches.control(m.id, "seek", { minute: 200 });
+    expect(matches.get(m.id)!.seed.summary).toMatchObject({ status: "ft" });
+    expect(clock.running).toBe(0);
+    matches.control(m.id, "play");
+    expect(matches.get(m.id)!.seed.summary).toMatchObject({ current_minute: 0, status: "live" });
+    const end = m.seed.summary.total_minutes + m.seed.summary.added_time;
+    matches.control(m.id, "seek", { minute: end - 1 });
+    matches.control(m.id, "play");
+    clock.advance(TICK_MS);
+    expect(matches.get(m.id)!.seed.summary).toMatchObject({ current_minute: end, status: "ft" });
+    stop();
+  });
+
+  it("resets to the match as it was made, keeping the speed", () => {
+    const { matches } = setup();
+    const m = custom();
+    matches.add(m);
+    matches.control(m.id, "speed", { speed: 10 });
+    matches.control(m.id, "seek", { minute: 70 });
+    matches.addEvent(m.id, { type: "red_card", team: "home" });
+    const reset = matches.control(m.id, "reset")!;
+    expect(reset.match).toMatchObject({ current_minute: 30, status: "paused", playback_speed: 10, var_rollback_depth: 0 });
+    expect(reset.match.state).toEqual({ home_goals: 1, away_goals: 0, home_reds: 0, away_reds: 0 });
+  });
+
+  it("a replay goes on from a goal added in it (its later events are gone)", () => {
+    const { matches } = setup();
+    const r = replayOf(sent("sb-3869685"), NOW); // WC 2022 final from 78' (2-0), before Mbappe's 80' and 81'
+    matches.add(r);
+    matches.control(r.id, "seek", { minute: 85 });
+    expect(matches.fullState(r.id)!.match.state).toMatchObject({ home_goals: 2, away_goals: 2 });
+    matches.control(r.id, "seek", { minute: 78 });
+    matches.addEvent(r.id, { type: "goal", team: "home" });
+    matches.control(r.id, "seek", { minute: 85 });
+    expect(matches.fullState(r.id)!.match.state).toMatchObject({ home_goals: 3, away_goals: 0 });
+  });
+
+  it("saves a playing match's minute every few seconds and when it is closed", () => {
+    const storage = new MemoryStorage();
+    const { matches, clock } = setup(storage);
+    const m = custom();
+    matches.add(m);
+    matches.control(m.id, "play");
+    const stop = matches.subscribe(m.id, () => {});
+    clock.advance(2 * TICK_MS);
+    const reread = () => createLocalStore(storage).load(m.id)!.seed.summary.current_minute;
+    expect(reread()).toBe(30); // saved when it started playing, not at each tick
+    clock.advance(3 * TICK_MS);
+    expect(reread()).toBeCloseTo(32, 6); // 5 s after
+    clock.advance(TICK_MS);
+    expect(reread()).toBeCloseTo(32, 6);
+    stop();
+    expect(reread()).toBeCloseTo(32.4, 6); // closed
+  });
+});
+
+describe("a sandbox of a live match", () => {
+  it("shows exactly what the live match showed when it was copied, then changes only itself", () => {
+    const live = sent("fixture-feed-live");
+    const server = replay.snapshots.find((c) => c.match_id === "fixture-feed-live" && c.minute === 67)!.output.full_state;
+    const { matches } = setup();
+    const sb = sandboxOf(live, "local-bbbbbbbbbbbb", NOW);
+    matches.add(sb);
+    expect(sb.origin).toEqual({ matchId: "fixture-feed-live", minute: 67, copiedAt: NOW });
+    const fs = matches.fullState(sb.id)!;
+    expect(fs.match).toMatchObject({ match_id: sb.id, status: "paused", auto_polling_seconds: null });
+    expect(fs.ribbon).toEqual(server.ribbon);
+    expect(fs.current_query.probabilities).toEqual(server.current_query.probabilities);
+    expect(fs.match.state).toEqual(server.match.state);
+
+    const after = matches.addEvent(sb.id, { type: "goal", team: "away" })!;
+    expect(after.match.state.away_goals).toBe(server.match.state.away_goals + 1);
+    expect(sent("fixture-feed-live")).toEqual(live); // the data it was copied from is untouched
+  });
+
+  it("applies a substitution to the match's scoring rates", () => {
+    const { matches } = setup();
+    const r = replayOf(sent("sb-3943043"), NOW);
+    matches.add(r);
+    const roster = matches.coachLab(r.id, "home")!;
+    const out = roster.on_pitch_roster.find((p) => p.position !== "GK")!;
+    const inn = roster.bench_roster.find((p) => p.position !== "GK")!;
+    const req = { side: "home" as const, player_out_id: out.player_id, player_in_id: inn.player_id };
+    const preview = matches.simulateSwap(r.id, req)!;
+    expect(matches.get(r.id)!.seed.substitutions).toHaveLength(r.seed.substitutions.length);
+    matches.simulateSwap(r.id, { ...req, apply_to_match: true });
+    const after = matches.get(r.id)!.seed;
+    expect(after.substitutions.at(-1)).toMatchObject({ team: "home", player_out: out.name, player_in: inn.name });
+    expect(after.rateMult.home).toBeCloseTo(preview.attack_mult, 4);
+    expect(after.rateMult.away).toBeCloseTo(preview.defense_mult, 4);
+  });
+});
+
+describe("keeping matches on the device", () => {
+  it("survives a reload", () => {
+    const { storage, matches } = setup();
+    const m = custom();
+    matches.add(m);
+    matches.addEvent(m.id, { type: "goal", team: "away" });
+    const reloaded = new LocalMatches(createLocalStore(storage), new FakeClock());
+    expect(reloaded.fullState(m.id)!.match.state.away_goals).toBe(1);
+    expect(reloaded.varRollback(m.id)!.match.state.away_goals).toBe(0);
+  });
+
+  it(`keeps at most ${MAX_LOCAL_MATCHES} matches, dropping the one changed least recently`, () => {
+    const { storage, matches, clock } = setup();
+    for (let i = 0; i < MAX_LOCAL_MATCHES; i++) {
+      clock.t += 1000;
+      const m = custom(`local-${String(i).padStart(12, "0")}`);
+      matches.add({ ...m, updatedAt: new Date(clock.t).toISOString() });
+    }
+    matches.addEvent("local-000000000000", { type: "goal", team: "home" }); // now the most recent
+    clock.t += 1000;
+    const extra = custom("local-ffffffffffff");
+    matches.add({ ...extra, updatedAt: new Date(clock.t).toISOString() });
+    const kept = createLocalStore(storage).list().map((m) => m.id);
+    expect(kept).toHaveLength(MAX_LOCAL_MATCHES);
+    expect(kept).toContain("local-000000000000");
+    expect(kept).not.toContain("local-000000000001");
+  });
+
+  it("makes room when storage is full, and keeps a match that cannot fit in memory", () => {
+    const one = JSON.stringify(custom()).length;
+    const storage = new MemoryStorage(Math.floor(one * 2.5));
+    const { matches, clock } = setup(storage);
+    for (const id of ["local-000000000001", "local-000000000002", "local-000000000003"]) {
+      clock.t += 1000;
+      matches.add({ ...custom(id), updatedAt: new Date(clock.t).toISOString() });
+    }
+    expect([...storage.map.keys()].map((k) => k.split(":")[1]).sort()).toEqual(["local-000000000002", "local-000000000003"]);
+    expect(matches.unsaved.size).toBe(0);
+
+    const tiny = new MemoryStorage(10);
+    const t = setup(tiny);
+    t.matches.add(custom());
+    expect(t.matches.unsaved.has("local-aaaaaaaaaaaa")).toBe(true);
+    expect(t.matches.fullState("local-aaaaaaaaaaaa")).not.toBeNull();
+  });
+
+  it("ignores what it cannot read", () => {
+    const storage = new MemoryStorage();
+    storage.setItem("liveprob.local.v1:local-broken", "{not json");
+    storage.setItem("liveprob.local.v1:local-old", JSON.stringify({ id: "local-old" }));
+    storage.setItem("other-app-key", "x");
+    expect(createLocalStore(storage).list()).toEqual([]);
+  });
+});

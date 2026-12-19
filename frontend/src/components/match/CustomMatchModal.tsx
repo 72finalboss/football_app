@@ -155,7 +155,8 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
     if (!homeTeam.trim() || !awayTeam.trim() || submitting) return;
     setSubmitting(true);
     try {
-      const created = await createCustomMatch({
+      // made and kept on this device: nobody else sees it
+      const created = createCustomMatch({
         home_team: homeTeam.trim(),
         away_team: awayTeam.trim(),
         league_vi: league.trim() || "Trận Đấu Tự Tạo",
@@ -166,7 +167,7 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
               away_season_stats: toSeasonStats(awayMP, awayGF, awayGA),
             }
           : {
-              // a blank / invalid entry is left out: the backend then uses the calibrated average goals
+              // a blank / invalid entry is left out: the engine then uses the calibrated average goals
               lambda_home_pre: Number(lambdaH) > 0 ? Number(lambdaH) : undefined,
               lambda_away_pre: Number(lambdaA) > 0 ? Number(lambdaA) : undefined,
             }),

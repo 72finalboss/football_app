@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 from datetime import UTC, datetime
 from typing import Any
@@ -17,7 +16,6 @@ from sqlalchemy.pool import NullPool
 from app.config import get_settings
 from app.engine.fitted_params import default_prematch_lambdas
 from app.schemas.analytics_schema import AlertRuleCreateRequest, AlertRuleResponse
-from app.schemas.match_schema import MatchEvent
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +25,8 @@ class Base(DeclarativeBase):
 
 
 class CustomMatchRecord(Base):
-    """Persisted user-created Custom Match Tracker state and timeline events."""
+    """Custom matches as the server once kept them. No longer read or written: a custom match is created and kept on
+    the device that made it. The table stays so nothing already stored is deleted."""
 
     __tablename__ = "custom_matches"
 
@@ -269,68 +268,6 @@ class DatabaseService:
         self._engine = None
         self._session_factory = None
         self._connected = False
-
-    async def upsert_custom_match(
-        self,
-        match_id: str,
-        home_team: str,
-        away_team: str,
-        home_short: str,
-        away_short: str,
-        league_vi: str,
-        league_en: str,
-        lambda_home_pre: float,
-        lambda_away_pre: float,
-        current_minute: float,
-        added_time: int,
-        home_goals: int,
-        away_goals: int,
-        home_reds: int,
-        away_reds: int,
-        events: list[MatchEvent],
-    ) -> None:
-        if not self._connected or self._session_factory is None:
-            return
-        events_str = json.dumps([e.model_dump() for e in events], ensure_ascii=False)
-        async with self._session_factory() as session:
-            existing = await session.get(CustomMatchRecord, match_id)
-            if existing is None:
-                session.add(
-                    CustomMatchRecord(
-                        match_id=match_id,
-                        home_team=home_team,
-                        away_team=away_team,
-                        home_short=home_short,
-                        away_short=away_short,
-                        league_vi=league_vi,
-                        league_en=league_en,
-                        lambda_home_pre=lambda_home_pre,
-                        lambda_away_pre=lambda_away_pre,
-                        current_minute=current_minute,
-                        added_time=added_time,
-                        home_goals=home_goals,
-                        away_goals=away_goals,
-                        home_reds=home_reds,
-                        away_reds=away_reds,
-                        events_json=events_str,
-                    )
-                )
-            else:
-                existing.current_minute = current_minute
-                existing.added_time = added_time
-                existing.home_goals = home_goals
-                existing.away_goals = away_goals
-                existing.home_reds = home_reds
-                existing.away_reds = away_reds
-                existing.events_json = events_str
-            await session.commit()
-
-    async def load_custom_matches(self) -> list[CustomMatchRecord]:
-        if not self._connected or self._session_factory is None:
-            return []
-        async with self._session_factory() as session:
-            result = await session.execute(select(CustomMatchRecord).order_by(CustomMatchRecord.created_at.desc()))
-            return list(result.scalars().all())
 
     async def log_what_if_query(
         self,
