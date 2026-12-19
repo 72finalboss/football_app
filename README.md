@@ -86,6 +86,9 @@ Free instances have 0.1 CPU and spin down after 15 min without traffic: waking t
 after a start takes several minutes more (the lobby says so). `KEEP_AWAKE=true` (set in `render.yaml`) makes the app
 request its own `/api/v1/health` every 5 min so it does not spin down (~744 of the 750 free instance hours a month).
 The disk is wiped on every restart, so the prospective ledger keeps its rows in an external Postgres (`DATABASE_URL`).
+The image runs numpy with one BLAS thread (`OPENBLAS_NUM_THREADS=1` in `backend/Dockerfile`): the host can show 24
+CPUs to a container allowed 0.1, and a thread per CPU made the rating math 20-30x slower there (in a `--cpus 0.1`
+container the first sync after a start took 394 s with 24 threads, 86 s with one).
 
 1. Deploy: Render Dashboard > New > Blueprint > connect this repo > pick the branch > Deploy Blueprint. Every push that
    changes `backend/` redeploys. Provider keys (`FOOTBALL_DATA_API_TOKEN`) and `DATABASE_URL` go in the service's
