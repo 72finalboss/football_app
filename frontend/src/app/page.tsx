@@ -100,24 +100,26 @@ export default function LobbyPage() {
     setDeviceMatches(listDeviceMatches());
   };
 
-  // a replay played on this device shows where this viewer left it; offline, the replays kept here still list
+  // a replay played on this device shows where this viewer left it
   const listedMatches = useMemo(() => {
     const replays = new Map(deviceMatches.filter((d) => d.match.kind === "replay").map((d) => [d.match.id, d.summary]));
-    const fromServer = matches.map((m) => replays.get(m.match_id) ?? m);
-    const serverIds = new Set(matches.map((m) => m.match_id));
-    return offline ? [...fromServer, ...[...replays.values()].filter((m) => !serverIds.has(m.match_id))] : fromServer;
-  }, [matches, deviceMatches, offline]);
+    return matches.map((m) => replays.get(m.match_id) ?? m);
+  }, [matches, deviceMatches]);
 
+  // this device's own matches: custom matches, sandboxes, and the replays the server does not list (StatsBomb
+  // matches imported here; offline, every replay kept here)
   const ownMatches = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (filter !== "all" && filter !== "custom") return [];
+    const serverIds = new Set(matches.map((m) => m.match_id));
     return deviceMatches.filter((d) => {
-      if (d.match.kind === "replay") return false;
+      if (d.match.kind === "replay") {
+        if (serverIds.has(d.match.id) || (filter !== "all" && filter !== "replay")) return false;
+      } else if (filter !== "all" && filter !== "custom") return false;
       if (!q) return true;
       const m = d.summary;
       return `${m.home_team} ${m.away_team} ${m.league_vi} ${m.league_en}`.toLowerCase().includes(q);
     });
-  }, [deviceMatches, filter, searchQuery]);
+  }, [deviceMatches, matches, filter, searchQuery]);
 
   useEffect(() => {
     if (!toolsOpen) return;
@@ -578,7 +580,13 @@ export default function LobbyPage() {
                 >
                   <Link href={matchHref(lm.id)} className="flex-1 min-w-0 flex items-center gap-3 group">
                     <span className="font-mono text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-violet-400/15 text-violet-200 shrink-0">
-                      {lm.kind === "sandbox" ? "Sandbox" : lang === "vi" ? "Tự tạo" : "Custom"}
+                      {lm.kind === "sandbox"
+                        ? "Sandbox"
+                        : lm.kind === "replay"
+                        ? "StatsBomb"
+                        : lang === "vi"
+                        ? "Tự tạo"
+                        : "Custom"}
                     </span>
                     <span className="truncate text-[#E5E7EB] group-hover:text-white">
                       {m.home_team}{" "}

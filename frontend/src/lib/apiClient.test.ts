@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CustomMatchCreateRequest, MatchFullStateResponse, MatchSeed } from "@/types/match";
 import {
@@ -10,11 +12,16 @@ import {
   fetchMatchList,
   fetchModelCalibration,
   fetchTrajectoryQuery,
+  importEspnMatch,
+  importStatsBombMatch,
   isLocalMatchId,
+  listDeviceMatches,
   runWhatIf,
   resolveWebSocketUrl,
   simulateSwap,
+  syncExternalMatches,
 } from "@/lib/apiClient";
+import { followList } from "@/lib/local/follows";
 
 const fetchMock = vi.fn<typeof fetch>();
 
@@ -169,5 +176,81 @@ describe("backend / offline seam", () => {
     const again = await fetchMatchFullStateResult("sb-3869685");
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(again.data?.match.state).toMatchObject({ home_goals: 2, away_goals: 2 });
+  });
+});
+
+function replaySeeds(): MatchSeed[] {
+  return (JSON.parse(readFileSync(fileURLToPath(new URL("./offline/__fixtures__/replay.json", import.meta.url)), "utf-8")) as {
+    seeds: MatchSeed[];
+  }).seeds;
+}
+
+describe("what this device imports stays on this device", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("asks for the shared list plus the matches this device follows", async () => {
+    vi.spyOn(followList, "ids").mockReturnValue(["espn-1", "espn-2"]);
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, []));
+    await fetchMatchList();
+    expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/matches\?follow=espn-1%2Cespn-2$/);
+  });
+
+  it("follows an ESPN match it imports, and the matches its own sync finds", async () => {
+    const add = vi.spyOn(followList, "add").mockImplementation(() => undefined);
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, backendMatch()));
+    await importEspnMatch("https://www.espn.com/soccer/match/_/gameId/1a2b3c4d");
+    expect(add).toHaveBeenLastCalledWith(["espn-1a2b3c4d"]);
+
+    const found = [backendMatch().match, { ...deviceMatch().match, match_id: "sb-1", mode: "replay" }];
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, found));
+    await syncExternalMatches({ leagues: ["ita.1"], date: "20261219" });
+    expect(add).toHaveBeenLastCalledWith(["espn-1a2b3c4d"]);
+    add.mockClear();
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, found));
+    await syncExternalMatches(); // the shared sync: nothing to follow
+    expect(add).not.toHaveBeenCalled();
+  });
+
+  it("follows again an ESPN match the server dropped, when it is opened", async () => {
+    vi.spyOn(followList, "has").mockReturnValue(true);
+    vi.spyOn(followList, "add").mockImplementation(() => undefined);
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(404, { detail: "Match 'espn-1a2b3c4d' not found" }))
+      .mockResolvedValueOnce(jsonResponse(200, backendMatch()));
+    const res = await fetchMatchFullStateResult("espn-1a2b3c4d");
+    expect(res.data?.match.match_id).toBe("espn-1a2b3c4d");
+    expect(String(fetchMock.mock.calls[1][0])).toContain("/matches/import-espn");
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toEqual({ event_id_or_url: "1a2b3c4d" });
+  });
+
+  it("does not follow a match it never followed", async () => {
+    vi.spyOn(followList, "has").mockReturnValue(false);
+    fetchMock.mockResolvedValueOnce(jsonResponse(404, { detail: "nope" }));
+    const res = await fetchMatchFullStateResult("espn-99");
+    expect(res).toMatchObject({ data: null, notFound: true });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("imports a StatsBomb match to this device once, and lists it there", async () => {
+    const base = replaySeeds().find((s) => s.summary.match_id === "sb-18245");
+    expect(base).toBeTruthy();
+    const seed = { ...base!, summary: { ...base!.summary, match_id: "sb-900000001" } };
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, seed));
+    const ref = { statsbomb_match_id: 900000001, competition_id: 16, season_id: 1 };
+    expect(await importStatsBombMatch(ref)).toEqual({ data: "sb-900000001" });
+    const url = String(fetchMock.mock.calls[0][0]);
+    expect(url).toContain("/statsbomb/seed?statsbomb_match_id=900000001&competition_id=16&season_id=1");
+    expect(await importStatsBombMatch(ref)).toEqual({ data: "sb-900000001" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const opened = await fetchMatchFullStateResult("sb-900000001");
+    expect(opened.data?.match.home_team).toBe(base!.summary.home_team);
+    expect(listDeviceMatches().some((d) => d.match.id === "sb-900000001" && d.match.kind === "replay")).toBe(true);
+  });
+
+  it("passes on why the server could not prepare a StatsBomb match", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(503, { detail: "statsbomb_busy: another match is being prepared." }));
+    const res = await importStatsBombMatch({ statsbomb_match_id: 900000002, competition_id: 16, season_id: 1 });
+    expect(res.data).toBeNull();
+    expect(res.error).toMatch(/^statsbomb_busy/);
   });
 });

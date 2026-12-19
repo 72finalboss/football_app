@@ -79,7 +79,8 @@ export function KnockoutAlertsPanel({
     const num = Math.max(1, Math.min(99, Number(thresholdPct) || 50)) / 100;
     setBusy(true);
     try {
-      await postAlertRule({
+      // kept and checked on this device: nobody else's rules fire for this viewer, nor this viewer's for anyone
+      postAlertRule({
         match_id: match.match_id,
         metric,
         operator,
@@ -94,7 +95,7 @@ export function KnockoutAlertsPanel({
   };
 
   const handleDeleteAlert = async (id: number) => {
-    await deleteAlertRule(id);
+    deleteAlertRule(id);
     await onRefresh();
   };
 
@@ -340,7 +341,6 @@ export function KnockoutAlertsPanel({
           </h2>
         </div>
 
-        {!editable && (
         <form onSubmit={(e) => void handleCreateAlert(e)} className="grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs">
           <select
             id="alert-metric-select"
@@ -393,7 +393,6 @@ export function KnockoutAlertsPanel({
             <span>{lang === "vi" ? "Tạo" : "Add"}</span>
           </button>
         </form>
-        )}
 
         <div className="divide-y divide-white/[0.06] text-xs">
           <AnimatePresence initial={false}>
@@ -407,6 +406,7 @@ export function KnockoutAlertsPanel({
               alerts.map((al) => (
                 <motion.div
                   key={al.id}
+                  id={`alert-rule-${al.id}`}
                   initial={{ opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, height: 0 }}

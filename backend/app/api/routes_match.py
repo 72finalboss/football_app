@@ -1,10 +1,16 @@
-"""REST API endpoints for matches, universal ESPN/StatsBomb importers, custom season-stats matches, and tr.query()."""
+"""REST API endpoints for matches, ESPN follows, StatsBomb matches for devices, season-stats strengths, tr.query()."""
 
 from __future__ import annotations
 
+import httpx
 from fastapi import APIRouter, Body, HTTPException, Query, Response
 
-from app.api.read_only import CUSTOM_MATCH_ON_DEVICE, READ_ONLY_RESPONSES, read_only_error
+from app.api.read_only import (
+    CUSTOM_MATCH_ON_DEVICE,
+    READ_ONLY_RESPONSES,
+    STATSBOMB_IMPORT_ON_DEVICE,
+    read_only_error,
+)
 from app.engine.competitions import DEFAULT_SYNC_SLUGS, ESPN_SYNC_COMPETITIONS
 from app.engine.strength_model import compute_lambdas_from_season_stats
 from app.schemas.analytics_schema import MatchSeed
@@ -28,32 +34,46 @@ from app.schemas.match_schema import (
     VarRollbackRequest,
 )
 from app.services.live_feed import FeedUnavailableError
-from app.services.live_feed_ingestor import live_match_manager
+from app.services.live_feed_ingestor import PRIVATE_FOLLOWS_KEPT, StatsBombBusyError, live_match_manager
 from app.services.live_feed_status import live_feed_status
 from app.services.openfootball_service import list_team_presets
-from app.services.statsbomb_ingestor import list_statsbomb_catalog, list_statsbomb_competitions
+from app.services.statsbomb_ingestor import (
+    StatsBombFileTooLargeError,
+    list_statsbomb_catalog,
+    list_statsbomb_competitions,
+)
 
 router = APIRouter(prefix="/api/v1", tags=["matches"])
 
 
 @router.get("/matches", response_model=list[MatchSummary])
-async def list_matches() -> list[MatchSummary]:
-    """List the server's matches: the StatsBomb replays and the ESPN live / synced fixtures (custom matches are kept
-    on each device)."""
-    return live_match_manager.list_summaries()
+async def list_matches(
+    follow: str | None = Query(
+        default=None,
+        description="Comma-separated ids of the matches this device follows privately (ESPN imports, its own syncs)",
+    ),
+) -> list[MatchSummary]:
+    """The shared list (the StatsBomb replays and the feed matches the shared sync finds), plus the private matches
+    in `follow` the server still keeps (each kept longer for being asked for). Custom matches, sandboxes and
+    imported StatsBomb matches are kept on each device."""
+    ids = [i.strip() for i in (follow or "").split(",") if i.strip()][:PRIVATE_FOLLOWS_KEPT]
+    return live_match_manager.list_summaries(follow=ids)
 
 
 @router.post("/matches/sync-external", response_model=list[MatchSummary])
 async def sync_external_live_matches(
     payload: ExternalSyncRequest | None = Body(default=None),
 ) -> list[MatchSummary]:
-    """Sync real fixtures from the ESPN-synced competitions (GET /live-feed/competitions lists them) & an optional date."""
+    """Sync real fixtures from the ESPN-synced competitions (GET /live-feed/competitions lists them) & an optional date.
+    With no filter: the shared sync, answering the shared list. With competitions or a date: the device's own, whose
+    new matches are followed privately (`GET /matches?follow=`), answering the matches it found."""
     return await live_match_manager.sync_external_matches(payload)
 
 
 @router.post("/matches/import-espn", response_model=MatchFullStateResponse)
 async def import_espn_match_by_id_or_url(payload: ESPNImportRequest) -> MatchFullStateResponse:
-    """Import any football match globally via ESPN Event ID or ESPN Match URL (with 20s auto-polling if live)."""
+    """Follow any ESPN match by its event id or URL (polled every 20 s while live): privately, for the device that
+    asked (`GET /matches?follow=`), unless the shared list has it already."""
     try:
         imported = await live_match_manager.import_espn_match(payload.event_id_or_url)
     except FeedUnavailableError as exc:
@@ -112,13 +132,48 @@ async def get_club_season_presets(
     return await list_team_presets(season=season, league=league)
 
 
-@router.post("/statsbomb/import", response_model=MatchFullStateResponse)
-async def import_statsbomb_open_data_match(payload: StatsBombImportRequest) -> MatchFullStateResponse:
-    """Import any real StatsBomb Open Data match with full `[x, y]` shot coordinates, rosters & substitutions."""
+@router.get(
+    "/statsbomb/seed",
+    response_model=MatchSeed,
+    responses={
+        404: {"description": "StatsBomb Open Data has no such match"},
+        413: {"description": "The match's event file is too large to parse here"},
+        502: {"description": "StatsBomb Open Data could not be reached"},
+        503: {"description": "Another match is being prepared: try again after Retry-After seconds"},
+    },
+)
+async def get_statsbomb_match_seed(
+    statsbomb_match_id: int = Query(...),
+    competition_id: int = Query(default=55),
+    season_id: int = Query(default=282),
+) -> Response:
+    """Any StatsBomb Open Data match (real `[x, y]` shots, line-ups and substitutions), for a device to play and keep:
+    it never joins the server's matches. One match is prepared at a time, its files parsed off the event loop."""
     try:
-        return await live_match_manager.import_statsbomb_match(payload)
-    except Exception as exc:
-        raise HTTPException(status_code=404, detail=f"StatsBomb match import failed: {exc}") from exc
+        body = await live_match_manager.statsbomb_seed(statsbomb_match_id, competition_id, season_id)
+    except StatsBombBusyError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="statsbomb_busy: another match is being prepared. Try again in a minute.",
+            headers={"Retry-After": "30"},
+        ) from exc
+    except StatsBombFileTooLargeError as exc:
+        raise HTTPException(status_code=413, detail=f"StatsBomb file too large: {exc}") from exc
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 404:
+            raise HTTPException(status_code=404, detail=f"StatsBomb match {statsbomb_match_id} not found") from exc
+        raise HTTPException(status_code=502, detail=f"StatsBomb Open Data: {exc}") from exc
+    except Exception as exc:  # malformed data or a network failure: nothing to show
+        raise HTTPException(status_code=502, detail=f"StatsBomb match could not be prepared: {exc!r}") from exc
+    # a past match never changes (the server's prior for it can, after a refit: a day is fine)
+    return Response(content=body, media_type="application/json", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@router.post("/statsbomb/import", deprecated=True, responses={410: {"description": "Imported on the device"}})
+async def import_statsbomb_open_data_match(payload: StatsBombImportRequest) -> None:
+    """Retired: an imported StatsBomb match is played and kept on the device that imported it (410); its data comes
+    from `GET /statsbomb/seed`."""
+    raise HTTPException(status_code=410, detail=STATSBOMB_IMPORT_ON_DEVICE)
 
 
 @router.post(

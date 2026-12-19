@@ -15,7 +15,6 @@ from sqlalchemy.pool import NullPool
 
 from app.config import get_settings
 from app.engine.fitted_params import default_prematch_lambdas
-from app.schemas.analytics_schema import AlertRuleCreateRequest, AlertRuleResponse
 
 logger = logging.getLogger(__name__)
 
@@ -70,7 +69,8 @@ class WhatIfLogRecord(Base):
 
 
 class AlertRuleRecord(Base):
-    """Coach & Caster live match probability or tactical threat alert rule."""
+    """Coach & Caster alert rule. No longer read or written: each device keeps and checks its own rules; the table
+    is kept so existing databases need no migration."""
 
     __tablename__ = "alert_rules"
 
@@ -193,23 +193,8 @@ def _masked(raw_url: str) -> str:
         return "<DATABASE_URL that does not parse>"
 
 
-def _alert_to_schema(rec: AlertRuleRecord, current_value: float | None = None) -> AlertRuleResponse:
-    return AlertRuleResponse(
-        id=rec.id,
-        match_id=rec.match_id,
-        metric=rec.metric,  # type: ignore[arg-type]
-        operator=rec.operator,  # type: ignore[arg-type]
-        threshold=rec.threshold,
-        note=rec.note,
-        triggered=rec.triggered,
-        triggered_minute=rec.triggered_minute,
-        current_value=current_value,
-        created_at=rec.created_at.isoformat() if rec.created_at else "",
-    )
-
-
 class DatabaseService:
-    """Manages async SQLAlchemy sessions and persistence for custom matches, alerts, and What-If logs."""
+    """Manages async SQLAlchemy sessions and persistence for the prospective ledger and What-If logs."""
 
     def __init__(self) -> None:
         self._engine: AsyncEngine | None = None
@@ -240,7 +225,7 @@ class DatabaseService:
             self._engine = None
             self._session_factory = None
             self._connected = False
-            # without this the app runs on with no custom matches, alerts or ledger and nothing says why
+            # without this the app runs on with no ledger and nothing says why
             logger.error("Database unavailable at %s (%s: %s)", _masked(raw_url), type(exc).__name__, exc)
 
     def start_retrying(self) -> None:
@@ -290,56 +275,6 @@ class DatabaseService:
                 )
             )
             await session.commit()
-
-    # --- Coach & Caster Smart Alert Rules ---
-
-    async def create_alert_rule(self, req: AlertRuleCreateRequest) -> AlertRuleResponse | None:
-        if not self._connected or self._session_factory is None:
-            return None
-        rec = AlertRuleRecord(
-            match_id=req.match_id,
-            metric=req.metric,
-            operator=req.operator,
-            threshold=req.threshold,
-            note=req.note.strip(),
-            triggered=False,
-        )
-        async with self._session_factory() as session:
-            session.add(rec)
-            await session.commit()
-            await session.refresh(rec)
-            return _alert_to_schema(rec)
-
-    async def list_alert_rules(self, match_id: str | None = None) -> list[AlertRuleRecord]:
-        if not self._connected or self._session_factory is None:
-            return []
-        async with self._session_factory() as session:
-            stmt = select(AlertRuleRecord).order_by(AlertRuleRecord.created_at.desc())
-            if match_id:
-                stmt = stmt.where(AlertRuleRecord.match_id == match_id)
-            res = await session.execute(stmt)
-            return list(res.scalars().all())
-
-    async def mark_alert_triggered(self, alert_id: int, minute: float) -> None:
-        if not self._connected or self._session_factory is None:
-            return
-        async with self._session_factory() as session:
-            rec = await session.get(AlertRuleRecord, alert_id)
-            if rec and not rec.triggered:
-                rec.triggered = True
-                rec.triggered_minute = round(minute, 1)
-                await session.commit()
-
-    async def delete_alert_rule(self, alert_id: int) -> bool:
-        if not self._connected or self._session_factory is None:
-            return False
-        async with self._session_factory() as session:
-            rec = await session.get(AlertRuleRecord, alert_id)
-            if rec is None:
-                return False
-            await session.delete(rec)
-            await session.commit()
-            return True
 
     async def add_prospective_prediction(self, row: dict[str, Any]) -> bool:
         """Append a pre-match prediction; refused at/after kick-off and skipped if identical to the latest one."""

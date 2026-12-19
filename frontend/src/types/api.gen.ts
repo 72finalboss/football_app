@@ -13,8 +13,9 @@ export interface paths {
         };
         /**
          * List Matches
-         * @description List the server's matches: the StatsBomb replays and the ESPN live / synced fixtures (custom matches are kept
-         *     on each device).
+         * @description The shared list (the StatsBomb replays and the feed matches the shared sync finds), plus the private matches
+         *     in `follow` the server still keeps (each kept longer for being asked for). Custom matches, sandboxes and
+         *     imported StatsBomb matches are kept on each device.
          */
         get: operations["list_matches_api_v1_matches_get"];
         put?: never;
@@ -37,6 +38,8 @@ export interface paths {
         /**
          * Sync External Live Matches
          * @description Sync real fixtures from the ESPN-synced competitions (GET /live-feed/competitions lists them) & an optional date.
+         *     With no filter: the shared sync, answering the shared list. With competitions or a date: the device's own, whose
+         *     new matches are followed privately (`GET /matches?follow=`), answering the matches it found.
          */
         post: operations["sync_external_live_matches_api_v1_matches_sync_external_post"];
         delete?: never;
@@ -56,7 +59,8 @@ export interface paths {
         put?: never;
         /**
          * Import Espn Match By Id Or Url
-         * @description Import any football match globally via ESPN Event ID or ESPN Match URL (with 20s auto-polling if live).
+         * @description Follow any ESPN match by its event id or URL (polled every 20 s while live): privately, for the device that
+         *     asked (`GET /matches?follow=`), unless the shared list has it already.
          */
         post: operations["import_espn_match_by_id_or_url_api_v1_matches_import_espn_post"];
         delete?: never;
@@ -165,6 +169,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/statsbomb/seed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Statsbomb Match Seed
+         * @description Any StatsBomb Open Data match (real `[x, y]` shots, line-ups and substitutions), for a device to play and keep:
+         *     it never joins the server's matches. One match is prepared at a time, its files parsed off the event loop.
+         */
+        get: operations["get_statsbomb_match_seed_api_v1_statsbomb_seed_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/statsbomb/import": {
         parameters: {
             query?: never;
@@ -176,7 +201,9 @@ export interface paths {
         put?: never;
         /**
          * Import Statsbomb Open Data Match
-         * @description Import any real StatsBomb Open Data match with full `[x, y]` shot coordinates, rosters & substitutions.
+         * @deprecated
+         * @description Retired: an imported StatsBomb match is played and kept on the device that imported it (410); its data comes
+         *     from `GET /statsbomb/seed`.
          */
         post: operations["import_statsbomb_open_data_match_api_v1_statsbomb_import_post"];
         delete?: never;
@@ -567,13 +594,15 @@ export interface paths {
         };
         /**
          * List Alerts
-         * @description List and live-evaluate Coach & Caster threshold alert rules.
+         * @deprecated
+         * @description Retired: a viewer's alert rules are kept and checked on their device, so nobody else's fire for them (410).
          */
         get: operations["list_alerts_api_v1_alerts_get"];
         put?: never;
         /**
          * Create Alert
-         * @description Create a live Coach & Caster match alert rule.
+         * @deprecated
+         * @description Retired: alert rules are kept and checked on the device (410).
          */
         post: operations["create_alert_api_v1_alerts_post"];
         delete?: never;
@@ -594,7 +623,8 @@ export interface paths {
         post?: never;
         /**
          * Delete Alert
-         * @description Delete a match alert rule.
+         * @deprecated
+         * @description Retired: alert rules are kept and checked on the device (410).
          */
         delete: operations["delete_alert_api_v1_alerts__alert_id__delete"];
         options?: never;
@@ -3154,7 +3184,10 @@ export type $defs = Record<string, never>;
 export interface operations {
     list_matches_api_v1_matches_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Comma-separated ids of the matches this device follows privately (ESPN imports, its own syncs) */
+                follow?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3168,6 +3201,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MatchSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -3362,6 +3404,67 @@ export interface operations {
             };
         };
     };
+    get_statsbomb_match_seed_api_v1_statsbomb_seed_get: {
+        parameters: {
+            query: {
+                statsbomb_match_id: number;
+                competition_id?: number;
+                season_id?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchSeed"];
+                };
+            };
+            /** @description StatsBomb Open Data has no such match */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The match's event file is too large to parse here */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description StatsBomb Open Data could not be reached */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Another match is being prepared: try again after Retry-After seconds */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     import_statsbomb_open_data_match_api_v1_statsbomb_import_post: {
         parameters: {
             query?: never;
@@ -3381,8 +3484,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MatchFullStateResponse"];
+                    "application/json": unknown;
                 };
+            };
+            /** @description Imported on the device */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -4101,6 +4211,13 @@ export interface operations {
                     "application/json": components["schemas"]["AlertRuleResponse"][];
                 };
             };
+            /** @description Alert rules are kept and checked on the device */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -4134,6 +4251,13 @@ export interface operations {
                     "application/json": components["schemas"]["AlertRuleResponse"];
                 };
             };
+            /** @description Alert rules are kept and checked on the device */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -4166,6 +4290,13 @@ export interface operations {
                         [key: string]: boolean;
                     };
                 };
+            };
+            /** @description Alert rules are kept and checked on the device */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

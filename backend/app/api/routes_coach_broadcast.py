@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Query
 
-from app.api.read_only import READ_ONLY_RESPONSES, read_only_error
+from app.api.read_only import ALERTS_ON_DEVICE, READ_ONLY_RESPONSES, read_only_error
 from app.engine.fitted_params import get_fitted_params
 from app.schemas.analytics_schema import (
     AlertRuleCreateRequest,
@@ -166,26 +166,22 @@ async def configure_match_knockout(match_id: str, payload: KnockoutUpdateRequest
     raise read_only_error(match_id)
 
 
-@router.get("/alerts", response_model=list[AlertRuleResponse])
+_ALERTS_GONE: dict[int | str, dict[str, str]] = {410: {"description": "Alert rules are kept and checked on the device"}}
+
+
+@router.get("/alerts", response_model=list[AlertRuleResponse], deprecated=True, responses=_ALERTS_GONE)
 async def list_alerts(match_id: str | None = Query(default=None)) -> list[AlertRuleResponse]:
-    """List and live-evaluate Coach & Caster threshold alert rules."""
-    return await live_match_manager.evaluate_alerts(match_id=match_id)
+    """Retired: a viewer's alert rules are kept and checked on their device, so nobody else's fire for them (410)."""
+    raise HTTPException(status_code=410, detail=ALERTS_ON_DEVICE)
 
 
-@router.post("/alerts", response_model=AlertRuleResponse)
+@router.post("/alerts", response_model=AlertRuleResponse, deprecated=True, responses=_ALERTS_GONE)
 async def create_alert(payload: AlertRuleCreateRequest) -> AlertRuleResponse:
-    """Create a live Coach & Caster match alert rule."""
-    created = await db_service.create_alert_rule(payload)
-    if created is None:
-        raise HTTPException(status_code=503, detail="Alerts database unavailable")
-    evaluated = await live_match_manager.evaluate_alerts(match_id=payload.match_id)
-    return next((a for a in evaluated if a.id == created.id), created)
+    """Retired: alert rules are kept and checked on the device (410)."""
+    raise HTTPException(status_code=410, detail=ALERTS_ON_DEVICE)
 
 
-@router.delete("/alerts/{alert_id}")
+@router.delete("/alerts/{alert_id}", deprecated=True, responses=_ALERTS_GONE)
 async def delete_alert(alert_id: int) -> dict[str, bool]:
-    """Delete a match alert rule."""
-    ok = await db_service.delete_alert_rule(alert_id)
-    if not ok:
-        raise HTTPException(status_code=404, detail=f"Alert {alert_id} not found")
-    return {"deleted": True}
+    """Retired: alert rules are kept and checked on the device (410)."""
+    raise HTTPException(status_code=410, detail=ALERTS_ON_DEVICE)
