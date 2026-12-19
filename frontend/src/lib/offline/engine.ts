@@ -8,7 +8,7 @@ import type {
   LiveTacticalStats,
   MatchProbabilities,
   MatchStateSnapshot,
-  PenaltyShootoutDetail,
+  PlayerProfile,
   ScorelinePredictionSummary,
   TeamSeasonStatsInput,
   TeamSide,
@@ -16,6 +16,10 @@ import type {
   TrajectoryQueryResult,
 } from "@/types/match";
 import CAL from "./calibrated_params.json";
+import { pyFixed, pyRound } from "./pyformat";
+import { markovShootout, type ShootoutTakers } from "./shootout";
+
+export { pyFixed, pyRound } from "./pyformat";
 
 type CalibratedParams = typeof CAL;
 export const CALIBRATED: CalibratedParams = CAL;
@@ -24,14 +28,6 @@ const SHARES_5M: number[] = CAL.time_intensity_5min_shares;
 const SHARES_5M_TOTAL = SHARES_5M.reduce((a, b) => a + b, 0);
 const CALIBRATED_RHO: number = CAL.dixon_coles_rho;
 export const DEFAULT_ADDED_TIME = pyRound(CAL.mean_stoppage_2h_min);
-
-/** The summary fields `clockAt` reads: as the backend sends them, the length and stoppage known now. */
-export interface MatchClock {
-  mode: string;
-  current_minute: number;
-  total_minutes: number;
-  added_time: number;
-}
 
 // backend match_timeline._interp: piecewise-linear through (xs, ys), flat beyond the ends
 function interp(x: number, xs: readonly number[], ys: readonly number[]): number {
@@ -59,18 +55,6 @@ export function expectedStoppage(minute: number, regulationMinutes: number, atLe
   return Math.max(expected, atLeast);
 }
 
-/**
- * backend ManagedMatch.clock_at, from what the summary says now: [match length, stoppage] as known at `minute`.
- * From the current minute on, and for a custom match, the summary's own (the backend has already applied its rule);
- * before it, regulation until the clock is past 90' of a match now in extra time, and the expected stoppage
- * (`expectedStoppage`). (The backend also gives the real stoppage at or after a replay's final whistle; the summary at
- * the current minute already carries it.)
- */
-export function clockAt(s: MatchClock, minute: number): [number, number] {
-  if (s.mode === "custom" || minute >= s.current_minute - 1e-9) return [s.total_minutes, s.added_time];
-  const total = s.total_minutes > 90 && minute > 90 ? s.total_minutes : 90;
-  return [total, expectedStoppage(minute, total)];
-}
 export const GLOBAL_GOALS: [number, number] = [
   CAL.club_prior.season_fallback.global_home_goals,
   CAL.club_prior.season_fallback.global_away_goals,
@@ -117,24 +101,6 @@ const LOG_FACTORIALS: number[] = [0];
     f *= k; // exact in a double up to 22!
     LOG_FACTORIALS[k] = Math.log(f);
   }
-}
-
-/** Python's round(x, digits): round half to even on the exact binary value (toFixed rounds exact ties away from 0). */
-export function pyRound(x: number, digits = 0): number {
-  const r = Number(x.toFixed(digits));
-  const scaled = Math.abs(x) * 10 ** digits;
-  if (Math.abs(scaled - Math.floor(scaled) - 0.5) > 1e-6) return r;
-  const exact = Math.abs(x).toFixed(digits + 25);
-  if (exact.slice(-25) !== "5" + "0".repeat(24)) return r;
-  const kept = exact.slice(0, -25).replace(/\.$/, "");
-  if (Number(kept[kept.length - 1]) % 2 === 1) return r;
-  return x < 0 ? -Number(kept) : Number(kept);
-}
-
-/** Python's f"{x:.{digits}f}" (which keeps the sign of a negative value that rounds to zero: "-0.0"). */
-export function pyFixed(x: number, digits: number): string {
-  const s = pyRound(Math.abs(x), digits).toFixed(digits);
-  return x < 0 || Object.is(x, -0) ? `-${s}` : s;
 }
 
 /** backend momentum.format_minute_label: 65 -> "65'", 93 -> "90+3'". */
@@ -649,42 +615,15 @@ export function convertSeasonStats(home: TeamSeasonStatsInput, away: TeamSeasonS
   };
 }
 
-// backend penalty_shootout.compute_markov_penalty_shootout with no squads: both sides kick at the fitted rate
-function shootoutWithoutSquads(homeSkill: number): PenaltyShootoutDetail {
-  let pmf = [1];
-  for (let k = 0; k < 5; k++) {
-    const next = Array<number>(pmf.length + 1).fill(0);
-    for (let i = 0; i < pmf.length; i++) {
-      next[i] += pmf[i] * (1 - CAL.shootout.conversion_rate);
-      next[i + 1] += pmf[i] * CAL.shootout.conversion_rate;
-    }
-    pmf = next;
-  }
-  const pH = pyRound(homeSkill, 5);
-  return {
-    home_shootout_win_prob: pH,
-    away_shootout_win_prob: pyRound(1 - pH, 5),
-    sudden_death_prob: pyRound(
-      pmf.reduce((acc, p) => acc + p * p, 0),
-      5
-    ),
-    home_gk_name: "",
-    away_gk_name: "",
-    home_gk_save_pct: 0.18,
-    away_gk_save_pct: 0.18,
-    home_takers: [],
-    away_takers: [],
-    source: "prior_skill_fallback",
-  };
-}
-
-// backend knockout_engine.evaluate_knockout_qualification (no line-up offline)
+// backend knockout_engine.evaluate_knockout_qualification
 export function knockoutQualification(
   q: TrajectoryQueryResult,
   lambdaHomePre: number,
   lambdaAwayPre: number,
   ko: KnockoutConfig,
-  totalMinutes = 90
+  totalMinutes = 90,
+  roster: readonly PlayerProfile[] | null = null,
+  shootoutTakers: ShootoutTakers | null = null
 ): KnockoutQualificationResult {
   const etFactor = CAL.extra_time_intensity_factor;
   const flH = ko.is_two_leg ? ko.first_leg_home_goals : 0;
@@ -758,7 +697,7 @@ export function knockoutQualification(
     awayEt = tie90 * pAwayEt;
     pens = tie90 * pDrawEt;
   }
-  const so = shootoutWithoutSquads(ko.home_penalty_skill);
+  const so = markovShootout(roster, ko.home_penalty_skill, shootoutTakers);
   const homePens = pens * so.home_shootout_win_prob;
   const awayPens = pens * (1 - so.home_shootout_win_prob);
   const totalHome = pyRound(home90 + homeEt + homePens, 6);

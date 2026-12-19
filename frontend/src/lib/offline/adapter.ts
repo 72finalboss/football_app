@@ -36,8 +36,8 @@ import {
   type ShotFlags,
   type ShotGeometry,
 } from "./engine";
-import { buildFullState, queryAtMinute, type OfflineMatchSeed, type TrajectoryQueryParams } from "./match";
-import { buildAnalytics, buildBroadcastDesk, buildCoachLab, engineOf } from "./panels";
+import { MatchSnapshot, buildFullState, queryAtMinute, type OfflineMatchSeed, type TrajectoryQueryParams } from "./match";
+import { engineOf } from "./panels";
 import { runChainedWhatIf, runWhatIf } from "./whatIf";
 
 const OFFLINE_ID_PREFIX = "offline-";
@@ -80,15 +80,35 @@ const NO_KNOCKOUT: KnockoutConfig = {
 // while offline live here for the session.
 const OFFLINE_MATCH_SEEDS: Record<string, OfflineMatchSeed> = {};
 
-// A backend match seen while the backend is unreachable: rebuilt from the last state the app received
+/** A seed's fields beyond its summary and events, for a match the source knows nothing more about. */
+function bareSeedFields(): Omit<OfflineMatchSeed, "summary" | "allEvents" | "manualStateOverride" | "manualStatsOverride"> {
+  return {
+    shots: [],
+    minuteTelemetry: {},
+    statsHistory: [],
+    roster: [],
+    substitutions: [],
+    shootoutTakers: {},
+    rateMult: { home: 1, away: 1 },
+    shootout: false,
+  };
+}
+
+// A backend match seen while the backend is unreachable: rebuilt from the last state the app received (its length
+// and stoppage as known then stand for its own: `clockAt` gives the same figures from them)
 function seedFromFullState(fs: MatchFullStateResponse): OfflineMatchSeed {
   const { state: _state, probabilities: _probabilities, ...summary } = fs.match;
   return {
+    ...bareSeedFields(),
     summary,
     allEvents: fs.events,
-    shots: [],
     manualStateOverride: fs.events.length === 0 ? fs.match.state : null,
+    manualStatsOverride: fs.match.live_stats,
   };
+}
+
+function snapshotOf(fs: MatchFullStateResponse): MatchSnapshot {
+  return new MatchSnapshot(seedFor(fs));
 }
 
 function seedFor(fs: MatchFullStateResponse): OfflineMatchSeed {
@@ -206,9 +226,10 @@ function createCustomMatch(req: CustomMatchCreateRequest): MatchFullStateRespons
       last_var_notice_en: "",
       prior: null,
     },
+    ...bareSeedFields(),
     allEvents: seedEvents,
-    shots: [],
     manualStateOverride: start,
+    manualStatsOverride: null,
   };
   OFFLINE_MATCH_SEEDS[id] = seed;
   return buildFullState(seed);
@@ -277,15 +298,15 @@ export const offlineAdapter = {
   },
 
   analytics(fs: MatchFullStateResponse): MatchAnalyticsResponse {
-    return buildAnalytics(fs.match, fs.markers, fs.current_query, seedFor(fs).shots);
+    return snapshotOf(fs).analytics();
   },
 
   coachLab(fs: MatchFullStateResponse, side: TeamSide): CoachDecisionLabResponse {
-    return buildCoachLab(fs.match, fs.current_query, side);
+    return snapshotOf(fs).coachLab(side);
   },
 
   broadcastDesk(fs: MatchFullStateResponse): BroadcastCasterDeskResponse {
-    return buildBroadcastDesk(fs, seedFor(fs).shots);
+    return snapshotOf(fs).broadcastDesk();
   },
 
   trajectoryQuery(fs: MatchFullStateResponse, params: TrajectoryQueryParams): TrajectoryQueryResult {
