@@ -14,6 +14,11 @@ READ_ONLY_MATCH = (
 CUSTOM_MATCH_ON_DEVICE = (
     "custom_match_on_device: custom matches are now created and kept on your device. Update the app to make one."
 )
+STATSBOMB_IMPORT_ON_DEVICE = (
+    "statsbomb_import_on_device: imported StatsBomb matches are now played and kept on your device "
+    "(GET /api/v1/statsbomb/seed). Update the app to import one."
+)
+ALERTS_ON_DEVICE = "alerts_on_device: alert rules are now kept and checked on your device. Update the app to use them."
 
 
 def read_only_error(match_id: str) -> HTTPException:

@@ -21,7 +21,7 @@ import {
 import { WhatIfChatWidget } from "@/components/whatif/WhatIfChatWidget";
 import { useMatchSource } from "@/hooks/useMatchSource";
 import {
-  fetchAlerts,
+  matchAlerts,
   fetchBroadcastCasterDesk,
   fetchCoachDecisionLab,
   fetchMatchAnalytics,
@@ -88,22 +88,21 @@ export function MatchDashboardClient({
   // and on a phone playing a replay alike); a panel whose request fails keeps showing its previous data
   const refreshSupplementalData = useCallback(async () => {
     if (!fullState) return;
-    const [aData, cData, bData, alData] = await Promise.allSettled([
+    const [aData, cData, bData] = await Promise.allSettled([
       fetchMatchAnalytics(fullState),
       workspaceTab === "coach" ? fetchCoachDecisionLab(fullState, coachFocusSide) : Promise.resolve(null),
       workspaceTab === "broadcast" ? fetchBroadcastCasterDesk(fullState) : Promise.resolve(null),
-      isLocalMatchId(fullState.match.match_id) ? Promise.resolve([]) : fetchAlerts(fullState.match.match_id),
     ]);
     if (aData.status === "fulfilled") setAnalytics(aData.value);
     else console.warn("Analytics refresh failed.", aData.reason);
+    // this device's alert rules, checked against what this page shows
+    setAlerts(matchAlerts(fullState, aData.status === "fulfilled" ? aData.value : null));
     if (cData.status === "fulfilled") {
       if (cData.value) setCoachLab(cData.value);
     } else console.warn("Coach lab refresh failed.", cData.reason);
     if (bData.status === "fulfilled") {
       if (bData.value) setBroadcastDesk(bData.value);
     } else console.warn("Broadcast desk refresh failed.", bData.reason);
-    if (alData.status === "fulfilled") setAlerts(alData.value);
-    else console.warn("Alerts refresh failed.", alData.reason);
   }, [
     fullState,
     workspaceTab,

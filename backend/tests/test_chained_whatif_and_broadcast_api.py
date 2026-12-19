@@ -66,24 +66,6 @@ def test_chained_what_if_and_coach_alerts_lifecycle() -> None:
         assert 0.0 < chain["joint_hold_likelihood"] <= 1.0
         assert len(chain["ghost_ribbon"]) >= 10
 
-        # 2. Pure Coach/Caster Threshold Alert (goal_next_10m)
-        al_create = client.post(
-            "/api/v1/alerts",
-            json={
-                "match_id": "sb-3943043",
-                "metric": "goal_next_10m",
-                "operator": "gt",
-                "threshold": 0.10,
-                "note": "High 10m goal threat cue for broadcaster",
-            },
-        )
-        assert al_create.status_code == 200
-        al_id = al_create.json()["id"]
-        assert al_create.json()["triggered"] is True
-
-        del_resp = client.delete(f"/api/v1/alerts/{al_id}")
-        assert del_resp.status_code == 200
-
 
 def test_no_betting_endpoints_exist() -> None:
     """Strictly verify all legacy betting/odds/markets/portfolio routes are removed."""

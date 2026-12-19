@@ -2,7 +2,6 @@
 // on the device (What-If, shot xG previews, the calibration report). Only lib/apiClient.ts talks to it. Matches made
 // and played on the device live in lib/local/.
 import type {
-  AlertRuleResponse,
   BroadcastCasterDeskResponse,
   ChainedScenarioStep,
   ChainedWhatIfResponse,
@@ -163,10 +162,6 @@ export const offlineAdapter = {
 
   teamPresets(): TeamPresetEntry[] {
     // Season records come only from the backend's OpenFootball feed: none are invented offline
-    return [];
-  },
-
-  alerts(): AlertRuleResponse[] {
     return [];
   },
 };

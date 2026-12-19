@@ -23,7 +23,6 @@ import type {
   RosterUpdateRequest,
   ShotLogCreateRequest,
   StatsBombCatalogEntry,
-  StatsBombImportRequest,
   StatsBombSeasonEntry,
   SwapSimulateRequest,
   TeamPresetEntry,
@@ -34,7 +33,9 @@ import type {
   WhatIfQueryRequest,
   WhatIfSimulationResponse,
 } from "@/types/match";
+import { deviceAlerts } from "@/lib/local/alerts";
 import { localMatches, type PlaybackAction } from "@/lib/local/controller";
+import { followList } from "@/lib/local/follows";
 import { customMatch, newLocalId, replayOf, sandboxOf } from "@/lib/local/seeds";
 import { REPLAY_ID_PREFIX, isLocalMatchId, type LocalMatch } from "@/lib/local/types";
 import { offlineAdapter } from "@/lib/offline/adapter";
@@ -152,15 +153,17 @@ function postJson(body: unknown): RequestInit {
 }
 
 export interface MatchListResult {
-  /** the server's matches (shared by every viewer, read-only) */
+  /** the server's matches (shared by every viewer, read-only): its shared list and the ones this device follows */
   matches: MatchSummary[];
   /** true when the backend could not be reached (only this device's own matches can be shown) */
   offline: boolean;
 }
 
 export async function fetchMatchList(): Promise<MatchListResult> {
+  const follow = followList.ids();
+  const qs = follow.length ? `?follow=${encodeURIComponent(follow.join(","))}` : "";
   return withOffline<MatchListResult>(
-    async () => ({ matches: await fetchJsonWithTimeout<MatchSummary[]>(`${API_BASE}/matches`), offline: false }),
+    async () => ({ matches: await fetchJsonWithTimeout<MatchSummary[]>(`${API_BASE}/matches${qs}`), offline: false }),
     () => ({ matches: [], offline: true })
   );
 }
@@ -209,6 +212,11 @@ export interface ApiResult<T> {
   error?: string;
 }
 
+/**
+ * Sync fixtures. With competitions or a date this is the device's own sync: the matches it finds are followed by this
+ * device (the server keeps the new ones off everyone else's list), and the answer is those matches. With no filter
+ * it is the shared sync, answering the shared list.
+ */
 export async function syncExternalMatches(
   payload?: ExternalSyncRequest
 ): Promise<ApiResult<MatchSummary[]>> {
@@ -221,12 +229,17 @@ export async function syncExternalMatches(
       },
       60000
     );
+    if (payload?.leagues?.length || payload?.date) {
+      followList.add(data.filter((m) => m.mode === "external").map((m) => m.match_id));
+    }
     return { data };
   } catch (err) {
     return { data: null, error: errorText(err) };
   }
 }
 
+/** Follow an ESPN match by its event id or URL: the server polls it for the devices that follow it, and lists it
+ * only for them (unless it is on the shared list anyway). */
 export async function importEspnMatch(
   eventIdOrUrl: string
 ): Promise<ApiResult<MatchFullStateResponse>> {
@@ -236,6 +249,7 @@ export async function importEspnMatch(
       postJson({ event_id_or_url: eventIdOrUrl }),
       30000
     );
+    followList.add([data.match.match_id]);
     return { data };
   } catch (err) {
     return { data: null, error: errorText(err) };
@@ -281,21 +295,31 @@ export async function fetchTeamPresets(
   );
 }
 
-export async function importStatsBombMatch(
-  payload: StatsBombImportRequest
-): Promise<ApiResult<MatchFullStateResponse>> {
+export interface StatsBombMatchRef {
+  statsbomb_match_id: number;
+  competition_id: number;
+  season_id: number;
+}
+
+/**
+ * Import a StatsBomb Open Data match to play on this device: the server prepares its data once (an uncached match
+ * downloads and parses its full event file first) and this device keeps it; nobody else sees it. A match already on
+ * this device opens where it was left. Returns its id.
+ */
+export async function importStatsBombMatch(ref: StatsBombMatchRef): Promise<ApiResult<string>> {
+  const id = `${REPLAY_ID_PREFIX}${ref.statsbomb_match_id}`;
+  if (localMatches.get(id)) return { data: id };
+  const qs = new URLSearchParams({
+    statsbomb_match_id: String(ref.statsbomb_match_id),
+    competition_id: String(ref.competition_id),
+    season_id: String(ref.season_id),
+  });
   try {
-    // An uncached match downloads its full event file from StatsBomb Open Data first
-    const data = await fetchJsonWithTimeout<MatchFullStateResponse>(
-      `${API_BASE}/statsbomb/import`,
-      postJson(payload),
-      90000
-    );
-    return { data };
+    const seed = await fetchJsonWithTimeout<MatchSeed>(`${API_BASE}/statsbomb/seed?${qs}`, undefined, 120000);
+    localMatches.add(replayOf(seed, new Date().toISOString()));
+    return { data: id };
   } catch (err) {
-    // Offline: a replay already on this device still opens — never substitute a different match
-    const local = isUnreachable(err) ? localMatches.fullState(`${REPLAY_ID_PREFIX}${payload.statsbomb_match_id}`) : null;
-    return local ? { data: local } : { data: null, error: errorText(err) };
+    return { data: null, error: errorText(err) };
   }
 }
 
@@ -331,11 +355,19 @@ export async function fetchMatchFullStateResult(
     return { data: await fetchJsonWithTimeout<MatchFullStateResponse>(matchUrl(matchId, "state")) };
   } catch (err) {
     if (err instanceof ApiError && err.status === 404) {
+      // an ESPN match this device follows that the server no longer keeps (it restarted, or nobody asked for a
+      // while): follow it again
+      if (matchId.startsWith(ESPN_ID_PREFIX) && followList.has(matchId)) {
+        const again = await importEspnMatch(matchId.slice(ESPN_ID_PREFIX.length));
+        if (again.data?.match.match_id === matchId) return { data: again.data };
+      }
       return { data: null, error: err.message, notFound: true };
     }
     return { data: null, error: errorText(err) };
   }
 }
+
+const ESPN_ID_PREFIX = "espn-";
 
 /** The data a match's copy on a device is made from (`GET /matches/{id}/seed`). */
 async function fetchMatchSeed(matchId: string): Promise<MatchSeed> {
@@ -540,30 +572,19 @@ export async function runChainedWhatIf(
   return offlineAdapter.chainedWhatIf(match, steps, lang);
 }
 
-export async function fetchAlerts(matchId?: string): Promise<AlertRuleResponse[]> {
-  if (matchId && isLocalMatchId(matchId)) return [];
-  const qs = matchId ? `?match_id=${encodeURIComponent(matchId)}` : "";
-  return withOffline(() => fetchJsonWithTimeout<AlertRuleResponse[]>(`${API_BASE}/alerts${qs}`), offlineAdapter.alerts);
+/** A match's alert rules, kept on this device, checked against what the app shows for it now (`analytics` null:
+ * as last checked). */
+export function matchAlerts(fullState: MatchFullStateResponse, analytics: MatchAnalyticsResponse | null): AlertRuleResponse[] {
+  return analytics ? deviceAlerts.evaluate(fullState, analytics) : deviceAlerts.list(fullState.match.match_id);
 }
 
-export async function postAlertRule(payload: AlertRuleCreateRequest): Promise<AlertRuleResponse | null> {
-  if (isLocalMatchId(payload.match_id)) return null;
-  try {
-    return await fetchJsonWithTimeout<AlertRuleResponse>(`${API_BASE}/alerts`, postJson(payload));
-  } catch {
-    return null;
-  }
+/** Add an alert rule on this device (null for a threshold that can never fire). */
+export function postAlertRule(payload: AlertRuleCreateRequest): AlertRuleResponse | null {
+  return deviceAlerts.add(payload);
 }
 
-export async function deleteAlertRule(alertId: number): Promise<boolean> {
-  try {
-    await fetchJsonWithTimeout<{ deleted: boolean }>(`${API_BASE}/alerts/${alertId}`, {
-      method: "DELETE",
-    });
-    return true;
-  } catch {
-    return false;
-  }
+export function deleteAlertRule(alertId: number): boolean {
+  return deviceAlerts.remove(alertId);
 }
 
 export function resolveWebSocketUrl(matchId: string): string | null {

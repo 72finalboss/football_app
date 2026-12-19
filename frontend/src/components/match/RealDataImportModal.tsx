@@ -12,6 +12,7 @@ import {
 import {
   bundledStatsBombSeasons,
   fetchLiveFeedStatus,
+  fetchMatchList,
   fetchStatsBombCatalog,
   fetchStatsBombCompetitions,
   fetchSyncCompetitions,
@@ -19,6 +20,7 @@ import {
   importStatsBombMatch,
   syncExternalMatches,
 } from "@/lib/apiClient";
+import { matchHref } from "@/lib/matchHref";
 import { useMatchStore } from "@/store/useMatchStore";
 import type { StatsBombCatalogEntry, StatsBombSeasonEntry, SyncCompetition } from "@/types/match";
 
@@ -168,7 +170,9 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
         return;
       }
       const external = res.data.filter((m) => m.mode === "external").length;
-      setMatches(res.data);
+      // the home screen: the shared list plus what this device follows, now including what this sync found
+      const list = await fetchMatchList();
+      if (!list.offline) setMatches(list.matches);
       if (external === 0) {
         const status = await fetchLiveFeedStatus();
         const hint = status ? (lang === "vi" ? status.hint_vi : status.hint_en) : null;
@@ -190,25 +194,30 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
     setBusy(true);
     setErrorMsg("");
     try {
+      // played and kept on this device (a bundled replay opens straight away: the app has it)
+      if (entry.is_bundled) {
+        onClose();
+        router.push(matchHref(`sb-${entry.statsbomb_match_id}`));
+        return;
+      }
       const res = await importStatsBombMatch({
         statsbomb_match_id: entry.statsbomb_match_id,
         competition_id: entry.competition_id,
         season_id: entry.season_id,
-        initial_minute: 65,
       });
-      const state = res.data;
-      if (!state) {
+      if (!res.data) {
+        const busy = res.error?.startsWith("statsbomb_busy");
         setErrorMsg(
-          (lang === "vi" ? "Không nhập được trận StatsBomb: " : "StatsBomb import failed: ") + (res.error ?? "")
+          busy
+            ? lang === "vi"
+              ? "Máy chủ đang chuẩn bị một trận khác. Hãy thử lại sau một phút."
+              : "The server is preparing another match. Try again in a minute."
+            : (lang === "vi" ? "Không nhập được trận StatsBomb: " : "StatsBomb import failed: ") + (res.error ?? "")
         );
         return;
       }
-      setFullState(state);
       onClose();
-      const targetHref = entry.is_bundled
-        ? `/match/${state.match.match_id}`
-        : `/match/custom?id=${encodeURIComponent(state.match.match_id)}`;
-      router.push(targetHref);
+      router.push(matchHref(res.data));
     } finally {
       setBusy(false);
     }
@@ -548,6 +557,7 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
                     </div>
                     <button
                       type="button"
+                      id={`statsbomb-load-${item.statsbomb_match_id}`}
                       disabled={busy}
                       onClick={() => void handleImportStatsBomb(item)}
                       className="px-3 py-1.5 rounded-full btn-editorial-ghost text-[11px] font-medium shrink-0"

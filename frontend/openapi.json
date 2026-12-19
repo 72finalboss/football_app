@@ -12,19 +12,49 @@
           "matches"
         ],
         "summary": "List Matches",
-        "description": "List the server's matches: the StatsBomb replays and the ESPN live / synced fixtures (custom matches are kept\non each device).",
+        "description": "The shared list (the StatsBomb replays and the feed matches the shared sync finds), plus the private matches\nin `follow` the server still keeps (each kept longer for being asked for). Custom matches, sandboxes and\nimported StatsBomb matches are kept on each device.",
         "operationId": "list_matches_api_v1_matches_get",
+        "parameters": [
+          {
+            "name": "follow",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Comma-separated ids of the matches this device follows privately (ESPN imports, its own syncs)",
+              "title": "Follow"
+            },
+            "description": "Comma-separated ids of the matches this device follows privately (ESPN imports, its own syncs)"
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
                 "schema": {
+                  "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/MatchSummary"
                   },
-                  "type": "array",
                   "title": "Response List Matches Api V1 Matches Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -38,7 +68,7 @@
           "matches"
         ],
         "summary": "Sync External Live Matches",
-        "description": "Sync real fixtures from the ESPN-synced competitions (GET /live-feed/competitions lists them) & an optional date.",
+        "description": "Sync real fixtures from the ESPN-synced competitions (GET /live-feed/competitions lists them) & an optional date.\nWith no filter: the shared sync, answering the shared list. With competitions or a date: the device's own, whose\nnew matches are followed privately (`GET /matches?follow=`), answering the matches it found.",
         "operationId": "sync_external_live_matches_api_v1_matches_sync_external_post",
         "requestBody": {
           "content": {
@@ -91,7 +121,7 @@
           "matches"
         ],
         "summary": "Import Espn Match By Id Or Url",
-        "description": "Import any football match globally via ESPN Event ID or ESPN Match URL (with 20s auto-polling if live).",
+        "description": "Follow any ESPN match by its event id or URL (polled every 20 s while live): privately, for the device that\nasked (`GET /matches?follow=`), unless the shared list has it already.",
         "operationId": "import_espn_match_by_id_or_url_api_v1_matches_import_espn_post",
         "requestBody": {
           "content": {
@@ -323,13 +353,88 @@
         }
       }
     },
+    "/api/v1/statsbomb/seed": {
+      "get": {
+        "tags": [
+          "matches"
+        ],
+        "summary": "Get Statsbomb Match Seed",
+        "description": "Any StatsBomb Open Data match (real `[x, y]` shots, line-ups and substitutions), for a device to play and keep:\nit never joins the server's matches. One match is prepared at a time, its files parsed off the event loop.",
+        "operationId": "get_statsbomb_match_seed_api_v1_statsbomb_seed_get",
+        "parameters": [
+          {
+            "name": "statsbomb_match_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Statsbomb Match Id"
+            }
+          },
+          {
+            "name": "competition_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 55,
+              "title": "Competition Id"
+            }
+          },
+          {
+            "name": "season_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "default": 282,
+              "title": "Season Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchSeed"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "StatsBomb Open Data has no such match"
+          },
+          "413": {
+            "description": "The match's event file is too large to parse here"
+          },
+          "502": {
+            "description": "StatsBomb Open Data could not be reached"
+          },
+          "503": {
+            "description": "Another match is being prepared: try again after Retry-After seconds"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/statsbomb/import": {
       "post": {
         "tags": [
           "matches"
         ],
         "summary": "Import Statsbomb Open Data Match",
-        "description": "Import any real StatsBomb Open Data match with full `[x, y]` shot coordinates, rosters & substitutions.",
+        "description": "Retired: an imported StatsBomb match is played and kept on the device that imported it (410); its data comes\nfrom `GET /statsbomb/seed`.",
         "operationId": "import_statsbomb_open_data_match_api_v1_statsbomb_import_post",
         "requestBody": {
           "content": {
@@ -346,11 +451,12 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MatchFullStateResponse"
-                }
+                "schema": {}
               }
             }
+          },
+          "410": {
+            "description": "Imported on the device"
           },
           "422": {
             "description": "Validation Error",
@@ -362,7 +468,8 @@
               }
             }
           }
-        }
+        },
+        "deprecated": true
       }
     },
     "/api/v1/matches/custom": {
@@ -1340,8 +1447,9 @@
           "coach-broadcast"
         ],
         "summary": "List Alerts",
-        "description": "List and live-evaluate Coach & Caster threshold alert rules.",
+        "description": "Retired: a viewer's alert rules are kept and checked on their device, so nobody else's fire for them (410).",
         "operationId": "list_alerts_api_v1_alerts_get",
+        "deprecated": true,
         "parameters": [
           {
             "name": "match_id",
@@ -1375,6 +1483,9 @@
               }
             }
           },
+          "410": {
+            "description": "Alert rules are kept and checked on the device"
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -1392,8 +1503,9 @@
           "coach-broadcast"
         ],
         "summary": "Create Alert",
-        "description": "Create a live Coach & Caster match alert rule.",
+        "description": "Retired: alert rules are kept and checked on the device (410).",
         "operationId": "create_alert_api_v1_alerts_post",
+        "deprecated": true,
         "requestBody": {
           "required": true,
           "content": {
@@ -1415,6 +1527,9 @@
               }
             }
           },
+          "410": {
+            "description": "Alert rules are kept and checked on the device"
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -1434,8 +1549,9 @@
           "coach-broadcast"
         ],
         "summary": "Delete Alert",
-        "description": "Delete a match alert rule.",
+        "description": "Retired: alert rules are kept and checked on the device (410).",
         "operationId": "delete_alert_api_v1_alerts__alert_id__delete",
+        "deprecated": true,
         "parameters": [
           {
             "name": "alert_id",
@@ -1461,6 +1577,9 @@
                 }
               }
             }
+          },
+          "410": {
+            "description": "Alert rules are kept and checked on the device"
           },
           "422": {
             "description": "Validation Error",

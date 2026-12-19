@@ -86,6 +86,9 @@ Free instances have 0.1 CPU and spin down after 15 min without traffic: waking t
 after a start takes several minutes more (the lobby says so). `KEEP_AWAKE=true` (set in `render.yaml`) makes the app
 request its own `/api/v1/health` every 5 min so it does not spin down (~744 of the 750 free instance hours a month).
 The disk is wiped on every restart, so the prospective ledger keeps its rows in an external Postgres (`DATABASE_URL`).
+The image runs numpy with one BLAS thread (`OPENBLAS_NUM_THREADS=1` in `backend/Dockerfile`): the host can show 24
+CPUs to a container allowed 0.1, and a thread per CPU made the rating math 20-30x slower there (in a `--cpus 0.1`
+container the first sync after a start took 394 s with 24 threads, 86 s with one).
 
 1. Deploy: Render Dashboard > New > Blueprint > connect this repo > pick the branch > Deploy Blueprint. Every push that
    changes `backend/` redeploys. Provider keys (`FOOTBALL_DATA_API_TOKEN`) and `DATABASE_URL` go in the service's
@@ -108,10 +111,19 @@ same engine the parity tests check against the backend's:
 - **Open in Sandbox**: on a live match, copies it to the device at the minute it is at. The copy shows exactly what
   the live match showed, then every control works on it.
 - **Custom matches**: made, played and kept on the device. **What-If** also runs on the device.
+- **StatsBomb imports**: `GET /statsbomb/seed` prepares any Open Data match for the device that asked, which then keeps
+  and plays it; the server never lists it. One match is prepared at a time (a request that waits 30 s for its turn
+  gets 503 with `Retry-After`), its files at most 15 MB and parsed in a worker thread, and the last 16 are kept.
+- **ESPN imports and syncs with a competition or date filter**: the server polls those matches for the devices that
+  follow them, but keeps them off the shared list (`GET /matches?follow=<ids>` adds them for one device). It keeps
+  each until 4 h after kick-off or 6 h after a device last asked, whichever is later, at most 40 in all (the least
+  recently asked for dropped first, never one someone is watching), and never writes them to the prospective
+  ledger. Only the shared sync (no filter, as the auto-sync runs it) adds to everyone's list.
+- **Alert rules**: kept and checked on the device; `/alerts` answers 410.
 
 The device keeps these matches in localStorage (one entry per match, at most 30, the least recently changed dropped
-first), so they survive reloads and app restarts, and nobody else sees them. Supabase's `custom_matches` table is no
-longer read or written.
+first), so they survive reloads and app restarts, and nobody else sees them; its follows (at most 40, for 3 days)
+and alert rules too. Supabase's `custom_matches` and `alert_rules` tables are no longer read or written.
 
 ### Machine-learning algorithm comparison (pre-match 1X2)
 `scripts/compare_ml_algorithms.py` trains every algorithm on the same leak-free features (club Elo; goals / points form over the last 5 and 20 league matches; shots and shots on target over the last 20; venue form; rest days; promotion; previous-season league averages — all from matches before kick-off) for 18 European divisions. Hyper-parameters are chosen on 2014/15–2015/16; every test season 2016/17–2025/26 (`62,144` matches) is predicted by a model refit on all earlier seasons. Bookmaker odds are never a feature. Report: `backend/reports/ml_algorithm_comparison.json`.
