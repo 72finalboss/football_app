@@ -62,10 +62,12 @@ def _with_stats(
     history: list[tuple[float, LiveTacticalStats]], minute: float, stats: LiveTacticalStats | None
 ) -> list[tuple[float, LiveTacticalStats]]:
     """`history` with this poll's statistics at `minute` (none: unchanged); an entry at or after `minute` (a feed that
-    took over with an earlier clock) is dropped, so the history stays in clock order."""
+    took over with an earlier clock) is dropped, so the history stays in clock order. Statistics equal to the last
+    ones add nothing (a minute reads the last entry before it), and most polls bring no new ones."""
     if stats is None:
         return list(history)
-    return [(t, st) for t, st in history if t < minute - 1e-9] + [(float(minute), stats)]
+    before = [(t, st) for t, st in history if t < minute - 1e-9]
+    return before if before and before[-1][1] == stats else [*before, (float(minute), stats)]
 
 
 def _pre_match_rates(

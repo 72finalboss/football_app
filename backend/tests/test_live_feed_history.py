@@ -375,6 +375,16 @@ def test_a_chart_point_is_drawn_the_same_after_later_polls() -> None:
     assert (again.home_win, again.draw, again.away_win) == (at_20.home_win, at_20.draw, at_20.away_win)
 
 
+def test_a_poll_with_the_same_statistics_adds_nothing() -> None:
+    """Polls come every 20 s and ESPN's statistics are fetched every 50 s: the repeats took most of a match's memory."""
+    mgr = LiveMatchManager()
+    for minute, shots in ((10.0, (2, 1)), (10.3, (2, 1)), (10.7, (2, 1)), (20.0, (5, 1)), (30.0, (5, 1))):
+        mgr.matches.imported(_fx("espn", minute, shots=shots))
+    m = mgr.matches.get("espn-1")
+    assert [t for t, _ in m.stats_history] == [10.0, 20.0]
+    assert m.live_stats_at(10.5).home_shots == 2 and m.live_stats_at(25.0).home_shots == 5  # type: ignore[union-attr]
+
+
 def test_leakage_canary_a_minute_never_uses_a_later_polls_statistics() -> None:
     mgr = LiveMatchManager()
     for minute, shots in ((10.0, (2, 1)), (20.0, (5, 1)), (30.0, (6, 9))):
