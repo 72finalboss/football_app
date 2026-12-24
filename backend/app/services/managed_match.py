@@ -201,7 +201,7 @@ class ManagedMatch:
     identity: frozenset[tuple[str, str]] = frozenset()
     kickoff: datetime | None = None
     shootout: bool = False
-    fed_at: float = 0.0
+    fed_at: float = field(default=0.0, compare=False)
     # feed matches: (minute, the feed's running statistics) at each poll that carried them, in clock order; an earlier
     # minute uses the last one at or before it (`live_stats_at`)
     stats_history: list[tuple[float, LiveTacticalStats]] = field(default_factory=list)
@@ -493,7 +493,6 @@ class ManagedMatch:
 
     def _build_summary(self, snap: EvaluatedSnapshot) -> MatchSummary:
         st, q = snap.state, snap.query
-        radar = self._compute_radar(snap, self.knockout_config.enabled)
         sp = q.scoreline_prediction
         auto_poll = int(ESPN_LIVE_POLL_INTERVAL_SECONDS) if (self.mode == "external" and self.status == "live") else None
         stale = self.feed_stale_seconds()
@@ -534,7 +533,7 @@ class ManagedMatch:
             headline_en=self.headline_en,
             live_stats=snap.live_stats,
             knockout=self.knockout_config,
-            radar=radar,
+            radar=snap.radar,
             var_rollback_depth=0,  # VAR undo is a change made on the device, to its own copy
             var_rollback_count=self.var_rollback_count,
             last_var_notice_vi=self.last_var_notice_vi,
@@ -620,7 +619,7 @@ class ManagedMatch:
 
 class EvaluatedSnapshot:
     """One evaluation of a match at one minute: its engine, state, live statistics and current query, built once;
-    the views derived from them (ribbon and markers, analytics, coach lab) are built on first use. `ManagedMatch.
+    the views derived from them (radar, ribbon and markers, analytics, coach lab) are built on first use. `ManagedMatch.
     snapshot()` keeps one per (minute, version), so every response at that minute agrees and reuses the work."""
 
     def __init__(self, match: ManagedMatch) -> None:
@@ -667,6 +666,10 @@ class EvaluatedSnapshot:
             current_override=self.state if not self.events else None,
             view_at=self.view_at,
         )
+
+    @cached_property
+    def radar(self) -> MatchRadarSummary:
+        return self.match._compute_radar(self, self.match.knockout_config.enabled)
 
     @cached_property
     def roster(self) -> list[PlayerProfile]:

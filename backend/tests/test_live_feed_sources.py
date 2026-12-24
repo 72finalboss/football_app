@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 
 from app.engine.club_ratings import ClubPriorConfig, ClubRatingsIndex, ClubResult, team_id
 from app.engine.fitted_params import get_fitted_params
+from app.engine.trajectory import TrajectoryEngine
 from app.main import app
 from app.schemas.match_schema import MatchEvent, MatchStateSnapshot, MatchStatus
 from app.services.live_feed import ExternalFixtureData, FeedUnavailableError, LiveFeed, ProviderCapabilities
@@ -231,6 +232,28 @@ def test_a_stale_sync_never_rolls_a_match_back() -> None:
     # a clock with no number (ESPN's "HT" reads as 0') never moves a live match back either
     mgr.matches.imported(_fx("espn", "1", "Manchester United", "Liverpool", minute=0.0, events=[]))
     assert mgr.matches.get("espn-1").current_minute == 62.0
+
+
+def test_an_answer_with_nothing_new_costs_no_new_evaluation(monkeypatch: pytest.MonkeyPatch) -> None:
+    es, _fd, _af, feed = _feeds()
+    mgr = _manager(feed)
+    goals = [MatchEvent(id=f"g{i}", minute=20.0 + i, type="goal", team="home", player="Y") for i in range(2)]
+    es.fixtures = [_fx("espn", "1", "Manchester United", "Liverpool", minute=94.0, score=(2, 0), status="ft", events=goals)]
+    queries: list[float] = []
+    real = TrajectoryEngine.query
+
+    def counting(self: TrajectoryEngine, minute: float, *args: Any, **kwargs: Any) -> Any:
+        queries.append(minute)
+        return real(self, minute, *args, **kwargs)
+
+    monkeypatch.setattr(TrajectoryEngine, "query", counting)
+    first = asyncio.run(mgr.sync_external_matches())
+    asked = len(queries)
+    assert asked > 0
+    assert asyncio.run(mgr.sync_external_matches()) == first and len(queries) == asked
+    es.fixtures = [_copy(es.fixtures[0], state=MatchStateSnapshot(home_goals=3, away_goals=0))]  # a late correction
+    asyncio.run(mgr.sync_external_matches())
+    assert len(queries) > asked and _external(mgr)["espn-1"].snapshot().state.home_goals == 3
 
 
 def test_a_page_shows_what_the_last_sync_found(monkeypatch: pytest.MonkeyPatch) -> None:

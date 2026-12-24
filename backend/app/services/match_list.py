@@ -353,6 +353,9 @@ class MatchList:
                 existing.mark_fed()  # its feed answers (halftime "HT" reads as 0'): not stale
                 return existing
         match = managed_from_external(ext, self._capabilities(ext.provider), existing)
+        if match == existing:  # nothing new (a finished match at every sync): keep what was computed for it
+            existing.mark_fed()
+            return existing
         self._matches[ext.match_id] = match
         if existing is None and follow:
             self._add_follow(match.match_id)
