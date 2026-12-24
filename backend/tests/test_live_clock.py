@@ -20,7 +20,8 @@ from app.services.live_feed.espn import EspnProvider, _final_clock, _parse_clock
 from app.services.live_feed.fixture import ExternalFixtureData
 from app.services.live_feed.football_data import FootballDataProvider, estimate_minute, parse_football_data_match
 from app.services.live_feed.provider import ProviderCapabilities
-from app.services.live_feed_ingestor import EvaluatedSnapshot, managed_from_external
+from app.services.managed_match import EvaluatedSnapshot
+from app.services.match_list import managed_from_external
 from app.services.prematch_prior import PreMatchPrior
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))

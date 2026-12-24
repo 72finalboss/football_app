@@ -12,7 +12,8 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.schemas.analytics_schema import MatchSeed
 from app.schemas.match_schema import LiveTacticalStats, MatchEvent, MatchStateSnapshot
-from app.services.live_feed_ingestor import ManagedMatch, live_match_manager
+from app.services.live_feed_ingestor import live_match_manager
+from app.services.managed_match import ManagedMatch
 
 REPLAY = "sb-3869685"  # WC 2022 final, from 78' (2-0)
 FEED = "espn-read-only-test"

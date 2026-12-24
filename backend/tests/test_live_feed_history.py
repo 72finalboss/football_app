@@ -32,8 +32,9 @@ from app.schemas.match_schema import (
 from app.services.cache_service import cache_service
 from app.services.live_feed import ExternalFixtureData, LiveFeed, ProviderCapabilities, espn
 from app.services.live_feed.provider import FixtureListing
-from app.services.live_feed_ingestor import POLL_EVENT_PREFIX, LiveMatchManager
+from app.services.live_feed_ingestor import LiveMatchManager
 from app.services.live_feed_status import live_feed_status
+from app.services.match_list import POLL_EVENT_PREFIX
 
 ESPN_CAPS = ProviderCapabilities("ESPN", True, frozenset({"eng.1"}), ("eng.1",))
 FD_CAPS = ProviderCapabilities("football-data.org", False, frozenset({"eng.1"}))

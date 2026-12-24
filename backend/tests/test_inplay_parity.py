@@ -10,7 +10,7 @@ import pytest
 
 from app.engine import inplay_model
 from app.engine.bayesian_live_stats import live_evidence
-from app.services.live_feed_ingestor import _managed_from_statsbomb_bundle
+from app.services.managed_match import managed_from_statsbomb_bundle
 from app.services.statsbomb_ingestor import load_bundled_statsbomb_dicts
 
 BUNDLES = load_bundled_statsbomb_dicts()
@@ -26,7 +26,7 @@ def _checkpoints(total_minutes: int, added_time: int) -> list[float]:
 
 @pytest.mark.parametrize("bundle", BUNDLES, ids=[b["match_id"] for b in BUNDLES])
 def test_batch_equals_trajectory_engine_on_bundled_matches(bundle: dict[str, Any]) -> None:
-    mm = _managed_from_statsbomb_bundle(bundle)
+    mm = managed_from_statsbomb_bundle(bundle)
     rows: list[dict[str, Any]] = []
     for minute in _checkpoints(mm.total_minutes, mm.added_time):
         mm.current_minute = minute

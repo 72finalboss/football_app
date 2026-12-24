@@ -1,0 +1,207 @@
+"""How a feed's fixture becomes, and updates, a match on the server."""
+
+from __future__ import annotations
+
+import math
+import time
+
+from app.schemas.match_schema import (
+    KnockoutConfig,
+    LiveTacticalStats,
+    MatchEvent,
+    MatchStateSnapshot,
+    PreMatchPriorInfo,
+)
+from app.services.live_feed import ExternalFixtureData
+from app.services.live_feed.provider import ProviderCapabilities
+from app.services.managed_match import ESPN_LIVE_POLL_INTERVAL_SECONDS, ManagedMatch
+
+POLL_EVENT_PREFIX = "poll-"  # the id of an event made from a feed's score (`events_from_polls`)
+
+
+def events_from_polls(existing: ManagedMatch | None, state: MatchStateSnapshot, minute: float) -> list[MatchEvent]:
+    """The events of a match whose feed sends none (`events_known` False): the previous version's events, plus a goal
+    or red card for each one `state` shows more of, at this poll's minute (the first the app knew of it, floored to
+    the ribbon's 0.01'); when `state` shows fewer (a reversal), the latest events made this way go. So the chart and
+    the scrubber read every earlier minute with the score known then, and no earlier point changes later."""
+    events = list(existing.all_scripted_events) if existing is not None else []
+    at = math.floor(float(minute) * 100.0) / 100.0
+    for kind, side, have in (
+        ("goal", "home", state.home_goals),
+        ("goal", "away", state.away_goals),
+        ("red_card", "home", state.home_reds),
+        ("red_card", "away", state.away_reds),
+    ):
+        mine = [e for e in events if e.type == kind and e.team == side]
+        if have > len(mine):
+            events.extend(
+                MatchEvent(id=f"{POLL_EVENT_PREFIX}{kind}-{side}-{n + 1}", minute=at, type=kind, team=side)  # type: ignore[arg-type]
+                for n in range(len(mine), have)
+            )
+        elif have < len(mine):
+            made = [e for e in mine if e.id.startswith(POLL_EVENT_PREFIX)]
+            gone = {id(e) for e in made[len(made) - min(len(made), len(mine) - have) :]}
+            events = [e for e in events if id(e) not in gone]
+    return events
+
+
+def _with_stats(
+    history: list[tuple[float, LiveTacticalStats]], minute: float, stats: LiveTacticalStats | None
+) -> list[tuple[float, LiveTacticalStats]]:
+    """`history` with this poll's statistics at `minute` (none: unchanged); an entry at or after `minute` (a feed that
+    took over with an earlier clock) is dropped, so the history stays in clock order."""
+    if stats is None:
+        return list(history)
+    return [(t, st) for t, st in history if t < minute - 1e-9] + [(float(minute), stats)]
+
+
+def _pre_match_rates(
+    ext: ExternalFixtureData, existing: ManagedMatch | None, keep: ManagedMatch | None, minute: float
+) -> tuple[float, float, PreMatchPriorInfo | None, float | None]:
+    """(lambda_H0, lambda_A0, their source, the minute they were upgraded from the fallback) for this poll.
+
+    Before kick-off each poll's own rates. Once the match has kicked off (or for a feed without events, which keeps
+    what `existing` knows), the rates stay as they were: a poll would otherwise move them, and redraw the whole chart,
+    with no match event (plan 07, item 12) when the ratings index finishes loading after a cold start, when the
+    standings cache refreshes, or when a finished match may no longer use standings. The one change allowed is an
+    upgrade from the league-average fallback to a real prior, which the headline reports."""
+    if existing is None or (keep is None and existing.status == "pre_match"):
+        return ext.lambda_home_pre, ext.lambda_away_pre, ext.prior, None
+    upgrade = (
+        existing.prior is not None
+        and existing.prior.source == "fallback"
+        and ext.prior is not None
+        and ext.prior.source != "fallback"
+    )
+    if upgrade:
+        at = None if existing.status == "pre_match" else float(minute)
+        return ext.lambda_home_pre, ext.lambda_away_pre, ext.prior, at
+    return existing.lambda_home_pre, existing.lambda_away_pre, existing.prior, existing.prior_upgraded_at
+
+
+def managed_from_external(
+    ext: ExternalFixtureData, caps: ProviderCapabilities, existing: ManagedMatch | None = None
+) -> ManagedMatch:
+    """The managed match a feed fixture becomes (VAR notices carried over from `existing`, its previous version);
+    not registered anywhere: the lobby registers it, the prospective ledger only evaluates it.
+
+    A fixture without the match's events (`events_known` False: a score-only feed, or ESPN's scoreboard entry when
+    its summary failed) updates only the score, clock and status of what `existing` knows: its events, red cards,
+    roster, names and pre-match rates stay, and a change in the score becomes an event at this minute
+    (`events_from_polls`). Each poll's statistics join the match's history (`ManagedMatch.stats_history`). A
+    suspended match's clock stands still. A VAR notice is raised only for a real reversal: the same feed, at the
+    same minute or later, reporting fewer goals or (with events) fewer reds."""
+    src = caps.label
+    ko_cfg = existing.knockout_config if existing else KnockoutConfig(enabled=ext.knockout_enabled)
+    var_count = existing.var_rollback_count if existing else 0
+    var_vi = existing.last_var_notice_vi if existing else ""
+    var_en = existing.last_var_notice_en if existing else ""
+    keep = existing if (existing is not None and not ext.events_known) else None
+    minute = existing.current_minute if (existing is not None and ext.suspended) else ext.current_minute
+
+    state = ext.state
+    if keep is not None:
+        prev = keep.state_at(keep.current_minute)
+        state = MatchStateSnapshot(
+            home_goals=ext.state.home_goals,
+            away_goals=ext.state.away_goals,
+            home_reds=max(ext.state.home_reds, prev.home_reds),
+            away_reds=max(ext.state.away_reds, prev.away_reds),
+        )
+
+    if existing is not None and existing.provider == ext.provider and minute >= existing.current_minute - 1e-9:
+        prev_st = existing.state_at(existing.current_minute)
+        goal_reverted = state.home_goals < prev_st.home_goals or state.away_goals < prev_st.away_goals
+        red_reverted = ext.events_known and (state.home_reds < prev_st.home_reds or state.away_reds < prev_st.away_reds)
+        if goal_reverted or red_reverted:
+            var_count += 1
+            kind_vi = "bàn thắng" if goal_reverted else "thẻ đỏ"
+            kind_en = "goal" if goal_reverted else "red card"
+            var_vi = (
+                f"VAR đồng bộ {src} ({minute:.0f}'): hủy {kind_vi} — "
+                f"khôi phục trạng thái {state.home_goals}–{state.away_goals}."
+            )
+            var_en = (
+                f"Live {src} VAR Overturn ({minute:.0f}'): disallowed {kind_en} — "
+                f"restored {state.home_goals}–{state.away_goals} cleanly."
+            )
+
+    has_stats = bool(
+        ext.live_stats.home_shots
+        or ext.live_stats.away_shots
+        or ext.live_stats.home_corners
+        or ext.live_stats.away_corners
+    )
+    stats = ext.live_stats if has_stats else (keep.manual_stats_override if keep is not None else None)
+    history = _with_stats(existing.stats_history if existing is not None else [], minute, ext.live_stats if has_stats else None)
+    lam_h, lam_a, prior, upgraded_at = _pre_match_rates(ext, existing, keep, minute)
+    names = (
+        (keep.home_team, keep.away_team, keep.home_short, keep.away_short)
+        if keep is not None
+        else (ext.home_team, ext.away_team, ext.home_short, ext.away_short)
+    )
+    lam_txt = f"λ₀=({lam_h:.2f}, {lam_a:.2f})"
+    lam_vi = lam_txt + (f", cập nhật phút {upgraded_at:.0f}' (trước đó: trung bình giải)" if upgraded_at is not None else "")
+    lam_en = lam_txt + (f", updated at {upgraded_at:.0f}' (was the league average)" if upgraded_at is not None else "")
+    scope_vi = "" if caps.full_detail else " · chỉ tỉ số & thời gian, không có thẻ đỏ"
+    scope_en = "" if caps.full_detail else " · score & clock only, no red cards"
+    est_vi = " · phút ước tính từ giờ bóng lăn" if ext.minute_estimated else ""
+    est_en = " · minute estimated from kick-off time" if ext.minute_estimated else ""
+    est_vi += " · trận đấu tạm dừng" if ext.suspended else (" · đá luân lưu" if ext.shootout else "")
+    est_en += " · play suspended" if ext.suspended else (" · penalty shoot-out" if ext.shootout else "")
+    note_vi = (scope_vi + est_vi).removeprefix(" · ")
+    note_en = (scope_en + est_en).removeprefix(" · ")
+    hl_vi = (
+        f"Trực tiếp {src} (tự động cập nhật {int(ESPN_LIVE_POLL_INTERVAL_SECONDS)}s){scope_vi}{est_vi} · {lam_vi}"
+        if ext.status == "live"
+        else f"Dữ liệu thực tế {src}{scope_vi} · {lam_vi}"
+    )
+    hl_en = (
+        f"Live {src} (auto-refresh {int(ESPN_LIVE_POLL_INTERVAL_SECONDS)}s){scope_en}{est_en} · {lam_en}"
+        if ext.status == "live"
+        else f"Real {src} match data{scope_en} · {lam_en}"
+    )
+    managed = ManagedMatch(
+        match_id=ext.match_id,
+        mode="external",
+        espn_event_id=ext.espn_event_id or (existing.espn_event_id if existing else None),
+        league_slug=ext.league_slug or (existing.league_slug if existing else ""),
+        provider=ext.provider,
+        provider_match_id=ext.provider_match_id,
+        telemetry_source=f"{ext.provider}_live" if ext.status == "live" else ext.provider,
+        league_vi=ext.league_vi,
+        league_en=ext.league_en,
+        home_team=names[0],
+        away_team=names[1],
+        home_short=names[2],
+        away_short=names[3],
+        lambda_home_pre=lam_h,
+        lambda_away_pre=lam_a,
+        prior=prior,
+        prior_upgraded_at=upgraded_at,
+        current_minute=minute,
+        initial_minute=minute,
+        total_minutes=ext.total_minutes,
+        added_time=ext.added_time,
+        status=ext.status,
+        playback_speed=1.0,
+        headline_vi=hl_vi,
+        headline_en=hl_en,
+        all_scripted_events=ext.events if ext.events_known else events_from_polls(existing, state, minute),
+        base_roster=ext.roster if ext.roster else (existing.base_roster if existing else []),
+        substitutions=ext.substitutions if ext.substitutions else (existing.substitutions if existing else []),
+        manual_state_override=state,
+        manual_stats_override=stats,
+        knockout_config=ko_cfg,
+        var_rollback_count=var_count,
+        last_var_notice_vi=var_vi,
+        last_var_notice_en=var_en,
+        identity=ext.identity or (existing.identity if existing else frozenset()),
+        kickoff=ext.kickoff or (existing.kickoff if existing else None),
+        shootout=ext.shootout,
+        fed_at=time.monotonic(),
+        stats_history=history,
+        feed_note_vi=f"{src}: {note_vi}" if note_vi else "",
+        feed_note_en=f"{src}: {note_en}" if note_en else "",
+    )
+    return managed

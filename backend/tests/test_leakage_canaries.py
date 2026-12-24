@@ -38,7 +38,8 @@ from app.engine.international_ratings import InternationalRatingsIndex, Internat
 from app.engine.match_timeline import effective_minute
 from app.schemas.match_schema import MatchEvent
 from app.services.live_feed.espn import parse_espn_summary_payload
-from app.services.live_feed_ingestor import LiveMatchManager, ManagedMatch, _managed_from_statsbomb_bundle
+from app.services.live_feed_ingestor import LiveMatchManager
+from app.services.managed_match import ManagedMatch, managed_from_statsbomb_bundle
 from app.services.prematch_prior import PreMatchPrior, fallback_lambdas
 from app.services.statsbomb_ingestor import load_bundled_statsbomb_dicts
 
@@ -350,7 +351,7 @@ _REPLAY_IDS = [b["match_id"] for b in _REPLAYS]
 
 
 def _replay_at(bundle: dict[str, Any], minute: float | None = None) -> ManagedMatch:
-    mm = _managed_from_statsbomb_bundle(bundle)
+    mm = managed_from_statsbomb_bundle(bundle)
     mm.current_minute = float(mm.total_minutes + mm.added_time) if minute is None else minute
     return mm
 

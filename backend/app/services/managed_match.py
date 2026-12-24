@@ -1,0 +1,811 @@
+"""One match on the server: its data (a StatsBomb replay's or a feed's), and what it shows at a minute."""
+
+from __future__ import annotations
+
+import csv
+import io
+import math
+import time
+from bisect import bisect_right
+from dataclasses import dataclass, field
+from datetime import datetime
+from functools import cached_property
+from typing import Any
+
+from app.engine.bayesian_live_stats import (
+    build_attack_momentum_wave,
+    summarize_bayesian_adjustment,
+)
+from app.engine.broadcast_caster import build_caster_desk
+from app.engine.fitted_params import default_added_time, default_prematch_lambdas
+from app.engine.knockout_engine import evaluate_knockout_qualification
+from app.engine.match_timeline import MatchTimeline, effective_minute, expected_stoppage, on_clock
+from app.engine.momentum import build_ribbon_and_markers
+from app.engine.player_profiles import default_profile_fields
+from app.engine.tactical_coach import (
+    compute_goal_timing_threat,
+    compute_player_fatigue_factor,
+    compute_zone_and_finishing_diagnostics,
+    evaluate_coach_decision_lab,
+)
+from app.engine.trajectory import TrajectoryEngine
+from app.engine.wpa_analytics import compute_player_wpa_leaderboard
+from app.schemas.analytics_schema import (
+    BroadcastCasterDeskResponse,
+    CoachDecisionLabResponse,
+    MatchAnalyticsResponse,
+    MatchSeed,
+    MinuteCounts,
+    ShotEvent,
+    StatsHistoryPoint,
+    Substitution,
+)
+from app.schemas.match_schema import (
+    EventTimelineMarker,
+    KnockoutConfig,
+    LiveTacticalStats,
+    MatchEvent,
+    MatchFullStateResponse,
+    MatchMode,
+    MatchRadarSummary,
+    MatchStateSnapshot,
+    MatchStatus,
+    MatchSummary,
+    PlayerProfile,
+    PreMatchPriorInfo,
+    RibbonPoint,
+    TeamSide,
+)
+from app.services.statsbomb_ingestor import load_bundled_statsbomb_dicts
+
+ESPN_LIVE_POLL_INTERVAL_SECONDS: float = 20.0
+# a live feed match its feed has not answered for this long is shown as not updated, and a sync may update it (until
+# then the poller owns the matches it follows)
+FEED_STALE_AFTER_SECONDS: float = 3 * ESPN_LIVE_POLL_INTERVAL_SECONDS
+
+
+def _make_short(name: str) -> str:
+    known = {
+        "spain": "ESP",
+        "england": "ENG",
+        "germany": "GER",
+        "argentina": "ARG",
+        "france": "FRA",
+        "ac milan": "MIL",
+        "liverpool": "LIV",
+        "real madrid": "RMA",
+    }
+    low = name.strip().lower()
+    if low in known:
+        return known[low]
+    words = [w for w in name.strip().split() if w]
+    if len(words) >= 2:
+        code = "".join(w[0] for w in words[:3]).upper()
+        if len(code) >= 2:
+            return code
+    letters = "".join(ch for ch in name if ch.isalnum())
+    return (letters[:3] or "FC").upper()
+
+
+def parse_roster_csv(csv_text: str, home_team: str = "Home", away_team: str = "Away") -> list[PlayerProfile]:
+    """
+    Parse squad CSV lines with columns:
+    team,name,position,is_starter[,xg_per90,xa_per90,penalty_conversion]
+    Missing numbers are the calibrated position baselines / penalty rates (`app.engine.player_profiles`).
+    """
+    out: list[PlayerProfile] = []
+    clean_lines = [ln.strip() for ln in (csv_text or "").splitlines() if ln.strip() and not ln.strip().startswith("#")]
+    if not clean_lines:
+        return out
+    reader = csv.reader(io.StringIO("\n".join(clean_lines)))
+    rows = list(reader)
+    start_idx = 0
+    if rows and any(h in rows[0][0].lower() for h in ("team", "side")):
+        start_idx = 1
+
+    def _f(r_vals: list[str], col_i: int, default: float, lo: float, hi: float) -> float:
+        if len(r_vals) <= col_i or not r_vals[col_i].strip():
+            return default
+        try:
+            val = float(r_vals[col_i].strip())
+        except ValueError:
+            return default
+        return val if lo <= val <= hi else default  # out-of-range input is ignored, not clipped
+
+    for idx, row in enumerate(rows[start_idx:], 1):
+        if len(row) < 2:
+            continue
+        raw_t = row[0].strip().lower()
+        side: TeamSide = (
+            "home"
+            if raw_t in ("home", "h", "1", home_team.lower())
+            else ("away" if raw_t in ("away", "a", "2", away_team.lower()) else "home")
+        )
+        name = row[1].strip()
+        if not name:
+            continue
+        pos_raw = (row[2].strip().upper() if len(row) > 2 else "MF") or "MF"
+        pos = pos_raw if pos_raw in ("GK", "DF", "MF", "FW") else "MF"
+        st_raw = (row[3].strip().lower() if len(row) > 3 else "true")
+        is_st = st_raw in ("1", "true", "yes", "starter", "xi", "y")
+        base = default_profile_fields(pos)
+
+        out.append(
+            PlayerProfile(
+                player_id=f"csv-{side}-{idx}",
+                name=name,
+                team=side,
+                jersey=idx,
+                position=pos,  # type: ignore[arg-type]
+                is_starter=is_st,
+                is_on_pitch=is_st,
+                minutes_played=0.0,
+                xg_per90=_f(row, 4, base["xg_per90"], 0.0, 3.5),
+                xa_per90=_f(row, 5, base["xa_per90"], 0.0, 3.5),
+                penalty_conversion=_f(row, 6, base["penalty_conversion"], 0.0, 1.0),
+                gk_penalty_save_pct=base["gk_penalty_save_pct"],
+                source="csv_custom",
+            )
+        )
+    return out
+
+
+@dataclass
+class ManagedMatch:
+    """In-memory live/replay/custom/external match with real telemetry, roster, shots, and knockout state."""
+
+    match_id: str
+    mode: MatchMode
+    league_vi: str
+    league_en: str
+    home_team: str
+    away_team: str
+    home_short: str
+    away_short: str
+    lambda_home_pre: float
+    lambda_away_pre: float
+    current_minute: float
+    initial_minute: float
+    total_minutes: int = 90
+    added_time: int = 4
+    status: MatchStatus = "live"
+    playback_speed: float = 1.0
+    home_color: str = "#10B981"
+    away_color: str = "#F97316"
+    headline_vi: str = ""
+    headline_en: str = ""
+    telemetry_source: str = "statsbomb"
+    espn_event_id: str | None = None
+    league_slug: str = ""  # feed matches: the competition's ESPN slug (the prospective ledger's key with the event id)
+    provider: str = ""
+    provider_match_id: str = ""
+    all_scripted_events: list[MatchEvent] = field(default_factory=list)
+    all_scripted_shots: list[ShotEvent] = field(default_factory=list)
+    base_roster: list[PlayerProfile] = field(default_factory=list)
+    substitutions: list[dict[str, Any]] = field(default_factory=list)
+    shootout_takers: dict[str, list[str]] = field(default_factory=dict)
+    minute_telemetry: dict[str, dict[str, Any]] = field(default_factory=dict)
+    manual_rate_mult_home: float = 1.0
+    manual_rate_mult_away: float = 1.0
+    manual_state_override: MatchStateSnapshot | None = None
+    manual_stats_override: LiveTacticalStats | None = None
+    knockout_config: KnockoutConfig = field(default_factory=KnockoutConfig)
+    var_rollback_count: int = 0
+    last_var_notice_vi: str = ""
+    last_var_notice_en: str = ""
+    prior: PreMatchPriorInfo | None = None  # where lambda_*_pre came from (feeds and StatsBomb imports)
+    # feed matches: the minute the pre-match rates were upgraded from the league-average fallback after kick-off
+    # (`_pre_match_rates`; the headline says so), None when they never were
+    prior_upgraded_at: float | None = None
+    # feed matches: the team keys and kick-off it is recognised by across feeds (`live_feed.feed.same_match_keys`),
+    # whether play is over with a shoot-out under way, and when a feed last updated it (time.monotonic())
+    identity: frozenset[tuple[str, str]] = frozenset()
+    kickoff: datetime | None = None
+    shootout: bool = False
+    fed_at: float = 0.0
+    # feed matches: (minute, the feed's running statistics) at each poll that carried them, in clock order; an earlier
+    # minute uses the last one at or before it (`live_stats_at`)
+    stats_history: list[tuple[float, LiveTacticalStats]] = field(default_factory=list)
+    # feed matches: what the feed does not give or what is going on, shown with the match (`MatchSummary.feed_note_*`)
+    feed_note_vi: str = ""
+    feed_note_en: str = ""
+    # feed matches: on the shared list, or followed privately by the devices that imported it until `private_until`
+    # (`set_listing`; not a change to the match)
+    listed: bool = True
+    private_until: datetime | None = None
+    # bumped by every change to the match (see __setattr__ / touch); the evaluated snapshot is cached per version
+    version: int = field(default=0, init=False, repr=False, compare=False)
+    _snapshot: EvaluatedSnapshot | None = field(default=None, init=False, repr=False, compare=False)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        object.__setattr__(self, name, value)
+        if name not in ("version", "_snapshot"):
+            object.__setattr__(self, "version", getattr(self, "version", 0) + 1)
+
+    def touch(self) -> None:
+        """Mark an in-place change (a list or model mutated without reassigning the attribute)."""
+        self.version += 1
+
+    def set_listing(self, listed: bool, private_until: datetime | None) -> None:
+        """Put the match on the shared list, or keep it private until `private_until`: who sees it, not a change to
+        the match, so its version stays."""
+        object.__setattr__(self, "listed", listed)
+        object.__setattr__(self, "private_until", None if listed else private_until)
+
+    def mark_fed(self) -> None:
+        """Its feed answered now (with nothing newer): not a change to the match, so its version stays."""
+        object.__setattr__(self, "fed_at", time.monotonic())
+
+    def feed_stale_seconds(self) -> int | None:
+        """Seconds since the feed last answered for this live feed match, once longer than three polls."""
+        if self.mode != "external" or self.status != "live" or self.fed_at <= 0.0:
+            return None
+        age = time.monotonic() - self.fed_at
+        return int(age) if age > FEED_STALE_AFTER_SECONDS else None
+
+    def snapshot(self) -> EvaluatedSnapshot:
+        """The match evaluated at its current minute, built once per (minute, version)."""
+        snap = self._snapshot
+        if snap is None or snap.minute != self.current_minute or snap.version != self.version:
+            snap = EvaluatedSnapshot(self)
+            self._snapshot = snap
+        return snap
+
+    def active_events(self) -> list[MatchEvent]:
+        """Return events that have occurred up to `current_minute`."""
+        return self.active_events_monotonic()
+
+    def _event_effective_minute(self, ev: MatchEvent) -> float:
+        return effective_minute(ev.minute, ev.added_minute, self.total_minutes)
+
+    def active_events_monotonic(self) -> list[MatchEvent]:
+        """Events up to `current_minute`, in match-clock order (see `match_timeline.effective_minute`)."""
+        return [
+            ev
+            for ev in sorted(self.all_scripted_events, key=lambda e: (self._event_effective_minute(e), e.added_minute))
+            if self._event_effective_minute(ev) <= self.current_minute + 1e-9
+        ]
+
+    def active_shots(self) -> list[ShotEvent]:
+        """Return pitch shots that have occurred up to `current_minute`."""
+        return [
+            sh
+            for sh in sorted(self.all_scripted_shots, key=lambda s: s.minute)
+            if sh.minute <= self.current_minute + 1e-9
+        ]
+
+    def active_roster_at_minute(self) -> list[PlayerProfile]:
+        """Compute live on-pitch status, minutes played, and fatigue factor for every squad player at `current_minute`."""
+        if not self.base_roster:
+            return []  # no line-up from the source: no player-level features
+
+        t_now = max(0.0, float(self.current_minute))
+        sub_in_time: dict[tuple[str, str], float] = {}
+        sub_out_time: dict[tuple[str, str], float] = {}
+        for sb in sorted(self.substitutions, key=lambda x: float(x.get("minute", 0.0))):
+            sm = float(sb.get("minute", 0.0))
+            if sm <= t_now + 1e-9:
+                side_s = str(sb.get("team", "home"))
+                p_out = str(sb.get("player_out", "")).strip().lower()
+                p_in = str(sb.get("player_in", "")).strip().lower()
+                if p_out:
+                    sub_out_time[(side_s, p_out)] = sm
+                if p_in:
+                    sub_in_time[(side_s, p_in)] = sm
+
+        # Also mark dismissed (red card) players off-pitch
+        sent_off: set[tuple[str, str]] = {
+            (ev.team, ev.player.strip().lower())
+            for ev in self.active_events_monotonic()
+            if ev.type == "red_card" and ev.player.strip()
+        }
+
+        computed: list[PlayerProfile] = []
+        for pl in self.base_roster:
+            key = (pl.team, pl.name.strip().lower())
+            if pl.is_starter:
+                if key in sub_out_time:
+                    on_p = False
+                    mins_p = max(0.0, sub_out_time[key])
+                else:
+                    on_p = True
+                    mins_p = t_now
+            else:
+                if key in sub_in_time:
+                    t_in = sub_in_time[key]
+                    if key in sub_out_time and sub_out_time[key] >= t_in:
+                        on_p = False
+                        mins_p = max(0.0, sub_out_time[key] - t_in)
+                    else:
+                        on_p = True
+                        mins_p = max(0.0, t_now - t_in)
+                else:
+                    on_p = False
+                    mins_p = 0.0
+
+            if key in sent_off:
+                on_p = False
+
+            fat = compute_player_fatigue_factor(mins_p) if on_p else 1.0
+            computed.append(
+                pl.model_copy(
+                    update={
+                        "is_on_pitch": on_p,
+                        "minutes_played": round(mins_p, 1),
+                        "fatigue_factor": fat,
+                    }
+                )
+            )
+        return computed
+
+    def timeline(self) -> MatchTimeline:
+        """The whole scripted / logged match on one clock (events, shots, per-minute counts)."""
+        return MatchTimeline.from_feed(
+            self.all_scripted_events, self.all_scripted_shots, self.minute_telemetry, self.total_minutes
+        )
+
+    def live_stats_at(self, minute: float, timeline: MatchTimeline | None = None) -> LiveTacticalStats | None:
+        """Live statistics as known at `minute`. From the current minute on: `current_live_stats()`. Before it:
+        computed from the shots and per-minute counts up to `minute`, as in the fit; for a feed match, the
+        statistics of its last poll at or before `minute` (`stats_history`: what was known then, so a chart point
+        is drawn the same way when it is current and afterwards); None (no live update) when there is none of
+        these, as a manual match's stats are the stats NOW and say nothing about an earlier minute."""
+        if minute >= self.current_minute - 1e-9:
+            return self.current_live_stats()
+        if self.all_scripted_shots or self.minute_telemetry:
+            return (timeline or self.timeline()).live_stats_at(minute)
+        if self.stats_history:
+            i = bisect_right([t for t, _ in self.stats_history], float(minute) + 1e-9) - 1
+            return self.stats_history[i][1] if i >= 0 else None
+        return None
+
+    def current_live_stats(self) -> LiveTacticalStats:
+        """The live statistics now: the manual / feed stats when set, otherwise computed from the shots and
+        per-minute counts up to the current minute."""
+        if self.manual_stats_override is not None:
+            return self.manual_stats_override
+        return self.timeline().live_stats_at(self.current_minute)
+
+    def clock_at(self, minute: float) -> tuple[int, int]:
+        """(match length, stoppage) as known at `minute`: what the model may use there. A minute after the current
+        one knows only what is known now. While the match is still being played, the stoppage is the one rule of
+        `match_timeline.expected_stoppage`, which always ends after the minute: only a final whistle settles it.
+        - A replay's `total_minutes` and `added_time` describe the whole match (120 says it went to extra time; the
+          stoppage is what was played), so until they are known the model uses regulation (extra time once the clock
+          is past 90') and the expected stoppage, and the real stoppage once the final whistle has gone.
+        - A feed match at its current minute: the feed's length now; its stoppage figure is a lower bound, unless
+          the feed says the match is finished or play is over for a shoot-out (then the feed's figures are the
+          final whistle's). Its earlier minutes use regulation or extra time as a replay's do, and always the
+          expected stoppage: the feed's figure was not the final one then (football-data.org's estimated clock runs
+          past 90 + its figure).
+        - A custom match's figures are the user's."""
+        t = float(minute)
+        if self.mode == "custom":
+            return self.total_minutes, self.added_time
+        known = min(t, self.current_minute)
+        if self.mode == "external" and t >= self.current_minute - 1e-9:
+            if self.status == "ft" or self.shootout:
+                return self.total_minutes, self.added_time
+            return self.total_minutes, expected_stoppage(known, self.total_minutes, at_least=self.added_time)
+        total = self.total_minutes if (self.total_minutes > 90 and known > 90.0) else 90
+        if self.mode != "external" and known >= self.total_minutes + self.added_time - 1e-9:
+            return total, self.added_time
+        return total, expected_stoppage(known, total)
+
+    def view_at(self, minute: float, timeline: MatchTimeline | None = None) -> dict[str, Any]:
+        """The `TrajectoryEngine.query` arguments known at `minute`: match length, stoppage, live statistics."""
+        total, added = self.clock_at(minute)
+        stats = self.live_stats_at(minute, timeline)
+        return {
+            "total_minutes": total,
+            "added_time": added,
+            "live_stats_override": stats,
+            "use_live_stats": stats is not None,
+        }
+
+    def build_engine(
+        self,
+        include_future_scripted: bool = False,
+        include_live_stats: bool = True,
+        stats_minute: float | None = None,
+        live_stats: LiveTacticalStats | None = None,
+        events: list[MatchEvent] | None = None,
+        clock_minute: float | None = None,
+    ) -> TrajectoryEngine:
+        """The match's engine; its live statistics are `live_stats` when given, else those at `stats_minute`
+        (default: the current minute); its events are `events` when given (the active ones, in clock order),
+        placed on the match's own clock; its length is the one known at `clock_minute` (default: the current
+        minute, see `clock_at`)."""
+        if events is not None:
+            raw_evs = events
+        else:
+            raw_evs = self.all_scripted_events if include_future_scripted else self.active_events_monotonic()
+        # placed with the real length first, so re-placing them with the model's (never longer) keeps them there
+        evs = on_clock(raw_evs, self.total_minutes)
+        t_stats = self.current_minute if stats_minute is None else stats_minute
+        stats = live_stats if live_stats is not None else (self.live_stats_at(t_stats) if include_live_stats else None)
+        model_total, _ = self.clock_at(self.current_minute if clock_minute is None else clock_minute)
+        return TrajectoryEngine(
+            lambda_home_pre=self.lambda_home_pre * self.manual_rate_mult_home,
+            lambda_away_pre=self.lambda_away_pre * self.manual_rate_mult_away,
+            total_minutes=model_total,
+            events=evs,
+            live_stats=stats,
+        )
+
+    def state_at(self, minute: float, engine: TrajectoryEngine | None = None) -> MatchStateSnapshot:
+        """Score and red cards at `minute` — the one place that decides between logged events and a manual / feed
+        state: the logged events up to `minute`; a manual / feed state is the state NOW, so from the current minute
+        on it wins wherever it is ahead of the events, and it is all there is for a match without logged events."""
+        ov = self.manual_state_override
+        if ov is not None and not self.all_scripted_events:
+            return ov
+        eng = engine or self.build_engine(include_live_stats=False)
+        inferred = eng.infer_state_at_minute(minute, inclusive=True)
+        if ov is None or minute < self.current_minute:
+            return inferred
+        return MatchStateSnapshot(
+            home_goals=max(inferred.home_goals, ov.home_goals),
+            away_goals=max(inferred.away_goals, ov.away_goals),
+            home_reds=max(inferred.home_reds, ov.home_reds),
+            away_reds=max(inferred.away_reds, ov.away_reds),
+        )
+
+    def current_state_snapshot(self) -> MatchStateSnapshot:
+        return self.snapshot().state
+
+    def _compute_radar(self, snap: EvaluatedSnapshot, ko_enabled: bool) -> MatchRadarSummary:
+        eng, cur_q = snap.engine, snap.query
+        pre_total, pre_added = self.clock_at(0.0)
+        pre_q = eng.query(0.0, 0, 0, 0, 0, added_time=pre_added, use_live_stats=False, total_minutes=pre_total)
+        fav_is_home = pre_q.probabilities.home_win >= pre_q.probabilities.away_win
+        pre_p = pre_q.probabilities
+        cur_p = cur_q.probabilities
+        fav_pre = pre_p.home_win if fav_is_home else pre_p.away_win
+        fav_now = cur_p.home_win if fav_is_home else cur_p.away_win
+        dog_now = cur_p.away_win if fav_is_home else cur_p.home_win
+        # % of the pre-match favourite's win probability lost so far
+        upset_score = round(100.0 * max(0.0, fav_pre - fav_now) / fav_pre, 1) if fav_pre > 0 else 0.0
+
+        goal_threat = compute_goal_timing_threat(eng, cur_q)
+        tension_10m = goal_threat.next_10m
+        # an average 10 minutes of this match at kick-off (pre-match goals spread over the whole match length)
+        match_len = float(snap.total_minutes + snap.added_time)
+        avg_10m = 1.0 - math.exp(-(eng.lambda_home_pre + eng.lambda_away_pre) * 10.0 / match_len)
+
+        mh = cur_q.bayesian_multiplier_home
+        ma = cur_q.bayesian_multiplier_away
+        if mh >= ma:
+            surge_mult = round(mh, 2)
+            surge_team = self.home_short
+        else:
+            surge_mult = round(ma, 2)
+            surge_team = self.away_short
+
+        tags: list[str] = []
+        if ko_enabled:
+            tags.append("knockout_2leg" if self.knockout_config.is_two_leg else "knockout")
+        if dog_now > fav_now:
+            tags.append("upset_alert")  # the pre-match underdog is now more likely to win
+        if tension_10m > avg_10m and self.current_minute < snap.total_minutes + snap.added_time:
+            tags.append("goal_tension")  # a goal in the next 10' is likelier than in an average 10'
+        if surge_mult > 1.0 and (surge_team == self.home_short) != fav_is_home:
+            tags.append("tactical_surge")  # live play has raised the pre-match underdog's scoring rate
+        if cur_q.state.home_reds > 0 or cur_q.state.away_reds > 0:
+            tags.append("red_card_chaos")
+
+        return MatchRadarSummary(
+            upset_score=upset_score,
+            late_goal_tension_10m=round(tension_10m, 4),
+            tactical_surge_mult=surge_mult,
+            tactical_surge_team=surge_team,
+            tags=tags,
+        )
+
+    def _build_summary(self, snap: EvaluatedSnapshot) -> MatchSummary:
+        st, q = snap.state, snap.query
+        radar = self._compute_radar(snap, self.knockout_config.enabled)
+        sp = q.scoreline_prediction
+        auto_poll = int(ESPN_LIVE_POLL_INTERVAL_SECONDS) if (self.mode == "external" and self.status == "live") else None
+        stale = self.feed_stale_seconds()
+        note_vi, note_en = self.feed_note_vi, self.feed_note_en
+        if stale is not None:
+            mins = max(1, round(stale / 60))
+            note_vi = " · ".join(x for x in (f"chưa cập nhật {mins} phút", note_vi) if x)
+            note_en = " · ".join(x for x in (f"not updated for {mins} min", note_en) if x)
+        return MatchSummary(
+            match_id=self.match_id,
+            mode=self.mode,
+            league_vi=self.league_vi,
+            league_en=self.league_en,
+            home_team=self.home_team,
+            away_team=self.away_team,
+            home_short=self.home_short,
+            away_short=self.away_short,
+            home_color=self.home_color,
+            away_color=self.away_color,
+            lambda_home_pre=round(self.lambda_home_pre * self.manual_rate_mult_home, 3),
+            lambda_away_pre=round(self.lambda_away_pre * self.manual_rate_mult_away, 3),
+            current_minute=round(self.current_minute, 1),
+            # as known now (`clock_at`): a replay's real length and stoppage would give its end away
+            total_minutes=snap.total_minutes,
+            added_time=snap.added_time,
+            status=self.status,
+            playback_speed=self.playback_speed,
+            state=st,
+            probabilities=q.probabilities,
+            most_likely_score=sp.most_likely_score if sp else None,
+            projected_final_goals=sp.projected_final_goals if sp else None,
+            telemetry_source=self.telemetry_source,
+            auto_polling_seconds=auto_poll,
+            feed_stale_seconds=stale,
+            feed_note_vi=note_vi or None,
+            feed_note_en=note_en or None,
+            headline_vi=self.headline_vi,
+            headline_en=self.headline_en,
+            live_stats=snap.live_stats,
+            knockout=self.knockout_config,
+            radar=radar,
+            var_rollback_depth=0,  # VAR undo is a change made on the device, to its own copy
+            var_rollback_count=self.var_rollback_count,
+            last_var_notice_vi=self.last_var_notice_vi,
+            last_var_notice_en=self.last_var_notice_en,
+            prior=self.prior,
+        )
+
+    def to_summary(self) -> MatchSummary:
+        return self._build_summary(self.snapshot())
+
+    def to_full_state(self) -> MatchFullStateResponse:
+        snap = self.snapshot()
+        ribbon, markers = snap.ribbon_and_markers
+        return MatchFullStateResponse(
+            match=self._build_summary(snap),
+            events=snap.events,
+            markers=markers,
+            ribbon=ribbon,
+            current_query=snap.query,
+        )
+
+    def to_seed(self) -> MatchSeed:
+        """The match's own data, for a device to evaluate, play and change its own copy (`GET /matches/{id}/seed`).
+        The summary carries the feed's notes without "not updated for N min": a copy is not waiting for the feed."""
+        summary = self.to_summary().model_copy(
+            update={
+                "feed_stale_seconds": None,
+                "feed_note_vi": self.feed_note_vi or None,
+                "feed_note_en": self.feed_note_en or None,
+            }
+        )
+        return MatchSeed(
+            summary=summary,
+            lambda_home_pre=self.lambda_home_pre,
+            lambda_away_pre=self.lambda_away_pre,
+            current_minute=self.current_minute,
+            total_minutes=self.total_minutes,
+            added_time=self.added_time,
+            all_events=self.all_scripted_events,
+            shots=self.all_scripted_shots,
+            manual_state_override=self.manual_state_override,
+            manual_stats_override=self.manual_stats_override,
+            minute_telemetry={str(k): MinuteCounts(**v) for k, v in self.minute_telemetry.items()},
+            stats_history=[StatsHistoryPoint(minute=t, stats=st) for t, st in self.stats_history],
+            roster=self.base_roster,
+            substitutions=[Substitution(**sb) for sb in self.substitutions],
+            shootout_takers={k: list(v) for k, v in self.shootout_takers.items()},
+            rate_mult_home=self.manual_rate_mult_home,
+            rate_mult_away=self.manual_rate_mult_away,
+            shootout=self.shootout,
+        )
+
+    def to_analytics(self) -> MatchAnalyticsResponse:
+        return self.snapshot().analytics
+
+    def to_coach_lab(self, focus_side: TeamSide = "home") -> CoachDecisionLabResponse:
+        return self.snapshot().coach_lab(focus_side)
+
+    def to_broadcast_desk(self) -> BroadcastCasterDeskResponse:
+        snap = self.snapshot()
+        analytics = snap.analytics
+        return build_caster_desk(
+            match_id=self.match_id,
+            home_team=self.home_team,
+            away_team=self.away_team,
+            home_short=self.home_short,
+            away_short=self.away_short,
+            engine=snap.engine,
+            query_result=snap.query,
+            live_stats=snap.live_stats,
+            bayesian=analytics.bayesian,
+            markers=snap.ribbon_and_markers[1],
+            pitch_zones=analytics.pitch_zones,
+            home_finishing=analytics.home_finishing,
+            away_finishing=analytics.away_finishing,
+            mvp=analytics.mvp,
+            knockout=analytics.knockout,
+            knockout_config=self.knockout_config,
+            goal_threat=analytics.goal_threat,
+            coach_lab=snap.coach_lab("home"),
+        )
+
+
+class EvaluatedSnapshot:
+    """One evaluation of a match at one minute: its engine, state, live statistics and current query, built once;
+    the views derived from them (ribbon and markers, analytics, coach lab) are built on first use. `ManagedMatch.
+    snapshot()` keeps one per (minute, version), so every response at that minute agrees and reuses the work."""
+
+    def __init__(self, match: ManagedMatch) -> None:
+        self.match = match
+        self.minute = match.current_minute
+        self.version = match.version
+        self.events = match.active_events_monotonic()
+        self.live_stats = match.current_live_stats()
+        # match length and stoppage as known at this minute (`ManagedMatch.clock_at`)
+        self.total_minutes, self.added_time = match.clock_at(self.minute)
+        self.engine = match.build_engine(live_stats=self.live_stats, events=self.events, clock_minute=self.minute)
+        self.state = match.state_at(self.minute, self.engine)
+        st = self.state
+        self.query = self.engine.query(
+            minute=self.minute,
+            home_goals=st.home_goals,
+            away_goals=st.away_goals,
+            home_reds=st.home_reds,
+            away_reds=st.away_reds,
+            added_time=self.added_time,
+        )
+        self._coach: dict[str, CoachDecisionLabResponse] = {}
+
+    @cached_property
+    def _timeline(self) -> MatchTimeline:
+        return self.match.timeline()
+
+    def view_at(self, minute: float) -> dict[str, Any]:
+        """The `engine.query` arguments known at `minute` (`ManagedMatch.view_at`); at this snapshot's own minute,
+        exactly its engine's (the ribbon samples it rounded to 0.01')."""
+        if abs(minute - self.minute) < 0.005 + 1e-9:
+            return {"total_minutes": self.total_minutes, "added_time": self.added_time}
+        return self.match.view_at(minute, self._timeline)
+
+    @cached_property
+    def ribbon_and_markers(self) -> tuple[list[RibbonPoint], list[EventTimelineMarker]]:
+        m = self.match
+        return build_ribbon_and_markers(
+            engine=self.engine,
+            current_minute=self.minute,
+            home_team=m.home_team,
+            away_team=m.away_team,
+            added_time=self.added_time,
+            current_override=self.state if not self.events else None,
+            view_at=self.view_at,
+        )
+
+    @cached_property
+    def roster(self) -> list[PlayerProfile]:
+        return self.match.active_roster_at_minute()
+
+    @cached_property
+    def analytics(self) -> MatchAnalyticsResponse:
+        m, eng, st, q, stats = self.match, self.engine, self.state, self.query, self.live_stats
+        markers = self.ribbon_and_markers[1]
+        shots = [s.model_copy() for s in m.active_shots()]
+        lam_h_pre = m.lambda_home_pre * m.manual_rate_mult_home
+        lam_a_pre = m.lambda_away_pre * m.manual_rate_mult_away
+        bayes = summarize_bayesian_adjustment(
+            lambda_home_pre=lam_h_pre,
+            lambda_away_pre=lam_a_pre,
+            minute=self.minute,
+            live_stats=stats,
+            home_team=m.home_team,
+            away_team=m.away_team,
+            total_minutes=self.total_minutes,
+            added_time=self.added_time,
+        )
+        goal_threat = compute_goal_timing_threat(eng, q)
+        zones, home_fin, away_fin = compute_zone_and_finishing_diagnostics(shots, stats, st)
+        wave = build_attack_momentum_wave(
+            current_minute=self.minute,
+            shots=shots,
+            events=self.events,
+            live_stats=stats,
+            minute_telemetry=m.minute_telemetry,
+        )
+        board, mvp = compute_player_wpa_leaderboard(
+            markers=markers,
+            shots=shots,
+            regular_minutes=self.total_minutes,
+            engine=eng,
+            added_time=self.added_time,
+            view_at=self.view_at,
+        )
+        # the real shoot-out takers only once the shoot-out is reached (the final whistle has gone)
+        shootout_reached = self.minute >= m.total_minutes + m.added_time - 1e-9
+        ko = evaluate_knockout_qualification(
+            q,
+            lam_h_pre,
+            lam_a_pre,
+            m.knockout_config,
+            roster=self.roster,
+            shootout_takers_override=(m.shootout_takers or None) if shootout_reached else None,
+            total_minutes=self.total_minutes,
+        )
+        return MatchAnalyticsResponse(
+            match_id=m.match_id,
+            minute=round(self.minute, 1),
+            live_stats=stats,
+            bayesian=bayes,
+            goal_threat=goal_threat,
+            momentum_wave=wave,
+            shots=shots,
+            pitch_zones=zones,
+            home_finishing=home_fin,
+            away_finishing=away_fin,
+            wpa_leaderboard=board,
+            mvp=mvp,
+            knockout=ko,
+            roster=self.roster,
+        )
+
+    def coach_lab(self, focus_side: TeamSide = "home") -> CoachDecisionLabResponse:
+        hit = self._coach.get(focus_side)
+        if hit is None:
+            m = self.match
+            hit = evaluate_coach_decision_lab(
+                match_id=m.match_id,
+                engine=self.engine,
+                query_result=self.query,
+                home_team=m.home_team,
+                away_team=m.away_team,
+                focus_side=focus_side,
+                knockout_config=m.knockout_config,
+                roster=self.roster,
+            )
+            self._coach[focus_side] = hit
+        return hit
+
+
+def managed_from_statsbomb_bundle(bundle: dict[str, Any]) -> ManagedMatch:
+    """Convert a StatsBomb bundle dictionary into a full-fidelity `ManagedMatch`."""
+    h_name = str(bundle["home_team"])
+    a_name = str(bundle["away_team"])
+    init_m = float(bundle.get("initial_minute", 65.0))
+    ko_raw = bundle.get("knockout") or {}
+    return ManagedMatch(
+        match_id=str(bundle["match_id"]),
+        mode="replay",
+        league_vi=str(bundle.get("league_vi") or "StatsBomb Open Data"),
+        league_en=str(bundle.get("league_en") or "StatsBomb Open Data"),
+        home_team=h_name,
+        away_team=a_name,
+        home_short=_make_short(h_name),
+        away_short=_make_short(a_name),
+        lambda_home_pre=float(bundle.get("lambda_home_pre") or default_prematch_lambdas()[0]),
+        lambda_away_pre=float(bundle.get("lambda_away_pre") or default_prematch_lambdas()[1]),
+        current_minute=init_m,
+        initial_minute=init_m,
+        total_minutes=int(bundle.get("total_minutes", 90)),
+        added_time=int(bundle["added_time"]) if bundle.get("added_time") is not None else default_added_time(),
+        status="paused",
+        playback_speed=5.0,
+        headline_vi=str(bundle.get("headline_vi") or ""),
+        headline_en=str(bundle.get("headline_en") or ""),
+        telemetry_source="statsbomb",
+        prior=PreMatchPriorInfo.model_validate(bundle["prior"]) if bundle.get("prior") else None,
+        all_scripted_events=[MatchEvent(**ev) for ev in (bundle.get("events") or [])],
+        all_scripted_shots=[ShotEvent(**sh) for sh in (bundle.get("shots") or [])],
+        base_roster=[PlayerProfile(**pl) for pl in (bundle.get("roster") or [])],
+        substitutions=list(bundle.get("substitutions") or []),
+        shootout_takers=dict(bundle.get("shootout_takers") or {}),
+        minute_telemetry=dict(bundle.get("minute_telemetry") or {}),
+        knockout_config=KnockoutConfig(
+            enabled=bool(ko_raw.get("enabled", False)),
+            is_two_leg=bool(ko_raw.get("is_two_leg", False)),
+            first_leg_home_goals=int(ko_raw.get("first_leg_home_goals", 0)),
+            first_leg_away_goals=int(ko_raw.get("first_leg_away_goals", 0)),
+        ),
+    )
+
+
+def bundled_replays() -> list[ManagedMatch]:
+    """Seed the 5 real StatsBomb Open Data matches (Euro 2024 Final/QF, WC 2022 Final, UCL 2005 & 2018 Finals)."""
+    # Historical matches are replays: only real feed fixtures are ever shown as live
+    return [managed_from_statsbomb_bundle(b) for b in load_bundled_statsbomb_dicts()]

@@ -8,7 +8,8 @@ import asyncio
 import pytest
 
 from app.schemas.match_schema import MatchEvent, MatchStateSnapshot
-from app.services.live_feed_ingestor import LiveMatchManager, ManagedMatch
+from app.services.live_feed_ingestor import LiveMatchManager
+from app.services.managed_match import ManagedMatch
 
 
 def _custom(events: list[MatchEvent], override: MatchStateSnapshot | None, minute: float = 60.0) -> ManagedMatch:

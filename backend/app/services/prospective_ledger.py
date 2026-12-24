@@ -37,10 +37,11 @@ from app.engine.trajectory import TrajectoryEngine
 from app.schemas.match_schema import TeamSeasonStatsInput
 from app.services.db_service import db_service
 from app.services.live_feed.espn import ESPN_SITE_PATH, espn_get, fetch_league_standings_priors
+from app.services.match_list import managed_from_external
 from app.services.prematch_prior import PreMatchPrior, PriorEstimate, TeamRef, fallback_lambdas, prematch_prior
 
 if TYPE_CHECKING:
-    from app.services.live_feed_ingestor import ManagedMatch
+    from app.services.managed_match import ManagedMatch
 
 # ESPN soccer status names of a finished match. After extra time / penalties the reported score includes extra
 # time, so the 90' score is only usable when per-period linescores are present.
@@ -262,7 +263,7 @@ class InplayView:
 async def evaluate_live_espn_event(event_id: str) -> InplayView | None:
     """The app's evaluation of a live ESPN fixture right now: the lobby's own import and snapshot, without
     registering the match. None unless the fixture is in play."""
-    from app.services.live_feed_ingestor import live_match_manager, managed_from_external  # import cycle
+    from app.services.live_feed_ingestor import live_match_manager  # import cycle
 
     feed = live_match_manager.feed
     ext = await feed.import_espn(event_id)

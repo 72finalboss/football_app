@@ -26,6 +26,7 @@ from app.schemas.match_schema import ExternalSyncRequest, MatchStateSnapshot
 from app.services.live_feed.espn import EspnProvider
 from app.services.live_feed.fixture import ExternalFixtureData
 from app.services.live_feed_ingestor import PRIVATE_FOLLOWS_KEPT, LiveMatchManager, live_match_manager
+from app.services.match_list import managed_from_external
 
 RAW = json.loads(gzip.decompress((Path(__file__).parent / "fixtures" / "statsbomb_events_3942226.json.gz").read_bytes()))
 SB_ID, COMP, SEASON = 900_000_001, 9999, 1  # not bundled, no known competition: every file comes from the stubs below
@@ -322,7 +323,7 @@ async def test_the_ledger_never_logs_a_private_follow(monkeypatch: pytest.Monkey
 
 def test_the_list_takes_this_devices_follows() -> None:
     with TestClient(app) as client:
-        m = ingestor.managed_from_external(_fx("555"), EspnProvider.capabilities)
+        m = managed_from_external(_fx("555"), EspnProvider.capabilities)
         m.set_listing(False, datetime.now(UTC) + timedelta(hours=1))
         live_match_manager._matches[m.match_id] = m
         try:
