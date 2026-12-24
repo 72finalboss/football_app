@@ -8,7 +8,6 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-import uuid
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
@@ -28,7 +27,6 @@ from app.schemas.match_schema import (
     MatchSummary,
     TrajectoryQueryResult,
 )
-from app.services.cache_service import cache_service
 from app.services.live_feed import LiveFeed
 from app.services.live_feed_status import live_feed_status
 from app.services.managed_match import (
@@ -41,8 +39,6 @@ from app.services.match_list import MatchList
 from app.services.statsbomb_ingestor import fetch_or_build_statsbomb_bundle
 
 logger = logging.getLogger(__name__)
-# per-process part of the full-state cache key: match versions restart at 0 with the process
-_BOOT_ID = uuid.uuid4().hex[:8]
 
 SubscriberCallback = Callable[[MatchFullStateResponse], Awaitable[None]]
 # the poller also refreshes a fixture still listed as not started this long after its kick-off time (so it goes live
@@ -97,25 +93,6 @@ class LiveMatchManager:
                 except asyncio.CancelledError:
                     pass
                 setattr(self, task_attr, None)
-
-    async def get_full_state_cached(self, match_id: str) -> MatchFullStateResponse | None:
-        match = self.matches.get(match_id)
-        if match is None:
-            return None
-        # Do not cache live external matches so 20s polling updates reflect immediately
-        if match.mode == "external" and match.status == "live":
-            return match.to_full_state()
-
-        cache_key = f"match_state_v3:{match_id}:{_BOOT_ID}:{match.version}"
-        cached = await cache_service.get(cache_key)
-        if cached:
-            try:
-                return MatchFullStateResponse.model_validate_json(cached)
-            except Exception:
-                pass
-        full = match.to_full_state()
-        await cache_service.set(cache_key, full.model_dump_json(), ttl_seconds=60)
-        return full
 
     async def query_match_minute(
         self,
@@ -189,7 +166,6 @@ class LiveMatchManager:
         if ext is None:
             return None
         managed = self.matches.imported(ext)
-        await cache_service.delete_prefix(f"match_state_v3:{managed.match_id}")
         full = managed.to_full_state()
         await self._broadcast(managed.match_id, full)
         return full
@@ -250,7 +226,6 @@ class LiveMatchManager:
         for fresh in updated:
             refreshed = self.matches.polled(fresh)
             answered.add(refreshed.match_id)
-            await cache_service.delete_prefix(f"match_state_v3:{refreshed.match_id}")
             if self._subscribers.get(refreshed.match_id):
                 await self._broadcast(refreshed.match_id, refreshed.to_full_state())
         unanswered = {m.match_id for m in live} - answered

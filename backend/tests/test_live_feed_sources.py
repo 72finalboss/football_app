@@ -13,14 +13,16 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 
 from app.engine.club_ratings import ClubPriorConfig, ClubRatingsIndex, ClubResult, team_id
 from app.engine.fitted_params import get_fitted_params
+from app.main import app
 from app.schemas.match_schema import MatchEvent, MatchStateSnapshot, MatchStatus
 from app.services.live_feed import ExternalFixtureData, FeedUnavailableError, LiveFeed, ProviderCapabilities
 from app.services.live_feed import football_data as fdp
 from app.services.live_feed.provider import FixtureListing
-from app.services.live_feed_ingestor import LiveMatchManager
+from app.services.live_feed_ingestor import LiveMatchManager, live_match_manager
 from app.services.prematch_prior import PreMatchPrior
 
 KICKOFF = datetime(2026, 12, 12, 15, 0, tzinfo=UTC)
@@ -229,6 +231,18 @@ def test_a_stale_sync_never_rolls_a_match_back() -> None:
     # a clock with no number (ESPN's "HT" reads as 0') never moves a live match back either
     mgr.matches.imported(_fx("espn", "1", "Manchester United", "Liverpool", minute=0.0, events=[]))
     assert mgr.matches.get("espn-1").current_minute == 62.0
+
+
+def test_a_page_shows_what_the_last_sync_found(monkeypatch: pytest.MonkeyPatch) -> None:
+    es, _fd, _af, feed = _feeds()
+    mgr = _manager(feed)
+    monkeypatch.setattr(live_match_manager, "matches", mgr.matches)
+    with TestClient(app) as client:
+        for status, score, minute in (("pre_match", (0, 0), 0.0), ("ft", (3, 0), 94.0)):
+            es.fixtures = [_fx("espn", "1", "Manchester United", "Liverpool", minute=minute, score=score, status=status)]  # type: ignore[arg-type]
+            asyncio.run(mgr.sync_external_matches())
+            shown = client.get("/api/v1/matches/espn-1/state").json()["match"]
+            assert (shown["status"], shown["state"]["home_goals"]) == (status, score[0])
 
 
 def test_a_real_reversal_still_raises_the_notice() -> None:

@@ -196,10 +196,10 @@ async def convert_team_strength_ratings(payload: TeamStrengthConvertRequest) -> 
 @router.get("/matches/{match_id}/state", response_model=MatchFullStateResponse)
 async def get_match_state(match_id: str) -> MatchFullStateResponse:
     """Fetch complete match state, 0'->t' Probability Ribbon, Exact Scoreline Prediction, and 11x11 matrix."""
-    state = await live_match_manager.get_full_state_cached(match_id)
-    if state is None:
+    match = live_match_manager.matches.get(match_id)
+    if match is None:
         raise HTTPException(status_code=404, detail=f"Match '{match_id}' not found")
-    return state
+    return match.to_full_state()
 
 
 @router.get("/matches/{match_id}/seed", response_model=MatchSeed)

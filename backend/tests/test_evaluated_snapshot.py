@@ -104,17 +104,6 @@ def test_a_new_event_reaches_every_response(manager: LiveMatchManager) -> None:
     assert match.to_summary().probabilities == full.current_query.probabilities != before.probabilities
 
 
-def test_cached_full_state_follows_the_match_version(manager: LiveMatchManager) -> None:
-    match = _custom([], None)
-    manager.matches.add(match)
-    first = asyncio.run(manager.get_full_state_cached(match.match_id))
-    match.manual_rate_mult_away = 1.4
-    second = asyncio.run(manager.get_full_state_cached(match.match_id))
-    assert first is not None and second is not None
-    assert second.current_query.probabilities == match.snapshot().query.probabilities
-    assert second.current_query.probabilities != first.current_query.probabilities
-
-
 def _goal(minute: float, team: str = "home") -> MatchEvent:
     return MatchEvent(id=f"g{minute}", minute=minute, type="goal", team=team)  # type: ignore[arg-type]
 
