@@ -225,6 +225,8 @@ class LiveMatchManager:
         answered: set[str] = set()
         for fresh in updated:
             refreshed = self.matches.polled(fresh)
+            if refreshed is None:
+                continue
             answered.add(refreshed.match_id)
             if self._subscribers.get(refreshed.match_id):
                 await self._broadcast(refreshed.match_id, refreshed.to_full_state())

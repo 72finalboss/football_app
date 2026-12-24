@@ -277,9 +277,10 @@ class MatchList:
         self._asked_for(match.match_id)
         return match
 
-    def polled(self, ext: ExternalFixtureData) -> ManagedMatch:
-        """The feed answered a poll with `ext`."""
-        return self._take(ext)
+    def polled(self, ext: ExternalFixtureData) -> ManagedMatch | None:
+        """The feed answered a poll with `ext`: updates its match. None when the list has none: a follow dropped while
+        the feed was being asked does not come back (it would come back on the shared list)."""
+        return self._take(ext) if self._tracked(ext)[0] is not None else None
 
     def _asked_for(self, match_id: str) -> None:
         if match_id in self._follows:

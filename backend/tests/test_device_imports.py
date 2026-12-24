@@ -292,6 +292,21 @@ def test_no_match_leaves_because_it_is_old() -> None:
     assert {"espn-1", "espn-2"} <= _ids(matches.shown(follow=["espn-2"]))
 
 
+async def test_a_follow_dropped_during_a_poll_stays_gone() -> None:
+    mgr = _manager(*(_fx(str(i)) for i in range(FOLLOWS_KEPT + 1)))
+    await mgr.import_espn_match("0")
+    refresh = mgr.feed.refresh
+
+    async def slow_refresh(pairs: Any) -> list[ExternalFixtureData]:
+        for i in range(1, FOLLOWS_KEPT + 1):  # other devices import matches while the feed is being asked
+            await mgr.import_espn_match(str(i))
+        return await refresh(pairs)
+
+    mgr.feed.refresh = slow_refresh  # type: ignore[method-assign]
+    await mgr.poll_live_external_matches_once()
+    assert mgr.matches.get("espn-0") is None and "espn-0" not in _ids(mgr.matches.shown())
+
+
 async def test_the_ledger_never_logs_a_private_follow(monkeypatch: pytest.MonkeyPatch) -> None:
     from app.services.prospective_ledger import prospective_ledger
 
