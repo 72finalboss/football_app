@@ -64,7 +64,7 @@ def _fx(
 
 
 def _point(mgr: LiveMatchManager, match_id: str, minute: float) -> Any:
-    ribbon = mgr._matches[match_id].to_full_state().ribbon
+    ribbon = mgr.matches.get(match_id).to_full_state().ribbon
     return next(p for p in ribbon if abs(p.minute - minute) < 1e-9)
 
 
@@ -166,27 +166,27 @@ def test_a_fixture_past_its_kick_off_is_polled() -> None:
     mgr = LiveMatchManager()
     mgr.feed = LiveFeed([fake])
     now = datetime.now(UTC)
-    mgr._upsert_external_fixture(_fx("espn", 0.0, status="pre_match", kickoff=now - timedelta(minutes=2), mid="due"))
-    mgr._upsert_external_fixture(_fx("espn", 0.0, status="pre_match", kickoff=now + timedelta(hours=1), mid="later"))
-    mgr._upsert_external_fixture(_fx("espn", 0.0, status="pre_match", kickoff=now - timedelta(hours=5), mid="gone"))
+    mgr.matches.imported(_fx("espn", 0.0, status="pre_match", kickoff=now - timedelta(minutes=2), mid="due"))
+    mgr.matches.imported(_fx("espn", 0.0, status="pre_match", kickoff=now + timedelta(hours=1), mid="later"))
+    mgr.matches.imported(_fx("espn", 0.0, status="pre_match", kickoff=now - timedelta(hours=5), mid="gone"))
     fake.fixtures = [_fx("espn", 1.0, mid="due")]
     asyncio.run(mgr.poll_live_external_matches_once())
-    assert fake.refreshed == [["due"]] and mgr._matches["espn-due"].status == "live"
+    assert fake.refreshed == [["due"]] and mgr.matches.get("espn-due").status == "live"
 
 
 def test_a_match_its_feed_stops_answering_for_is_flagged() -> None:
     mgr = LiveMatchManager()
-    m = mgr._upsert_external_fixture(_fx("espn", 50.0))
+    m = mgr.matches.imported(_fx("espn", 50.0))
     assert m.to_summary().feed_stale_seconds is None and m.to_summary().feed_note_en is None
     m.fed_at -= 65  # three polls without an answer
     summary = m.to_summary()
     assert summary.feed_stale_seconds is not None and summary.feed_stale_seconds >= 60
     assert summary.feed_note_en is not None and summary.feed_note_en.startswith("not updated for 1 min")
     # an answer the match ignores (ESPN's "HT" reads as 0') still shows its feed is answering
-    mgr._upsert_external_fixture(_fx("espn", 0.0))
-    assert mgr._matches["espn-1"].to_summary().feed_stale_seconds is None
+    mgr.matches.imported(_fx("espn", 0.0))
+    assert mgr.matches.get("espn-1").to_summary().feed_stale_seconds is None
     # a score-only feed says so
-    fd = mgr._upsert_external_fixture(_fx("football-data.org", 50.0))
+    fd = mgr.matches.imported(_fx("football-data.org", 50.0))
     assert "score & clock only, no red cards" in (fd.to_summary().feed_note_en or "")
 
 
@@ -194,7 +194,7 @@ def test_a_stale_matchs_page_is_told_it_is_not_updated() -> None:
     fake = _Fake("espn", ESPN_CAPS)  # answers for nothing: the match's summary keeps failing
     mgr = LiveMatchManager()
     mgr.feed = LiveFeed([fake])
-    m = mgr._upsert_external_fixture(_fx("espn", 50.0))
+    m = mgr.matches.imported(_fx("espn", 50.0))
     pushed: list[Any] = []
 
     async def on_push(payload: Any) -> None:
@@ -368,9 +368,9 @@ def test_a_fetched_summary_is_remembered_while_the_match_is_live(monkeypatch: py
 def test_a_chart_point_is_drawn_the_same_after_later_polls() -> None:
     mgr = LiveMatchManager()
     for minute, shots in ((10.0, (2, 1)), (20.0, (5, 1))):
-        mgr._upsert_external_fixture(_fx("espn", minute, shots=shots))
+        mgr.matches.imported(_fx("espn", minute, shots=shots))
     at_20 = _point(mgr, "espn-1", 20.0)
-    mgr._upsert_external_fixture(_fx("espn", 30.0, shots=(6, 9)))  # the away side takes over
+    mgr.matches.imported(_fx("espn", 30.0, shots=(6, 9)))  # the away side takes over
     again = _point(mgr, "espn-1", 20.0)
     assert (again.home_win, again.draw, again.away_win) == (at_20.home_win, at_20.draw, at_20.away_win)
 
@@ -378,8 +378,8 @@ def test_a_chart_point_is_drawn_the_same_after_later_polls() -> None:
 def test_leakage_canary_a_minute_never_uses_a_later_polls_statistics() -> None:
     mgr = LiveMatchManager()
     for minute, shots in ((10.0, (2, 1)), (20.0, (5, 1)), (30.0, (6, 9))):
-        mgr._upsert_external_fixture(_fx("espn", minute, shots=shots))
-    m = mgr._matches["espn-1"]
+        mgr.matches.imported(_fx("espn", minute, shots=shots))
+    m = mgr.matches.get("espn-1")
     seen = {t: m.live_stats_at(t) for t in (5.0, 10.0, 19.99, 20.0, 29.5)}
     assert seen[5.0] is None  # before the first poll: nothing was known
     assert seen[10.0].home_shots == 2 and seen[19.99].home_shots == 2  # type: ignore[union-attr]
@@ -397,11 +397,11 @@ def test_leakage_canary_a_minute_never_uses_a_later_polls_statistics() -> None:
 
 def test_a_score_only_chart_keeps_its_points_and_its_past() -> None:
     mgr = LiveMatchManager()
-    mgr._upsert_external_fixture(_fx("football-data.org", 20.0))
-    mgr._upsert_external_fixture(_fx("football-data.org", 60.0, (1, 0)))
+    mgr.matches.imported(_fx("football-data.org", 20.0))
+    mgr.matches.imported(_fx("football-data.org", 60.0, (1, 0)))
     at_60 = _point(mgr, "fd-1", 60.0)
     assert (at_60.home_goals, at_60.away_goals) == (1, 0)
-    mgr._upsert_external_fixture(_fx("football-data.org", 61.0, (1, 0)))
+    mgr.matches.imported(_fx("football-data.org", 61.0, (1, 0)))
     again = _point(mgr, "fd-1", 60.0)
     assert (again.home_win, again.home_goals) == (at_60.home_win, 1)
     early = _point(mgr, "fd-1", 30.0)
@@ -412,21 +412,21 @@ def test_a_score_only_chart_keeps_its_points_and_its_past() -> None:
 
 def test_a_reversed_score_removes_the_goal_it_made() -> None:
     mgr = LiveMatchManager()
-    mgr._upsert_external_fixture(_fx("football-data.org", 60.0, (1, 0)))
-    assert [e.id for e in mgr._matches["fd-1"].all_scripted_events] == [f"{POLL_EVENT_PREFIX}goal-home-1"]
-    m = mgr._upsert_external_fixture(_fx("football-data.org", 62.0, (0, 0)))
+    mgr.matches.imported(_fx("football-data.org", 60.0, (1, 0)))
+    assert [e.id for e in mgr.matches.get("fd-1").all_scripted_events] == [f"{POLL_EVENT_PREFIX}goal-home-1"]
+    m = mgr.matches.imported(_fx("football-data.org", 62.0, (0, 0)))
     assert m.all_scripted_events == [] and m.var_rollback_count == 1
     assert (_point(mgr, "fd-1", 60.0).home_goals, m.snapshot().state.home_goals) == (0, 0)
 
 
 def test_real_events_replace_the_ones_made_from_the_score() -> None:
     mgr = LiveMatchManager()
-    mgr._upsert_external_fixture(_fx("espn", 50.0, (0, 0)))
+    mgr.matches.imported(_fx("espn", 50.0, (0, 0)))
     # ESPN's summary failed: its scoreboard entry shows a goal, so one is made at 52'
-    mgr._upsert_external_fixture(replace(_fx("espn", 52.0, (1, 0)), events_known=False))
-    assert [e.id for e in mgr._matches["espn-1"].all_scripted_events] == [f"{POLL_EVENT_PREFIX}goal-home-1"]
+    mgr.matches.imported(replace(_fx("espn", 52.0, (1, 0)), events_known=False))
+    assert [e.id for e in mgr.matches.get("espn-1").all_scripted_events] == [f"{POLL_EVENT_PREFIX}goal-home-1"]
     goal = MatchEvent(id="espn-g1", minute=51.0, type="goal", team="home", player="Scorer")
-    m = mgr._upsert_external_fixture(_fx("espn", 53.0, (1, 0), events=[goal]))
+    m = mgr.matches.imported(_fx("espn", 53.0, (1, 0), events=[goal]))
     assert [e.id for e in m.all_scripted_events] == ["espn-g1"]
 
 
@@ -439,40 +439,40 @@ def _rated(fx: ExternalFixtureData, rates: tuple[float, float], source: PriorSou
 
 def test_a_kicked_off_match_keeps_its_prior() -> None:
     mgr = LiveMatchManager()
-    mgr._upsert_external_fixture(_rated(_fx("espn", 0.0, status="pre_match"), (1.45, 1.12), "standings"))
-    mgr._upsert_external_fixture(_rated(_fx("espn", 10.0), (1.45, 1.12), "standings"))
+    mgr.matches.imported(_rated(_fx("espn", 0.0, status="pre_match"), (1.45, 1.12), "standings"))
+    mgr.matches.imported(_rated(_fx("espn", 10.0), (1.45, 1.12), "standings"))
     at_10 = _point(mgr, "espn-1", 10.0)
     # the hourly standings refresh moves the rates with no match event: they stay
-    m = mgr._upsert_external_fixture(_rated(_fx("espn", 30.0), (1.70, 0.95), "standings"))
+    m = mgr.matches.imported(_rated(_fx("espn", 30.0), (1.70, 0.95), "standings"))
     assert (m.lambda_home_pre, m.lambda_away_pre, m.prior and m.prior.source) == (1.45, 1.12, "standings")
     assert _point(mgr, "espn-1", 10.0).home_win == at_10.home_win  # so the chart is not redrawn
     # finished: a finished fixture never uses standings, so the feed sends the fallback; the match keeps its prior
-    m = mgr._upsert_external_fixture(_rated(_fx("espn", 90.0, status="ft"), (1.50, 1.15), "fallback"))
+    m = mgr.matches.imported(_rated(_fx("espn", 90.0, status="ft"), (1.50, 1.15), "fallback"))
     assert (m.lambda_home_pre, m.lambda_away_pre, m.prior and m.prior.source) == (1.45, 1.12, "standings")
     assert m.prior_upgraded_at is None and "updated at" not in m.headline_en
 
 
 def test_before_kick_off_the_prior_follows_each_poll() -> None:
     mgr = LiveMatchManager()
-    mgr._upsert_external_fixture(_rated(_fx("espn", 0.0, status="pre_match"), (1.50, 1.15), "fallback"))
-    m = mgr._upsert_external_fixture(_rated(_fx("espn", 0.0, status="pre_match"), (1.62, 1.01), "club_elo_glm"))
+    mgr.matches.imported(_rated(_fx("espn", 0.0, status="pre_match"), (1.50, 1.15), "fallback"))
+    m = mgr.matches.imported(_rated(_fx("espn", 0.0, status="pre_match"), (1.62, 1.01), "club_elo_glm"))
     assert (m.lambda_home_pre, m.prior_upgraded_at) == (1.62, None)
-    m = mgr._upsert_external_fixture(_rated(_fx("espn", 1.0), (1.60, 1.03), "club_elo_glm"))
+    m = mgr.matches.imported(_rated(_fx("espn", 1.0), (1.60, 1.03), "club_elo_glm"))
     assert m.lambda_home_pre == 1.60  # the first poll after kick-off is still the pre-match one
 
 
 def test_only_an_upgrade_from_the_fallback_is_taken_and_the_headline_says_so() -> None:
     mgr = LiveMatchManager()
     # a cold start: the ratings index is still loading at the first poll, so the fixture has the fallback
-    mgr._upsert_external_fixture(_rated(_fx("espn", 10.0), (1.50, 1.15), "fallback"))
-    m = mgr._upsert_external_fixture(_rated(_fx("espn", 25.0), (1.80, 0.90), "club_elo_glm"))
+    mgr.matches.imported(_rated(_fx("espn", 10.0), (1.50, 1.15), "fallback"))
+    m = mgr.matches.imported(_rated(_fx("espn", 25.0), (1.80, 0.90), "club_elo_glm"))
     assert (m.lambda_home_pre, m.lambda_away_pre, m.prior_upgraded_at) == (1.80, 0.90, 25.0)
     assert "updated at 25'" in m.headline_en and "phút 25'" in m.headline_vi
-    m = mgr._upsert_external_fixture(_rated(_fx("espn", 40.0), (1.20, 1.30), "standings"))
+    m = mgr.matches.imported(_rated(_fx("espn", 40.0), (1.20, 1.30), "standings"))
     assert (m.lambda_home_pre, m.lambda_away_pre, m.prior_upgraded_at) == (1.80, 0.90, 25.0)
     assert "updated at 25'" in m.headline_en
     # a score-only feed taking over keeps the rates too
-    m = mgr._upsert_external_fixture(
+    m = mgr.matches.imported(
         _rated(replace(_fx("football-data.org", 50.0), match_id="espn-1"), (1.50, 1.15), "fallback")
     )
     assert (m.lambda_home_pre, m.prior and m.prior.source) == (1.80, "club_elo_glm")

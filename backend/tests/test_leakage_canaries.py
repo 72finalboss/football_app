@@ -360,7 +360,7 @@ def _shown_at(mm: ManagedMatch) -> dict[str, Any]:
     """Everything the app shows for the match at its current minute, scrubbed queries up to it, and queries past it
     (the API takes any minute: they must not know more than the current minute does)."""
     mgr = LiveMatchManager()
-    mgr._matches[mm.match_id] = mm
+    mgr.matches.add(mm)
     t = mm.current_minute
     minutes = (0.0, round(t / 2, 1), t, 95.0, 100.0, 118.0)
     scrubs = [asyncio.run(mgr.query_match_minute(mm.match_id, m)) for m in minutes]

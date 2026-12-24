@@ -82,7 +82,7 @@ def test_scrubbed_query_uses_the_live_stats_at_that_minute() -> None:
     mgr = LiveMatchManager()
     mm = managed_from_statsbomb_bundle(BUNDLE)
     mm.current_minute = FULL_TIME
-    mgr._matches[mm.match_id] = mm
+    mgr.matches.add(mm)
     q = asyncio.run(mgr.query_match_minute(mm.match_id, 60.0))
     assert q is not None
     # at 60' the replay is not yet known to go to extra time, nor its stoppage

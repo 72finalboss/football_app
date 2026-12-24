@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.schemas.analytics_schema import MatchSeed
 from app.schemas.match_schema import LiveTacticalStats, MatchEvent, MatchStateSnapshot
-from app.services.live_feed_ingestor import live_match_manager
+from app.services.live_feed_ingestor import LiveMatchManager, live_match_manager
 from app.services.managed_match import ManagedMatch
 
 REPLAY = "sb-3869685"  # WC 2022 final, from 78' (2-0)
@@ -57,13 +57,12 @@ def _feed_match() -> ManagedMatch:
 
 
 @pytest.fixture()
-def client() -> Any:
+def client(monkeypatch: pytest.MonkeyPatch) -> Any:
+    matches = LiveMatchManager().matches
+    matches.add(_feed_match())
+    monkeypatch.setattr(live_match_manager, "matches", matches)
     with TestClient(app) as c:
-        live_match_manager._matches[FEED] = _feed_match()
-        try:
-            yield c
-        finally:
-            live_match_manager._matches.pop(FEED, None)
+        yield c
 
 
 @pytest.mark.parametrize("match_id", [REPLAY, FEED])
@@ -90,7 +89,7 @@ def test_a_swap_is_previewed_but_never_applied(client: TestClient) -> None:
     inn = next(p for p in lab["bench_roster"] if p["position"] != "GK")
     req = {"side": "home", "player_out_id": out["player_id"], "player_in_id": inn["player_id"]}
     assert client.post(f"/api/v1/matches/{REPLAY}/simulate-swap", json=req).status_code == 200
-    before = live_match_manager.get_match(REPLAY)
+    before = live_match_manager.matches.get(REPLAY)
     assert before is not None
     subs = len(before.substitutions)
     applied = client.post(f"/api/v1/matches/{REPLAY}/simulate-swap", json={**req, "apply_to_match": True})
@@ -110,7 +109,7 @@ def test_a_replay_seed_is_the_whole_match_and_cacheable(client: TestClient) -> N
     assert res.status_code == 200
     assert res.headers["cache-control"] == "public, max-age=86400"
     seed = MatchSeed.model_validate(res.json())
-    m = live_match_manager.get_match(REPLAY)
+    m = live_match_manager.matches.get(REPLAY)
     assert m is not None
     assert seed.summary.match_id == REPLAY
     assert seed.current_minute == m.current_minute == 78.0
@@ -136,7 +135,7 @@ def test_a_feed_seed_is_a_snapshot_of_now(client: TestClient) -> None:
 
 def test_nothing_ticks_on_the_server(client: TestClient) -> None:
     assert not hasattr(live_match_manager, "_tick_loop")
-    assert live_match_manager.get_match(REPLAY) is not None
+    assert live_match_manager.matches.get(REPLAY) is not None
     assert all(not hasattr(live_match_manager, name) for name in (
         "control_match", "add_live_event", "add_pitch_shot", "rollback_var_event", "update_live_stats",
         "update_knockout_config", "update_match_roster", "create_custom_match", "restore_custom_matches_from_db",

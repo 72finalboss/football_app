@@ -99,7 +99,7 @@ async def get_prospective_scorecard() -> ProspectiveScorecardResponse:
 @router.get("/matches/{match_id}/analytics", response_model=MatchAnalyticsResponse)
 async def get_match_analytics(match_id: str) -> MatchAnalyticsResponse:
     """Return Event-Driven Momentum Wave, Pitch xG Shot-Map, Zone Diagnostics, Finishing, WPA & 5-Taker Knockout."""
-    match = live_match_manager.get_match(match_id)
+    match = live_match_manager.matches.get(match_id)
     if match is None:
         raise HTTPException(status_code=404, detail=f"Match '{match_id}' not found")
     return match.to_analytics()
@@ -111,7 +111,7 @@ async def get_coach_decision_lab(
     side: TeamSide = Query(default="home"),
 ) -> CoachDecisionLabResponse:
     """Evaluate the feed line-up's real Starter->Sub swaps for one side, with the coach call they imply."""
-    match = live_match_manager.get_match(match_id)
+    match = live_match_manager.matches.get(match_id)
     if match is None:
         raise HTTPException(status_code=404, detail=f"Match '{match_id}' not found")
     return match.to_coach_lab(focus_side=side)
@@ -147,7 +147,7 @@ async def simulate_player_for_player_swap(
 @router.get("/matches/{match_id}/broadcast-desk", response_model=BroadcastCasterDeskResponse)
 async def get_broadcast_caster_desk(match_id: str) -> BroadcastCasterDeskResponse:
     """Return Live VI/EN Broadcast Talking Points, Exact Scoreline Forecast, Next-Goal Swing & Briefing."""
-    match = live_match_manager.get_match(match_id)
+    match = live_match_manager.matches.get(match_id)
     if match is None:
         raise HTTPException(status_code=404, detail=f"Match '{match_id}' not found")
     return match.to_broadcast_desk()

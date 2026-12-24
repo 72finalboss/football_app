@@ -332,11 +332,11 @@ def test_live_evaluation_is_the_lobbys_own_and_registers_nothing(monkeypatch: py
 
     status_now = {"s": "live"}
     monkeypatch.setattr(live_match_manager.feed, "import_espn", fake_import)
-    before = {s.match_id for s in live_match_manager.list_summaries()}
+    before = {m.match_id for m in live_match_manager.matches}
     view = asyncio.run(pl.evaluate_live_espn_event("701"))
-    assert {s.match_id for s in live_match_manager.list_summaries()} == before  # nothing registered in the lobby
+    assert {m.match_id for m in live_match_manager.matches} == before  # nothing registered in the lobby
 
-    lobby = LiveMatchManager()._upsert_external_fixture(ext())  # what the app shows for the same fixture
+    lobby = LiveMatchManager().matches.imported(ext())  # what the app shows for the same fixture
     q = lobby.snapshot().query
     assert view is not None and view.minute == 63.0 and view.total_minutes == 90
     assert (view.home_goals, view.away_goals, view.home_reds, view.away_reds) == (1, 0, 0, 1)
@@ -388,9 +388,9 @@ def test_the_poller_logs_every_followed_match_once_per_5_minute_bucket(
     espn, fd = Feed("espn", True), Feed("football-data.org", False)
     mgr = LiveMatchManager()
     mgr.feed = LiveFeed([espn, fd])
-    mgr._upsert_external_fixture(fixture("espn", "701", 0.5, (0, 0)))
-    mgr._upsert_external_fixture(fixture("football-data.org", "9", 0.5, (0, 0)))  # no ESPN id: no result to score it
-    mgr._upsert_external_fixture(fixture("espn", "702", 0.5, (0, 0), "nor.1"))  # imported: the sweep never reads nor.1
+    mgr.matches.found(fixture("espn", "701", 0.5, (0, 0)), shared=True)
+    mgr.matches.found(fixture("football-data.org", "9", 0.5, (0, 0)), shared=True)  # no ESPN id: no result to score it
+    mgr.matches.found(fixture("espn", "702", 0.5, (0, 0), "nor.1"), shared=True)  # the sweep never reads nor.1
 
     async def polls() -> list[int]:
         added = []

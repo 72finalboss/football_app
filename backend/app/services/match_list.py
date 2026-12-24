@@ -1,9 +1,14 @@
-"""How a feed's fixture becomes, and updates, a match on the server."""
+"""Every match the server knows (`MatchList`), and how a feed's fixture becomes, and updates, one of them.
+
+Words used here (GLOSSARY.md): the shared list is the part of the match list everyone sees; a follow is a match kept
+only for the devices that ask for it."""
 
 from __future__ import annotations
 
 import math
 import time
+from collections.abc import Callable, Iterable, Iterator
+from datetime import UTC, datetime, timedelta
 
 from app.schemas.match_schema import (
     KnockoutConfig,
@@ -13,8 +18,18 @@ from app.schemas.match_schema import (
     PreMatchPriorInfo,
 )
 from app.services.live_feed import ExternalFixtureData
+from app.services.live_feed.feed import same_match_keys
 from app.services.live_feed.provider import ProviderCapabilities
-from app.services.managed_match import ESPN_LIVE_POLL_INTERVAL_SECONDS, ManagedMatch
+from app.services.managed_match import ESPN_LIVE_POLL_INTERVAL_SECONDS, FEED_STALE_AFTER_SECONDS, ManagedMatch
+
+_STATUS_ORDER: dict[str, int] = {"pre_match": 0, "paused": 1, "live": 1, "ft": 2}
+# until a live match's feed has been quiet this long, its poller owns it: a sync leaves it alone
+POLLER_OWNS_LIVE_MATCH_SECONDS: float = FEED_STALE_AFTER_SECONDS
+# a follow is kept until 4 h after its kick-off or 6 h after a device last asked for it, whichever is later (a match
+# someone is watching is never dropped); at most this many are kept
+FOLLOW_AFTER_KICKOFF = timedelta(hours=4)
+FOLLOW_AFTER_REQUEST = timedelta(hours=6)
+FOLLOWS_KEPT = 40
 
 POLL_EVENT_PREFIX = "poll-"  # the id of an event made from a feed's score (`events_from_polls`)
 
@@ -83,7 +98,7 @@ def managed_from_external(
     ext: ExternalFixtureData, caps: ProviderCapabilities, existing: ManagedMatch | None = None
 ) -> ManagedMatch:
     """The managed match a feed fixture becomes (VAR notices carried over from `existing`, its previous version);
-    not registered anywhere: the lobby registers it, the prospective ledger only evaluates it.
+    not added anywhere: the match list adds it, the prospective ledger only evaluates it.
 
     A fixture without the match's events (`events_known` False: a score-only feed, or ESPN's scoreboard entry when
     its summary failed) updates only the score, clock and status of what `existing` knows: its events, red cards,
@@ -205,3 +220,147 @@ def managed_from_external(
         feed_note_en=f"{src}: {note_en}" if note_en else "",
     )
     return managed
+
+
+class MatchList:
+    """Every match the server knows: the shared list (the bundled replays and what the shared sync finds) and the
+    follows. A fixture comes in by how it was got (`found` by a sync, `imported` by a device, `polled`), and the list
+    decides which match it is, whether it is news, and who sees it."""
+
+    def __init__(
+        self,
+        capabilities: Callable[[str], ProviderCapabilities],
+        is_watched: Callable[[str], bool] = lambda _match_id: False,
+    ) -> None:
+        self._capabilities = capabilities
+        self._is_watched = is_watched
+        self._matches: dict[str, ManagedMatch] = {}
+        self._follows: dict[str, datetime] = {}  # match id -> kept until; a match not here is on the shared list
+        # (provider, provider match id) -> the match id it updates: a match that switched feeds keeps its id
+        self._aliases: dict[tuple[str, str], str] = {}
+
+    def __iter__(self) -> Iterator[ManagedMatch]:
+        """Every match, follows included."""
+        return iter(list(self._matches.values()))
+
+    def get(self, match_id: str) -> ManagedMatch | None:
+        return self._matches.get(match_id)
+
+    def is_shared(self, match_id: str) -> bool:
+        return match_id in self._matches and match_id not in self._follows
+
+    def shown(self, follow: Iterable[str] = ()) -> list[ManagedMatch]:
+        """What one device sees: the shared list, plus the follows it asks for (each kept longer for it)."""
+        wanted = set(follow)
+        out = [m for m in self if m.match_id not in self._follows or m.match_id in wanted]
+        for m in out:
+            if m.match_id in self._follows:
+                self._keep_follow(m)
+        return out
+
+    def add(self, match: ManagedMatch) -> None:
+        """Put a match that needs no feed (a bundled replay) on the shared list."""
+        self._matches[match.match_id] = match
+
+    def found(self, ext: ExternalFixtureData, *, shared: bool) -> ManagedMatch:
+        """A sync found `ext`: the shared sync puts it on the shared list; a device's own sync follows it, unless it
+        is on the shared list already. A live match its poller has just updated is left alone."""
+        match = self._take(ext, from_sync=True, follow=not shared)
+        if shared:
+            self._follows.pop(match.match_id, None)
+        elif match.match_id in self._follows:
+            self._keep_follow(match)
+        return match
+
+    def imported(self, ext: ExternalFixtureData) -> ManagedMatch:
+        """A device asked for `ext` by its id: followed, unless it is on the shared list already."""
+        match = self._take(ext, follow=True)
+        if match.match_id in self._follows:
+            self._keep_follow(match)
+        return match
+
+    def polled(self, ext: ExternalFixtureData) -> ManagedMatch:
+        """The feed answered a poll with `ext`."""
+        return self._take(ext)
+
+    def drop_follows(self, now: datetime | None = None) -> list[str]:
+        """Forget the follows past their time, then the ones beyond `FOLLOWS_KEPT`; a match someone is watching stays.
+        Returns the ids dropped."""
+        now = now or datetime.now(UTC)
+        excess = len(self._follows) - FOLLOWS_KEPT
+        dropped: list[str] = []
+        for match_id, until in sorted(self._follows.items(), key=lambda kv: kv[1]):
+            if not self._is_watched(match_id) and (until < now or len(dropped) < excess):
+                dropped.append(match_id)
+        for match_id in dropped:
+            del self._matches[match_id], self._follows[match_id]
+        self._aliases = {k: v for k, v in self._aliases.items() if v in self._matches}
+        return dropped
+
+    def _keep_follow(self, match: ManagedMatch) -> None:
+        until = datetime.now(UTC) + FOLLOW_AFTER_REQUEST
+        if match.kickoff is not None:
+            until = max(until, match.kickoff + FOLLOW_AFTER_KICKOFF)
+        self._follows[match.match_id] = until
+
+    def _tracked(self, ext: ExternalFixtureData) -> tuple[ManagedMatch | None, bool]:
+        """(the match `ext` is a version of, whether `ext` may update it), pointing `ext.match_id` at it.
+        A fixture of a match already known from another feed (`same_match_keys`) updates it only when its feed is
+        more detailed (ESPN coming back for a match known from a score-only feed): the match then switches feed
+        and keeps its id, so subscribers and its ribbon carry over. A less detailed feed takes a match over only
+        while it is live and its own feed has stopped updating it."""
+        alias = self._aliases.get((ext.provider, ext.provider_match_id))
+        if alias is not None and alias in self._matches:
+            ext.match_id = alias
+        existing = self._matches.get(ext.match_id)
+        if existing is not None and existing.mode == "external" and existing.provider != ext.provider:
+            richer = self._capabilities(ext.provider).full_detail >= self._capabilities(existing.provider).full_detail
+            stale = existing.status == "live" and time.monotonic() - existing.fed_at >= POLLER_OWNS_LIVE_MATCH_SECONDS
+            return existing, richer or stale
+        if existing is not None or not ext.identity:
+            return existing, True
+        twin = next(
+            (
+                m
+                for m in self._matches.values()
+                if m.mode == "external" and same_match_keys(m.identity, m.kickoff, ext.identity, ext.kickoff)
+            ),
+            None,
+        )
+        if twin is None:
+            return None, True
+        if self._capabilities(ext.provider).full_detail and not self._capabilities(twin.provider).full_detail:
+            self._aliases[(ext.provider, ext.provider_match_id)] = twin.match_id
+            ext.match_id = twin.match_id
+            return twin, True
+        return twin, False
+
+    def _take(self, ext: ExternalFixtureData, from_sync: bool = False, follow: bool = False) -> ManagedMatch:
+        """Add `ext`'s match (as a follow when `follow`), or update it from `ext`; returns the match (unchanged when
+        `ext` is ignored). From one feed, a match never goes back: an earlier status, or an earlier minute of the same
+        status and length, is an older answer and is ignored (it only moves back when extra time starts, as the clock
+        is re-read for 120 minutes). A fixture from another feed is decided by `_tracked`."""
+        existing, may_update = self._tracked(ext)
+        if existing is not None and not may_update:
+            return existing
+        if existing is not None and existing.mode == "external" and existing.provider == ext.provider:
+            if (
+                from_sync
+                and existing.status == "live"
+                and ext.status == "live"
+                and time.monotonic() - existing.fed_at < POLLER_OWNS_LIVE_MATCH_SECONDS
+            ):
+                return existing
+            before, after = _STATUS_ORDER.get(existing.status, 0), _STATUS_ORDER.get(ext.status, 0)
+            if after < before or (
+                after == before
+                and ext.total_minutes == existing.total_minutes
+                and ext.current_minute < existing.current_minute - 1e-9
+            ):
+                existing.mark_fed()  # its feed answers (halftime "HT" reads as 0'): not stale
+                return existing
+        match = managed_from_external(ext, self._capabilities(ext.provider), existing)
+        self._matches[ext.match_id] = match
+        if existing is None and follow:
+            self._keep_follow(match)
+        return match

@@ -277,7 +277,7 @@ def test_a_finished_espn_summary_is_settled_where_the_match_ended() -> None:
 
     # and the engine reads the result as settled: 3-3 at the final whistle is a draw, not 86% of one
     mgr = LiveMatchManager()
-    q = mgr._upsert_external_fixture(reg).to_full_state().current_query
+    q = mgr.matches.imported(reg).to_full_state().current_query
     assert q.phi_time == 0.0 and q.probabilities.draw == pytest.approx(1.0)
 
 
@@ -394,7 +394,7 @@ def test_live_feed_refreshes_every_provider_in_one_batch() -> None:
 
 def test_seeded_statsbomb_matches_are_replays_not_live() -> None:
     mgr = LiveMatchManager()
-    assert mgr.list_summaries() and all(m.mode == "replay" for m in mgr.list_summaries())
+    assert mgr.matches.shown() and all(m.mode == "replay" for m in mgr.matches.shown())
     assert mgr.live_match_count() == 0
 
 
@@ -428,6 +428,6 @@ def test_a_feed_fixture_loads_the_ratings_it_needs_without_a_warm_up() -> None:
     assert fx.prior is not None and fx.prior.source == "club_elo_glm"
     assert fx.prior.results_through == max(r.match_date for r in rows) and fx.prior.cup_results_through is None
     mgr = LiveMatchManager()
-    mgr._upsert_external_fixture(fx)
-    managed = mgr.get_match(fx.match_id)
+    mgr.matches.imported(fx)
+    managed = mgr.matches.get(fx.match_id)
     assert managed is not None and managed.to_summary().prior == fx.prior

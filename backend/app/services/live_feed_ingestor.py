@@ -1,9 +1,7 @@
-"""In-memory match manager: StatsBomb replays and external live fixtures (20 s poller), read-only to every client.
+"""The live manager: keeps the match list fed (20 s poller, shared sync) and its viewers told; read-only to every client.
 
-The shared list (`GET /matches`) holds the bundled replays and the feed matches the shared sync finds. A feed match a
-device imports, or finds with its own sync filter, is kept off that list for the devices that follow it (`listed`
-False, until `private_until`; at most `PRIVATE_FOLLOWS_KEPT`). A StatsBomb match a device imports is built for it
-(`statsbomb_seed`) and never added here."""
+Which matches there are, who sees them and how a feed updates them is `match_list.MatchList`. A StatsBomb match a device
+imports is built for it (`statsbomb_seed`) and never added there."""
 
 from __future__ import annotations
 
@@ -12,7 +10,7 @@ import logging
 import time
 import uuid
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 
 from app.config import get_settings
@@ -31,17 +29,15 @@ from app.schemas.match_schema import (
     TrajectoryQueryResult,
 )
 from app.services.cache_service import cache_service
-from app.services.live_feed import ExternalFixtureData, LiveFeed
-from app.services.live_feed.feed import same_match_keys
+from app.services.live_feed import LiveFeed
 from app.services.live_feed_status import live_feed_status
 from app.services.managed_match import (
     ESPN_LIVE_POLL_INTERVAL_SECONDS,
-    FEED_STALE_AFTER_SECONDS,
     ManagedMatch,
     bundled_replays,
     managed_from_statsbomb_bundle,
 )
-from app.services.match_list import managed_from_external
+from app.services.match_list import MatchList
 from app.services.statsbomb_ingestor import fetch_or_build_statsbomb_bundle
 
 logger = logging.getLogger(__name__)
@@ -49,17 +45,9 @@ logger = logging.getLogger(__name__)
 _BOOT_ID = uuid.uuid4().hex[:8]
 
 SubscriberCallback = Callable[[MatchFullStateResponse], Awaitable[None]]
-POLLER_OWNS_LIVE_MATCH_SECONDS: float = FEED_STALE_AFTER_SECONDS
 # the poller also refreshes a fixture still listed as not started this long after its kick-off time (so it goes live
 # at the next poll, not the next sync; a postponed match stops being asked after that)
 KICKOFF_PICKUP_WINDOW = timedelta(hours=3)
-_STATUS_ORDER: dict[str, int] = {"pre_match": 0, "paused": 1, "live": 1, "ft": 2}
-# a feed match a device follows privately is kept until 4 h after its kick-off or 6 h after a device last asked for
-# it, whichever is later (a match someone is watching is never dropped); at most this many are kept, the least
-# recently asked for dropped first
-PRIVATE_FOLLOW_AFTER_KICKOFF = timedelta(hours=4)
-PRIVATE_FOLLOW_AFTER_REQUEST = timedelta(hours=6)
-PRIVATE_FOLLOWS_KEPT = 40
 # StatsBomb matches built for devices: one at a time (a request waits this long for its turn, then is told to come
 # back), and the last few kept as JSON (~40 KB each)
 STATSBOMB_BUILD_WAIT_SECONDS = 30.0
@@ -75,10 +63,13 @@ class LiveMatchManager:
 
     def __init__(self, feed: LiveFeed | None = None) -> None:
         self.feed = feed or LiveFeed()
-        self._matches: dict[str, ManagedMatch] = {m.match_id: m for m in bundled_replays()}
         self._subscribers: dict[str, set[SubscriberCallback]] = {}
-        # (provider, provider match id) -> the match id it updates: a match that switched feeds keeps its id
-        self._feed_aliases: dict[tuple[str, str], str] = {}
+        self.matches = MatchList(
+            capabilities=lambda provider: self.feed.capabilities(provider),
+            is_watched=lambda match_id: bool(self._subscribers.get(match_id)),
+        )
+        for replay in bundled_replays():
+            self.matches.add(replay)
         self.poll_interval: float = ESPN_LIVE_POLL_INTERVAL_SECONDS
         self._espn_poll_task: asyncio.Task[None] | None = None
         self._auto_sync_task: asyncio.Task[None] | None = None
@@ -107,51 +98,8 @@ class LiveMatchManager:
                     pass
                 setattr(self, task_attr, None)
 
-    def list_summaries(self, follow: Iterable[str] = ()) -> list[MatchSummary]:
-        """The shared list, plus the private matches in `follow` still kept (each kept longer: a device asked)."""
-        wanted = set(follow)
-        now = datetime.now(UTC)
-        out: list[MatchSummary] = []
-        for m in list(self._matches.values()):
-            if not m.listed:
-                if m.match_id not in wanted:
-                    continue
-                self._keep_private(m, now)
-            out.append(m.to_summary())
-        return out
-
-    def _keep_private(self, m: ManagedMatch, now: datetime) -> None:
-        until = now + PRIVATE_FOLLOW_AFTER_REQUEST
-        if m.kickoff is not None:
-            until = max(until, m.kickoff + PRIVATE_FOLLOW_AFTER_KICKOFF)
-        m.set_listing(False, until)
-
-    def drop_private_follows(self, now: datetime | None = None) -> list[str]:
-        """Forget the private matches past their time, then the least recently asked for beyond
-        `PRIVATE_FOLLOWS_KEPT`; a match someone is watching stays. Returns the ids dropped."""
-        now = now or datetime.now(UTC)
-        private = sorted(
-            (m for m in self._matches.values() if not m.listed),
-            key=lambda m: m.private_until or now,
-        )
-        excess = len(private) - PRIVATE_FOLLOWS_KEPT
-        dropped: list[str] = []
-        for m in private:
-            if self._subscribers.get(m.match_id):
-                continue
-            if (m.private_until is not None and m.private_until < now) or len(dropped) < excess:
-                dropped.append(m.match_id)
-        for match_id in dropped:
-            self._matches.pop(match_id, None)
-            for alias in [k for k, v in self._feed_aliases.items() if v == match_id]:
-                del self._feed_aliases[alias]
-        return dropped
-
-    def get_match(self, match_id: str) -> ManagedMatch | None:
-        return self._matches.get(match_id)
-
     async def get_full_state_cached(self, match_id: str) -> MatchFullStateResponse | None:
-        match = self._matches.get(match_id)
+        match = self.matches.get(match_id)
         if match is None:
             return None
         # Do not cache live external matches so 20s polling updates reflect immediately
@@ -179,7 +127,7 @@ class LiveMatchManager:
         away_reds: int | None = None,
         added_time: int | None = None,
     ) -> TrajectoryQueryResult | None:
-        match = self._matches.get(match_id)
+        match = self.matches.get(match_id)
         if match is None:
             return None
         # the match length and stoppage known at `minute`, not the replay's real ones
@@ -201,7 +149,7 @@ class LiveMatchManager:
         req: SwapSimulateRequest,
     ) -> PlayerSwapRecommendation | None:
         """Preview a Starter Out -> Bench Sub In swap; applying one is done on the device, in a copy of the match."""
-        match = self._matches.get(match_id)
+        match = self.matches.get(match_id)
         if match is None:
             return None
         snap = match.snapshot()
@@ -222,93 +170,18 @@ class LiveMatchManager:
         )
         return rec
 
-    def _tracked_match(self, ext: ExternalFixtureData) -> tuple[ManagedMatch | None, bool]:
-        """(the tracked match `ext` is a version of, whether `ext` may update it), pointing `ext.match_id` at it.
-        A fixture of a match already followed from another feed (`same_match_keys`) updates it only when its feed is
-        more detailed (ESPN coming back for a match followed from a score-only feed): the match then switches feed
-        and keeps its id, so subscribers and its ribbon carry over. A less detailed feed takes a match over only
-        while it is live and its own feed has stopped updating it."""
-        alias = self._feed_aliases.get((ext.provider, ext.provider_match_id))
-        if alias is not None and alias in self._matches:
-            ext.match_id = alias
-        existing = self._matches.get(ext.match_id)
-        if existing is not None and existing.mode == "external" and existing.provider != ext.provider:
-            richer = self.feed.capabilities(ext.provider).full_detail >= self.feed.capabilities(existing.provider).full_detail
-            stale = existing.status == "live" and time.monotonic() - existing.fed_at >= POLLER_OWNS_LIVE_MATCH_SECONDS
-            return existing, richer or stale
-        if existing is not None or not ext.identity:
-            return existing, True
-        twin = next(
-            (
-                m
-                for m in self._matches.values()
-                if m.mode == "external" and same_match_keys(m.identity, m.kickoff, ext.identity, ext.kickoff)
-            ),
-            None,
-        )
-        if twin is None:
-            return None, True
-        if self.feed.capabilities(ext.provider).full_detail and not self.feed.capabilities(twin.provider).full_detail:
-            self._feed_aliases[(ext.provider, ext.provider_match_id)] = twin.match_id
-            ext.match_id = twin.match_id
-            return twin, True
-        return twin, False
-
-    def _upsert_external_fixture(
-        self, ext: ExternalFixtureData, from_sync: bool = False, new_listed: bool = True
-    ) -> ManagedMatch:
-        """Track `ext`'s match, or update it from `ext`; returns the match (unchanged when `ext` is ignored).
-        From one feed, a match never goes back: an earlier status, or an earlier minute of the same status and
-        length, is an older answer and is ignored (it only moves back when extra time starts, as the clock is
-        re-read for 120 minutes). A sync leaves a live match its feed's poller has just updated alone. A fixture
-        from another feed is decided by `_tracked_match`. A match keeps its listing; a new one is listed when
-        `new_listed`, else followed privately."""
-        existing, may_update = self._tracked_match(ext)
-        if existing is not None and not may_update:
-            return existing
-        if existing is not None and existing.mode == "external" and existing.provider == ext.provider:
-            if (
-                from_sync
-                and existing.status == "live"
-                and ext.status == "live"
-                and time.monotonic() - existing.fed_at < POLLER_OWNS_LIVE_MATCH_SECONDS
-            ):
-                return existing
-            before, after = _STATUS_ORDER.get(existing.status, 0), _STATUS_ORDER.get(ext.status, 0)
-            if after < before or (
-                after == before
-                and ext.total_minutes == existing.total_minutes
-                and ext.current_minute < existing.current_minute - 1e-9
-            ):
-                existing.mark_fed()  # its feed answers (halftime "HT" reads as 0'): not stale
-                return existing
-        managed = managed_from_external(ext, self.feed.capabilities(ext.provider), existing)
-        if existing is not None:
-            managed.set_listing(existing.listed, existing.private_until)
-        elif not new_listed:
-            self._keep_private(managed, datetime.now(UTC))
-        self._matches[ext.match_id] = managed
-        return managed
-
     async def sync_external_matches(self, req: ExternalSyncRequest | None = None) -> list[MatchSummary]:
         """Sync fixtures. With no filter this is the shared sync (the auto-sync's): every match it finds is listed,
         and the answer is the shared list. With competitions or a date it is one device's: the matches it finds that
         are not listed already are followed privately, and the answer is the matches it found."""
         shared = req is None or (not req.leagues and not req.date)
         ext_list = await self.feed.sync(req.leagues if req else None, req.date if req else None)
-        now = datetime.now(UTC)
-        found: dict[str, ManagedMatch] = {}
-        for ext in ext_list:
-            m = self._upsert_external_fixture(ext, from_sync=True, new_listed=shared)
-            if shared:
-                m.set_listing(True, None)
-            elif not m.listed:
-                self._keep_private(m, now)
-            found[m.match_id] = m
-        self.drop_private_follows(now)
+        found = {m.match_id: m for m in [self.matches.found(ext, shared=shared) for ext in ext_list]}
+        self.matches.drop_follows()
         if shared:
-            return self.list_summaries()
-        return [m.to_summary() for m in found.values() if m.match_id in self._matches]
+            return [m.to_summary() for m in self.matches.shown()]
+        kept = {m.match_id for m in self.matches}
+        return [m.to_summary() for m in found.values() if m.match_id in kept]
 
     async def import_espn_match(self, event_id_or_url: str) -> MatchFullStateResponse | None:
         """Follow any ESPN match by its event id or URL: privately for the device that asked, unless the shared
@@ -316,10 +189,8 @@ class LiveMatchManager:
         ext = await self.feed.import_espn(event_id_or_url)
         if ext is None:
             return None
-        managed = self._upsert_external_fixture(ext, new_listed=False)
-        if not managed.listed:
-            self._keep_private(managed, datetime.now(UTC))
-        self.drop_private_follows()
+        managed = self.matches.imported(ext)
+        self.matches.drop_follows()
         await cache_service.delete_prefix(f"match_state_v3:{managed.match_id}")
         full = managed.to_full_state()
         await self._broadcast(managed.match_id, full)
@@ -360,7 +231,7 @@ class LiveMatchManager:
         time has passed (within `KICKOFF_PICKUP_WINDOW`)."""
         return [
             m
-            for m in list(self._matches.values())
+            for m in self.matches
             if m.mode == "external"
             and (
                 m.status == "live"
@@ -379,13 +250,13 @@ class LiveMatchManager:
         )
         answered: set[str] = set()
         for fresh in updated:
-            refreshed = self._upsert_external_fixture(fresh)
+            refreshed = self.matches.polled(fresh)
             answered.add(refreshed.match_id)
             await cache_service.delete_prefix(f"match_state_v3:{refreshed.match_id}")
             if self._subscribers.get(refreshed.match_id):
                 await self._broadcast(refreshed.match_id, refreshed.to_full_state())
         for m in live:
-            current = self._matches.get(m.match_id)
+            current = self.matches.get(m.match_id)
             if (
                 current is not None
                 and current.match_id not in answered
@@ -398,7 +269,7 @@ class LiveMatchManager:
         try:
             # the scorecard's matches are the shared list's: a device's private follows never join it
             await prospective_ledger.log_polled(
-                self._matches[i] for i in answered if i in self._matches and self._matches[i].listed
+                m for m in self.matches if m.match_id in answered and self.matches.is_shared(m.match_id)
             )
         except Exception:
             logger.exception("prospective ledger: logging the polled matches failed")
@@ -428,7 +299,7 @@ class LiveMatchManager:
             await asyncio.sleep(max(0.0, next_at - time.monotonic()))
             started = time.monotonic()
             try:
-                self.drop_private_follows()
+                self.matches.drop_follows()
                 await self.poll_live_external_matches_once()
             except Exception:
                 logger.exception("live poll failed")
@@ -451,6 +322,7 @@ class LiveMatchManager:
             await asyncio.sleep(settings.live_auto_sync_interval_seconds)
 
     def live_match_count(self) -> int:
-        return sum(1 for m in self._matches.values() if m.mode == "external" and m.status == "live")
+        return sum(1 for m in self.matches if m.mode == "external" and m.status == "live")
+
 
 live_match_manager = LiveMatchManager()

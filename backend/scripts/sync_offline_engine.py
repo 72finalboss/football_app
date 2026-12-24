@@ -357,7 +357,7 @@ def _match_cases() -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for spec, scrubs in specs:
         managed = _managed_match(spec)
-        mgr._matches[managed.match_id] = managed
+        mgr.matches.add(managed)
         full = managed.to_full_state()
         scrub_out = []
         for s in scrubs:
@@ -538,7 +538,7 @@ def build_replay_fixtures() -> dict[str, list[dict[str, Any]]]:
     cases: list[dict[str, Any]] = []
 
     def add(m: ManagedMatch, minutes: list[float], scrubs: list[dict[str, Any]]) -> None:
-        mgr._matches[m.match_id] = m
+        mgr.matches.add(m)
         seeds.append(_seed(m))
         for i, minute in enumerate(minutes):
             last = i == len(minutes) - 1

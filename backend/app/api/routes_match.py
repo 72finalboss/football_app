@@ -34,8 +34,9 @@ from app.schemas.match_schema import (
     VarRollbackRequest,
 )
 from app.services.live_feed import FeedUnavailableError
-from app.services.live_feed_ingestor import PRIVATE_FOLLOWS_KEPT, StatsBombBusyError, live_match_manager
+from app.services.live_feed_ingestor import StatsBombBusyError, live_match_manager
 from app.services.live_feed_status import live_feed_status
+from app.services.match_list import FOLLOWS_KEPT
 from app.services.openfootball_service import list_team_presets
 from app.services.statsbomb_ingestor import (
     StatsBombFileTooLargeError,
@@ -56,8 +57,8 @@ async def list_matches(
     """The shared list (the StatsBomb replays and the feed matches the shared sync finds), plus the private matches
     in `follow` the server still keeps (each kept longer for being asked for). Custom matches, sandboxes and
     imported StatsBomb matches are kept on each device."""
-    ids = [i.strip() for i in (follow or "").split(",") if i.strip()][:PRIVATE_FOLLOWS_KEPT]
-    return live_match_manager.list_summaries(follow=ids)
+    ids = [i.strip() for i in (follow or "").split(",") if i.strip()][:FOLLOWS_KEPT]
+    return [m.to_summary() for m in live_match_manager.matches.shown(follow=ids)]
 
 
 @router.post("/matches/sync-external", response_model=list[MatchSummary])
@@ -205,7 +206,7 @@ async def get_match_state(match_id: str) -> MatchFullStateResponse:
 async def get_match_seed(match_id: str, response: Response) -> MatchSeed:
     """The match's own data, for the device to play, scrub and change its own copy: a replay plays on each viewer's
     device, and "Open in Sandbox" copies a live match there. A replay's data never changes (cacheable for a day)."""
-    match = live_match_manager.get_match(match_id)
+    match = live_match_manager.matches.get(match_id)
     if match is None:
         raise HTTPException(status_code=404, detail=f"Match '{match_id}' not found")
     response.headers["Cache-Control"] = "public, max-age=86400" if match.mode == "replay" else "no-store"

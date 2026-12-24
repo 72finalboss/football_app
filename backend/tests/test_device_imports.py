@@ -1,6 +1,6 @@
 """What a device imports stays with that device: a StatsBomb match is built for it (bounded, parsed off the event loop)
 and never joins the server's matches; an ESPN match it imports or finds with its own sync filter is followed privately
-(off the shared list, kept for a while, at most `PRIVATE_FOLLOWS_KEPT`), and never joins the prospective ledger.
+(off the shared list, at most `FOLLOWS_KEPT`), and never joins the prospective ledger.
 Alert rules are kept on the device (410 here)."""
 
 from __future__ import annotations
@@ -25,12 +25,12 @@ from app.schemas.analytics_schema import MatchSeed
 from app.schemas.match_schema import ExternalSyncRequest, MatchStateSnapshot
 from app.services.live_feed.espn import EspnProvider
 from app.services.live_feed.fixture import ExternalFixtureData
-from app.services.live_feed_ingestor import PRIVATE_FOLLOWS_KEPT, LiveMatchManager, live_match_manager
-from app.services.match_list import managed_from_external
+from app.services.live_feed_ingestor import LiveMatchManager, live_match_manager
+from app.services.match_list import FOLLOWS_KEPT
 
 RAW = json.loads(gzip.decompress((Path(__file__).parent / "fixtures" / "statsbomb_events_3942226.json.gz").read_bytes()))
 SB_ID, COMP, SEASON = 900_000_001, 9999, 1  # not bundled, no known competition: every file comes from the stubs below
-KICKOFF = datetime(2026, 12, 19, 15, 0, tzinfo=UTC)
+KICKOFF = datetime.now(UTC) - timedelta(minutes=30)
 
 
 def _lineups() -> list[dict[str, Any]]:
@@ -222,8 +222,8 @@ def _manager(*fixtures: ExternalFixtureData) -> LiveMatchManager:
     return mgr
 
 
-def _ids(summaries: list[Any]) -> set[str]:
-    return {s.match_id for s in summaries}
+def _ids(matches: list[Any]) -> set[str]:
+    return {m.match_id for m in matches}
 
 
 async def test_an_espn_import_is_followed_privately() -> None:
@@ -231,11 +231,10 @@ async def test_an_espn_import_is_followed_privately() -> None:
     before = datetime.now(UTC)
     full = await mgr.import_espn_match("101")
     assert full is not None and full.match.match_id == "espn-101"
-    m = mgr.get_match("espn-101")
-    assert m is not None and not m.listed
-    assert m.private_until is not None and m.private_until >= before + timedelta(hours=6)
-    assert "espn-101" not in _ids(mgr.list_summaries())
-    assert "espn-101" in _ids(mgr.list_summaries(follow=["espn-101"]))
+    assert mgr.matches.get("espn-101") is not None and not mgr.matches.is_shared("espn-101")
+    assert "espn-101" not in _ids(mgr.matches.shown())
+    assert "espn-101" in _ids(mgr.matches.shown(follow=["espn-101"]))
+    assert mgr.matches.drop_follows(before + timedelta(hours=6)) == []
 
 
 async def test_a_devices_sync_is_private_and_the_shared_sync_lists() -> None:
@@ -245,62 +244,40 @@ async def test_a_devices_sync_is_private_and_the_shared_sync_lists() -> None:
     mgr.feed.listing = [a, b]  # type: ignore[attr-defined]
     found = await mgr.sync_external_matches(ExternalSyncRequest(leagues=["eng.1"], date="20261219"))
     assert _ids(found) == {"espn-1", "espn-2"}  # the device sees what its sync found
-    assert _ids(mgr.list_summaries()) >= {"espn-1"} and "espn-2" not in _ids(mgr.list_summaries())
-    # a feed match keeps its listing through every poll update
-    m2 = mgr.get_match("espn-2")
-    assert m2 is not None
-    until = m2.private_until
+    assert _ids(mgr.matches.shown()) >= {"espn-1"} and "espn-2" not in _ids(mgr.matches.shown())
+    # a follow stays one through every poll update
     mgr.feed.known["2"] = _fx("2", minute=40.0, score=(2, 0))  # type: ignore[attr-defined]
     await mgr.poll_live_external_matches_once()
-    m2 = mgr.get_match("espn-2")
+    m2 = mgr.matches.get("espn-2")
     assert m2 is not None and m2.state_at(m2.current_minute).home_goals == 2
-    assert not m2.listed and m2.private_until == until
+    assert not mgr.matches.is_shared("espn-2")
     # once the shared sync finds it, it is listed for everyone
     await mgr.sync_external_matches(ExternalSyncRequest())
-    assert "espn-2" in _ids(mgr.list_summaries())
-    assert mgr.get_match("espn-2").private_until is None  # type: ignore[union-attr]
-
-
-async def test_asking_for_a_follow_keeps_it_longer_without_changing_it() -> None:
-    mgr = _manager(_fx("7"))
-    await mgr.import_espn_match("7")
-    m = mgr.get_match("espn-7")
-    assert m is not None
-    m.set_listing(False, datetime.now(UTC) + timedelta(minutes=1))
-    version = m.version
-    mgr.list_summaries(follow=["espn-7"])
-    assert m.private_until is not None and m.private_until > datetime.now(UTC) + timedelta(hours=5)
-    assert m.version == version
+    assert mgr.matches.is_shared("espn-2") and "espn-2" in _ids(mgr.matches.shown())
 
 
 async def test_follows_expire_unless_someone_is_watching() -> None:
     mgr = _manager(_fx("1"), _fx("2"))
     await mgr.import_espn_match("1")
     await mgr.import_espn_match("2")
-    past = datetime.now(UTC) - timedelta(minutes=1)
-    for mid in ("espn-1", "espn-2"):
-        mgr.get_match(mid).set_listing(False, past)  # type: ignore[union-attr]
 
     async def watcher(_: Any) -> None:
         return None
 
     mgr.subscribe("espn-2", watcher)
-    assert mgr.drop_private_follows() == ["espn-1"]
-    assert mgr.get_match("espn-1") is None and mgr.get_match("espn-2") is not None
+    assert mgr.matches.drop_follows(datetime.now(UTC) + timedelta(hours=6, minutes=1)) == ["espn-1"]
+    assert mgr.matches.get("espn-1") is None and mgr.matches.get("espn-2") is not None
 
 
 async def test_follows_are_capped_least_recently_asked_first() -> None:
-    n = PRIVATE_FOLLOWS_KEPT + 2
+    n = FOLLOWS_KEPT + 2
     mgr = _manager(*(_fx(str(i)) for i in range(n)))
     for i in range(n):
         await mgr.import_espn_match(str(i))
-        # asked for in order: the first ones the longest ago
-        mgr.get_match(f"espn-{i}").set_listing(False, datetime.now(UTC) + timedelta(hours=6, minutes=i))  # type: ignore[union-attr]
-    mgr.drop_private_follows()
-    kept = [m for m in mgr._matches.values() if not m.listed]
-    assert len(kept) == PRIVATE_FOLLOWS_KEPT
-    assert mgr.get_match("espn-0") is None and mgr.get_match("espn-1") is None
-    assert mgr.get_match(f"espn-{n - 1}") is not None
+    kept = [m for m in mgr.matches if m.mode == "external"]
+    assert len(kept) == FOLLOWS_KEPT
+    assert mgr.matches.get("espn-0") is None and mgr.matches.get("espn-1") is None
+    assert mgr.matches.get(f"espn-{n - 1}") is not None
 
 
 async def test_the_ledger_never_logs_a_private_follow(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -321,18 +298,15 @@ async def test_the_ledger_never_logs_a_private_follow(monkeypatch: pytest.Monkey
     assert logged == ["espn-1"]
 
 
-def test_the_list_takes_this_devices_follows() -> None:
+def test_the_list_takes_this_devices_follows(monkeypatch: pytest.MonkeyPatch) -> None:
+    mgr = _manager()
+    mgr.matches.imported(_fx("555"))
+    monkeypatch.setattr(live_match_manager, "matches", mgr.matches)
     with TestClient(app) as client:
-        m = managed_from_external(_fx("555"), EspnProvider.capabilities)
-        m.set_listing(False, datetime.now(UTC) + timedelta(hours=1))
-        live_match_manager._matches[m.match_id] = m
-        try:
-            assert "espn-555" not in {s["match_id"] for s in client.get("/api/v1/matches").json()}
-            got = {s["match_id"] for s in client.get("/api/v1/matches?follow=espn-555,nope").json()}
-            assert "espn-555" in got and "nope" not in got
-            assert client.get("/api/v1/matches/espn-555/state").status_code == 200
-        finally:
-            live_match_manager._matches.pop(m.match_id, None)
+        assert "espn-555" not in {s["match_id"] for s in client.get("/api/v1/matches").json()}
+        got = {s["match_id"] for s in client.get("/api/v1/matches?follow=espn-555,nope").json()}
+        assert "espn-555" in got and "nope" not in got
+        assert client.get("/api/v1/matches/espn-555/state").status_code == 200
 
 
 def test_alert_rules_are_kept_on_the_device() -> None:

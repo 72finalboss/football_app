@@ -17,7 +17,7 @@ router = APIRouter(tags=["websocket"])
 async def match_live_websocket(websocket: WebSocket, match_id: str) -> None:
     """Stream a match's updates to this viewer. The only message answered is `ping`: playback runs on each device,
     so a `play` / `seek` from an old app changes nothing for anyone."""
-    match = live_match_manager.get_match(match_id)
+    match = live_match_manager.matches.get(match_id)
     if match is None:
         await websocket.close(code=4404)
         return

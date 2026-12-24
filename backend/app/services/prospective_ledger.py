@@ -261,7 +261,7 @@ class InplayView:
 
 
 async def evaluate_live_espn_event(event_id: str) -> InplayView | None:
-    """The app's evaluation of a live ESPN fixture right now: the lobby's own import and snapshot, without
+    """The app's evaluation of a live ESPN fixture right now: the match list's own import and snapshot, without
     registering the match. None unless the fixture is in play."""
     from app.services.live_feed_ingestor import live_match_manager  # import cycle
 

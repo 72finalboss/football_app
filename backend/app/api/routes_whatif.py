@@ -23,7 +23,7 @@ async def simulate_what_if(
     payload: WhatIfQueryRequest,
 ) -> WhatIfSimulationResponse:
     """Evaluate a natural-language or slider-driven counterfactual What-If scenario."""
-    match = live_match_manager.get_match(match_id)
+    match = live_match_manager.matches.get(match_id)
     if match is None:
         raise HTTPException(status_code=404, detail=f"Match '{match_id}' not found")
 
@@ -58,7 +58,7 @@ async def simulate_chained_what_if(
     payload: ChainedWhatIfRequest,
 ) -> ChainedWhatIfResponse:
     """Execute a 1-4 step causal What-If chain returning step-by-step waterfall & multi-kink Ghost Ribbon."""
-    match = live_match_manager.get_match(match_id)
+    match = live_match_manager.matches.get(match_id)
     if match is None:
         raise HTTPException(status_code=404, detail=f"Match '{match_id}' not found")
 

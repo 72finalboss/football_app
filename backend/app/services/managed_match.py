@@ -59,8 +59,7 @@ from app.schemas.match_schema import (
 from app.services.statsbomb_ingestor import load_bundled_statsbomb_dicts
 
 ESPN_LIVE_POLL_INTERVAL_SECONDS: float = 20.0
-# a live feed match its feed has not answered for this long is shown as not updated, and a sync may update it (until
-# then the poller owns the matches it follows)
+# a live feed match its feed has not answered for this long is shown as not updated
 FEED_STALE_AFTER_SECONDS: float = 3 * ESPN_LIVE_POLL_INTERVAL_SECONDS
 
 
@@ -209,10 +208,6 @@ class ManagedMatch:
     # feed matches: what the feed does not give or what is going on, shown with the match (`MatchSummary.feed_note_*`)
     feed_note_vi: str = ""
     feed_note_en: str = ""
-    # feed matches: on the shared list, or followed privately by the devices that imported it until `private_until`
-    # (`set_listing`; not a change to the match)
-    listed: bool = True
-    private_until: datetime | None = None
     # bumped by every change to the match (see __setattr__ / touch); the evaluated snapshot is cached per version
     version: int = field(default=0, init=False, repr=False, compare=False)
     _snapshot: EvaluatedSnapshot | None = field(default=None, init=False, repr=False, compare=False)
@@ -225,12 +220,6 @@ class ManagedMatch:
     def touch(self) -> None:
         """Mark an in-place change (a list or model mutated without reassigning the attribute)."""
         self.version += 1
-
-    def set_listing(self, listed: bool, private_until: datetime | None) -> None:
-        """Put the match on the shared list, or keep it private until `private_until`: who sees it, not a change to
-        the match, so its version stays."""
-        object.__setattr__(self, "listed", listed)
-        object.__setattr__(self, "private_until", None if listed else private_until)
 
     def mark_fed(self) -> None:
         """Its feed answered now (with nothing newer): not a change to the match, so its version stays."""
