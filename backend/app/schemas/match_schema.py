@@ -261,6 +261,7 @@ class MatchSummary(ApiModel):
     last_var_notice_vi: str = ""
     last_var_notice_en: str = ""
     prior: PreMatchPriorInfo | None = None  # None: rates set by hand (custom matches) or a bundled replay
+    kickoff: datetime | None = None  # feed matches only (None too when the feed did not say)
 
 
 class MatchFullStateResponse(ApiModel):

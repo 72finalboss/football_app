@@ -9,6 +9,7 @@ import math
 import time
 from collections import OrderedDict
 from collections.abc import Callable, Iterable, Iterator
+from datetime import datetime
 
 from app.schemas.match_schema import (
     KnockoutConfig,
@@ -253,12 +254,22 @@ class MatchList:
     def is_shared(self, match_id: str) -> bool:
         return match_id in self._matches and match_id not in self._follows
 
-    def shown(self, follow: Iterable[str] = ()) -> list[ManagedMatch]:
-        """What one device sees: the shared list, plus the follows it asks for."""
+    def shown(self, follow: Iterable[str] = (), since: datetime | None = None) -> list[ManagedMatch]:
+        """What one device sees: the shared list, plus the follows it asks for. With `since`, the shared list goes back
+        only to matches kicked off at or after it; a match in play, one without a kick-off (a replay) and the follows
+        asked for are always there."""
         wanted = set(follow)
         for match_id in wanted:
             self._asked_for(match_id)
-        return [m for m in self if m.match_id not in self._follows or m.match_id in wanted]
+        return [
+            m
+            for m in self
+            if m.match_id in wanted
+            or (
+                m.match_id not in self._follows
+                and (since is None or m.kickoff is None or m.status == "live" or m.kickoff >= since)
+            )
+        ]
 
     def add(self, match: ManagedMatch) -> None:
         """Put a match that needs no feed (a bundled replay) on the shared list."""

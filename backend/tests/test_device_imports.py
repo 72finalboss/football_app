@@ -336,6 +336,33 @@ def test_the_list_takes_this_devices_follows(monkeypatch: pytest.MonkeyPatch) ->
         assert client.get("/api/v1/matches/espn-555/state").status_code == 200
 
 
+def test_the_list_goes_back_only_as_far_as_asked(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = datetime.now(UTC)
+    mgr = _manager()
+
+    def kicked_off(mid: str, days_ago: float, status: str = "ft") -> ExternalFixtureData:
+        return replace(_fx(mid, minute=0.0 if status == "pre_match" else 94.0, status=status), kickoff=now - timedelta(days=days_ago))
+
+    for fx in (kicked_off("old", 20), kicked_off("recent", 2), kicked_off("next", -3, "pre_match"), kicked_off("playing", 20, "live")):
+        mgr.matches.found(fx, shared=True)
+    mgr.matches.imported(kicked_off("followed", 400))
+    monkeypatch.setattr(live_match_manager, "matches", mgr.matches)
+    with TestClient(app) as client:
+
+        def listed(**params: str) -> tuple[set[str], int]:
+            got = client.get("/api/v1/matches", params=params).json()
+            return {m["match_id"] for m in got if m["mode"] == "external"}, sum(m["mode"] == "replay" for m in got)
+
+        everything, replays = listed()
+        assert everything == {"espn-old", "espn-recent", "espn-next", "espn-playing"} and replays == 5
+        since = (now - timedelta(days=7)).isoformat()
+        assert listed(since=since) == ({"espn-recent", "espn-next", "espn-playing"}, 5)
+        assert listed(since=since, follow="espn-followed")[0] == {"espn-recent", "espn-next", "espn-playing", "espn-followed"}
+        assert client.get("/api/v1/matches?since=2026-12-01").status_code == 422  # whose midnight?
+        shown = {m["match_id"]: m["kickoff"] for m in client.get("/api/v1/matches").json()}
+        assert datetime.fromisoformat(shown["espn-recent"]) == now - timedelta(days=2) and shown["sb-3943043"] is None
+
+
 def test_alert_rules_are_kept_on_the_device() -> None:
     with TestClient(app) as client:
         rule = {"match_id": "sb-3943043", "metric": "goal_next_10m", "operator": "gt", "threshold": 0.1}

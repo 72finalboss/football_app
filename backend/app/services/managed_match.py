@@ -539,6 +539,7 @@ class ManagedMatch:
             last_var_notice_vi=self.last_var_notice_vi,
             last_var_notice_en=self.last_var_notice_en,
             prior=self.prior,
+            kickoff=self.kickoff,
         )
 
     def to_summary(self) -> MatchSummary:

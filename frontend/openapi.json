@@ -12,7 +12,7 @@
           "matches"
         ],
         "summary": "List Matches",
-        "description": "The shared list (the StatsBomb replays and the feed matches the shared sync finds), plus the private matches\nin `follow` the server still keeps (each kept longer for being asked for). Custom matches, sandboxes and\nimported StatsBomb matches are kept on each device.",
+        "description": "The shared list (the StatsBomb replays and the feed matches the shared sync finds), back to `since`, plus the\nmatches in `follow` the server still keeps. Custom matches, sandboxes and imported StatsBomb matches are kept on\neach device.",
         "operationId": "list_matches_api_v1_matches_get",
         "parameters": [
           {
@@ -28,10 +28,29 @@
                   "type": "null"
                 }
               ],
-              "description": "Comma-separated ids of the matches this device follows privately (ESPN imports, its own syncs)",
+              "description": "Comma-separated ids of the matches this device follows (ESPN imports, its own syncs)",
               "title": "Follow"
             },
-            "description": "Comma-separated ids of the matches this device follows privately (ESPN imports, its own syncs)"
+            "description": "Comma-separated ids of the matches this device follows (ESPN imports, its own syncs)"
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Leave out the shared matches kicked off before this time (with a time zone); one in play, a replay and the matches in `follow` are always listed. Default: every match",
+              "title": "Since"
+            },
+            "description": "Leave out the shared matches kicked off before this time (with a time zone); one in play, a replay and the matches in `follow` are always listed. Default: every match"
           }
         ],
         "responses": {
@@ -4364,6 +4383,18 @@
                 "type": "null"
               }
             ]
+          },
+          "kickoff": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kickoff"
           }
         },
         "type": "object",
@@ -4403,7 +4434,8 @@
           "var_rollback_count",
           "last_var_notice_vi",
           "last_var_notice_en",
-          "prior"
+          "prior",
+          "kickoff"
         ],
         "title": "MatchSummary",
         "description": "Match card summary displayed in the Lobby and Match Header."

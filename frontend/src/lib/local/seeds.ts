@@ -198,6 +198,7 @@ export function customMatch(req: CustomMatchCreateRequest, id: string, now: stri
       last_var_notice_vi: "",
       last_var_notice_en: "",
       prior: null,
+      kickoff: null,
     },
     allEvents: seedEvents,
     shots: [],

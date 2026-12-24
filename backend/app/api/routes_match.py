@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import httpx
 from fastapi import APIRouter, Body, HTTPException, Query, Response
+from pydantic import AwareDatetime
 
 from app.api.read_only import (
     CUSTOM_MATCH_ON_DEVICE,
@@ -51,14 +52,19 @@ router = APIRouter(prefix="/api/v1", tags=["matches"])
 async def list_matches(
     follow: str | None = Query(
         default=None,
-        description="Comma-separated ids of the matches this device follows privately (ESPN imports, its own syncs)",
+        description="Comma-separated ids of the matches this device follows (ESPN imports, its own syncs)",
+    ),
+    since: AwareDatetime | None = Query(
+        default=None,
+        description="Leave out the shared matches kicked off before this time (with a time zone); one in play, a "
+        "replay and the matches in `follow` are always listed. Default: every match",
     ),
 ) -> list[MatchSummary]:
-    """The shared list (the StatsBomb replays and the feed matches the shared sync finds), plus the private matches
-    in `follow` the server still keeps (each kept longer for being asked for). Custom matches, sandboxes and
-    imported StatsBomb matches are kept on each device."""
+    """The shared list (the StatsBomb replays and the feed matches the shared sync finds), back to `since`, plus the
+    matches in `follow` the server still keeps. Custom matches, sandboxes and imported StatsBomb matches are kept on
+    each device."""
     ids = [i.strip() for i in (follow or "").split(",") if i.strip()][:FOLLOWS_KEPT]
-    return [m.to_summary() for m in live_match_manager.matches.shown(follow=ids)]
+    return [m.to_summary() for m in live_match_manager.matches.shown(follow=ids, since=since)]
 
 
 @router.post("/matches/sync-external", response_model=list[MatchSummary])

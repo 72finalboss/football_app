@@ -13,9 +13,9 @@ export interface paths {
         };
         /**
          * List Matches
-         * @description The shared list (the StatsBomb replays and the feed matches the shared sync finds), plus the private matches
-         *     in `follow` the server still keeps (each kept longer for being asked for). Custom matches, sandboxes and
-         *     imported StatsBomb matches are kept on each device.
+         * @description The shared list (the StatsBomb replays and the feed matches the shared sync finds), back to `since`, plus the
+         *     matches in `follow` the server still keeps. Custom matches, sandboxes and imported StatsBomb matches are kept on
+         *     each device.
          */
         get: operations["list_matches_api_v1_matches_get"];
         put?: never;
@@ -1965,6 +1965,8 @@ export interface components {
              */
             last_var_notice_en: string;
             prior: components["schemas"]["PreMatchPriorInfo"] | null;
+            /** Kickoff */
+            kickoff: string | null;
         };
         /**
          * MinuteCounts
@@ -3185,8 +3187,10 @@ export interface operations {
     list_matches_api_v1_matches_get: {
         parameters: {
             query?: {
-                /** @description Comma-separated ids of the matches this device follows privately (ESPN imports, its own syncs) */
+                /** @description Comma-separated ids of the matches this device follows (ESPN imports, its own syncs) */
                 follow?: string | null;
+                /** @description Leave out the shared matches kicked off before this time (with a time zone); one in play, a replay and the matches in `follow` are always listed. Default: every match */
+                since?: string | null;
             };
             header?: never;
             path?: never;
