@@ -26,7 +26,7 @@ from app.schemas.match_schema import ExternalSyncRequest, MatchStateSnapshot
 from app.services.live_feed.espn import EspnProvider
 from app.services.live_feed.fixture import ExternalFixtureData
 from app.services.live_feed_ingestor import LiveMatchManager, live_match_manager
-from app.services.match_list import FOLLOWS_KEPT
+from app.services.match_list import FOLLOWS_KEPT, MatchList
 
 RAW = json.loads(gzip.decompress((Path(__file__).parent / "fixtures" / "statsbomb_events_3942226.json.gz").read_bytes()))
 SB_ID, COMP, SEASON = 900_000_001, 9999, 1  # not bundled, no known competition: every file comes from the stubs below
@@ -228,13 +228,11 @@ def _ids(matches: list[Any]) -> set[str]:
 
 async def test_an_espn_import_is_followed_privately() -> None:
     mgr = _manager(_fx("101"))
-    before = datetime.now(UTC)
     full = await mgr.import_espn_match("101")
     assert full is not None and full.match.match_id == "espn-101"
     assert mgr.matches.get("espn-101") is not None and not mgr.matches.is_shared("espn-101")
     assert "espn-101" not in _ids(mgr.matches.shown())
     assert "espn-101" in _ids(mgr.matches.shown(follow=["espn-101"]))
-    assert mgr.matches.drop_follows(before + timedelta(hours=6)) == []
 
 
 async def test_a_devices_sync_is_private_and_the_shared_sync_lists() -> None:
@@ -256,28 +254,42 @@ async def test_a_devices_sync_is_private_and_the_shared_sync_lists() -> None:
     assert mgr.matches.is_shared("espn-2") and "espn-2" in _ids(mgr.matches.shown())
 
 
-async def test_follows_expire_unless_someone_is_watching() -> None:
-    mgr = _manager(_fx("1"), _fx("2"))
-    await mgr.import_espn_match("1")
-    await mgr.import_espn_match("2")
-
-    async def watcher(_: Any) -> None:
-        return None
-
-    mgr.subscribe("espn-2", watcher)
-    assert mgr.matches.drop_follows(datetime.now(UTC) + timedelta(hours=6, minutes=1)) == ["espn-1"]
-    assert mgr.matches.get("espn-1") is None and mgr.matches.get("espn-2") is not None
+def _followed(matches: MatchList) -> list[str]:
+    return [m.match_id for m in matches if not matches.is_shared(m.match_id)]
 
 
-async def test_follows_are_capped_least_recently_asked_first() -> None:
-    n = FOLLOWS_KEPT + 2
-    mgr = _manager(*(_fx(str(i)) for i in range(n)))
-    for i in range(n):
-        await mgr.import_espn_match(str(i))
-    kept = [m for m in mgr.matches if m.mode == "external"]
-    assert len(kept) == FOLLOWS_KEPT
-    assert mgr.matches.get("espn-0") is None and mgr.matches.get("espn-1") is None
-    assert mgr.matches.get(f"espn-{n - 1}") is not None
+def test_past_the_limit_the_follow_asked_for_longest_ago_goes_first() -> None:
+    matches = LiveMatchManager().matches
+    for i in range(FOLLOWS_KEPT):  # the first ones kick off soonest: that no longer decides who goes
+        matches.imported(replace(_fx(str(i), minute=0.0, status="pre_match"), kickoff=KICKOFF + timedelta(days=i)))
+    matches.shown(follow=["espn-0"])  # a lobby asks for it
+    matches.get("espn-1")  # its page is opened or refreshed
+    matches.imported(_fx("2"))  # imported again
+    matches.imported(_fx("new"))
+    matches.found(_fx("new2"), shared=False)
+    followed = _followed(matches)
+    assert len(followed) == FOLLOWS_KEPT and {"espn-0", "espn-1", "espn-2", "espn-new", "espn-new2"} <= set(followed)
+    assert "espn-3" not in followed and "espn-4" not in followed
+    assert matches.get("espn-3") is None
+
+
+def test_a_watched_follow_never_goes() -> None:
+    watched = {f"espn-{i}" for i in range(FOLLOWS_KEPT)}
+    matches = MatchList(lambda _provider: EspnProvider.capabilities, is_watched=watched.__contains__)
+    for i in range(FOLLOWS_KEPT + 2):
+        matches.imported(_fx(str(i)))
+    # every older follow is being watched: the newest import is kept too, the unwatched one before it goes
+    assert set(_followed(matches)) == watched | {f"espn-{FOLLOWS_KEPT + 1}"}
+
+
+def test_no_match_leaves_because_it_is_old() -> None:
+    matches = LiveMatchManager().matches
+    old = datetime.now(UTC) - timedelta(days=400)
+    matches.found(replace(_fx("1", minute=94.0, status="ft"), kickoff=old), shared=True)
+    matches.imported(replace(_fx("2", minute=94.0, status="ft"), kickoff=old))
+    for i in range(3 * FOLLOWS_KEPT):
+        matches.found(_fx(f"s{i}"), shared=True)
+    assert {"espn-1", "espn-2"} <= _ids(matches.shown(follow=["espn-2"]))
 
 
 async def test_the_ledger_never_logs_a_private_follow(monkeypatch: pytest.MonkeyPatch) -> None:

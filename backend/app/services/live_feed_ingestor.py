@@ -177,7 +177,6 @@ class LiveMatchManager:
         shared = req is None or (not req.leagues and not req.date)
         ext_list = await self.feed.sync(req.leagues if req else None, req.date if req else None)
         found = {m.match_id: m for m in [self.matches.found(ext, shared=shared) for ext in ext_list]}
-        self.matches.drop_follows()
         if shared:
             return [m.to_summary() for m in self.matches.shown()]
         kept = {m.match_id for m in self.matches}
@@ -190,7 +189,6 @@ class LiveMatchManager:
         if ext is None:
             return None
         managed = self.matches.imported(ext)
-        self.matches.drop_follows()
         await cache_service.delete_prefix(f"match_state_v3:{managed.match_id}")
         full = managed.to_full_state()
         await self._broadcast(managed.match_id, full)
@@ -255,15 +253,10 @@ class LiveMatchManager:
             await cache_service.delete_prefix(f"match_state_v3:{refreshed.match_id}")
             if self._subscribers.get(refreshed.match_id):
                 await self._broadcast(refreshed.match_id, refreshed.to_full_state())
-        for m in live:
-            current = self.matches.get(m.match_id)
-            if (
-                current is not None
-                and current.match_id not in answered
-                and self._subscribers.get(current.match_id)
-                and current.feed_stale_seconds() is not None
-            ):
-                await self._broadcast(current.match_id, current.to_full_state())
+        unanswered = {m.match_id for m in live} - answered
+        for m in self.matches:
+            if m.match_id in unanswered and self._subscribers.get(m.match_id) and m.feed_stale_seconds() is not None:
+                await self._broadcast(m.match_id, m.to_full_state())
         from app.services.prospective_ledger import prospective_ledger  # import cycle
 
         try:
@@ -299,7 +292,6 @@ class LiveMatchManager:
             await asyncio.sleep(max(0.0, next_at - time.monotonic()))
             started = time.monotonic()
             try:
-                self.matches.drop_follows()
                 await self.poll_live_external_matches_once()
             except Exception:
                 logger.exception("live poll failed")

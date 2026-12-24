@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import math
 import time
+from collections import OrderedDict
 from collections.abc import Callable, Iterable, Iterator
-from datetime import UTC, datetime, timedelta
 
 from app.schemas.match_schema import (
     KnockoutConfig,
@@ -25,10 +25,7 @@ from app.services.managed_match import ESPN_LIVE_POLL_INTERVAL_SECONDS, FEED_STA
 _STATUS_ORDER: dict[str, int] = {"pre_match": 0, "paused": 1, "live": 1, "ft": 2}
 # until a live match's feed has been quiet this long, its poller owns it: a sync leaves it alone
 POLLER_OWNS_LIVE_MATCH_SECONDS: float = FEED_STALE_AFTER_SECONDS
-# a follow is kept until 4 h after its kick-off or 6 h after a device last asked for it, whichever is later (a match
-# someone is watching is never dropped); at most this many are kept
-FOLLOW_AFTER_KICKOFF = timedelta(hours=4)
-FOLLOW_AFTER_REQUEST = timedelta(hours=6)
+# at most this many follows are kept: past it, the one asked for longest ago goes first (never one someone is watching)
 FOLLOWS_KEPT = 40
 
 POLL_EVENT_PREFIX = "poll-"  # the id of an event made from a feed's score (`events_from_polls`)
@@ -225,7 +222,8 @@ def managed_from_external(
 class MatchList:
     """Every match the server knows: the shared list (the bundled replays and what the shared sync finds) and the
     follows. A fixture comes in by how it was got (`found` by a sync, `imported` by a device, `polled`), and the list
-    decides which match it is, whether it is news, and who sees it."""
+    decides which match it is, whether it is news, and who sees it. No match leaves because it is old: the shared list
+    only grows until the server restarts, and a follow leaves only when there are more than `FOLLOWS_KEPT`."""
 
     def __init__(
         self,
@@ -235,7 +233,8 @@ class MatchList:
         self._capabilities = capabilities
         self._is_watched = is_watched
         self._matches: dict[str, ManagedMatch] = {}
-        self._follows: dict[str, datetime] = {}  # match id -> kept until; a match not here is on the shared list
+        # the ids of the follows, the one asked for longest ago first; a match not here is on the shared list
+        self._follows: OrderedDict[str, None] = OrderedDict()
         # (provider, provider match id) -> the match id it updates: a match that switched feeds keeps its id
         self._aliases: dict[tuple[str, str], str] = {}
 
@@ -244,19 +243,19 @@ class MatchList:
         return iter(list(self._matches.values()))
 
     def get(self, match_id: str) -> ManagedMatch | None:
+        """The match, for a device that opened it (which counts as asking for a follow)."""
+        self._asked_for(match_id)
         return self._matches.get(match_id)
 
     def is_shared(self, match_id: str) -> bool:
         return match_id in self._matches and match_id not in self._follows
 
     def shown(self, follow: Iterable[str] = ()) -> list[ManagedMatch]:
-        """What one device sees: the shared list, plus the follows it asks for (each kept longer for it)."""
+        """What one device sees: the shared list, plus the follows it asks for."""
         wanted = set(follow)
-        out = [m for m in self if m.match_id not in self._follows or m.match_id in wanted]
-        for m in out:
-            if m.match_id in self._follows:
-                self._keep_follow(m)
-        return out
+        for match_id in wanted:
+            self._asked_for(match_id)
+        return [m for m in self if m.match_id not in self._follows or m.match_id in wanted]
 
     def add(self, match: ManagedMatch) -> None:
         """Put a match that needs no feed (a bundled replay) on the shared list."""
@@ -268,40 +267,30 @@ class MatchList:
         match = self._take(ext, from_sync=True, follow=not shared)
         if shared:
             self._follows.pop(match.match_id, None)
-        elif match.match_id in self._follows:
-            self._keep_follow(match)
+        else:
+            self._asked_for(match.match_id)
         return match
 
     def imported(self, ext: ExternalFixtureData) -> ManagedMatch:
         """A device asked for `ext` by its id: followed, unless it is on the shared list already."""
         match = self._take(ext, follow=True)
-        if match.match_id in self._follows:
-            self._keep_follow(match)
+        self._asked_for(match.match_id)
         return match
 
     def polled(self, ext: ExternalFixtureData) -> ManagedMatch:
         """The feed answered a poll with `ext`."""
         return self._take(ext)
 
-    def drop_follows(self, now: datetime | None = None) -> list[str]:
-        """Forget the follows past their time, then the ones beyond `FOLLOWS_KEPT`; a match someone is watching stays.
-        Returns the ids dropped."""
-        now = now or datetime.now(UTC)
-        excess = len(self._follows) - FOLLOWS_KEPT
-        dropped: list[str] = []
-        for match_id, until in sorted(self._follows.items(), key=lambda kv: kv[1]):
-            if not self._is_watched(match_id) and (until < now or len(dropped) < excess):
-                dropped.append(match_id)
-        for match_id in dropped:
-            del self._matches[match_id], self._follows[match_id]
-        self._aliases = {k: v for k, v in self._aliases.items() if v in self._matches}
-        return dropped
+    def _asked_for(self, match_id: str) -> None:
+        if match_id in self._follows:
+            self._follows.move_to_end(match_id)
 
-    def _keep_follow(self, match: ManagedMatch) -> None:
-        until = datetime.now(UTC) + FOLLOW_AFTER_REQUEST
-        if match.kickoff is not None:
-            until = max(until, match.kickoff + FOLLOW_AFTER_KICKOFF)
-        self._follows[match.match_id] = until
+    def _add_follow(self, match_id: str) -> None:
+        self._follows[match_id] = None
+        unwatched = [i for i in self._follows if i != match_id and not self._is_watched(i)]
+        for dropped in unwatched[: max(0, len(self._follows) - FOLLOWS_KEPT)]:
+            del self._matches[dropped], self._follows[dropped]
+            self._aliases = {k: v for k, v in self._aliases.items() if v != dropped}
 
     def _tracked(self, ext: ExternalFixtureData) -> tuple[ManagedMatch | None, bool]:
         """(the match `ext` is a version of, whether `ext` may update it), pointing `ext.match_id` at it.
@@ -362,5 +351,5 @@ class MatchList:
         match = managed_from_external(ext, self._capabilities(ext.provider), existing)
         self._matches[ext.match_id] = match
         if existing is None and follow:
-            self._keep_follow(match)
+            self._add_follow(match.match_id)
         return match
