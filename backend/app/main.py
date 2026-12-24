@@ -20,6 +20,7 @@ from app.services.db_service import db_service
 from app.services.keep_awake import keep_awake
 from app.services.live_feed_ingestor import live_match_manager
 from app.services.prospective_ledger import prospective_ledger
+from app.services.saved_matches import saved_matches
 
 
 @asynccontextmanager
@@ -30,6 +31,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     await cache_service.connect()
     await db_service.init()
     db_service.start_retrying()  # nothing to do when it answered
+    saved_matches.start()
     await live_match_manager.start()
     prospective_ledger.start()
     keep_awake.start()
@@ -39,6 +41,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         await keep_awake.stop()
         await prospective_ledger.stop()
         await live_match_manager.stop()
+        await saved_matches.stop()
         await db_service.close()
         await cache_service.close()
 

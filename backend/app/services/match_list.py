@@ -22,6 +22,7 @@ from app.services.live_feed import ExternalFixtureData
 from app.services.live_feed.feed import same_match_keys
 from app.services.live_feed.provider import ProviderCapabilities
 from app.services.managed_match import ESPN_LIVE_POLL_INTERVAL_SECONDS, FEED_STALE_AFTER_SECONDS, ManagedMatch
+from app.services.packed_match import PackedMatch
 
 _STATUS_ORDER: dict[str, int] = {"pre_match": 0, "paused": 1, "live": 1, "ft": 2}
 # until a live match's feed has been quiet this long, its poller owns it: a sync leaves it alone
@@ -229,7 +230,8 @@ class MatchList:
     """Every match the server knows: the shared list (the bundled replays and what the shared sync finds) and the
     follows. A fixture comes in by how it was got (`found` by a sync, `imported` by a device, `polled`), and the list
     decides which match it is, whether it is news, and who sees it. No match leaves because it is old: the shared list
-    only grows until the server restarts, and a follow leaves only when there are more than `FOLLOWS_KEPT`."""
+    only grows, its finished matches come back after a restart (`restored`, from `saved_matches`), and a follow leaves
+    only when there are more than `FOLLOWS_KEPT`."""
 
     def __init__(
         self,
@@ -239,24 +241,26 @@ class MatchList:
         self._capabilities = capabilities
         self._is_watched = is_watched
         self._matches: dict[str, ManagedMatch] = {}
+        # the restored matches nobody has opened and no feed has updated since the restart; all on the shared list
+        self._packed: dict[str, PackedMatch] = {}
         # the ids of the follows, the one asked for longest ago first; a match not here is on the shared list
         self._follows: OrderedDict[str, None] = OrderedDict()
         # (provider, provider match id) -> the match id it updates: a match that switched feeds keeps its id
         self._aliases: dict[tuple[str, str], str] = {}
 
     def __iter__(self) -> Iterator[ManagedMatch]:
-        """Every match, follows included."""
+        """Every match, follows included, except the restored ones still packed: finished, and as they were saved."""
         return iter(list(self._matches.values()))
 
     def get(self, match_id: str) -> ManagedMatch | None:
         """The match, for a device that opened it (which counts as asking for a follow)."""
         self._asked_for(match_id)
-        return self._matches.get(match_id)
+        return self._opened(match_id)
 
     def is_shared(self, match_id: str) -> bool:
-        return match_id in self._matches and match_id not in self._follows
+        return match_id in self._packed or (match_id in self._matches and match_id not in self._follows)
 
-    def shown(self, follow: Iterable[str] = (), since: datetime | None = None) -> list[ManagedMatch]:
+    def shown(self, follow: Iterable[str] = (), since: datetime | None = None) -> list[ManagedMatch | PackedMatch]:
         """What one device sees: the shared list, plus the follows it asks for. With `since`, the shared list goes back
         only to matches kicked off at or after it; a match in play, one without a kick-off (a replay) and the follows
         asked for are always there."""
@@ -265,7 +269,7 @@ class MatchList:
             self._asked_for(match_id)
         return [
             m
-            for m in self
+            for m in (*self._matches.values(), *self._packed.values())
             if m.match_id in wanted
             or (
                 m.match_id not in self._follows
@@ -276,6 +280,22 @@ class MatchList:
     def add(self, match: ManagedMatch) -> None:
         """Put a match that needs no feed (a bundled replay) on the shared list."""
         self._matches[match.match_id] = match
+
+    def restored(self, match: PackedMatch) -> None:
+        """Put a finished match saved before a restart back on the shared list. When a feed has listed it as finished
+        meanwhile, the saved one takes its place: it also knows the rates from before kick-off and each minute's
+        statistics, and the next sync brings it up to date. Left out when the feed lists it as not finished, or when
+        the list knows it by another id."""
+        listed = self._matches.get(match.match_id)
+        if listed is not None and listed.status != "ft":
+            return
+        if listed is None and self._same_match(match.identity, match.kickoff) is not None:
+            return
+        self._matches.pop(match.match_id, None)
+        self._follows.pop(match.match_id, None)
+        self._packed[match.match_id] = match
+        # a match that switched feeds before the restart still answers to the feed it switched to
+        self._aliases[(match.provider, match.provider_match_id)] = match.match_id
 
     def found(self, ext: ExternalFixtureData, *, shared: bool) -> ManagedMatch:
         """A sync found `ext`: the shared sync puts it on the shared list; a device's own sync follows it, unless it
@@ -298,6 +318,21 @@ class MatchList:
         the feed was being asked does not come back (it would come back on the shared list)."""
         return self._take(ext) if self._tracked(ext)[0] is not None else None
 
+    def _opened(self, match_id: str) -> ManagedMatch | None:
+        """The match in full; a packed one stays unpacked from here on."""
+        packed = self._packed.get(match_id)
+        if packed is not None:
+            self._matches[match_id] = packed.open()
+            del self._packed[match_id]
+        return self._matches.get(match_id)
+
+    def _same_match(self, identity: frozenset[tuple[str, str]], kickoff: datetime | None) -> str | None:
+        """The id of the feed match these team keys and this kick-off belong to (`same_match_keys`)."""
+        if not identity:
+            return None
+        known = (*self._matches.values(), *self._packed.values())
+        return next((m.match_id for m in known if same_match_keys(m.identity, m.kickoff, identity, kickoff)), None)
+
     def _asked_for(self, match_id: str) -> None:
         if match_id in self._follows:
             self._follows.move_to_end(match_id)
@@ -316,23 +351,17 @@ class MatchList:
         and keeps its id, so subscribers and its ribbon carry over. A less detailed feed takes a match over only
         while it is live and its own feed has stopped updating it."""
         alias = self._aliases.get((ext.provider, ext.provider_match_id))
-        if alias is not None and alias in self._matches:
+        if alias is not None and (alias in self._matches or alias in self._packed):
             ext.match_id = alias
-        existing = self._matches.get(ext.match_id)
+        existing = self._opened(ext.match_id)
         if existing is not None and existing.mode == "external" and existing.provider != ext.provider:
             richer = self._capabilities(ext.provider).full_detail >= self._capabilities(existing.provider).full_detail
             stale = existing.status == "live" and time.monotonic() - existing.fed_at >= POLLER_OWNS_LIVE_MATCH_SECONDS
             return existing, richer or stale
         if existing is not None or not ext.identity:
             return existing, True
-        twin = next(
-            (
-                m
-                for m in self._matches.values()
-                if m.mode == "external" and same_match_keys(m.identity, m.kickoff, ext.identity, ext.kickoff)
-            ),
-            None,
-        )
+        twin_id = self._same_match(ext.identity, ext.kickoff)
+        twin = self._opened(twin_id) if twin_id is not None else None
         if twin is None:
             return None, True
         if self._capabilities(ext.provider).full_detail and not self._capabilities(twin.provider).full_detail:

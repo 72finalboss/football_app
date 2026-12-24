@@ -99,6 +99,21 @@ def test_retrying_stops_with_the_app(monkeypatch: pytest.MonkeyPatch) -> None:
     assert asyncio.run(scenario())
 
 
+def test_saved_matches_are_replaced_by_id_and_listed_last_kick_off_first(empty_db_url: str) -> None:
+    day = datetime(2026, 12, 1, 15, 0, tzinfo=UTC)
+    db = DatabaseService()
+
+    async def scenario() -> tuple[list[str], dict[str, str]]:
+        await db.init(empty_db_url)
+        await db.save_matches([("a", day, "1"), ("no-date", None, "2"), ("b", day + timedelta(days=9), '"\\u0000 é"')])
+        await db.save_matches([("a", day, "3")])
+        ids, bodies = await db.saved_match_ids(), await db.load_saved_matches(["a", "b", "unknown"])
+        await db.close()
+        return ids, bodies
+
+    assert asyncio.run(scenario()) == (["b", "a", "no-date"], {"a": "3", "b": '"\\u0000 é"'})
+
+
 def test_scoring_a_ledger_longer_than_an_in_list_allows(empty_db_url: str) -> None:
     """33,000 finished fixtures, more bind parameters than SQLite (32,766) or asyncpg (32,767) take in one query."""
     n = 33_000
