@@ -159,9 +159,13 @@ export interface MatchListResult {
   offline: boolean;
 }
 
-export async function fetchMatchList(): Promise<MatchListResult> {
+/** `since`: how far back the shared list goes (null: every match). This device's follows are always there. */
+export async function fetchMatchList(since: Date | null = null): Promise<MatchListResult> {
   const follow = followList.ids();
-  const qs = follow.length ? `?follow=${encodeURIComponent(follow.join(","))}` : "";
+  const params = new URLSearchParams();
+  if (follow.length) params.set("follow", follow.join(","));
+  if (since) params.set("since", since.toISOString());
+  const qs = params.size ? `?${params}` : "";
   return withOffline<MatchListResult>(
     async () => ({ matches: await fetchJsonWithTimeout<MatchSummary[]>(`${API_BASE}/matches${qs}`), offline: false }),
     () => ({ matches: [], offline: true })

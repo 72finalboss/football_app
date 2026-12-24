@@ -119,7 +119,8 @@ same engine the parity tests check against the backend's:
   at most 40 in all (past that, the one asked for longest ago goes first: a lobby listing it or a page showing it
   counts as asking, and one someone is watching never goes), and never writes them to the prospective ledger. Only the
   shared sync (no filter, as the auto-sync runs it) adds to everyone's list, and no match leaves that list because it
-  is old (a server restart starts it again).
+  is old (a server restart starts it again). The lobby's date button chooses how far back to show it (7 days unless
+  the viewer picks otherwise): `GET /matches?since=<time>`.
 - **Alert rules**: kept and checked on the device; `/alerts` answers 410.
 
 The device keeps these matches in localStorage (one entry per match, at most 30, the least recently changed dropped
