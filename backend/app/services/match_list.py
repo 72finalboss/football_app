@@ -101,10 +101,13 @@ def managed_from_external(
     its summary failed) updates only the score, clock and status of what `existing` knows: its events, red cards,
     roster, names and pre-match rates stay, and a change in the score becomes an event at this minute
     (`events_from_polls`). Each poll's statistics join the match's history (`ManagedMatch.stats_history`). A
-    suspended match's clock stands still. A VAR notice is raised only for a real reversal: the same feed, at the
-    same minute or later, reporting fewer goals or (with events) fewer reds."""
+    suspended match's clock stands still. A match is a knockout from the first answer that says so: ESPN's list of
+    fixtures never does, only a match's own summary. A VAR notice is raised only for a real reversal: the same feed,
+    at the same minute or later, reporting fewer goals or (with events) fewer reds."""
     src = caps.label
-    ko_cfg = existing.knockout_config if existing else KnockoutConfig(enabled=ext.knockout_enabled)
+    ko_cfg = existing.knockout_config if existing else KnockoutConfig()
+    if ext.knockout_enabled and not ko_cfg.enabled:
+        ko_cfg = ko_cfg.model_copy(update={"enabled": True})
     var_count = existing.var_rollback_count if existing else 0
     var_vi = existing.last_var_notice_vi if existing else ""
     var_en = existing.last_var_notice_en if existing else ""

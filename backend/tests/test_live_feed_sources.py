@@ -245,6 +245,16 @@ def test_a_page_shows_what_the_last_sync_found(monkeypatch: pytest.MonkeyPatch) 
             assert (shown["status"], shown["state"]["home_goals"]) == (status, score[0])
 
 
+def test_a_knockout_match_listed_before_kick_off_shows_as_one_once_live() -> None:
+    matches = _manager(_feeds()[3]).matches
+    matches.found(_fx("espn", "1", "A", "B", minute=0.0, status="pre_match"), shared=True)  # the list does not say
+    live = matches.polled(_copy(_fx("espn", "1", "A", "B", minute=1.0), knockout_enabled=True))
+    assert live is not None and live.to_summary().knockout.enabled
+    # a later answer without its summary does not take it back
+    later = matches.polled(_fx("espn", "1", "A", "B", minute=2.0, known=False))
+    assert later is not None and later.current_minute == 2.0 and later.to_summary().knockout.enabled
+
+
 def test_a_real_reversal_still_raises_the_notice() -> None:
     mgr = _manager(_feeds()[3])
     mgr.matches.imported(_fx("espn", "1", "Manchester United", "Liverpool", minute=62.0, score=(2, 0)))
