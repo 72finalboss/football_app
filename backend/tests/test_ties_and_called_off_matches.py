@@ -151,6 +151,42 @@ def test_the_qualification_odds_count_the_first_leg() -> None:
     assert odds.enabled and (odds.aggregate_home, odds.aggregate_away) == (2, 4)
 
 
+@pytest.mark.parametrize(
+    ("read", "slug"),
+    [(_summary, slug) for slug in ("fifa.world", "fifa.cwc", "uefa.euro", "caf.nations", "afc.asian.cup", "afc.champions")]
+    + [(_listed, slug) for slug in ("fifa.cwc", "uefa.euro", "afc.champions")],  # the others are only imported, one by one
+)
+def test_a_single_match_has_qualification_odds_from_the_first_knockout_round(read: Any, slug: str) -> None:
+    def knockout(round_name: str) -> bool:
+        fx = read(_comp((0, 0), None, leg=None, clock="5'", round_name=round_name), slug)
+        assert fx.total_minutes == 90 and fx.first_leg is None
+        return bool(fx.knockout_enabled)
+
+    assert all(knockout(r) for r in ("Round of 32", "Round of 16", "Quarterfinals", "Semifinals", "Final"))
+    # nobody goes through from these, and the third place of the Africa Cup is played without extra time
+    assert not any(knockout(r) for r in ("Group C", "Group Stage", "League Stage", "3rd-Place Match", "3rd-Place"))
+
+
+@pytest.mark.parametrize("slug", ["fifa.world.u17", "concacaf.leagues.cup", "eng.league_cup"])
+def test_no_odds_for_a_round_of_16_that_goes_straight_to_penalties(slug: str) -> None:
+    assert not _summary(_comp((0, 0), None, leg=None, clock="5'", round_name="Round of 16"), slug).knockout_enabled
+
+
+def test_a_round_of_16_match_shows_who_goes_through_in_the_first_half() -> None:
+    matches = _espn_list()
+    listed = matches.found(_listed(_comp((0, 0), None, state="pre", leg=None, clock="0'", round_name="Round of 16"), "uefa.euro"),
+                           shared=True)
+    assert listed.to_summary().knockout.enabled  # before kick-off already
+    live = matches.polled(_summary(_comp((1, 0), None, leg=None, clock="20'", round_name="Round of 16"), "uefa.euro"))
+    assert live is not None and live.current_minute == 20.0
+    snapshot = live.snapshot()
+    odds, result = snapshot.analytics.knockout, snapshot.query.probabilities
+    assert odds.enabled and not odds.is_two_leg and (odds.aggregate_home, odds.aggregate_away) == (1, 0)
+    assert odds.home_qualify_prob + odds.away_qualify_prob == pytest.approx(1.0, abs=1e-4)
+    assert odds.extra_time_prob == pytest.approx(result.draw, abs=1e-3)  # a draw after 90 minutes is not the end
+    assert result.home_win < odds.home_qualify_prob < result.home_win + result.draw
+
+
 def test_football_data_says_knockout_only_where_one_match_decides() -> None:
     def knockout(code: str, stage: str) -> bool:
         parsed = fdp.parse_football_data_match({

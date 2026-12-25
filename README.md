@@ -129,6 +129,9 @@ same engine the parity tests check against the backend's:
 - **Two-leg ties**: a second leg's qualification odds count the first leg, read from ESPN's aggregate and head-to-head
   list. They are not shown for a first leg, when the first leg's score is not known (football-data.org does not send
   it), or in the Concacaf and African club cups (away goals decide a level tie there, which the engine does not model).
+- **Single-match knockouts**: the World Cup, Club World Cup, Euro, Africa Cup of Nations, Asian Cup and AFC Champions
+  League show qualification odds from their first knockout round on. A cup that goes straight to penalties in its early
+  rounds shows none there, as the engine always plays extra time first.
 - **Matches called off**: one abandoned while it is played stops being live and keeps its last minute and score; it goes
   on, or starts over, when ESPN says so. One postponed or cancelled before kick-off stays listed as not played.
 - **Alert rules**: kept and checked on the device; `/alerts` answers 410.
