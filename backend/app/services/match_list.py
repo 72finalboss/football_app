@@ -9,6 +9,7 @@ import math
 import time
 from collections import OrderedDict
 from collections.abc import Callable, Iterable, Iterator
+from dataclasses import replace
 from datetime import datetime
 
 from app.schemas.match_schema import (
@@ -33,11 +34,14 @@ FOLLOWS_KEPT = 40
 POLL_EVENT_PREFIX = "poll-"  # the id of an event made from a feed's score (`events_from_polls`)
 
 
-def events_from_polls(existing: ManagedMatch | None, state: MatchStateSnapshot, minute: float) -> list[MatchEvent]:
+def events_from_polls(
+    existing: ManagedMatch | None, state: MatchStateSnapshot, minute: float, final: bool = False
+) -> list[MatchEvent]:
     """The events of a match whose feed sends none (`events_known` False): the previous version's events, plus a goal
     or red card for each one `state` shows more of, at this poll's minute (the first the app knew of it, floored to
     the ribbon's 0.01'); when `state` shows fewer (a reversal), the latest events made this way go. So the chart and
-    the scrubber read every earlier minute with the score known then, and no earlier point changes later."""
+    the scrubber read every earlier minute with the score known then, and no earlier point changes later. With `final`
+    (the match is over, so `state` is its result) the feed's own latest events go too: the events add up to it."""
     events = list(existing.all_scripted_events) if existing is not None else []
     at = math.floor(float(minute) * 100.0) / 100.0
     for kind, side, have in (
@@ -54,9 +58,19 @@ def events_from_polls(existing: ManagedMatch | None, state: MatchStateSnapshot, 
             )
         elif have < len(mine):
             made = [e for e in mine if e.id.startswith(POLL_EVENT_PREFIX)]
+            if final:
+                made = [e for e in mine if not e.id.startswith(POLL_EVENT_PREFIX)] + made
             gone = {id(e) for e in made[len(made) - min(len(made), len(mine) - have) :]}
             events = [e for e in events if id(e) not in gone]
     return events
+
+
+def _with_final_score(match: ManagedMatch, home_goals: int, away_goals: int) -> ManagedMatch:
+    """The finished `match` with this result, all else as it was: its clock too, which a feed's list of fixtures ends
+    earlier (90') than the match's own summary (its last event, 97')."""
+    state = match.state_at(match.current_minute).model_copy(update={"home_goals": home_goals, "away_goals": away_goals})
+    events = events_from_polls(match, state, match.current_minute, final=True)
+    return replace(match, manual_state_override=state, all_scripted_events=events)
 
 
 def _with_stats(
@@ -206,7 +220,9 @@ def managed_from_external(
         playback_speed=1.0,
         headline_vi=hl_vi,
         headline_en=hl_en,
-        all_scripted_events=ext.events if ext.events_known else events_from_polls(existing, state, minute),
+        all_scripted_events=(
+            ext.events if ext.events_known else events_from_polls(existing, state, minute, final=ext.status == "ft")
+        ),
         base_roster=ext.roster if ext.roster else (existing.base_roster if existing else []),
         substitutions=ext.substitutions if ext.substitutions else (existing.substitutions if existing else []),
         manual_state_override=state,
@@ -282,20 +298,28 @@ class MatchList:
         self._matches[match.match_id] = match
 
     def restored(self, match: PackedMatch) -> None:
-        """Put a finished match saved before a restart back on the shared list. When a feed has listed it as finished
-        meanwhile, the saved one takes its place: it also knows the rates from before kick-off and each minute's
-        statistics, and the next sync brings it up to date. Left out when the feed lists it as not finished, or when
-        the list knows it by another id."""
+        """Put a finished match saved before a restart, or by another server, back on the shared list. When it is
+        listed as finished already, the one that followed the match for longer stays (the longer statistics history;
+        it also knows the rates from before kick-off), with the score listed now: the feed may have corrected it since
+        the match was saved. Left out when the feed lists it as not finished, or when the list knows it by another id."""
         listed = self._matches.get(match.match_id)
         if listed is not None and listed.status != "ft":
             return
         if listed is None and self._same_match(match.identity, match.kickoff) is not None:
             return
-        self._matches.pop(match.match_id, None)
         self._follows.pop(match.match_id, None)
-        self._packed[match.match_id] = match
         # a match that switched feeds before the restart still answers to the feed it switched to
         self._aliases[(match.provider, match.provider_match_id)] = match.match_id
+        if listed is not None:
+            saved = match.open()
+            if len(saved.stats_history) < len(listed.stats_history):
+                return
+            now, then = listed.state_at(listed.current_minute), match.summary.state
+            if (now.home_goals, now.away_goals) != (then.home_goals, then.away_goals):
+                self._matches[match.match_id] = _with_final_score(saved, now.home_goals, now.away_goals)
+                return
+            del self._matches[match.match_id]
+        self._packed[match.match_id] = match
 
     def found(self, ext: ExternalFixtureData, *, shared: bool) -> ManagedMatch:
         """A sync found `ext`: the shared sync puts it on the shared list; a device's own sync follows it, unless it
@@ -374,7 +398,8 @@ class MatchList:
         """Add `ext`'s match (as a follow when `follow`), or update it from `ext`; returns the match (unchanged when
         `ext` is ignored). From one feed, a match never goes back: an earlier status, or an earlier minute of the same
         status and length, is an older answer and is ignored (it only moves back when extra time starts, as the clock
-        is re-read for 120 minutes). A fixture from another feed is decided by `_tracked`."""
+        is re-read for 120 minutes). But a finished match takes another score whatever the minute: a correction, from
+        an answer whose clock ends earlier. A fixture from another feed is decided by `_tracked`."""
         existing, may_update = self._tracked(ext)
         if existing is not None and not may_update:
             return existing
@@ -393,7 +418,12 @@ class MatchList:
                 and ext.current_minute < existing.current_minute - 1e-9
             ):
                 existing.mark_fed()  # its feed answers (halftime "HT" reads as 0'): not stale
-                return existing
+                now, score = existing.state_at(existing.current_minute), (ext.state.home_goals, ext.state.away_goals)
+                if ext.status != "ft" or score == (now.home_goals, now.away_goals):
+                    return existing
+                if not ext.events_known:
+                    self._matches[ext.match_id] = _with_final_score(existing, *score)
+                    return self._matches[ext.match_id]
         match = managed_from_external(ext, self._capabilities(ext.provider), existing)
         if match == existing:  # nothing new (a finished match at every sync): keep what was computed for it
             existing.mark_fed()

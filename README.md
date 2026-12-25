@@ -125,6 +125,7 @@ same engine the parity tests check against the backend's:
 - **Old matches after a restart**: once a match on everyone's list is finished, it is written to the database
   (`saved_matches`, checked every minute) and put back when the server starts. Matches in play or still to play are
   not written: ESPN lists them again. Nothing deletes a saved match (about 30 KB each before Postgres compresses it).
+  When two servers run at once (a deploy), the version that followed the match for longer is the one kept.
 - **Alert rules**: kept and checked on the device; `/alerts` answers 410.
 
 The device keeps these matches in localStorage (one entry per match, at most 30, the least recently changed dropped

@@ -113,6 +113,88 @@ async def test_what_the_feed_says_now_goes_before_a_saved_match(db: DatabaseServ
     assert now.lambda_home_pre == 1.9 and now.to_summary().state.home_goals == 3
 
 
+def _board(home: int, minute: float = 90.0, **more: Any) -> ExternalFixtureData:
+    """The finished match as ESPN's scoreboard lists it: the score, a clock without stoppage, no events."""
+    return _fx(minute=minute, home=home, added_time=0, events=[], events_known=False, **more)
+
+
+def _score(matches: MatchList) -> list[int]:
+    return [m.to_summary().state.home_goals for m in matches.shown()]
+
+
+@pytest.mark.parametrize("listed_first", [True, False])
+@pytest.mark.parametrize("corrected", [2, 0])
+async def test_a_final_score_corrected_after_the_match_was_saved_is_shown(
+    db: DatabaseService, corrected: int, listed_first: bool
+) -> None:
+    old = _list()
+    old.found(_fx(minute=97.0), shared=True)  # 1-0, its last event in the 97th minute
+    await SavedMatches(old, db).save()
+
+    matches = _list()
+    if listed_first:
+        matches.found(_board(corrected), shared=True)
+    saved = SavedMatches(matches, db)
+    assert await saved.restore()
+    if listed_first:
+        assert _score(matches) == [corrected]  # at once, not at the next sync
+    for _ in range(3):
+        now = matches.found(_board(corrected), shared=True)
+    assert _score(matches) == [corrected] and now.current_minute == 97.0 and now.var_rollback_count == 0
+    assert len(now.all_scripted_events) == corrected and now.lambda_home_pre == 1.9
+    assert await saved.save() == 1 and await saved.save() == 0  # settled: not a new version at every sync
+    assert _score(await _restarted(db)) == [corrected]
+
+
+def test_a_summary_that_takes_a_late_goal_back_ends_earlier_and_is_taken() -> None:
+    matches = _list()
+    matches.found(_fx(minute=97.0, home=2), shared=True)
+    now = matches.found(_fx(minute=94.0, home=1), shared=True)
+    assert now.to_summary().state.home_goals == 1 and now.current_minute == 94.0
+    assert matches.found(_board(1), shared=True) is now  # the same score, an earlier clock: nothing new
+
+
+def _followed_live(matches: MatchList, minutes: tuple[float, ...]) -> None:
+    for minute in minutes:
+        matches.found(_fx(minute=minute, status="live"), shared=True)
+        matches.polled(_fx(minute=minute, status="live"))
+    matches.found(_fx(), shared=True)
+
+
+@pytest.mark.parametrize("old_saves_first", [True, False])
+async def test_two_servers_at_a_deploy_keep_the_fuller_version(db: DatabaseService, old_saves_first: bool) -> None:
+    # the host keeps the old server running for a while after the new one has started, and restored
+    old, new = _list(), _list()
+    old_saved, new_saved = SavedMatches(old, db), SavedMatches(new, db)
+    assert await old_saved.restore() and await new_saved.restore()
+    _followed_live(old, (10.0, 30.0, 60.0))
+    new.found(_board(1, lambda_home_pre=1.5), shared=True)
+    for saved in (old_saved, new_saved) if old_saves_first else (new_saved, old_saved):
+        await saved.save()
+    # the new server goes on alone, and has something new to write
+    new.found(_board(2, lambda_home_pre=1.5), shared=True)
+    await new_saved.save()
+
+    for matches in (new, await _restarted(db)):
+        page = matches.get("espn-1")
+        assert page is not None and page.lambda_home_pre == 1.9
+        assert [t for t, _ in page.stats_history][:3] == [10.0, 30.0, 60.0]
+        assert [e.minute for e in page.all_scripted_events] == [20.0, 94.0]  # the goal seen live, and the late one
+        assert page.to_summary().state.home_goals == 2
+
+
+async def test_a_poorer_version_from_the_other_server_does_not_replace_a_fuller_one(db: DatabaseService) -> None:
+    full, poor = _list(), _list()
+    full_saved, poor_saved = SavedMatches(full, db), SavedMatches(poor, db)
+    assert await full_saved.restore() and await poor_saved.restore()
+    poor.found(_board(1, lambda_home_pre=1.5), shared=True)
+    await poor_saved.save()
+    _followed_live(full, (10.0, 30.0, 60.0))
+    assert await full_saved.save() == 1
+    page = (await _restarted(db)).get("espn-1")
+    assert page is not None and page == full.get("espn-1") and len(page.stats_history) == 4
+
+
 async def test_a_sync_finds_a_restored_match_and_does_not_list_it_twice(db: DatabaseService) -> None:
     old = _list()
     # known from a score-only feed first: ESPN took it over, and it kept its id

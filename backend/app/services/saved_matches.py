@@ -23,13 +23,16 @@ SAVED_AT_ONCE = 20  # matches written in one transaction
 
 class SavedMatches:
     """`restore` first, then `save` again and again: a match written before the saved ones are back could replace a
-    fuller version of itself. A match still to play or in play is not saved: the feeds list it."""
+    fuller version of itself. Another server may be writing too (a host keeps the old one running for a while after a
+    deploy), so `save` reads each match's row before it writes it. A match still to play or in play is not saved: the
+    feeds list it."""
 
     def __init__(self, matches: MatchList, db: DatabaseService) -> None:
         self._matches = matches
         self._db = db
         self._left: list[str] | None = None  # the ids still to restore, newest first; None: not asked yet
         self._saved: dict[str, tuple[ManagedMatch, int]] = {}  # id -> the match and its version when last written
+        self._rows: dict[str, int] = {}  # id -> the hash of its row as this server last read or wrote it
         self._task: asyncio.Task[None] | None = None
 
     async def restore(self) -> bool:
@@ -44,23 +47,37 @@ class SavedMatches:
             batch = self._left[:RESTORED_AT_ONCE]
             bodies = await self._db.load_saved_matches(batch)
             for match_id in batch:
-                try:
-                    self._matches.restored(PackedMatch.of(bodies[match_id]))
-                except Exception:  # one that cannot be read must not keep the others out; its row stays
-                    logger.exception("saved match %s could not be restored", match_id)
+                if match_id in bodies:
+                    self._put_back(match_id, bodies[match_id])
                 await asyncio.sleep(0)
             del self._left[:RESTORED_AT_ONCE]
         return True
 
+    def _put_back(self, match_id: str, body: str) -> None:
+        self._rows[match_id] = hash(body)
+        try:
+            self._matches.restored(PackedMatch.of(body))
+        except Exception:  # one that cannot be read must not keep the others out
+            logger.exception("saved match %s could not be restored", match_id)
+
     async def save(self) -> int:
-        """Write the finished matches of the shared list that are new or have changed since they were last written."""
-        due = [m for m in self._matches if m.status == "ft" and m.mode == "external" and self._matches.is_shared(m.match_id)]
-        due = [m for m in due if not self._is_saved(m)]
-        for batch in batched(due, SAVED_AT_ONCE):
-            versions = [(m, m.version) for m in batch]
-            await self._db.save_matches([(m.match_id, m.kickoff, match_to_json(m)) for m in batch])
-            self._saved.update((m.match_id, (m, version)) for m, version in versions)
-        return len(due)
+        """Write the finished matches of the shared list that are new or have changed since they were last written;
+        returns how many. A row another server wrote meanwhile is put back first, so the fuller version is kept."""
+        written = 0
+        for ids in batched([m.match_id for m in self._due()], SAVED_AT_ONCE):
+            for match_id, body in (await self._db.load_saved_matches(list(ids))).items():
+                if self._rows.get(match_id) != hash(body):
+                    self._put_back(match_id, body)
+            batch = [(m, m.version, match_to_json(m)) for m in self._due() if m.match_id in ids]
+            await self._db.save_matches([(m.match_id, m.kickoff, body) for m, _, body in batch])
+            self._saved.update((m.match_id, (m, version)) for m, version, _ in batch)
+            self._rows.update((m.match_id, hash(body)) for m, _, body in batch)
+            written += len(batch)
+        return written
+
+    def _due(self) -> list[ManagedMatch]:
+        finished = (m for m in self._matches if m.status == "ft" and m.mode == "external")
+        return [m for m in finished if self._matches.is_shared(m.match_id) and not self._is_saved(m)]
 
     def _is_saved(self, match: ManagedMatch) -> bool:
         last = self._saved.get(match.match_id)
