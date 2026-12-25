@@ -87,7 +87,7 @@
           "matches"
         ],
         "summary": "Sync External Live Matches",
-        "description": "Sync real fixtures from the ESPN-synced competitions (GET /live-feed/competitions lists them) & an optional date.\nWith no filter: the shared sync, answering the shared list. With competitions or a date: the device's own, whose\nnew matches are followed privately (`GET /matches?follow=`), answering the matches it found.",
+        "description": "Sync real fixtures from the ESPN-synced competitions (GET /live-feed/competitions lists them) & an optional date.\nWith no filter: the shared sync, whose matches everyone sees. With competitions or a date: the device's own, whose\nnew matches are followed privately (`GET /matches?follow=`). Answers the matches this sync found: none when no feed\nanswered (`GET /live-feed/status` says why).",
         "operationId": "sync_external_live_matches_api_v1_matches_sync_external_post",
         "requestBody": {
           "content": {
@@ -4253,6 +4253,22 @@
             "title": "Status",
             "default": "live"
           },
+          "called_off": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "abandoned",
+                  "postponed",
+                  "cancelled"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Called Off"
+          },
           "playback_speed": {
             "type": "number",
             "title": "Playback Speed",
@@ -4415,6 +4431,7 @@
           "total_minutes",
           "added_time",
           "status",
+          "called_off",
           "playback_speed",
           "state",
           "probabilities",

@@ -126,6 +126,11 @@ same engine the parity tests check against the backend's:
   (`saved_matches`, checked every minute) and put back when the server starts. Matches in play or still to play are
   not written: ESPN lists them again. Nothing deletes a saved match (about 30 KB each before Postgres compresses it).
   When two servers run at once (a deploy), the version that followed the match for longer is the one kept.
+- **Two-leg ties**: a second leg's qualification odds count the first leg, read from ESPN's aggregate and head-to-head
+  list. They are not shown for a first leg, when the first leg's score is not known (football-data.org does not send
+  it), or in the Concacaf and African club cups (away goals decide a level tie there, which the engine does not model).
+- **Matches called off**: one abandoned while it is played stops being live and keeps its last minute and score; it goes
+  on, or starts over, when ESPN says so. One postponed or cancelled before kick-off stays listed as not played.
 - **Alert rules**: kept and checked on the device; `/alerts` answers 410.
 
 The device keeps these matches in localStorage (one entry per match, at most 30, the least recently changed dropped

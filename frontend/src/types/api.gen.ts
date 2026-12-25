@@ -38,8 +38,9 @@ export interface paths {
         /**
          * Sync External Live Matches
          * @description Sync real fixtures from the ESPN-synced competitions (GET /live-feed/competitions lists them) & an optional date.
-         *     With no filter: the shared sync, answering the shared list. With competitions or a date: the device's own, whose
-         *     new matches are followed privately (`GET /matches?follow=`), answering the matches it found.
+         *     With no filter: the shared sync, whose matches everyone sees. With competitions or a date: the device's own, whose
+         *     new matches are followed privately (`GET /matches?follow=`). Answers the matches this sync found: none when no feed
+         *     answered (`GET /live-feed/status` says why).
          */
         post: operations["sync_external_live_matches_api_v1_matches_sync_external_post"];
         delete?: never;
@@ -1909,6 +1910,8 @@ export interface components {
              * @enum {string}
              */
             status: "pre_match" | "live" | "paused" | "ft";
+            /** Called Off */
+            called_off: ("abandoned" | "postponed" | "cancelled") | null;
             /**
              * Playback Speed
              * @default 1

@@ -23,6 +23,7 @@ from app.engine.fitted_params import default_added_time
 from app.engine.match_timeline import effective_minute
 from app.engine.player_profiles import default_profile_fields
 from app.schemas.match_schema import (
+    CalledOff,
     LiveTacticalStats,
     MatchEvent,
     MatchStateSnapshot,
@@ -37,6 +38,7 @@ from app.services.live_feed.fixture import (
     FeedUnavailableError,
     abbr,
     final_whistle,
+    not_played,
     parse_kickoff,
     score_value,
 )
@@ -322,12 +324,83 @@ def _parse_clock_minute(
     return 0.0, expected
 
 
-def _espn_state(status_obj: dict[str, Any]) -> str:
-    """ESPN's status state ("pre" / "in" / "post"). A match that ended without being played (postponed, cancelled:
-    state "post" with completed false) reads as not played yet, so it never shows as a finished 0-0."""
+def _called_off(status_obj: dict[str, Any]) -> CalledOff | None:
+    """Why a match ended without being completed (state "post" with completed false), None for any other match."""
     typ = status_obj.get("type") or {}
-    state = str(typ.get("state") or "pre").lower()
-    return "pre" if state == "post" and typ.get("completed") is False else state
+    if str(typ.get("state") or "").lower() != "post" or typ.get("completed") is not False:
+        return None
+    name = str(typ.get("name") or "").upper()
+    if name == "STATUS_ABANDONED":
+        return "abandoned"
+    return "postponed" if name == "STATUS_POSTPONED" else "cancelled"
+
+
+def _espn_state(status_obj: dict[str, Any]) -> str:
+    """ESPN's status state ("pre" / "in" / "post"). A match called off (`_called_off`) reads as not played yet, so it
+    never shows as a finished 0-0."""
+    return "pre" if _called_off(status_obj) else str((status_obj.get("type") or {}).get("state") or "pre").lower()
+
+
+# ESPN's cups the engine can tell the qualification odds of: a level tie goes to extra time and penalties
+_KNOCKOUT_SLUG_WORDS = ("champions", "europa", "cup", "world")
+# the African and Concacaf club cups decide a tie level on aggregate by away goals (they end at full time, e.g. the
+# 2025 CAF semi-final Al Ahly - Sundowns): not modelled
+_AWAY_GOALS_SLUG_PREFIXES = ("caf.", "concacaf.")
+
+
+def _aggregate(comp: dict[str, Any], competitor: dict[str, Any]) -> int | None:
+    """A competitor's `aggregateScore`: its own, or the one in the match's `series` (a list in a summary)."""
+    series = comp.get("series") or []
+    team_id = str((competitor.get("team") or {}).get("id") or competitor.get("id") or "")
+    same_side = [
+        c for s in (series if isinstance(series, list) else [series]) for c in s.get("competitors") or []
+        if str(c.get("id") or "") == team_id
+    ]
+    for side in (competitor, *same_side):
+        try:
+            return int(side["aggregateScore"])
+        except (KeyError, TypeError, ValueError):
+            continue
+    return None
+
+
+def _first_leg(
+    comp: dict[str, Any], home_c: dict[str, Any], away_c: dict[str, Any], summary: dict[str, Any] | None = None
+) -> tuple[int, int] | None:
+    """The first leg's goals (this match's home side first) when `comp` is a second leg; None for any other match, and
+    when ESPN's answer leaves a doubt. The aggregate is the first leg's score before kick-off, and both legs' together
+    after full time (348 ties of 2024-26). In between it may not count this leg's goals yet, so the first leg is the
+    meeting at the other ground, in the summary's head-to-head list, that fits it."""
+    if (comp.get("leg") or {}).get("value") != 2:
+        return None
+    agg_h, agg_a = _aggregate(comp, home_c), _aggregate(comp, away_c)
+    if agg_h is None or agg_a is None:
+        return None
+    goals = score_value(home_c.get("score")), score_value(away_c.get("score"))
+    without_this = agg_h - goals[0], agg_a - goals[1]
+    if goals == (0, 0) or _espn_state(comp.get("status") or {}) == "post":
+        return without_this if min(without_this) >= 0 else None
+    home_id = str((home_c.get("team") or {}).get("id") or home_c.get("id") or "")
+    for meeting in (e for s in (summary or {}).get("seasonseries") or [] for e in s.get("events") or []):
+        sides = {str(c.get("homeAway")): c for c in meeting.get("competitors") or []}
+        there, here = sides.get("home") or {}, sides.get("away") or {}
+        if str((here.get("team") or {}).get("id") or "") == home_id and (meeting.get("statusType") or {}).get("completed"):
+            score = score_value(here.get("score")), score_value(there.get("score"))
+            if score in (without_this, (agg_h, agg_a)):
+                return score
+    return None
+
+
+def _knockout(
+    slug: str, round_name: str, comp: dict[str, Any], total_minutes: int, first_leg: tuple[int, int] | None
+) -> bool:
+    """Whether the match's qualification odds can be told. In a two-leg tie, whatever its round is called: in the second
+    leg, with the first one's score known. A single match: in a final round, or once it is in extra time."""
+    if not any(w in slug for w in _KNOCKOUT_SLUG_WORDS):
+        return False
+    if comp.get("leg"):
+        return first_leg is not None and not slug.startswith(_AWAY_GOALS_SLUG_PREFIXES)
+    return "final" in round_name.lower() or total_minutes == 120
 
 
 def _final_clock(display_clock: str, shown_minute: float, total_minutes: int, last_event_minute: float) -> tuple[float, int]:
@@ -628,11 +701,8 @@ async def parse_espn_summary_payload(
                 )
             )
 
-    is_ko = any(k in slug for k in ("champions", "europa", "cup", "world")) and (
-        "final" in ((header.get("season") or {}).get("name") or "").lower() or total_mins == 120
-    )
-
-    return ExternalFixtureData(
+    first_leg = _first_leg(comp, home_c, away_c, summary)
+    fx = ExternalFixtureData(
         match_id=f"espn-{event_id}",
         espn_event_id=event_id,
         provider_match_id=event_id,
@@ -671,11 +741,14 @@ async def parse_espn_summary_payload(
         ),
         roster=roster_out,
         substitutions=subs,
-        knockout_enabled=is_ko,
+        knockout_enabled=_knockout(slug, (header.get("season") or {}).get("name") or "", comp, total_mins, first_leg),
+        first_leg=first_leg,
         home_alt_name=str(h_tm.get("shortDisplayName") or ""),
         away_alt_name=str(a_tm.get("shortDisplayName") or ""),
         kickoff=parse_kickoff(comp.get("date")),
     )
+    why = _called_off(status_obj)
+    return not_played(fx, why) if why else fx
 
 
 async def fetch_espn_match_by_id_or_url(
@@ -855,7 +928,8 @@ async def _espn_scoreboard_event(
     live_stats = _scoreboard_stats(home_c, away_c, LiveTacticalStats())
     # Scoreboards carry no shot locations, so no xG is derived here (the summary path has real shot data)
 
-    return ExternalFixtureData(
+    first_leg = _first_leg(comp, home_c, away_c)
+    fx = ExternalFixtureData(
         match_id=f"espn-{eid}",
         espn_event_id=eid,
         league_slug=slug,
@@ -883,7 +957,11 @@ async def _espn_scoreboard_event(
         away_alt_name=str(a_tm.get("displayName") or ""),
         kickoff=parse_kickoff(comp.get("date") or event.get("date")),
         events_known=False,  # a scoreboard entry has no key events, cards or roster
+        knockout_enabled=_knockout(slug, str(comp.get("altGameNote") or ""), comp, total_mins, first_leg),
+        first_leg=first_leg,
     )
+    why = _called_off(comp.get("status") or {})
+    return not_played(fx, why) if why else fx
 
 
 class EspnProvider:

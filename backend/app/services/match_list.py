@@ -13,6 +13,7 @@ from dataclasses import replace
 from datetime import datetime
 
 from app.schemas.match_schema import (
+    CalledOff,
     KnockoutConfig,
     LiveTacticalStats,
     MatchEvent,
@@ -30,6 +31,13 @@ _STATUS_ORDER: dict[str, int] = {"pre_match": 0, "paused": 1, "live": 1, "ft": 2
 POLLER_OWNS_LIVE_MATCH_SECONDS: float = FEED_STALE_AFTER_SECONDS
 # at most this many follows are kept: past it, the one asked for longest ago goes first (never one someone is watching)
 FOLLOWS_KEPT = 40
+
+# (vi, en) of `ExternalFixtureData.called_off`
+_CALLED_OFF: dict[CalledOff, tuple[str, str]] = {
+    "abandoned": ("trận đấu bị dừng giữa chừng", "match abandoned"),
+    "postponed": ("trận đấu bị hoãn", "match postponed"),
+    "cancelled": ("trận đấu bị hủy", "match cancelled"),
+}
 
 POLL_EVENT_PREFIX = "poll-"  # the id of an event made from a feed's score (`events_from_polls`)
 
@@ -63,6 +71,14 @@ def events_from_polls(
             gone = {id(e) for e in made[len(made) - min(len(made), len(mine) - have) :]}
             events = [e for e in events if id(e) not in gone]
     return events
+
+
+def _stopped(ext: ExternalFixtureData, match: ManagedMatch) -> ExternalFixtureData:
+    """`ext`, which says `match` was called off while it was played, as the match was last known: paused, not live."""
+    return replace(
+        ext, status="paused", events_known=False, state=match.state_at(match.current_minute),
+        current_minute=match.current_minute, total_minutes=match.total_minutes, added_time=match.added_time,
+    )
 
 
 def _with_final_score(match: ManagedMatch, home_goals: int, away_goals: int) -> ManagedMatch:
@@ -119,13 +135,18 @@ def managed_from_external(
     its summary failed) updates only the score, clock and status of what `existing` knows: its events, red cards,
     roster, names and pre-match rates stay, and a change in the score becomes an event at this minute
     (`events_from_polls`). Each poll's statistics join the match's history (`ManagedMatch.stats_history`). A
-    suspended match's clock stands still. A match is a knockout from the first answer that says so: ESPN's list of
-    fixtures never does, only a match's own summary. A VAR notice is raised only for a real reversal: the same feed,
+    suspended match's clock stands still. A match is a knockout, or the second leg of a tie, from the first answer
+    that says so: a later one may not be able to tell. A VAR notice is raised only for a real reversal: the same feed,
     at the same minute or later, reporting fewer goals or (with events) fewer reds."""
     src = caps.label
     ko_cfg = existing.knockout_config if existing else KnockoutConfig()
-    if ext.knockout_enabled and not ko_cfg.enabled:
+    if ext.knockout_enabled:
         ko_cfg = ko_cfg.model_copy(update={"enabled": True})
+        if ext.first_leg is not None:
+            first_h, first_a = (min(15, goals) for goals in ext.first_leg)
+            ko_cfg = ko_cfg.model_copy(
+                update={"is_two_leg": True, "first_leg_home_goals": first_h, "first_leg_away_goals": first_a}
+            )
     var_count = existing.var_rollback_count if existing else 0
     var_vi = existing.last_var_notice_vi if existing else ""
     var_en = existing.last_var_notice_en if existing else ""
@@ -180,8 +201,11 @@ def managed_from_external(
     scope_en = "" if caps.full_detail else " · score & clock only, no red cards"
     est_vi = " · phút ước tính từ giờ bóng lăn" if ext.minute_estimated else ""
     est_en = " · minute estimated from kick-off time" if ext.minute_estimated else ""
-    est_vi += " · trận đấu tạm dừng" if ext.suspended else (" · đá luân lưu" if ext.shootout else "")
-    est_en += " · play suspended" if ext.suspended else (" · penalty shoot-out" if ext.shootout else "")
+    if ext.called_off:
+        est_vi, est_en = (f" · {why}" for why in _CALLED_OFF[ext.called_off])
+    else:
+        est_vi += " · trận đấu tạm dừng" if ext.suspended else (" · đá luân lưu" if ext.shootout else "")
+        est_en += " · play suspended" if ext.suspended else (" · penalty shoot-out" if ext.shootout else "")
     note_vi = (scope_vi + est_vi).removeprefix(" · ")
     note_en = (scope_en + est_en).removeprefix(" · ")
     hl_vi = (
@@ -234,6 +258,7 @@ def managed_from_external(
         identity=ext.identity or (existing.identity if existing else frozenset()),
         kickoff=ext.kickoff or (existing.kickoff if existing else None),
         shootout=ext.shootout,
+        called_off=ext.called_off,
         fed_at=time.monotonic(),
         stats_history=history,
         feed_note_vi=f"{src}: {note_vi}" if note_vi else "",
@@ -399,10 +424,14 @@ class MatchList:
         `ext` is ignored). From one feed, a match never goes back: an earlier status, or an earlier minute of the same
         status and length, is an older answer and is ignored (it only moves back when extra time starts, as the clock
         is re-read for 120 minutes). But a finished match takes another score whatever the minute: a correction, from
-        an answer whose clock ends earlier. A fixture from another feed is decided by `_tracked`."""
+        an answer whose clock ends earlier. And a match called off while it was played is paused (`_stopped`): it goes on
+        when the feed has it in play again, or starts over when the feed has it at an earlier minute or still to play.
+        A fixture from another feed is decided by `_tracked`."""
         existing, may_update = self._tracked(ext)
         if existing is not None and not may_update:
             return existing
+        if ext.called_off and existing is not None and existing.status in ("live", "paused"):
+            ext = _stopped(ext, existing)
         if existing is not None and existing.mode == "external" and existing.provider == ext.provider:
             if (
                 from_sync
@@ -417,6 +446,10 @@ class MatchList:
                 and ext.total_minutes == existing.total_minutes
                 and ext.current_minute < existing.current_minute - 1e-9
             ):
+                if existing.status == "paused":  # called off, and now played again from the start
+                    again = replace(ext, identity=ext.identity or existing.identity)
+                    self._matches[ext.match_id] = managed_from_external(again, self._capabilities(ext.provider))
+                    return self._matches[ext.match_id]
                 existing.mark_fed()  # its feed answers (halftime "HT" reads as 0'): not stale
                 now, score = existing.state_at(existing.current_minute), (ext.state.home_goals, ext.state.away_goals)
                 if ext.status != "ft" or score == (now.home_goals, now.away_goals):

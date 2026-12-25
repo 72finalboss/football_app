@@ -87,7 +87,8 @@ def test_football_data_extra_time_is_a_120_minute_match_and_postponed_is_skipped
         },
     )
     p = fdp.parse_football_data_match(m, now=KICKOFF + timedelta(hours=3))
-    assert p is not None and p["status"] == "ft" and p["knockout"] and p["league_slug"] == "uefa.champions"
+    assert p is not None and p["status"] == "ft" and p["league_slug"] == "uefa.champions"
+    assert not p["knockout"]  # a second leg, maybe: the feed does not send the first one's score
     # the score after extra time ('fullTime' also counts the shoot-out's penalties), in a 120-minute match
     assert (p["state"].home_goals, p["state"].away_goals) == (1, 1) and p["total_minutes"] == 120
     # a finished match sits at its final whistle: nothing left to play, so the result reads as settled

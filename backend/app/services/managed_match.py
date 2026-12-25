@@ -41,6 +41,7 @@ from app.schemas.analytics_schema import (
     Substitution,
 )
 from app.schemas.match_schema import (
+    CalledOff,
     EventTimelineMarker,
     KnockoutConfig,
     LiveTacticalStats,
@@ -201,6 +202,7 @@ class ManagedMatch:
     identity: frozenset[tuple[str, str]] = frozenset()
     kickoff: datetime | None = None
     shootout: bool = False
+    called_off: CalledOff | None = None
     fed_at: float = field(default=0.0, compare=False)
     # feed matches: (minute, the feed's running statistics) at each poll that carried them, in clock order; an earlier
     # minute uses the last one at or before it (`live_stats_at`)
@@ -519,6 +521,7 @@ class ManagedMatch:
             total_minutes=snap.total_minutes,
             added_time=snap.added_time,
             status=self.status,
+            called_off=self.called_off,
             playback_speed=self.playback_speed,
             state=st,
             probabilities=q.probabilities,

@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
 
 from app.engine.competitions import by_slug
 from app.schemas.match_schema import (
+    CalledOff,
     LiveTacticalStats,
     MatchEvent,
     MatchStateSnapshot,
@@ -41,7 +42,10 @@ class ExternalFixtureData:
     live_stats: LiveTacticalStats = field(default_factory=LiveTacticalStats)
     roster: list[PlayerProfile] = field(default_factory=list)
     substitutions: list[dict[str, Any]] = field(default_factory=list)
+    # a knockout match whose qualification odds can be told (a first leg's cannot: the second is still to come)
     knockout_enabled: bool = False
+    # a second leg: the first leg's goals, those of this match's home side first (None: any other match, or not known)
+    first_leg: tuple[int, int] | None = None
     provider: str = "espn"
     provider_match_id: str = ""
     minute_estimated: bool = False
@@ -55,8 +59,18 @@ class ExternalFixtureData:
     events_known: bool = True
     shootout: bool = False  # play is over and a penalty shoot-out decides the tie (the score is the final one)
     suspended: bool = False  # play is suspended: the clock stands still
+    called_off: CalledOff | None = None  # why the match is not played (on) as listed (see `not_played`)
     # the (home, away) team keys this fixture matches by across feeds, set by `LiveFeed.sync`
     identity: frozenset[tuple[str, str]] = frozenset()
+
+
+def not_played(fx: ExternalFixtureData, why: CalledOff) -> ExternalFixtureData:
+    """`fx`, called off (`called_off`): a match still to play, never a finished one, with nothing of what was played of
+    it (a match list that followed it in play keeps that itself)."""
+    return replace(
+        fx, status="pre_match", current_minute=0.0, state=MatchStateSnapshot(), events=[], live_stats=LiveTacticalStats(),
+        called_off=why,
+    )
 
 
 def parse_kickoff(raw: Any) -> datetime | None:
