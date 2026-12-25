@@ -191,10 +191,6 @@ export function deleteDeviceMatch(matchId: string): void {
   localMatches.remove(matchId);
 }
 
-export async function fetchMatches(): Promise<MatchSummary[]> {
-  return (await fetchMatchList()).matches;
-}
-
 export async function fetchLiveFeedStatus(): Promise<LiveFeedStatus | null> {
   try {
     return await fetchJsonWithTimeout<LiveFeedStatus>(`${API_BASE}/live-feed/status`);
