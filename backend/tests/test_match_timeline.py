@@ -26,7 +26,8 @@ from app.engine.match_timeline import (
     statsbomb_clock,
 )
 from app.engine.trajectory import TrajectoryEngine
-from app.services.live_feed_ingestor import LiveMatchManager, ManagedMatch, _managed_from_statsbomb_bundle
+from app.services.live_feed_ingestor import LiveMatchManager
+from app.services.managed_match import ManagedMatch, managed_from_statsbomb_bundle
 from app.services.statsbomb_ingestor import load_bundled_statsbomb_dicts
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -66,12 +67,12 @@ def test_committed_bundle_is_the_parser_output() -> None:
 
 @pytest.mark.parametrize("minute", CHECKPOINTS)
 def test_fit_and_app_compute_identical_features(minute: float) -> None:
-    assert fb.checkpoint_row(FEED.timeline(), minute) == _app_row(_managed_from_statsbomb_bundle(BUNDLE), minute)
+    assert fb.checkpoint_row(FEED.timeline(), minute) == _app_row(managed_from_statsbomb_bundle(BUNDLE), minute)
 
 
 def test_final_period_stoppage_red_card_counts_before_the_final_whistle() -> None:
     # stored as 124.9 + 5 before, it sat at 129.9', after the 127' final whistle, and never counted
-    mm = _managed_from_statsbomb_bundle(BUNDLE)
+    mm = managed_from_statsbomb_bundle(BUNDLE)
     mm.current_minute = FULL_TIME
     assert mm.current_state_snapshot().home_reds == 1
     assert [e.type for e in mm.active_events_monotonic()][-1] == "red_card"
@@ -79,9 +80,9 @@ def test_final_period_stoppage_red_card_counts_before_the_final_whistle() -> Non
 
 def test_scrubbed_query_uses_the_live_stats_at_that_minute() -> None:
     mgr = LiveMatchManager()
-    mm = _managed_from_statsbomb_bundle(BUNDLE)
+    mm = managed_from_statsbomb_bundle(BUNDLE)
     mm.current_minute = FULL_TIME
-    mgr._matches[mm.match_id] = mm
+    mgr.matches.add(mm)
     q = asyncio.run(mgr.query_match_minute(mm.match_id, 60.0))
     assert q is not None
     # at 60' the replay is not yet known to go to extra time, nor its stoppage

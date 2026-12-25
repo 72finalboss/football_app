@@ -20,6 +20,7 @@ import {
   importStatsBombMatch,
   syncExternalMatches,
 } from "@/lib/apiClient";
+import { loadMatchDates, sinceOf } from "@/lib/matchDates";
 import { matchHref } from "@/lib/matchHref";
 import { useMatchStore } from "@/store/useMatchStore";
 import type { StatsBombCatalogEntry, StatsBombSeasonEntry, SyncCompetition } from "@/types/match";
@@ -171,7 +172,7 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
       }
       const external = res.data.filter((m) => m.mode === "external").length;
       // the home screen: the shared list plus what this device follows, now including what this sync found
-      const list = await fetchMatchList();
+      const list = await fetchMatchList(sinceOf(loadMatchDates().range));
       if (!list.offline) setMatches(list.matches);
       if (external === 0) {
         const status = await fetchLiveFeedStatus();

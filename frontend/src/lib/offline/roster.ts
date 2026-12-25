@@ -1,5 +1,5 @@
 // Offline mirror of the backend's line-up handling: parse_roster_csv and ManagedMatch.active_roster_at_minute
-// (backend/app/services/live_feed_ingestor.py), compute_player_fatigue_factor (tactical_coach.py) and the position
+// (backend/app/services/managed_match.py), compute_player_fatigue_factor (tactical_coach.py) and the position
 // baselines (player_profiles.py).
 import type { MatchEvent, PlayerPosition, PlayerProfile, TeamSide } from "@/types/match";
 import CAL from "./calibrated_params.json";

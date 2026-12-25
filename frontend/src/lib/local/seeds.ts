@@ -70,7 +70,7 @@ const NO_KNOCKOUT: KnockoutConfig = {
   home_penalty_skill: 0.5,
 };
 
-/** backend live_feed_ingestor._make_short */
+/** backend managed_match._make_short */
 export function shortName(name: string): string {
   const known: Record<string, string> = {
     spain: "ESP",
@@ -198,6 +198,7 @@ export function customMatch(req: CustomMatchCreateRequest, id: string, now: stri
       last_var_notice_vi: "",
       last_var_notice_en: "",
       prior: null,
+      kickoff: null,
     },
     allEvents: seedEvents,
     shots: [],

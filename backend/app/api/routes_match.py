@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import httpx
 from fastapi import APIRouter, Body, HTTPException, Query, Response
+from pydantic import AwareDatetime
 
 from app.api.read_only import (
     CUSTOM_MATCH_ON_DEVICE,
@@ -34,8 +35,9 @@ from app.schemas.match_schema import (
     VarRollbackRequest,
 )
 from app.services.live_feed import FeedUnavailableError
-from app.services.live_feed_ingestor import PRIVATE_FOLLOWS_KEPT, StatsBombBusyError, live_match_manager
+from app.services.live_feed_ingestor import StatsBombBusyError, live_match_manager
 from app.services.live_feed_status import live_feed_status
+from app.services.match_list import FOLLOWS_KEPT
 from app.services.openfootball_service import list_team_presets
 from app.services.statsbomb_ingestor import (
     StatsBombFileTooLargeError,
@@ -50,14 +52,19 @@ router = APIRouter(prefix="/api/v1", tags=["matches"])
 async def list_matches(
     follow: str | None = Query(
         default=None,
-        description="Comma-separated ids of the matches this device follows privately (ESPN imports, its own syncs)",
+        description="Comma-separated ids of the matches this device follows (ESPN imports, its own syncs)",
+    ),
+    since: AwareDatetime | None = Query(
+        default=None,
+        description="Leave out the shared matches kicked off before this time (with a time zone); one in play, a "
+        "replay and the matches in `follow` are always listed. Default: every match",
     ),
 ) -> list[MatchSummary]:
-    """The shared list (the StatsBomb replays and the feed matches the shared sync finds), plus the private matches
-    in `follow` the server still keeps (each kept longer for being asked for). Custom matches, sandboxes and
-    imported StatsBomb matches are kept on each device."""
-    ids = [i.strip() for i in (follow or "").split(",") if i.strip()][:PRIVATE_FOLLOWS_KEPT]
-    return live_match_manager.list_summaries(follow=ids)
+    """The shared list (the StatsBomb replays and the feed matches the shared sync finds), back to `since`, plus the
+    matches in `follow` the server still keeps. Custom matches, sandboxes and imported StatsBomb matches are kept on
+    each device."""
+    ids = [i.strip() for i in (follow or "").split(",") if i.strip()][:FOLLOWS_KEPT]
+    return [m.to_summary() for m in live_match_manager.matches.shown(follow=ids, since=since)]
 
 
 @router.post("/matches/sync-external", response_model=list[MatchSummary])
@@ -195,17 +202,17 @@ async def convert_team_strength_ratings(payload: TeamStrengthConvertRequest) -> 
 @router.get("/matches/{match_id}/state", response_model=MatchFullStateResponse)
 async def get_match_state(match_id: str) -> MatchFullStateResponse:
     """Fetch complete match state, 0'->t' Probability Ribbon, Exact Scoreline Prediction, and 11x11 matrix."""
-    state = await live_match_manager.get_full_state_cached(match_id)
-    if state is None:
+    match = live_match_manager.matches.get(match_id)
+    if match is None:
         raise HTTPException(status_code=404, detail=f"Match '{match_id}' not found")
-    return state
+    return match.to_full_state()
 
 
 @router.get("/matches/{match_id}/seed", response_model=MatchSeed)
 async def get_match_seed(match_id: str, response: Response) -> MatchSeed:
     """The match's own data, for the device to play, scrub and change its own copy: a replay plays on each viewer's
     device, and "Open in Sandbox" copies a live match there. A replay's data never changes (cacheable for a day)."""
-    match = live_match_manager.get_match(match_id)
+    match = live_match_manager.matches.get(match_id)
     if match is None:
         raise HTTPException(status_code=404, detail=f"Match '{match_id}' not found")
     response.headers["Cache-Control"] = "public, max-age=86400" if match.mode == "replay" else "no-store"

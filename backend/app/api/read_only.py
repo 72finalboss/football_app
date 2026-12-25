@@ -23,7 +23,7 @@ ALERTS_ON_DEVICE = "alerts_on_device: alert rules are now kept and checked on yo
 
 def read_only_error(match_id: str) -> HTTPException:
     """403 for a change asked of a match the server has (404 when it has none)."""
-    if live_match_manager.get_match(match_id) is None:
+    if live_match_manager.matches.get(match_id) is None:
         return HTTPException(status_code=404, detail=f"Match '{match_id}' not found")
     return HTTPException(status_code=403, detail=READ_ONLY_MATCH)
 

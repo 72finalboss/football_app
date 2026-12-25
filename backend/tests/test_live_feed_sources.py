@@ -13,14 +13,17 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 
 from app.engine.club_ratings import ClubPriorConfig, ClubRatingsIndex, ClubResult, team_id
 from app.engine.fitted_params import get_fitted_params
+from app.engine.trajectory import TrajectoryEngine
+from app.main import app
 from app.schemas.match_schema import MatchEvent, MatchStateSnapshot, MatchStatus
 from app.services.live_feed import ExternalFixtureData, FeedUnavailableError, LiveFeed, ProviderCapabilities
 from app.services.live_feed import football_data as fdp
 from app.services.live_feed.provider import FixtureListing
-from app.services.live_feed_ingestor import LiveMatchManager
+from app.services.live_feed_ingestor import LiveMatchManager, live_match_manager
 from app.services.prematch_prior import PreMatchPrior
 
 KICKOFF = datetime(2026, 12, 12, 15, 0, tzinfo=UTC)
@@ -106,7 +109,7 @@ def _manager(feed: LiveFeed) -> LiveMatchManager:
 
 
 def _external(mgr: LiveMatchManager) -> dict[str, Any]:
-    return {mid: m for mid, m in mgr._matches.items() if m.mode == "external"}
+    return {m.match_id: m for m in mgr.matches if m.mode == "external"}
 
 
 # --- item 2: which feed lists what ----------------------------------------------------------------------------------
@@ -160,30 +163,30 @@ def test_a_match_followed_from_football_data_switches_to_espn_and_keeps_its_id()
     es.error = "HTTP 403"
     fd.fixtures = [_fx("football-data.org", "5", "Man United", "Liverpool", alt=("Manchester United FC", "Liverpool FC"))]
     asyncio.run(mgr.sync_external_matches())
-    assert list(_external(mgr)) == ["fd-5"] and mgr._matches["fd-5"].provider == "football-data.org"
+    assert list(_external(mgr)) == ["fd-5"] and mgr.matches.get("fd-5").provider == "football-data.org"
 
     # ESPN is back, with a red card football-data.org does not carry
     es.error = None
     red = MatchEvent(id="r1", minute=31.0, type="red_card", team="away", player="X")
     es.fixtures = [_fx("espn", "77", "Manchester United", "Liverpool", minute=32.0, reds=(0, 1), events=[red])]
     asyncio.run(mgr.sync_external_matches())
-    m = mgr._matches["fd-5"]
+    m = mgr.matches.get("fd-5")
     assert list(_external(mgr)) == ["fd-5"] and (m.provider, m.provider_match_id) == ("espn", "77")
     assert m.snapshot().state.away_reds == 1
 
     # the poller now refreshes it from ESPN, under the same id
     es.fixtures = [_copy(es.fixtures[0], current_minute=34.0)]
     asyncio.run(mgr.poll_live_external_matches_once())
-    assert list(_external(mgr)) == ["fd-5"] and mgr._matches["fd-5"].current_minute == 34.0
+    assert list(_external(mgr)) == ["fd-5"] and mgr.matches.get("fd-5").current_minute == 34.0
     # football-data.org listing it again does not take it back while ESPN keeps it updated
     es.error, fd.fixtures = "HTTP 403", [_copy(fd.fixtures[0], current_minute=40.0)]
     asyncio.run(mgr.sync_external_matches())
-    assert mgr._matches["fd-5"].provider == "espn" and mgr._matches["fd-5"].current_minute == 34.0
+    assert mgr.matches.get("fd-5").provider == "espn" and mgr.matches.get("fd-5").current_minute == 34.0
 
 
 def test_score_only_headline_says_red_cards_are_not_tracked() -> None:
     mgr = _manager(_feeds()[3])
-    m = mgr._upsert_external_fixture(_fx("football-data.org", "5", "Man United", "Liverpool"))
+    m = mgr.matches.imported(_fx("football-data.org", "5", "Man United", "Liverpool"))
     assert "no red cards" in m.headline_en and "không có thẻ đỏ" in m.headline_vi
 
 
@@ -193,7 +196,7 @@ def test_score_only_headline_says_red_cards_are_not_tracked() -> None:
 def _polled_espn_match(mgr: LiveMatchManager, minute: float = 62.0) -> None:
     red = MatchEvent(id="r1", minute=55.0, type="red_card", team="away", player="X")
     goal = MatchEvent(id="g1", minute=20.0, type="goal", team="home", player="Y")
-    mgr._upsert_external_fixture(
+    mgr.matches.imported(
         _fx("espn", "1", "Manchester United", "Liverpool", minute=minute, reds=(0, 1), events=[goal, red])
     )
 
@@ -202,14 +205,14 @@ def test_a_scoreboard_fallback_keeps_the_red_card_and_raises_no_notice() -> None
     es, _fd, _af, feed = _feeds()
     mgr = _manager(feed)
     _polled_espn_match(mgr)
-    before = mgr._matches["espn-1"].snapshot().query.probabilities.home_win
+    before = mgr.matches.get("espn-1").snapshot().query.probabilities.home_win
     # the sync's summary failed: ESPN's scoreboard entry, with short names, no events and no cards
     es.fixtures = [_fx("espn", "1", "Man Utd", "Liverpool", minute=63.0, known=False)]
     asyncio.run(mgr.sync_external_matches())
-    assert mgr._matches["espn-1"].current_minute == 62.0  # the poller owns a match it has just updated
-    mgr._matches["espn-1"].fed_at -= 3600  # the poller has gone quiet: the scoreboard's score and clock are taken
+    assert mgr.matches.get("espn-1").current_minute == 62.0  # the poller owns a match it has just updated
+    mgr.matches.get("espn-1").fed_at -= 3600  # the poller has gone quiet: the scoreboard's score and clock are taken
     asyncio.run(mgr.sync_external_matches())
-    m = mgr._matches["espn-1"]
+    m = mgr.matches.get("espn-1")
     assert m.current_minute == 63.0 and m.home_team == "Manchester United" and len(m.all_scripted_events) == 2
     assert m.snapshot().state.away_reds == 1 and m.var_rollback_count == 0 and not m.last_var_notice_en
     assert m.snapshot().query.probabilities.home_win == pytest.approx(before, abs=0.02)
@@ -221,27 +224,71 @@ def test_a_stale_sync_never_rolls_a_match_back() -> None:
     _polled_espn_match(mgr)  # 62', 1-0
     es.fixtures = [_fx("espn", "1", "Manchester United", "Liverpool", minute=60.0, score=(0, 0))]  # fetched at 60'
     asyncio.run(mgr.sync_external_matches())
-    mgr._matches["espn-1"].fed_at -= 3600
+    mgr.matches.get("espn-1").fed_at -= 3600
     asyncio.run(mgr.sync_external_matches())  # even when the poller is quiet: an older answer from the same feed
-    m = mgr._matches["espn-1"]
+    m = mgr.matches.get("espn-1")
     assert m.current_minute == 62.0 and m.snapshot().state.home_goals == 1
     assert m.var_rollback_count == 0 and not m.last_var_notice_en
     # a clock with no number (ESPN's "HT" reads as 0') never moves a live match back either
-    mgr._upsert_external_fixture(_fx("espn", "1", "Manchester United", "Liverpool", minute=0.0, events=[]))
-    assert mgr._matches["espn-1"].current_minute == 62.0
+    mgr.matches.imported(_fx("espn", "1", "Manchester United", "Liverpool", minute=0.0, events=[]))
+    assert mgr.matches.get("espn-1").current_minute == 62.0
+
+
+def test_an_answer_with_nothing_new_costs_no_new_evaluation(monkeypatch: pytest.MonkeyPatch) -> None:
+    es, _fd, _af, feed = _feeds()
+    mgr = _manager(feed)
+    goals = [MatchEvent(id=f"g{i}", minute=20.0 + i, type="goal", team="home", player="Y") for i in range(2)]
+    es.fixtures = [_fx("espn", "1", "Manchester United", "Liverpool", minute=94.0, score=(2, 0), status="ft", events=goals)]
+    queries: list[float] = []
+    real = TrajectoryEngine.query
+
+    def counting(self: TrajectoryEngine, minute: float, *args: Any, **kwargs: Any) -> Any:
+        queries.append(minute)
+        return real(self, minute, *args, **kwargs)
+
+    monkeypatch.setattr(TrajectoryEngine, "query", counting)
+    first = asyncio.run(mgr.sync_external_matches())
+    asked = len(queries)
+    assert asked > 0
+    assert asyncio.run(mgr.sync_external_matches()) == first and len(queries) == asked
+    es.fixtures = [_copy(es.fixtures[0], state=MatchStateSnapshot(home_goals=3, away_goals=0))]  # a late correction
+    asyncio.run(mgr.sync_external_matches())
+    assert len(queries) > asked and _external(mgr)["espn-1"].snapshot().state.home_goals == 3
+
+
+def test_a_page_shows_what_the_last_sync_found(monkeypatch: pytest.MonkeyPatch) -> None:
+    es, _fd, _af, feed = _feeds()
+    mgr = _manager(feed)
+    monkeypatch.setattr(live_match_manager, "matches", mgr.matches)
+    with TestClient(app) as client:
+        for status, score, minute in (("pre_match", (0, 0), 0.0), ("ft", (3, 0), 94.0)):
+            es.fixtures = [_fx("espn", "1", "Manchester United", "Liverpool", minute=minute, score=score, status=status)]  # type: ignore[arg-type]
+            asyncio.run(mgr.sync_external_matches())
+            shown = client.get("/api/v1/matches/espn-1/state").json()["match"]
+            assert (shown["status"], shown["state"]["home_goals"]) == (status, score[0])
+
+
+def test_a_knockout_match_listed_before_kick_off_shows_as_one_once_live() -> None:
+    matches = _manager(_feeds()[3]).matches
+    matches.found(_fx("espn", "1", "A", "B", minute=0.0, status="pre_match"), shared=True)  # the list does not say
+    live = matches.polled(_copy(_fx("espn", "1", "A", "B", minute=1.0), knockout_enabled=True))
+    assert live is not None and live.to_summary().knockout.enabled
+    # a later answer without its summary does not take it back
+    later = matches.polled(_fx("espn", "1", "A", "B", minute=2.0, known=False))
+    assert later is not None and later.current_minute == 2.0 and later.to_summary().knockout.enabled
 
 
 def test_a_real_reversal_still_raises_the_notice() -> None:
     mgr = _manager(_feeds()[3])
-    mgr._upsert_external_fixture(_fx("espn", "1", "Manchester United", "Liverpool", minute=62.0, score=(2, 0)))
-    m = mgr._upsert_external_fixture(_fx("espn", "1", "Manchester United", "Liverpool", minute=64.0, score=(1, 0)))
+    mgr.matches.imported(_fx("espn", "1", "Manchester United", "Liverpool", minute=62.0, score=(2, 0)))
+    m = mgr.matches.imported(_fx("espn", "1", "Manchester United", "Liverpool", minute=64.0, score=(1, 0)))
     assert m.var_rollback_count == 1 and "disallowed goal" in m.last_var_notice_en
 
 
 def test_a_finished_match_never_goes_back_to_live() -> None:
     mgr = _manager(_feeds()[3])
-    mgr._upsert_external_fixture(_fx("espn", "1", "A", "B", minute=94.0, status="ft"))
-    m = mgr._upsert_external_fixture(_fx("espn", "1", "A", "B", minute=93.0))
+    mgr.matches.imported(_fx("espn", "1", "A", "B", minute=94.0, status="ft"))
+    m = mgr.matches.imported(_fx("espn", "1", "A", "B", minute=93.0))
     assert m.status == "ft"
 
 
@@ -308,7 +355,7 @@ def test_a_football_data_match_keeps_updating_through_extra_time_and_a_shoot_out
         raw = _fd_raw(status, duration=duration, score=level if duration != "REGULAR" else None)
         parsed = fdp.parse_football_data_match(raw, now=KICKOFF + timedelta(minutes=after))
         assert parsed is not None
-        m = mgr._upsert_external_fixture(asyncio.run(fdp.football_data_fixture(parsed, PreMatchPrior.offline())))
+        m = mgr.matches.imported(asyncio.run(fdp.football_data_fixture(parsed, PreMatchPrior.offline())))
         snap = m.snapshot()
         seen.append((m.status, m.total_minutes, m.current_minute))
         if status in ("EXTRA_TIME", "IN_PLAY", "PAUSED"):
@@ -331,6 +378,6 @@ def test_a_suspended_football_data_match_keeps_its_clock() -> None:
         assert parsed is not None
         return asyncio.run(fdp.football_data_fixture(parsed, PreMatchPrior.offline()))
 
-    before = mgr._upsert_external_fixture(fixture("IN_PLAY", 87)).current_minute
-    m = mgr._upsert_external_fixture(fixture("SUSPENDED", 100))
+    before = mgr.matches.imported(fixture("IN_PLAY", 87)).current_minute
+    m = mgr.matches.imported(fixture("SUSPENDED", 100))
     assert m.status == "live" and m.current_minute == before and "suspended" in m.headline_en

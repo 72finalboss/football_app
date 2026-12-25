@@ -254,8 +254,8 @@ def test_espn_id_extractor_summary_parser_and_20s_live_poller() -> None:
 
     # Verify LiveMatchManager 20-second live poller updates score, minute, and #1 predicted final scoreline!
     mgr = LiveMatchManager()
-    mgr._upsert_external_fixture(ext_initial)
-    before_summary = mgr.get_match("espn-704999").to_summary()  # type: ignore[union-attr]
+    mgr.matches.imported(ext_initial)
+    before_summary = mgr.matches.get("espn-704999").to_summary()  # type: ignore[union-attr]
     assert before_summary.auto_polling_seconds == 20
     assert before_summary.state.home_goals == 1
 
@@ -304,7 +304,7 @@ def test_espn_id_extractor_summary_parser_and_20s_live_poller() -> None:
     polled_n = asyncio.run(mgr.poll_live_external_matches_once())
     assert polled_n == 1 and fake.asked == [["704999"]]
 
-    after_summary = mgr.get_match("espn-704999").to_summary()  # type: ignore[union-attr]
+    after_summary = mgr.matches.get("espn-704999").to_summary()  # type: ignore[union-attr]
     assert after_summary.current_minute == 83.0
     assert after_summary.state.home_goals == 2 and after_summary.state.away_reds == 1
     assert after_summary.most_likely_score is not None
@@ -528,8 +528,6 @@ def test_v32_time_bucketed_temperature_scaling_invariants() -> None:
 
 
 def test_v32_var_rollback_is_on_the_device_and_espn_auto_detection() -> None:
-    from app.services.live_feed_ingestor import live_match_manager
-
     with TestClient(app) as client:
         # VAR undo of a goal or red card a viewer added is done on the device, in its own copy
         rolled = client.post("/api/v1/matches/sb-3943043/var-rollback", json={"reason": "Offside confirmed by VAR"})
@@ -555,7 +553,8 @@ def test_v32_var_rollback_is_on_the_device_and_espn_auto_detection() -> None:
         state=MatchStateSnapshot(home_goals=2, away_goals=1, home_reds=0, away_reds=0),
         live_stats=LiveTacticalStats(home_shots=10, away_shots=6),
     )
-    live_match_manager._upsert_external_fixture(ext_goal)
+    matches = LiveMatchManager().matches
+    matches.imported(ext_goal)
     ext_overturned = ExternalFixtureData(
         **{
             **ext_goal.__dict__,
@@ -563,11 +562,10 @@ def test_v32_var_rollback_is_on_the_device_and_espn_auto_detection() -> None:
             "state": MatchStateSnapshot(home_goals=1, away_goals=1, home_reds=0, away_reds=0),
         }
     )
-    refreshed = live_match_manager._upsert_external_fixture(ext_overturned)
+    refreshed = matches.imported(ext_overturned)
     assert refreshed.var_rollback_count == 1
     assert "VAR" in refreshed.last_var_notice_vi
     assert "1–1" in refreshed.last_var_notice_en
-    live_match_manager._matches.pop("espn-var-unit-test", None)
 
 
 def test_strict_zero_betting_source_code_audit() -> None:

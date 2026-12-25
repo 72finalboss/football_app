@@ -1,4 +1,4 @@
-// Offline mirrors of the dashboard panels built on the engine: the radar (live_feed_ingestor._compute_radar), the
+// Offline mirrors of the dashboard panels built on the engine: the radar (managed_match._compute_radar), the
 // Bayesian summary and momentum wave (bayesian_live_stats.py), the WPA leaderboard (wpa_analytics.py) and the
 // broadcast desk (broadcast_caster.py). match.ts assembles them as the backend's EvaluatedSnapshot does.
 import type {

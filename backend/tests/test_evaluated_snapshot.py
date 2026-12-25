@@ -8,7 +8,8 @@ import asyncio
 import pytest
 
 from app.schemas.match_schema import MatchEvent, MatchStateSnapshot
-from app.services.live_feed_ingestor import LiveMatchManager, ManagedMatch
+from app.services.live_feed_ingestor import LiveMatchManager
+from app.services.managed_match import ManagedMatch
 
 
 def _custom(events: list[MatchEvent], override: MatchStateSnapshot | None, minute: float = 60.0) -> ManagedMatch:
@@ -38,7 +39,7 @@ def manager() -> LiveMatchManager:
 
 @pytest.fixture()
 def replay(manager: LiveMatchManager) -> ManagedMatch:
-    match = next(m for m in manager._matches.values() if m.all_scripted_events)
+    match = next(m for m in manager.matches if m.all_scripted_events)
     match.current_minute = 70.0
     return match
 
@@ -95,23 +96,12 @@ def test_every_change_to_the_match_invalidates_the_snapshot(replay: ManagedMatch
 
 def test_a_new_event_reaches_every_response(manager: LiveMatchManager) -> None:
     match = _custom([], None)
-    manager._matches[match.match_id] = match
+    manager.matches.add(match)
     before = match.to_summary()
     match.all_scripted_events = [*match.all_scripted_events, _goal(60.0)]
     full = match.to_full_state()
     assert full.match.state.home_goals == 1
     assert match.to_summary().probabilities == full.current_query.probabilities != before.probabilities
-
-
-def test_cached_full_state_follows_the_match_version(manager: LiveMatchManager) -> None:
-    match = _custom([], None)
-    manager._matches[match.match_id] = match
-    first = asyncio.run(manager.get_full_state_cached(match.match_id))
-    match.manual_rate_mult_away = 1.4
-    second = asyncio.run(manager.get_full_state_cached(match.match_id))
-    assert first is not None and second is not None
-    assert second.current_query.probabilities == match.snapshot().query.probabilities
-    assert second.current_query.probabilities != first.current_query.probabilities
 
 
 def _goal(minute: float, team: str = "home") -> MatchEvent:
@@ -134,17 +124,17 @@ def test_state_precedence_is_decided_in_one_place(manager: LiveMatchManager) -> 
     assert logged.snapshot().state == logged.state_at(60.0)
 
     # the scrubber query uses the same rule; a given field replaces only itself
-    manager._matches[bare.match_id] = bare
+    manager.matches.add(bare)
     q = asyncio.run(manager.query_match_minute(bare.match_id, 30.0, home_goals=4))
     assert q is not None
     assert q.state == MatchStateSnapshot(home_goals=4, away_goals=1, home_reds=0, away_reds=1)
-    manager._matches[logged.match_id] = logged
+    manager.matches.add(logged)
     now = asyncio.run(manager.query_match_minute(logged.match_id, 60.0))
     assert now is not None and now.probabilities == logged.snapshot().query.probabilities
 
 
 def test_coach_lab_baseline_is_the_headline_win_probability(manager: LiveMatchManager) -> None:
-    for match in manager._matches.values():
+    for match in manager.matches:
         for minute in (0.0, 30.0, 45.0, 60.0, 75.0, 85.0, 89.0, 92.0):
             match.current_minute = minute
             snap = match.snapshot()

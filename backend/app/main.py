@@ -98,7 +98,7 @@ def create_app() -> FastAPI:
             "cache": cache_service.health_status(),
             "database": db_service.health_status(),
             "keep_awake": keep_awake.status(),
-            "active_matches": len(live_match_manager.list_summaries()),
+            "active_matches": len(live_match_manager.matches.shown()),
         }
 
     return application

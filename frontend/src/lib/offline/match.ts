@@ -1,4 +1,4 @@
-// Offline mirror of a backend ManagedMatch and its EvaluatedSnapshot (backend/app/services/live_feed_ingestor.py):
+// Offline mirror of a backend ManagedMatch and its EvaluatedSnapshot (backend/app/services/managed_match.py):
 // the match clock as known at each minute, live statistics from the timeline or the feed's history, state, ribbon and
 // markers (backend/app/engine/momentum.py), the scrubber query (GET /matches/{id}/query), analytics, Coach Lab and the
 // broadcast desk. Everything a viewer sees of a match can be computed here from its seed, with no server.

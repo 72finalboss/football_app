@@ -22,7 +22,7 @@ from app.engine import inplay_model as im  # noqa: E402
 from app.engine.match_timeline import MatchTimeline, expected_stoppage  # noqa: E402
 from app.schemas.match_schema import LiveTacticalStats, MatchEvent, MatchStateSnapshot  # noqa: E402
 from app.services.live_feed import ExternalFixtureData, ProviderCapabilities  # noqa: E402
-from app.services.live_feed_ingestor import managed_from_external  # noqa: E402
+from app.services.match_list import managed_from_external  # noqa: E402
 
 KICKOFF = datetime(2025, 3, 1, 15, 0, tzinfo=UTC)
 

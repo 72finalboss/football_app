@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { ModelCalibrationModal } from "@/components/analytics/ModelCalibrationModal";
 import { CustomMatchModal } from "@/components/match/CustomMatchModal";
+import { MatchDatesButton } from "@/components/match/MatchDatesButton";
 import { RealDataImportModal } from "@/components/match/RealDataImportModal";
 import {
   AnimatedNumber,
@@ -34,6 +35,15 @@ import {
   type DeviceMatch,
 } from "@/lib/apiClient";
 import { t } from "@/lib/i18n";
+import {
+  byKickoff,
+  DEFAULT_DATES,
+  kickoffText,
+  loadMatchDates,
+  saveMatchDates,
+  sinceOf,
+  type MatchDates,
+} from "@/lib/matchDates";
 import { matchHref } from "@/lib/matchHref";
 import { CALIBRATED } from "@/lib/offline/engine";
 import { formatMinuteDisplay } from "@/lib/probabilityFormatters";
@@ -57,6 +67,9 @@ export default function LobbyPage() {
   const [filter, setFilter] = useState<LobbyFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [offline, setOffline] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  // which dates are listed: read once, after the first render (localStorage); nothing is asked for before
+  const [dates, setDates] = useState<MatchDates | null>(null);
   const [feedStatus, setFeedStatus] = useState<LiveFeedStatus | null>(null);
   // this device's own matches: read once (they only change while open), after the first render (localStorage)
   const [deviceMatches, setDeviceMatches] = useState<DeviceMatch[]>([]);
@@ -65,31 +78,50 @@ export default function LobbyPage() {
   const copy = t(lang);
 
   useEffect(() => {
+    setDates(loadMatchDates());
+  }, []);
+
+  const handleDatesChange = (next: MatchDates) => {
+    setDates(next);
+    saveMatchDates(next);
+  };
+
+  const range = dates?.range;
+  useEffect(() => {
+    if (range === undefined) return;
     let active = true;
     const load = async () => {
       try {
-        const res = await fetchMatchList();
+        const res = await fetchMatchList(sinceOf(range));
         if (!active) return;
         setMatches(res.matches);
         setOffline(res.offline);
+        setLoaded(true);
       } catch (err) {
         console.warn("Match list refresh failed; keeping the previous list.", err);
       }
     };
+    void load();
+    const timer = setInterval(() => void load(), 4500);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [setMatches, range]);
+
+  useEffect(() => {
+    let active = true;
     const loadStatus = async () => {
       const st = await fetchLiveFeedStatus();
       if (active) setFeedStatus(st);
     };
-    void load();
     void loadStatus();
-    const timer = setInterval(() => void load(), 4500);
     const statusTimer = setInterval(() => void loadStatus(), 10000);
     return () => {
       active = false;
-      clearInterval(timer);
       clearInterval(statusTimer);
     };
-  }, [setMatches]);
+  }, []);
 
   useEffect(() => {
     setDeviceMatches(listDeviceMatches());
@@ -155,7 +187,7 @@ export default function LobbyPage() {
 
   const filteredMatches = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return listedMatches.filter((m) => {
+    return byKickoff(listedMatches, dates?.order ?? DEFAULT_DATES.order).filter((m) => {
       // "Live" means a real fixture in play right now, never a replay
       if (filter === "live" && !(m.mode === "external" && m.status === "live")) return false;
       if (filter === "knockout" && !m.knockout.enabled) return false;
@@ -167,7 +199,7 @@ export default function LobbyPage() {
       }
       return true;
     });
-  }, [listedMatches, filter, searchQuery]);
+  }, [listedMatches, filter, searchQuery, dates?.order]);
 
   const filterItems: { id: LobbyFilter; lbl: string }[] = [
     { id: "all", lbl: copy.filterAll },
@@ -547,17 +579,20 @@ export default function LobbyPage() {
             })}
           </div>
 
-          <label className="relative pb-2.5 sm:pb-2 w-full sm:w-64">
-            <Search className="w-3.5 h-3.5 text-[#646B78] absolute left-0 top-1.5" />
-            <input
-              type="text"
-              id="lobby-search-input"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={copy.searchPlaceholder}
-              className="w-full pl-6 pr-2 py-0.5 bg-transparent text-xs text-[#F5F6F8] placeholder:text-[#646B78] focus:outline-none"
-            />
-          </label>
+          <div className="flex items-center gap-5 pb-2.5 sm:pb-2">
+            <MatchDatesButton dates={dates ?? DEFAULT_DATES} onChange={handleDatesChange} lang={lang} />
+            <label className="relative flex-1 min-w-0 sm:flex-none sm:w-56">
+              <Search className="w-3.5 h-3.5 text-[#646B78] absolute left-0 top-1" />
+              <input
+                type="text"
+                id="lobby-search-input"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={copy.searchPlaceholder}
+                className="w-full pl-6 pr-2 py-0.5 bg-transparent text-xs text-[#F5F6F8] placeholder:text-[#646B78] focus:outline-none"
+              />
+            </label>
+          </div>
         </div>
 
         {/* This device's own matches: nobody else sees them */}
@@ -619,6 +654,23 @@ export default function LobbyPage() {
           </section>
         )}
 
+        {loaded && !offline && filteredMatches.length === 0 && ownMatches.length === 0 && (
+          <div id="no-matches" className="py-6 text-center text-xs text-[#9CA3AF] space-y-3">
+            <p>{lang === "vi" ? "Không có trận nào phù hợp." : "No matches fit."}</p>
+            {/* other tabs do not depend on the dates */}
+            {range !== "all" && (filter === "all" || filter === "knockout") && (
+              <button
+                type="button"
+                id="show-all-dates-btn"
+                onClick={() => handleDatesChange({ ...(dates ?? DEFAULT_DATES), range: "all" })}
+                className="px-3.5 py-2 rounded-full btn-editorial-ghost font-medium"
+              >
+                {lang === "vi" ? "Tìm trong tất cả các ngày" : "Look in all dates"}
+              </button>
+            )}
+          </div>
+        )}
+
         {/* Match cards */}
         <motion.section
           variants={staggerContainerVariants}
@@ -631,6 +683,8 @@ export default function LobbyPage() {
               ? m.feed_stale_seconds
                 ? `LIVE · ${Math.max(1, Math.round(m.feed_stale_seconds / 60))}m OLD`
                 : `LIVE · ${m.auto_polling_seconds}s`
+              : m.kickoff
+              ? `${m.knockout.enabled ? "KNOCKOUT · " : ""}${kickoffText(m.kickoff, lang)}`
               : m.knockout.enabled
               ? "KNOCKOUT"
               : m.mode === "custom"

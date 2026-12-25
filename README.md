@@ -116,9 +116,11 @@ same engine the parity tests check against the backend's:
   gets 503 with `Retry-After`), its files at most 15 MB and parsed in a worker thread, and the last 16 are kept.
 - **ESPN imports and syncs with a competition or date filter**: the server polls those matches for the devices that
   follow them, but keeps them off the shared list (`GET /matches?follow=<ids>` adds them for one device). It keeps
-  each until 4 h after kick-off or 6 h after a device last asked, whichever is later, at most 40 in all (the least
-  recently asked for dropped first, never one someone is watching), and never writes them to the prospective
-  ledger. Only the shared sync (no filter, as the auto-sync runs it) adds to everyone's list.
+  at most 40 in all (past that, the one asked for longest ago goes first: a lobby listing it or a page showing it
+  counts as asking, and one someone is watching never goes), and never writes them to the prospective ledger. Only the
+  shared sync (no filter, as the auto-sync runs it) adds to everyone's list, and no match leaves that list because it
+  is old (a server restart starts it again). The lobby's date button chooses how far back to show it (7 days unless
+  the viewer picks otherwise): `GET /matches?since=<time>`.
 - **Alert rules**: kept and checked on the device; `/alerts` answers 410.
 
 The device keeps these matches in localStorage (one entry per match, at most 30, the least recently changed dropped

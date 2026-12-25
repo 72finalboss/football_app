@@ -38,7 +38,8 @@ from app.engine.international_ratings import InternationalRatingsIndex, Internat
 from app.engine.match_timeline import effective_minute
 from app.schemas.match_schema import MatchEvent
 from app.services.live_feed.espn import parse_espn_summary_payload
-from app.services.live_feed_ingestor import LiveMatchManager, ManagedMatch, _managed_from_statsbomb_bundle
+from app.services.live_feed_ingestor import LiveMatchManager
+from app.services.managed_match import ManagedMatch, managed_from_statsbomb_bundle
 from app.services.prematch_prior import PreMatchPrior, fallback_lambdas
 from app.services.statsbomb_ingestor import load_bundled_statsbomb_dicts
 
@@ -350,7 +351,7 @@ _REPLAY_IDS = [b["match_id"] for b in _REPLAYS]
 
 
 def _replay_at(bundle: dict[str, Any], minute: float | None = None) -> ManagedMatch:
-    mm = _managed_from_statsbomb_bundle(bundle)
+    mm = managed_from_statsbomb_bundle(bundle)
     mm.current_minute = float(mm.total_minutes + mm.added_time) if minute is None else minute
     return mm
 
@@ -359,7 +360,7 @@ def _shown_at(mm: ManagedMatch) -> dict[str, Any]:
     """Everything the app shows for the match at its current minute, scrubbed queries up to it, and queries past it
     (the API takes any minute: they must not know more than the current minute does)."""
     mgr = LiveMatchManager()
-    mgr._matches[mm.match_id] = mm
+    mgr.matches.add(mm)
     t = mm.current_minute
     minutes = (0.0, round(t / 2, 1), t, 95.0, 100.0, 118.0)
     scrubs = [asyncio.run(mgr.query_match_minute(mm.match_id, m)) for m in minutes]

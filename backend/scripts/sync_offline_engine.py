@@ -43,10 +43,10 @@ from app.schemas.match_schema import (  # noqa: E402
     TeamSeasonStatsInput,
 )
 from app.schemas.whatif_schema import ChainedScenarioStep, ChainedWhatIfRequest  # noqa: E402
-from app.services.live_feed_ingestor import (  # noqa: E402
-    LiveMatchManager,
+from app.services.live_feed_ingestor import LiveMatchManager  # noqa: E402
+from app.services.managed_match import (  # noqa: E402
     ManagedMatch,
-    _managed_from_statsbomb_bundle,
+    managed_from_statsbomb_bundle,
     parse_roster_csv,
 )
 from app.services.statsbomb_ingestor import load_bundled_statsbomb_dicts  # noqa: E402
@@ -357,7 +357,7 @@ def _match_cases() -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for spec, scrubs in specs:
         managed = _managed_match(spec)
-        mgr._matches[managed.match_id] = managed
+        mgr.matches.add(managed)
         full = managed.to_full_state()
         scrub_out = []
         for s in scrubs:
@@ -538,14 +538,14 @@ def build_replay_fixtures() -> dict[str, list[dict[str, Any]]]:
     cases: list[dict[str, Any]] = []
 
     def add(m: ManagedMatch, minutes: list[float], scrubs: list[dict[str, Any]]) -> None:
-        mgr._matches[m.match_id] = m
+        mgr.matches.add(m)
         seeds.append(_seed(m))
         for i, minute in enumerate(minutes):
             last = i == len(minutes) - 1
             cases.append(_snapshot_case(mgr, m, minute, scrubs if last else [], swaps=last))
 
     for bundle in load_bundled_statsbomb_dicts():
-        m = _managed_from_statsbomb_bundle(bundle)
+        m = managed_from_statsbomb_bundle(bundle)
         end = float(m.total_minutes + m.added_time)
         add(
             m,
