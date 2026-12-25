@@ -35,6 +35,7 @@ import {
   type DeviceMatch,
 } from "@/lib/apiClient";
 import { t } from "@/lib/i18n";
+import { liveSignals } from "@/lib/liveSignals";
 import {
   byKickoff,
   DEFAULT_DATES,
@@ -171,19 +172,7 @@ export default function LobbyPage() {
     };
   }, [toolsOpen]);
 
-  const radarHighlights = useMemo(() => {
-    if (matches.length === 0) return null;
-    const hottestTension = [...matches].sort(
-      (a, b) => b.radar.late_goal_tension_10m - a.radar.late_goal_tension_10m
-    )[0];
-    const biggestUpset = [...matches].sort(
-      (a, b) => b.radar.upset_score - a.radar.upset_score
-    )[0];
-    const topSurge = [...matches].sort(
-      (a, b) => b.radar.tactical_surge_mult - a.radar.tactical_surge_mult
-    )[0];
-    return { hottestTension, biggestUpset, topSurge };
-  }, [matches]);
+  const radarHighlights = useMemo(() => liveSignals(matches), [matches]);
 
   const filteredMatches = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -683,6 +672,8 @@ export default function LobbyPage() {
               ? m.feed_stale_seconds
                 ? `LIVE · ${Math.max(1, Math.round(m.feed_stale_seconds / 60))}m OLD`
                 : `LIVE · ${m.auto_polling_seconds}s`
+              : m.called_off
+              ? `${copy.calledOff[m.called_off]}${m.kickoff ? ` · ${kickoffText(m.kickoff, lang)}` : ""}`
               : m.kickoff
               ? `${m.knockout.enabled ? "KNOCKOUT · " : ""}${kickoffText(m.kickoff, lang)}`
               : m.knockout.enabled

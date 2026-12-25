@@ -40,10 +40,25 @@ describe("how far back the lobby goes", () => {
       match("last", "2026-12-23T15:00:00Z"),
       match("playing", "2026-12-21T15:00:00Z", { status: "live" }),
     ];
-    const ids = (order: "newest" | "oldest") => byKickoff(list, order).map((m) => m.match_id);
+    const ids = (order: "newest" | "oldest") => byKickoff(list, order, now).map((m) => m.match_id);
     expect(ids("newest")).toEqual(["playing", "next", "later", "last", "old", "replay"]);
     expect(ids("oldest")).toEqual(["playing", "old", "last", "next", "later", "replay"]);
     expect(list[0].match_id).toBe("replay"); // the list itself is left as it was
+  });
+
+  it("does not list a match that was never played as the next one", () => {
+    const at = (hours: number) => new Date(now.getTime() + hours * 3_600_000).toISOString();
+    const list = [
+      match("postponed", at(-5 * 24), { status: "pre_match" }),
+      match("abandoned", at(-26), { status: "paused", called_off: "abandoned" }),
+      match("cancelled", at(10), { status: "pre_match", called_off: "cancelled" }), // days ahead, often
+      match("last", at(-24)),
+      match("next", at(20), { status: "pre_match" }),
+      match("due", at(-1), { status: "pre_match" }), // its kick-off is late, or the feed is
+    ];
+    expect(byKickoff(list, "newest", now).map((m) => m.match_id)).toEqual([
+      "due", "next", "cancelled", "last", "abandoned", "postponed",
+    ]);
   });
 
   it("writes the kick-off day, with the year only when it is another one", () => {
