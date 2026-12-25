@@ -13,6 +13,7 @@ MatchMode = Literal["live", "replay", "custom", "external"]
 EventType = Literal["goal", "red_card"]
 TeamSide = Literal["home", "away"]
 MatchStatus = Literal["pre_match", "live", "paused", "ft"]
+CalledOff = Literal["abandoned", "postponed", "cancelled"]
 ShotOutcome = Literal["goal", "saved", "blocked", "off_target"]
 PlayerPosition = Literal["GK", "DF", "MF", "FW"]
 # where a match's pre-match goal rates came from (club_cup_only: a club from a country without league data, rated
@@ -238,6 +239,8 @@ class MatchSummary(ApiModel):
     total_minutes: int = 90
     added_time: int = 3
     status: MatchStatus = "live"
+    # a feed match that is not played (on) as listed: "pre_match", or "paused" when it was abandoned while it was followed
+    called_off: CalledOff | None = None
     playback_speed: float = 1.0
     state: MatchStateSnapshot
     probabilities: MatchProbabilities

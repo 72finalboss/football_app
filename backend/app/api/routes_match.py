@@ -72,8 +72,9 @@ async def sync_external_live_matches(
     payload: ExternalSyncRequest | None = Body(default=None),
 ) -> list[MatchSummary]:
     """Sync real fixtures from the ESPN-synced competitions (GET /live-feed/competitions lists them) & an optional date.
-    With no filter: the shared sync, answering the shared list. With competitions or a date: the device's own, whose
-    new matches are followed privately (`GET /matches?follow=`), answering the matches it found."""
+    With no filter: the shared sync, whose matches everyone sees. With competitions or a date: the device's own, whose
+    new matches are followed privately (`GET /matches?follow=`). Answers the matches this sync found: none when no feed
+    answered (`GET /live-feed/status` says why)."""
     return await live_match_manager.sync_external_matches(payload)
 
 

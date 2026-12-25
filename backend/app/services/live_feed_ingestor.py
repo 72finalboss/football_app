@@ -148,14 +148,12 @@ class LiveMatchManager:
         return rec
 
     async def sync_external_matches(self, req: ExternalSyncRequest | None = None) -> list[MatchSummary]:
-        """Sync fixtures. With no filter this is the shared sync (the auto-sync's): every match it finds is listed,
-        and the answer is the shared list. With competitions or a date it is one device's: the matches it finds that
-        are not listed already are followed privately, and the answer is the matches it found."""
+        """Sync fixtures; the answer is the matches this sync found (none: the feeds failed, or have no match). With no
+        filter this is the shared sync (the auto-sync's): every match it finds is listed. With competitions or a date
+        it is one device's: the matches it finds that are not listed already are followed privately."""
         shared = req is None or (not req.leagues and not req.date)
         ext_list = await self.feed.sync(req.leagues if req else None, req.date if req else None)
         found = {m.match_id: m for m in [self.matches.found(ext, shared=shared) for ext in ext_list]}
-        if shared:
-            return [m.to_summary() for m in self.matches.shown()]
         kept = {m.match_id for m in self.matches}
         return [m.to_summary() for m in found.values() if m.match_id in kept]
 
@@ -201,15 +199,19 @@ class LiveMatchManager:
             self._sb_build.release()
 
     def _due_for_poll(self, now: datetime) -> list[ManagedMatch]:
-        """The feed matches a poll refreshes: the live ones, and those still listed as not started whose kick-off
-        time has passed (within `KICKOFF_PICKUP_WINDOW`)."""
+        """The feed matches a poll refreshes: the live ones, and those still listed as not started, or called off while
+        they were played (paused: play may go on), whose kick-off time has passed (within `KICKOFF_PICKUP_WINDOW`)."""
         return [
             m
             for m in self.matches
             if m.mode == "external"
             and (
                 m.status == "live"
-                or (m.status == "pre_match" and m.kickoff is not None and m.kickoff <= now <= m.kickoff + KICKOFF_PICKUP_WINDOW)
+                or (
+                    m.status in ("pre_match", "paused")
+                    and m.kickoff is not None
+                    and m.kickoff <= now <= m.kickoff + KICKOFF_PICKUP_WINDOW
+                )
             )
         ]
 

@@ -165,7 +165,8 @@ export async function fetchMatchList(since: Date | null = null): Promise<MatchLi
   const params = new URLSearchParams();
   if (follow.length) params.set("follow", follow.join(","));
   if (since) params.set("since", since.toISOString());
-  const qs = params.size ? `?${params}` : "";
+  const query = params.toString(); // not `params.size`: iOS before 17 has none
+  const qs = query ? `?${query}` : "";
   return withOffline<MatchListResult>(
     async () => ({ matches: await fetchJsonWithTimeout<MatchSummary[]>(`${API_BASE}/matches${qs}`), offline: false }),
     () => ({ matches: [], offline: true })
@@ -188,10 +189,6 @@ export function listDeviceMatches(): DeviceMatch[] {
 
 export function deleteDeviceMatch(matchId: string): void {
   localMatches.remove(matchId);
-}
-
-export async function fetchMatches(): Promise<MatchSummary[]> {
-  return (await fetchMatchList()).matches;
 }
 
 export async function fetchLiveFeedStatus(): Promise<LiveFeedStatus | null> {

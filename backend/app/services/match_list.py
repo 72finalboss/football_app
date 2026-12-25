@@ -9,9 +9,11 @@ import math
 import time
 from collections import OrderedDict
 from collections.abc import Callable, Iterable, Iterator
+from dataclasses import replace
 from datetime import datetime
 
 from app.schemas.match_schema import (
+    CalledOff,
     KnockoutConfig,
     LiveTacticalStats,
     MatchEvent,
@@ -22,6 +24,7 @@ from app.services.live_feed import ExternalFixtureData
 from app.services.live_feed.feed import same_match_keys
 from app.services.live_feed.provider import ProviderCapabilities
 from app.services.managed_match import ESPN_LIVE_POLL_INTERVAL_SECONDS, FEED_STALE_AFTER_SECONDS, ManagedMatch
+from app.services.packed_match import PackedMatch
 
 _STATUS_ORDER: dict[str, int] = {"pre_match": 0, "paused": 1, "live": 1, "ft": 2}
 # until a live match's feed has been quiet this long, its poller owns it: a sync leaves it alone
@@ -29,14 +32,24 @@ POLLER_OWNS_LIVE_MATCH_SECONDS: float = FEED_STALE_AFTER_SECONDS
 # at most this many follows are kept: past it, the one asked for longest ago goes first (never one someone is watching)
 FOLLOWS_KEPT = 40
 
+# (vi, en) of `ExternalFixtureData.called_off`
+_CALLED_OFF: dict[CalledOff, tuple[str, str]] = {
+    "abandoned": ("trận đấu bị dừng giữa chừng", "match abandoned"),
+    "postponed": ("trận đấu bị hoãn", "match postponed"),
+    "cancelled": ("trận đấu bị hủy", "match cancelled"),
+}
+
 POLL_EVENT_PREFIX = "poll-"  # the id of an event made from a feed's score (`events_from_polls`)
 
 
-def events_from_polls(existing: ManagedMatch | None, state: MatchStateSnapshot, minute: float) -> list[MatchEvent]:
+def events_from_polls(
+    existing: ManagedMatch | None, state: MatchStateSnapshot, minute: float, final: bool = False
+) -> list[MatchEvent]:
     """The events of a match whose feed sends none (`events_known` False): the previous version's events, plus a goal
     or red card for each one `state` shows more of, at this poll's minute (the first the app knew of it, floored to
     the ribbon's 0.01'); when `state` shows fewer (a reversal), the latest events made this way go. So the chart and
-    the scrubber read every earlier minute with the score known then, and no earlier point changes later."""
+    the scrubber read every earlier minute with the score known then, and no earlier point changes later. With `final`
+    (the match is over, so `state` is its result) the feed's own latest events go too: the events add up to it."""
     events = list(existing.all_scripted_events) if existing is not None else []
     at = math.floor(float(minute) * 100.0) / 100.0
     for kind, side, have in (
@@ -53,19 +66,39 @@ def events_from_polls(existing: ManagedMatch | None, state: MatchStateSnapshot, 
             )
         elif have < len(mine):
             made = [e for e in mine if e.id.startswith(POLL_EVENT_PREFIX)]
+            if final:
+                made = [e for e in mine if not e.id.startswith(POLL_EVENT_PREFIX)] + made
             gone = {id(e) for e in made[len(made) - min(len(made), len(mine) - have) :]}
             events = [e for e in events if id(e) not in gone]
     return events
+
+
+def _stopped(ext: ExternalFixtureData, match: ManagedMatch) -> ExternalFixtureData:
+    """`ext`, which says `match` was called off while it was played, as the match was last known: paused, not live."""
+    return replace(
+        ext, status="paused", events_known=False, state=match.state_at(match.current_minute),
+        current_minute=match.current_minute, total_minutes=match.total_minutes, added_time=match.added_time,
+    )
+
+
+def _with_final_score(match: ManagedMatch, home_goals: int, away_goals: int) -> ManagedMatch:
+    """The finished `match` with this result, all else as it was: its clock too, which a feed's list of fixtures ends
+    earlier (90') than the match's own summary (its last event, 97')."""
+    state = match.state_at(match.current_minute).model_copy(update={"home_goals": home_goals, "away_goals": away_goals})
+    events = events_from_polls(match, state, match.current_minute, final=True)
+    return replace(match, manual_state_override=state, all_scripted_events=events)
 
 
 def _with_stats(
     history: list[tuple[float, LiveTacticalStats]], minute: float, stats: LiveTacticalStats | None
 ) -> list[tuple[float, LiveTacticalStats]]:
     """`history` with this poll's statistics at `minute` (none: unchanged); an entry at or after `minute` (a feed that
-    took over with an earlier clock) is dropped, so the history stays in clock order."""
+    took over with an earlier clock) is dropped, so the history stays in clock order. Statistics equal to the last
+    ones add nothing (a minute reads the last entry before it), and most polls bring no new ones."""
     if stats is None:
         return list(history)
-    return [(t, st) for t, st in history if t < minute - 1e-9] + [(float(minute), stats)]
+    before = [(t, st) for t, st in history if t < minute - 1e-9]
+    return before if before and before[-1][1] == stats else [*before, (float(minute), stats)]
 
 
 def _pre_match_rates(
@@ -102,13 +135,18 @@ def managed_from_external(
     its summary failed) updates only the score, clock and status of what `existing` knows: its events, red cards,
     roster, names and pre-match rates stay, and a change in the score becomes an event at this minute
     (`events_from_polls`). Each poll's statistics join the match's history (`ManagedMatch.stats_history`). A
-    suspended match's clock stands still. A match is a knockout from the first answer that says so: ESPN's list of
-    fixtures never does, only a match's own summary. A VAR notice is raised only for a real reversal: the same feed,
+    suspended match's clock stands still. A match is a knockout, or the second leg of a tie, from the first answer
+    that says so: a later one may not be able to tell. A VAR notice is raised only for a real reversal: the same feed,
     at the same minute or later, reporting fewer goals or (with events) fewer reds."""
     src = caps.label
     ko_cfg = existing.knockout_config if existing else KnockoutConfig()
-    if ext.knockout_enabled and not ko_cfg.enabled:
+    if ext.knockout_enabled:
         ko_cfg = ko_cfg.model_copy(update={"enabled": True})
+        if ext.first_leg is not None:
+            first_h, first_a = (min(15, goals) for goals in ext.first_leg)
+            ko_cfg = ko_cfg.model_copy(
+                update={"is_two_leg": True, "first_leg_home_goals": first_h, "first_leg_away_goals": first_a}
+            )
     var_count = existing.var_rollback_count if existing else 0
     var_vi = existing.last_var_notice_vi if existing else ""
     var_en = existing.last_var_notice_en if existing else ""
@@ -163,8 +201,11 @@ def managed_from_external(
     scope_en = "" if caps.full_detail else " · score & clock only, no red cards"
     est_vi = " · phút ước tính từ giờ bóng lăn" if ext.minute_estimated else ""
     est_en = " · minute estimated from kick-off time" if ext.minute_estimated else ""
-    est_vi += " · trận đấu tạm dừng" if ext.suspended else (" · đá luân lưu" if ext.shootout else "")
-    est_en += " · play suspended" if ext.suspended else (" · penalty shoot-out" if ext.shootout else "")
+    if ext.called_off:
+        est_vi, est_en = (f" · {why}" for why in _CALLED_OFF[ext.called_off])
+    else:
+        est_vi += " · trận đấu tạm dừng" if ext.suspended else (" · đá luân lưu" if ext.shootout else "")
+        est_en += " · play suspended" if ext.suspended else (" · penalty shoot-out" if ext.shootout else "")
     note_vi = (scope_vi + est_vi).removeprefix(" · ")
     note_en = (scope_en + est_en).removeprefix(" · ")
     hl_vi = (
@@ -203,7 +244,9 @@ def managed_from_external(
         playback_speed=1.0,
         headline_vi=hl_vi,
         headline_en=hl_en,
-        all_scripted_events=ext.events if ext.events_known else events_from_polls(existing, state, minute),
+        all_scripted_events=(
+            ext.events if ext.events_known else events_from_polls(existing, state, minute, final=ext.status == "ft")
+        ),
         base_roster=ext.roster if ext.roster else (existing.base_roster if existing else []),
         substitutions=ext.substitutions if ext.substitutions else (existing.substitutions if existing else []),
         manual_state_override=state,
@@ -215,6 +258,7 @@ def managed_from_external(
         identity=ext.identity or (existing.identity if existing else frozenset()),
         kickoff=ext.kickoff or (existing.kickoff if existing else None),
         shootout=ext.shootout,
+        called_off=ext.called_off,
         fed_at=time.monotonic(),
         stats_history=history,
         feed_note_vi=f"{src}: {note_vi}" if note_vi else "",
@@ -227,7 +271,8 @@ class MatchList:
     """Every match the server knows: the shared list (the bundled replays and what the shared sync finds) and the
     follows. A fixture comes in by how it was got (`found` by a sync, `imported` by a device, `polled`), and the list
     decides which match it is, whether it is news, and who sees it. No match leaves because it is old: the shared list
-    only grows until the server restarts, and a follow leaves only when there are more than `FOLLOWS_KEPT`."""
+    only grows, its finished matches come back after a restart (`restored`, from `saved_matches`), and a follow leaves
+    only when there are more than `FOLLOWS_KEPT`."""
 
     def __init__(
         self,
@@ -237,24 +282,26 @@ class MatchList:
         self._capabilities = capabilities
         self._is_watched = is_watched
         self._matches: dict[str, ManagedMatch] = {}
+        # the restored matches nobody has opened and no feed has updated since the restart; all on the shared list
+        self._packed: dict[str, PackedMatch] = {}
         # the ids of the follows, the one asked for longest ago first; a match not here is on the shared list
         self._follows: OrderedDict[str, None] = OrderedDict()
         # (provider, provider match id) -> the match id it updates: a match that switched feeds keeps its id
         self._aliases: dict[tuple[str, str], str] = {}
 
     def __iter__(self) -> Iterator[ManagedMatch]:
-        """Every match, follows included."""
+        """Every match, follows included, except the restored ones still packed: finished, and as they were saved."""
         return iter(list(self._matches.values()))
 
     def get(self, match_id: str) -> ManagedMatch | None:
         """The match, for a device that opened it (which counts as asking for a follow)."""
         self._asked_for(match_id)
-        return self._matches.get(match_id)
+        return self._opened(match_id)
 
     def is_shared(self, match_id: str) -> bool:
-        return match_id in self._matches and match_id not in self._follows
+        return match_id in self._packed or (match_id in self._matches and match_id not in self._follows)
 
-    def shown(self, follow: Iterable[str] = (), since: datetime | None = None) -> list[ManagedMatch]:
+    def shown(self, follow: Iterable[str] = (), since: datetime | None = None) -> list[ManagedMatch | PackedMatch]:
         """What one device sees: the shared list, plus the follows it asks for. With `since`, the shared list goes back
         only to matches kicked off at or after it; a match in play, one without a kick-off (a replay) and the follows
         asked for are always there."""
@@ -263,7 +310,7 @@ class MatchList:
             self._asked_for(match_id)
         return [
             m
-            for m in self
+            for m in (*self._matches.values(), *self._packed.values())
             if m.match_id in wanted
             or (
                 m.match_id not in self._follows
@@ -274,6 +321,30 @@ class MatchList:
     def add(self, match: ManagedMatch) -> None:
         """Put a match that needs no feed (a bundled replay) on the shared list."""
         self._matches[match.match_id] = match
+
+    def restored(self, match: PackedMatch) -> None:
+        """Put a finished match saved before a restart, or by another server, back on the shared list. When it is
+        listed as finished already, the one that followed the match for longer stays (the longer statistics history;
+        it also knows the rates from before kick-off), with the score listed now: the feed may have corrected it since
+        the match was saved. Left out when the feed lists it as not finished, or when the list knows it by another id."""
+        listed = self._matches.get(match.match_id)
+        if listed is not None and listed.status != "ft":
+            return
+        if listed is None and self._same_match(match.identity, match.kickoff) is not None:
+            return
+        self._follows.pop(match.match_id, None)
+        # a match that switched feeds before the restart still answers to the feed it switched to
+        self._aliases[(match.provider, match.provider_match_id)] = match.match_id
+        if listed is not None:
+            saved = match.open()
+            if len(saved.stats_history) < len(listed.stats_history):
+                return
+            now, then = listed.state_at(listed.current_minute), match.summary.state
+            if (now.home_goals, now.away_goals) != (then.home_goals, then.away_goals):
+                self._matches[match.match_id] = _with_final_score(saved, now.home_goals, now.away_goals)
+                return
+            del self._matches[match.match_id]
+        self._packed[match.match_id] = match
 
     def found(self, ext: ExternalFixtureData, *, shared: bool) -> ManagedMatch:
         """A sync found `ext`: the shared sync puts it on the shared list; a device's own sync follows it, unless it
@@ -296,6 +367,21 @@ class MatchList:
         the feed was being asked does not come back (it would come back on the shared list)."""
         return self._take(ext) if self._tracked(ext)[0] is not None else None
 
+    def _opened(self, match_id: str) -> ManagedMatch | None:
+        """The match in full; a packed one stays unpacked from here on."""
+        packed = self._packed.get(match_id)
+        if packed is not None:
+            self._matches[match_id] = packed.open()
+            del self._packed[match_id]
+        return self._matches.get(match_id)
+
+    def _same_match(self, identity: frozenset[tuple[str, str]], kickoff: datetime | None) -> str | None:
+        """The id of the feed match these team keys and this kick-off belong to (`same_match_keys`)."""
+        if not identity:
+            return None
+        known = (*self._matches.values(), *self._packed.values())
+        return next((m.match_id for m in known if same_match_keys(m.identity, m.kickoff, identity, kickoff)), None)
+
     def _asked_for(self, match_id: str) -> None:
         if match_id in self._follows:
             self._follows.move_to_end(match_id)
@@ -314,23 +400,17 @@ class MatchList:
         and keeps its id, so subscribers and its ribbon carry over. A less detailed feed takes a match over only
         while it is live and its own feed has stopped updating it."""
         alias = self._aliases.get((ext.provider, ext.provider_match_id))
-        if alias is not None and alias in self._matches:
+        if alias is not None and (alias in self._matches or alias in self._packed):
             ext.match_id = alias
-        existing = self._matches.get(ext.match_id)
+        existing = self._opened(ext.match_id)
         if existing is not None and existing.mode == "external" and existing.provider != ext.provider:
             richer = self._capabilities(ext.provider).full_detail >= self._capabilities(existing.provider).full_detail
             stale = existing.status == "live" and time.monotonic() - existing.fed_at >= POLLER_OWNS_LIVE_MATCH_SECONDS
             return existing, richer or stale
         if existing is not None or not ext.identity:
             return existing, True
-        twin = next(
-            (
-                m
-                for m in self._matches.values()
-                if m.mode == "external" and same_match_keys(m.identity, m.kickoff, ext.identity, ext.kickoff)
-            ),
-            None,
-        )
+        twin_id = self._same_match(ext.identity, ext.kickoff)
+        twin = self._opened(twin_id) if twin_id is not None else None
         if twin is None:
             return None, True
         if self._capabilities(ext.provider).full_detail and not self._capabilities(twin.provider).full_detail:
@@ -343,10 +423,15 @@ class MatchList:
         """Add `ext`'s match (as a follow when `follow`), or update it from `ext`; returns the match (unchanged when
         `ext` is ignored). From one feed, a match never goes back: an earlier status, or an earlier minute of the same
         status and length, is an older answer and is ignored (it only moves back when extra time starts, as the clock
-        is re-read for 120 minutes). A fixture from another feed is decided by `_tracked`."""
+        is re-read for 120 minutes). But a finished match takes another score whatever the minute: a correction, from
+        an answer whose clock ends earlier. And a match called off while it was played is paused (`_stopped`): it goes on
+        when the feed has it in play again, or starts over when the feed has it at an earlier minute or still to play.
+        A fixture from another feed is decided by `_tracked`."""
         existing, may_update = self._tracked(ext)
         if existing is not None and not may_update:
             return existing
+        if ext.called_off and existing is not None and existing.status in ("live", "paused"):
+            ext = _stopped(ext, existing)
         if existing is not None and existing.mode == "external" and existing.provider == ext.provider:
             if (
                 from_sync
@@ -361,8 +446,17 @@ class MatchList:
                 and ext.total_minutes == existing.total_minutes
                 and ext.current_minute < existing.current_minute - 1e-9
             ):
+                if existing.status == "paused":  # called off, and now played again from the start
+                    again = replace(ext, identity=ext.identity or existing.identity)
+                    self._matches[ext.match_id] = managed_from_external(again, self._capabilities(ext.provider))
+                    return self._matches[ext.match_id]
                 existing.mark_fed()  # its feed answers (halftime "HT" reads as 0'): not stale
-                return existing
+                now, score = existing.state_at(existing.current_minute), (ext.state.home_goals, ext.state.away_goals)
+                if ext.status != "ft" or score == (now.home_goals, now.away_goals):
+                    return existing
+                if not ext.events_known:
+                    self._matches[ext.match_id] = _with_final_score(existing, *score)
+                    return self._matches[ext.match_id]
         match = managed_from_external(ext, self._capabilities(ext.provider), existing)
         if match == existing:  # nothing new (a finished match at every sync): keep what was computed for it
             existing.mark_fed()

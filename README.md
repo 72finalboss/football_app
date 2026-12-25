@@ -85,7 +85,8 @@ Render web service from `render.yaml` (Docker, region Singapore, HTTPS + WebSock
 Free instances have 0.1 CPU and spin down after 15 min without traffic: waking takes ~1 min, and the first ESPN sync
 after a start takes several minutes more (the lobby says so). `KEEP_AWAKE=true` (set in `render.yaml`) makes the app
 request its own `/api/v1/health` every 5 min so it does not spin down (~744 of the 750 free instance hours a month).
-The disk is wiped on every restart, so the prospective ledger keeps its rows in an external Postgres (`DATABASE_URL`).
+The disk is wiped on every restart, so the prospective ledger and the finished matches are kept in an external Postgres
+(`DATABASE_URL`).
 The image runs numpy with one BLAS thread (`OPENBLAS_NUM_THREADS=1` in `backend/Dockerfile`): the host can show 24
 CPUs to a container allowed 0.1, and a thread per CPU made the rating math 20-30x slower there (in a `--cpus 0.1`
 container the first sync after a start took 394 s with 24 threads, 86 s with one).
@@ -119,8 +120,17 @@ same engine the parity tests check against the backend's:
   at most 40 in all (past that, the one asked for longest ago goes first: a lobby listing it or a page showing it
   counts as asking, and one someone is watching never goes), and never writes them to the prospective ledger. Only the
   shared sync (no filter, as the auto-sync runs it) adds to everyone's list, and no match leaves that list because it
-  is old (a server restart starts it again). The lobby's date button chooses how far back to show it (7 days unless
-  the viewer picks otherwise): `GET /matches?since=<time>`.
+  is old. The lobby's date button chooses how far back to show it (7 days unless the viewer picks otherwise):
+  `GET /matches?since=<time>`.
+- **Old matches after a restart**: once a match on everyone's list is finished, it is written to the database
+  (`saved_matches`, checked every minute) and put back when the server starts. Matches in play or still to play are
+  not written: ESPN lists them again. Nothing deletes a saved match (about 30 KB each before Postgres compresses it).
+  When two servers run at once (a deploy), the version that followed the match for longer is the one kept.
+- **Two-leg ties**: a second leg's qualification odds count the first leg, read from ESPN's aggregate and head-to-head
+  list. They are not shown for a first leg, when the first leg's score is not known (football-data.org does not send
+  it), or in the Concacaf and African club cups (away goals decide a level tie there, which the engine does not model).
+- **Matches called off**: one abandoned while it is played stops being live and keeps its last minute and score; it goes
+  on, or starts over, when ESPN says so. One postponed or cancelled before kick-off stays listed as not played.
 - **Alert rules**: kept and checked on the device; `/alerts` answers 410.
 
 The device keeps these matches in localStorage (one entry per match, at most 30, the least recently changed dropped

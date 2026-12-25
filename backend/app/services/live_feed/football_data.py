@@ -166,8 +166,16 @@ def parse_football_data_match(m: dict[str, Any], now: datetime | None = None) ->
         "away_short_name": str(away.get("shortName") or away.get("name")),
         "away_tla": str(away.get("tla") or "")[:4].upper(),
         "state": MatchStateSnapshot(home_goals=goals[0], away_goals=goals[1]),
-        "knockout": str(m.get("stage") or "REGULAR_SEASON") not in ("REGULAR_SEASON", "GROUP_STAGE", "LEAGUE_STAGE"),
+        "knockout": _one_match_decides(code, str(m.get("stage") or "")),
     }
+
+
+def _one_match_decides(code: str, stage: str) -> bool:
+    """Whether a match of this `stage` is a knockout decided on the day. The club cups' earlier rounds have two legs,
+    and the feed does not send the first one's score, so their qualification odds cannot be told."""
+    if stage in ("FINAL", "THIRD_PLACE"):
+        return True
+    return code in ("WC", "EC") and stage not in ("", "REGULAR_SEASON", "GROUP_STAGE", "LEAGUE_STAGE")
 
 
 def _goals_after_extra_time(score: dict[str, Any]) -> tuple[int, int] | None:

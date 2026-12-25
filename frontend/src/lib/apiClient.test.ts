@@ -197,6 +197,22 @@ describe("what this device imports stays on this device", () => {
     expect(String(fetchMock.mock.calls[1][0])).toMatch(/\?follow=espn-1%2Cespn-2&since=2026-12-17T17%3A00%3A00\.000Z$/);
   });
 
+  it("asks for them too where URLSearchParams has no `size` (iOS 15 and 16)", async () => {
+    const size = Object.getOwnPropertyDescriptor(URLSearchParams.prototype, "size")!;
+    Object.defineProperty(URLSearchParams.prototype, "size", { value: undefined, configurable: true });
+    try {
+      vi.spyOn(followList, "ids").mockReturnValue(["espn-1"]);
+      fetchMock.mockImplementation(async () => jsonResponse(200, []));
+      await fetchMatchList(new Date("2026-12-17T17:00:00Z"));
+      expect(String(fetchMock.mock.calls[0][0])).toMatch(/\/matches\?follow=espn-1&since=2026-12-17T17%3A00%3A00\.000Z$/);
+      vi.spyOn(followList, "ids").mockReturnValue([]);
+      await fetchMatchList();
+      expect(String(fetchMock.mock.calls[1][0])).toMatch(/\/matches$/);
+    } finally {
+      Object.defineProperty(URLSearchParams.prototype, "size", size);
+    }
+  });
+
   it("follows an ESPN match it imports, and the matches its own sync finds", async () => {
     const add = vi.spyOn(followList, "add").mockImplementation(() => undefined);
     fetchMock.mockResolvedValueOnce(jsonResponse(200, backendMatch()));

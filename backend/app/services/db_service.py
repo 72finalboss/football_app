@@ -161,6 +161,17 @@ class ProspectiveInplayRecord(Base):
     model_version: Mapped[str] = mapped_column(String(16))
 
 
+class SavedMatchRecord(Base):
+    """A finished match of the shared list (`saved_matches`), put back on it after a restart. Never deleted."""
+
+    __tablename__ = "saved_matches"
+
+    match_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    kickoff_utc: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    saved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    body: Mapped[str] = mapped_column(Text)  # `packed_match.match_to_json`
+
+
 def _as_utc(dt: datetime) -> datetime:
     """SQLite drops tz info on read: every ledger timestamp is written in UTC."""
     return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
@@ -194,7 +205,7 @@ def _masked(raw_url: str) -> str:
 
 
 class DatabaseService:
-    """Manages async SQLAlchemy sessions and persistence for the prospective ledger and What-If logs."""
+    """Manages async SQLAlchemy sessions and persistence for the prospective ledger, saved matches and What-If logs."""
 
     def __init__(self) -> None:
         self._engine: AsyncEngine | None = None
@@ -425,6 +436,33 @@ class DatabaseService:
         async with self._session_factory() as session:
             rows = await session.execute(select(ProspectiveInplayRecord.event_id, ProspectiveInplayRecord.minute))
             return [(str(e), float(m)) for e, m in rows.all()]
+
+    async def save_matches(self, rows: list[tuple[str, datetime | None, str]]) -> None:
+        """Write (match id, kick-off, JSON) rows, each in place of the one with its id: all of them or, on an error,
+        none. Raises when there is no database."""
+        if self._session_factory is None:
+            raise RuntimeError("no database")
+        now = datetime.now(UTC)
+        async with self._session_factory() as session:
+            for match_id, kickoff, body in rows:
+                await session.merge(SavedMatchRecord(match_id=match_id, kickoff_utc=kickoff, saved_at=now, body=body))
+            await session.commit()
+
+    async def saved_match_ids(self) -> list[str]:
+        """The ids of the saved matches, the last kick-off first."""
+        if self._session_factory is None:
+            raise RuntimeError("no database")
+        async with self._session_factory() as session:
+            newest = select(SavedMatchRecord.match_id).order_by(SavedMatchRecord.kickoff_utc.desc().nulls_last())
+            return list((await session.execute(newest)).scalars())
+
+    async def load_saved_matches(self, match_ids: list[str]) -> dict[str, str]:
+        """match id -> its JSON."""
+        if self._session_factory is None:
+            raise RuntimeError("no database")
+        async with self._session_factory() as session:
+            wanted = select(SavedMatchRecord.match_id, SavedMatchRecord.body).where(SavedMatchRecord.match_id.in_(match_ids))
+            return {match_id: body for match_id, body in (await session.execute(wanted)).all()}
 
     def health_status(self) -> dict[str, Any]:
         return {

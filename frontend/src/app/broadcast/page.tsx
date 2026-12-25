@@ -25,9 +25,10 @@ import {
   fetchBroadcastCasterDesk,
   fetchMatchAnalytics,
   fetchMatchFullState,
-  fetchMatches,
+  fetchMatchList,
   fetchTrajectoryQuery,
 } from "@/lib/apiClient";
+import { loadMatchDates, sinceOf } from "@/lib/matchDates";
 import { formatMinuteDisplay, formatPct } from "@/lib/probabilityFormatters";
 import { useMatchStore } from "@/store/useMatchStore";
 import type {
@@ -40,6 +41,8 @@ import type {
 
 type OverlayTheme = "dark" | "chroma" | "transparent";
 type DemoBoost = "none" | "home_goal" | "away_goal";
+
+const PICKER_REFRESH_MS = 30_000;
 
 function BroadcastStudioContent() {
   const searchParams = useSearchParams();
@@ -71,21 +74,18 @@ function BroadcastStudioContent() {
 
   const loadAll = useCallback(async (matchId: string) => {
     // a panel whose request fails keeps showing its previous data
-    const [list, state] = await Promise.allSettled([
-      fetchMatches(),
-      fetchMatchFullState(matchId),
-    ]);
-    if (list.status === "fulfilled") setMatches(list.value);
-    else console.warn("Match list refresh failed.", list.reason);
-    if (state.status === "rejected") {
-      console.warn("Match state refresh failed.", state.reason);
+    let state: MatchFullStateResponse | null;
+    try {
+      state = await fetchMatchFullState(matchId);
+    } catch (err) {
+      console.warn("Match state refresh failed.", err);
       return;
     }
-    if (state.value) {
-      setFullState(state.value);
+    if (state) {
+      setFullState(state);
       const [an, bd] = await Promise.allSettled([
-        fetchMatchAnalytics(state.value),
-        fetchBroadcastCasterDesk(state.value),
+        fetchMatchAnalytics(state),
+        fetchBroadcastCasterDesk(state),
       ]);
       if (an.status === "fulfilled") setAnalytics(an.value);
       else console.warn("Analytics refresh failed.", an.reason);
@@ -134,6 +134,26 @@ function BroadcastStudioContent() {
     return () => clearInterval(timer);
   }, [selectedId, loadAll]);
 
+  // The match picker: as far back as this viewer's lobby goes. The overlay itself (clean mode) has none
+  useEffect(() => {
+    if (cleanMode) return;
+    let active = true;
+    const load = async () => {
+      try {
+        const list = await fetchMatchList(sinceOf(loadMatchDates().range));
+        if (active && !list.offline) setMatches(list.matches); // out of reach: the matches known so far stay
+      } catch (err) {
+        console.warn("Match list refresh failed.", err);
+      }
+    };
+    void load();
+    const timer = setInterval(() => void load(), PICKER_REFRESH_MS);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [cleanMode]);
+
   // Enable true alpha-transparent compositing in OBS Browser Source clean mode
   useEffect(() => {
     if (cleanMode && theme === "transparent") {
@@ -156,6 +176,10 @@ function BroadcastStudioContent() {
     setCopiedKey(key);
     setTimeout(() => setCopiedKey((p) => (p === key ? null : p)), 1800);
   };
+
+  // the match on air stays in the picker when it is older than the list goes
+  const onAir = fullState?.match;
+  const pickable = onAir && !matches.some((m) => m.match_id === onAir.match_id) ? [onAir, ...matches] : matches;
 
   const obsPath = `/broadcast?match=${encodeURIComponent(selectedId)}&theme=${theme}&pro=${effectiveShowPro ? "1" : "0"}&clean=1`;
   const obsUrl = typeof window !== "undefined" ? `${window.location.origin}${obsPath}` : obsPath;
@@ -531,7 +555,7 @@ function BroadcastStudioContent() {
               onChange={(e) => setSelectedId(e.target.value)}
               className="w-full rounded-xl px-3 py-2 bg-[#090A0C] border border-white/[0.1] text-[#F5F6F8] font-medium focus:outline-none focus:border-white/25"
             >
-              {matches.map((m) => (
+              {pickable.map((m) => (
                 <option key={m.match_id} value={m.match_id}>
                   {m.home_team} vs {m.away_team} ({Math.round(m.current_minute)}&apos;)
                 </option>
