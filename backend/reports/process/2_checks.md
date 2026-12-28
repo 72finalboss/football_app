@@ -10,11 +10,11 @@ what is done about it, in `scripts/process/known_issues.json`; a row that is not
 | Lines in the season files 2005/06 to 2025/26 |  | 132,276 |
 | Empty lines | 107 |  |
 | No final score | 3 |  |
-| A team has fewer than 5 earlier league matches | 1,042 |  |
+| A team has fewer than 5 earlier league matches | 1,013 |  |
 | A team has no league match in the 8 years the app's goals model looks back on | 89 |  |
-| Matches the models are trained and tested on |  | 131,035 |
+| Matches the models are trained and tested on |  | 131,064 |
 
-Every line is accounted for: 132,276 lines less those left out are exactly the 131,035 model rows.
+Every line is accounted for: 132,276 lines less those left out are exactly the 131,064 model rows.
 
 ## Rules
 
@@ -22,7 +22,7 @@ Checked on 287,499 lines of match results (1997/98 to today) and 2,291 StatsBomb
 
 | Rule | Cases | What is done |
 |---|---|---|
-| A dated line has no team names under the expected column names | 5 | Known gap, not repaired yet: the 1,142 matches in these 5 files are not used. |
+| A dated line has no team names under the expected column names | 0 | Nothing to do |
 | A line has team names but no valid date | 0 | Nothing to do |
 | A line has teams and a date but no final score | 5 | Left out: there is no result to learn from. |
 | A match is dated outside its season's file (July to June; to the end of August for 2019/20) | 0 | Nothing to do |
@@ -38,7 +38,7 @@ Checked on 287,499 lines of match results (1997/98 to today) and 2,291 StatsBomb
 | A division's average shots or shots on target change by 20% or more from one season to the next | 14 | Kept as recorded. |
 | A finished season has fewer matches than every team meeting every other home and away | 9 | Kept: the season was stopped early. Kept: one match is missing. |
 | The goals in a match's event file do not add up to its listed score | 0 | Nothing to do |
-| The event file spells a team differently from the match list | 51 | Scores are read correctly. Known fault, not repaired yet: 11 of these matches get a wrong score in the live model's club holdout. |
+| The event file spells a team differently from the match list | 51 | Teams are matched by their id, and take the match list's name. |
 | An event file does not have two starting line-ups | 0 | Nothing to do |
 | A shot has no pitch position | 0 | Nothing to do |
 

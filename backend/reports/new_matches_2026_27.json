@@ -8,9 +8,9 @@
   "not_rated": "clubs below the fitted rating threshold (1 result(s) in the GLM window): newcomers from leagues outside the data",
   "all_rated_matches": {
     "app_prior": {
-      "log_loss": 1.00925,
-      "brier": 0.60304,
-      "rps": 0.20912,
+      "log_loss": 1.00933,
+      "brier": 0.6031,
+      "rps": 0.20914,
       "accuracy": 0.5068,
       "draws_called": 0.0012,
       "mean_p_draw": 0.2504
@@ -28,9 +28,9 @@
   "with_closing_odds": {
     "n": 4307,
     "app_prior": {
-      "log_loss": 1.00925,
-      "brier": 0.60304,
-      "rps": 0.20912,
+      "log_loss": 1.00933,
+      "brier": 0.6031,
+      "rps": 0.20914,
       "accuracy": 0.5068,
       "draws_called": 0.0012,
       "mean_p_draw": 0.2504
@@ -45,56 +45,56 @@
     }
   },
   "paired_app_vs_base_rates": {
-    "log_loss_gain": 0.06436,
-    "se": 0.0056,
+    "log_loss_gain": 0.06428,
+    "se": 0.00559,
     "z": 11.5
   },
   "per_division": {
     "ARG": {
       "n": 254,
-      "app_log_loss": 1.04074,
+      "app_log_loss": 1.04075,
       "base_rate_log_loss": 1.08102,
       "odds_log_loss": 1.02155,
       "app_accuracy": 0.4764
     },
     "AUT": {
       "n": 90,
-      "app_log_loss": 0.9581,
+      "app_log_loss": 0.95811,
       "base_rate_log_loss": 1.0487,
       "odds_log_loss": 0.90319,
       "app_accuracy": 0.5444
     },
     "B1": {
       "n": 115,
-      "app_log_loss": 0.92661,
+      "app_log_loss": 0.92663,
       "base_rate_log_loss": 1.04693,
       "odds_log_loss": 0.90622,
       "app_accuracy": 0.5739
     },
     "BRA": {
       "n": 203,
-      "app_log_loss": 1.00016,
+      "app_log_loss": 1.00015,
       "base_rate_log_loss": 1.05162,
       "odds_log_loss": 0.95442,
       "app_accuracy": 0.5222
     },
     "D1": {
       "n": 108,
-      "app_log_loss": 0.98098,
+      "app_log_loss": 0.98094,
       "base_rate_log_loss": 1.04746,
       "odds_log_loss": 0.98032,
       "app_accuracy": 0.5556
     },
     "D2": {
       "n": 125,
-      "app_log_loss": 1.02806,
+      "app_log_loss": 1.02807,
       "base_rate_log_loss": 1.05713,
       "odds_log_loss": 1.03212,
       "app_accuracy": 0.52
     },
     "DNK": {
       "n": 102,
-      "app_log_loss": 1.00387,
+      "app_log_loss": 1.00386,
       "base_rate_log_loss": 1.0899,
       "odds_log_loss": 0.99091,
       "app_accuracy": 0.5588
@@ -108,7 +108,7 @@
     },
     "E1": {
       "n": 240,
-      "app_log_loss": 1.06043,
+      "app_log_loss": 1.06042,
       "base_rate_log_loss": 1.07961,
       "odds_log_loss": 1.04721,
       "app_accuracy": 0.4792
@@ -122,35 +122,35 @@
     },
     "F1": {
       "n": 117,
-      "app_log_loss": 0.98667,
+      "app_log_loss": 0.98668,
       "base_rate_log_loss": 1.0632,
       "odds_log_loss": 0.96033,
       "app_accuracy": 0.547
     },
     "F2": {
       "n": 126,
-      "app_log_loss": 1.05878,
+      "app_log_loss": 1.05877,
       "base_rate_log_loss": 1.08773,
       "odds_log_loss": 1.02142,
       "app_accuracy": 0.4444
     },
     "G1": {
       "n": 87,
-      "app_log_loss": 0.86575,
+      "app_log_loss": 0.86977,
       "base_rate_log_loss": 1.05132,
       "odds_log_loss": 0.83204,
       "app_accuracy": 0.6667
     },
     "I1": {
       "n": 140,
-      "app_log_loss": 0.92,
+      "app_log_loss": 0.92004,
       "base_rate_log_loss": 1.05275,
       "odds_log_loss": 0.90573,
       "app_accuracy": 0.6214
     },
     "I2": {
       "n": 159,
-      "app_log_loss": 1.07236,
+      "app_log_loss": 1.07237,
       "base_rate_log_loss": 1.08903,
       "odds_log_loss": 1.05698,
       "app_accuracy": 0.4025
@@ -164,14 +164,14 @@
     },
     "MEX": {
       "n": 165,
-      "app_log_loss": 1.09465,
+      "app_log_loss": 1.09463,
       "base_rate_log_loss": 1.11044,
       "odds_log_loss": 1.05777,
       "app_accuracy": 0.4121
     },
     "N1": {
       "n": 134,
-      "app_log_loss": 1.0319,
+      "app_log_loss": 1.03188,
       "base_rate_log_loss": 1.11678,
       "odds_log_loss": 1.02302,
       "app_accuracy": 0.5
@@ -185,7 +185,7 @@
     },
     "P1": {
       "n": 115,
-      "app_log_loss": 0.91386,
+      "app_log_loss": 0.91388,
       "base_rate_log_loss": 1.07586,
       "odds_log_loss": 0.90832,
       "app_accuracy": 0.5478
@@ -199,56 +199,56 @@
     },
     "SC0": {
       "n": 101,
-      "app_log_loss": 0.95813,
+      "app_log_loss": 0.95814,
       "base_rate_log_loss": 1.07444,
       "odds_log_loss": 0.94514,
       "app_accuracy": 0.5248
     },
     "SC1": {
       "n": 82,
-      "app_log_loss": 0.96753,
+      "app_log_loss": 0.96755,
       "base_rate_log_loss": 1.09478,
       "odds_log_loss": 0.94724,
       "app_accuracy": 0.6098
     },
     "SP1": {
       "n": 152,
-      "app_log_loss": 0.94764,
+      "app_log_loss": 0.94766,
       "base_rate_log_loss": 1.09205,
       "odds_log_loss": 0.92363,
       "app_accuracy": 0.5329
     },
     "SP2": {
       "n": 186,
-      "app_log_loss": 1.00989,
+      "app_log_loss": 1.0099,
       "base_rate_log_loss": 1.05437,
       "odds_log_loss": 0.9936,
       "app_accuracy": 0.5161
     },
     "SWE": {
       "n": 159,
-      "app_log_loss": 1.02705,
+      "app_log_loss": 1.02704,
       "base_rate_log_loss": 1.0653,
       "odds_log_loss": 1.00762,
       "app_accuracy": 0.5031
     },
     "SWZ": {
       "n": 96,
-      "app_log_loss": 1.00924,
+      "app_log_loss": 1.00925,
       "base_rate_log_loss": 1.08342,
       "odds_log_loss": 1.00401,
       "app_accuracy": 0.4688
     },
     "T1": {
       "n": 124,
-      "app_log_loss": 0.93837,
+      "app_log_loss": 0.93839,
       "base_rate_log_loss": 1.06534,
       "odds_log_loss": 0.89873,
       "app_accuracy": 0.5403
     },
     "USA": {
       "n": 317,
-      "app_log_loss": 1.05122,
+      "app_log_loss": 1.05121,
       "base_rate_log_loss": 1.06771,
       "odds_log_loss": 1.02998,
       "app_accuracy": 0.4732
@@ -532,7 +532,7 @@
       "app_p_home_draw_away": [
         0.234,
         0.262,
-        0.504
+        0.503
       ],
       "closing_odds_p": [
         0.247,
@@ -544,10 +544,10 @@
   "main_divisions_vs_ml_learners": {
     "n": 2424,
     "app_prior": {
-      "log_loss": 0.99794,
-      "brier": 0.59529,
-      "rps": 0.20604,
-      "accuracy": 0.5198,
+      "log_loss": 0.99809,
+      "brier": 0.59539,
+      "rps": 0.20609,
+      "accuracy": 0.5194,
       "draws_called": 0.0,
       "mean_p_draw": 0.2511
     },
@@ -561,44 +561,44 @@
       "mean_p_draw": 0.2484
     },
     "multinomial_logistic+app_prior": {
-      "log_loss": 0.99623,
-      "brier": 0.59406,
-      "rps": 0.20536,
-      "accuracy": 0.514,
+      "log_loss": 0.9964,
+      "brier": 0.59417,
+      "rps": 0.2054,
+      "accuracy": 0.5136,
       "draws_called": 0.0004,
-      "mean_p_draw": 0.2623,
+      "mean_p_draw": 0.2621,
       "paired_vs_app_prior": {
-        "log_loss_gain": 0.00171,
+        "log_loss_gain": 0.00169,
         "se": 0.00134,
-        "z": 1.27
+        "z": 1.26
       }
     },
     "xgboost+app_prior": {
-      "log_loss": 0.99594,
-      "brier": 0.59398,
-      "rps": 0.20552,
-      "accuracy": 0.5153,
-      "draws_called": 0.0029,
+      "log_loss": 0.99638,
+      "brier": 0.59436,
+      "rps": 0.20567,
+      "accuracy": 0.5157,
+      "draws_called": 0.0021,
       "mean_p_draw": 0.2598,
       "paired_vs_app_prior": {
-        "log_loss_gain": 0.00199,
-        "se": 0.001,
-        "z": 1.98
+        "log_loss_gain": 0.00171,
+        "se": 0.00095,
+        "z": 1.81
       }
     },
     "poisson_regression_dc": {
-      "log_loss": 0.998,
-      "brier": 0.59527,
-      "rps": 0.20606,
-      "accuracy": 0.519,
+      "log_loss": 0.99821,
+      "brier": 0.59541,
+      "rps": 0.20612,
+      "accuracy": 0.5186,
       "draws_called": 0.0,
       "mean_p_draw": 0.2491,
       "paired_vs_app_prior": {
-        "log_loss_gain": -7e-05,
-        "se": 0.00126,
-        "z": -0.05
+        "log_loss_gain": -0.00012,
+        "se": 0.00127,
+        "z": -0.09
       }
     }
   },
-  "seconds": 2816.7
+  "seconds": 1030.9
 }

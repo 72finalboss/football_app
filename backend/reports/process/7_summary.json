@@ -1,9 +1,9 @@
 {
- "feature_key": "42d7cf7df20f",
- "model_key": "816dc1c5f9ea",
+ "feature_key": "636b7a1455b6",
+ "model_key": "c8b471d38497",
  "steps": {
   "sources": "3,868 raw files from 7 sources match their recorded checksums",
-  "checks": "287,499 lines checked with 19 rules: 107 known issues, each with a decision, and no new one. 132,276 lines become 131,035 matches, every other line accounted for",
+  "checks": "287,499 lines checked with 19 rules: 102 known issues, each with a decision, and no new one. 132,276 lines become 131,064 matches, every other line accounted for",
   "eda": "Goals, results, divisions, shot counts and goal timing, with what each finding means for the design; 14 jumps in how shots are counted",
   "features": "39 features, all in range; 8 match days rebuilt from the past alone come out the same",
   "train": "10 models: settings chosen on 12,655 matches, tested on 62,144 later ones",

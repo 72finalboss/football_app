@@ -1,16 +1,16 @@
 {
- "feature_key": "42d7cf7df20f",
+ "feature_key": "636b7a1455b6",
  "feature_inputs": {
   "results": "7d87f9575acd",
   "cups": "f5b242b0d9f9",
   "aliases": "427c7042828a",
-  "app_settings": "e701fdc1e99d",
+  "app_settings": "2f6028c542b1",
   "design": "f146f599843d",
-  "code": "1f5c9d2b3969"
+  "code": "98cf2f6f68a1"
  },
- "model_key": "816dc1c5f9ea",
+ "model_key": "c8b471d38497",
  "model_inputs": {
-  "features": "42d7cf7df20f",
+  "features": "636b7a1455b6",
   "code": "b0ee0581fd70",
   "seed": "20260701",
   "numpy": "2.5.5",
@@ -19,8 +19,8 @@
   "xgboost": "3.4.1"
  },
  "run": {
-  "started": "2026-12-28T05:49:24+00:00",
-  "commit": "3b27c6bd40fac3754917ccd002edbe4fc750539d",
+  "started": "2026-12-28T15:32:18+00:00",
+  "commit": "431fefe7e3a3e0e367914dcb363a4e97427bc4e1",
   "uncommitted_code": [],
   "python": "3.14.7",
   "system": "Windows 11 AMD64, 24 threads",
@@ -33,12 +33,12 @@
   "seed": 20260701,
   "workers": 4,
   "seconds": {
-   "features": 527,
-   "models": 188
+   "features": 830,
+   "models": 301
   }
  },
  "matches": {
-  "train": 56236,
+  "train": 56265,
   "validation": 12655,
   "test": 62144
  },
@@ -48,106 +48,106 @@
    "features": "form_elo",
    "chosen": "C=0.01",
    "validation_log_loss": {
-    "C=0.01": 1.01389,
-    "C=0.1": 1.01402,
-    "C=1": 1.01402
+    "C=0.01": 1.01383,
+    "C=0.1": 1.01397,
+    "C=1": 1.01395
    },
-   "seconds": 20.0
+   "seconds": 34.0
   },
   "ordered_logit": {
    "family": "linear, ordinal",
    "features": "form_elo",
    "chosen": "mle",
    "validation_log_loss": {
-    "mle": 1.01399
+    "mle": 1.01394
    },
-   "seconds": 20.0
+   "seconds": 36.8
   },
   "poisson_regression_dc": {
    "family": "linear, goal-count (Poisson) + Dixon-Coles",
    "features": "form_elo",
    "chosen": "alpha=0.01",
    "validation_log_loss": {
-    "alpha=0.0001": 1.01375,
-    "alpha=0.01": 1.01371,
-    "alpha=1": 1.01941
+    "alpha=0.0001": 1.01372,
+    "alpha=0.01": 1.01368,
+    "alpha=1": 1.01939
    },
-   "seconds": 15.8
+   "seconds": 30.1
   },
   "gaussian_naive_bayes": {
    "family": "generative, independence assumption",
    "features": "form_elo",
    "chosen": "default",
    "validation_log_loss": {
-    "default": 1.79071
+    "default": 1.76317
    },
-   "seconds": 6.9
+   "seconds": 12.2
   },
   "k_nearest_neighbours": {
    "family": "instance-based",
    "features": "form_elo",
    "chosen": "k=300",
    "validation_log_loss": {
-    "k=100": 1.02913,
-    "k=300": 1.02398,
-    "k=1000": 1.02446
+    "k=100": 1.02873,
+    "k=300": 1.02396,
+    "k=1000": 1.02432
    },
-   "seconds": 27.3
+   "seconds": 40.0
   },
   "random_forest": {
    "family": "bagged trees",
    "features": "form_elo",
    "chosen": "min_leaf=25",
    "validation_log_loss": {
-    "min_leaf=25": 1.01518,
-    "min_leaf=100": 1.0157,
-    "min_leaf=400": 1.01989
+    "min_leaf=25": 1.01491,
+    "min_leaf=100": 1.01578,
+    "min_leaf=400": 1.01937
    },
-   "seconds": 184.1
+   "seconds": 296.2
   },
   "xgboost": {
    "family": "boosted trees",
    "features": "form_elo",
-   "chosen": "depth=3, rounds=137",
+   "chosen": "depth=3, rounds=132",
    "validation_log_loss": {
-    "depth=2": 1.01374,
-    "depth=3": 1.01321,
-    "depth=5": 1.01424
+    "depth=2": 1.0135,
+    "depth=3": 1.01332,
+    "depth=5": 1.01471
    },
-   "seconds": 44.9
+   "seconds": 69.0
   },
   "mlp_neural_net": {
    "family": "neural network (64-32, ReLU)",
    "features": "form_elo",
    "chosen": "alpha=1",
    "validation_log_loss": {
-    "alpha=0.0001": 1.02681,
-    "alpha=0.01": 1.0265,
-    "alpha=1": 1.01519
+    "alpha=0.0001": 1.02096,
+    "alpha=0.01": 1.02038,
+    "alpha=1": 1.01409
    },
-   "seconds": 106.3
+   "seconds": 186.8
   },
   "multinomial_logistic+app_prior": {
    "family": "linear, discriminative, stacked",
    "features": "stacked_on_app_prior",
    "chosen": "C=0.01",
    "validation_log_loss": {
-    "C=0.01": 1.01235,
-    "C=0.1": 1.01243,
+    "C=0.01": 1.01232,
+    "C=0.1": 1.0124,
     "C=1": 1.0124
    },
-   "seconds": 14.2
+   "seconds": 27.2
   },
   "xgboost+app_prior": {
    "family": "boosted trees, stacked",
    "features": "stacked_on_app_prior",
-   "chosen": "depth=3, rounds=141",
+   "chosen": "depth=3, rounds=134",
    "validation_log_loss": {
-    "depth=2": 1.01209,
-    "depth=3": 1.01201,
-    "depth=5": 1.01349
+    "depth=2": 1.012,
+    "depth=3": 1.01184,
+    "depth=5": 1.01302
    },
-   "seconds": 36.3
+   "seconds": 77.9
   }
  }
 }
