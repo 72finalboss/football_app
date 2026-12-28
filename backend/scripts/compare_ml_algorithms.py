@@ -776,7 +776,7 @@ def main() -> None:
     test_probs = {"app_prior": app_p[te]} | {name: p for name, (_, p) in done.items()}
 
     # per-season log-loss of the app prior and the two strongest learners
-    ranked = sorted((k for k in report["models"] if k not in ("base_rates", "app_prior")), key=lambda k: report["models"][k]["test"]["log_loss"])
+    ranked = sorted(done, key=lambda k: done[k][0]["test"]["log_loss"])
     yt, st = y[te], seasons[te]
     report["per_season_log_loss"] = {
         k: {f"{s}/{(s + 1) % 100:02d}": round(float(-np.mean(np.log(np.clip(test_probs[k][st == s][np.arange((st == s).sum()), yt[st == s]], 1e-12, 1)))), 4) for s in test_seasons}
