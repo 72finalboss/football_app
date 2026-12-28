@@ -33,3 +33,17 @@ def check_statsbomb_match(job: tuple[Path, str, dict[str, Any]]) -> dict[str, An
         "statsbomb_line_ups": line_ups != 2,
         "statsbomb_shot_location": no_location > 0,
     }
+
+
+def goal_bands(path: Path) -> list[int | str]:
+    """Where each regulation goal of a StatsBomb event file falls: a 5-minute band 0 to 17, "stoppage_1h" or "stoppage_2h"."""
+    bands: list[int | str] = []
+    for e in json.loads(path.read_bytes()):
+        kind = e["type"]["name"]
+        if e["period"] > 2 or not (kind == "Own Goal For" or (kind == "Shot" and e["shot"]["outcome"]["name"] == "Goal")):
+            continue
+        if e["minute"] >= 45 * e["period"]:
+            bands.append("stoppage_1h" if e["period"] == 1 else "stoppage_2h")
+        else:
+            bands.append(e["minute"] // 5)
+    return bands

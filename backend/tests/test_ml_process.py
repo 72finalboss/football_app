@@ -8,12 +8,13 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import ml_process  # noqa: E402
-from process import checks, common, sources  # noqa: E402
+from process import calibration, checks, common, evaluate, refits, sources  # noqa: E402
 from process.statsbomb_check import check_statsbomb_match  # noqa: E402
 
 from app.engine.club_ratings import ClubResult, parse_football_data_csv, read_football_data_csv  # noqa: E402
@@ -92,10 +93,21 @@ def test_model_rows_counts_what_is_left_out() -> None:
 
     results = [match(7 * i, "ENG/A", "ENG/B") for i in range(6)] + [match(5000, "ENG/A", "ENG/B")]
     # 5 matches build the history, the 6th is rated, and after 13 years nobody has a match in the 8-year window
-    assert checks.model_rows(results, window_days=8 * 365, min_history=5) == {"short_history": 5, "model_rows": 1, "unrated": 1}
+    assert checks.model_rows(results, window_days=8 * 365, min_history=5) == ([results[5]], {"short_history": 5, "unrated": 1})
     # two matches on one date must not count each other
     same_day = [match(7 * i, "ENG/A", "ENG/B") for i in range(4)] + [match(28, "ENG/A", "ENG/B")] * 2
-    assert checks.model_rows(same_day, window_days=8 * 365, min_history=5) == {"short_history": 6}
+    assert checks.model_rows(same_day, window_days=8 * 365, min_history=5) == ([], {"short_history": 6})
+
+
+def test_a_jump_in_recorded_shots_is_found_but_a_change_in_coverage_is_not() -> None:
+    def season(shots: int | None, matches: int = 10) -> list[ClubResult]:
+        return [ClubResult(date(2010, 9, 1), "ENG/A", "ENG/B", 1, 1, "E0", home_shots=shots, away_shots=shots) for _ in range(matches)]
+
+    by_season = {("E0", 2010): season(10), ("E0", 2011): season(13), ("E0", 2012): season(13, 8) + season(None, 2), ("E0", 2013): season(20)}
+    means = checks.shot_means(by_season)
+    assert means["E0"][2012]["shots"] is None  # only 80% of the matches have shots
+    changes = checks.shot_changes(means)
+    assert [(c["season"], c["stat"], c["change"], c["goals_change"]) for c in changes] == [(2011, "shots", 0.3, 0.0)]
 
 
 def test_only_unlisted_or_vanished_cases_stop_the_process() -> None:
@@ -193,3 +205,75 @@ def test_the_process_stops_at_the_first_failing_step(monkeypatch: pytest.MonkeyP
     assert ran == [] and "a file is missing" in capsys.readouterr().err
     assert ml_process.main(["checks"]) == 0
     assert ran == ["checks"]
+
+
+# ------------------------------------------------------------------------------------------- step 6: evaluation
+
+
+def test_results_of_different_feature_versions_stop_the_evaluation() -> None:
+    assert evaluate.check_versions({"features": "abc", "forecasts": "abc"}) == "abc"
+    with pytest.raises(common.StepFailed, match="different feature versions"):
+        evaluate.check_versions({"features": "abc", "forecasts": "abd"})
+
+
+def test_a_refit_or_score_that_does_not_reproduce_the_comparison_stops_the_evaluation() -> None:
+    p = np.array([[0.5, 0.3, 0.2]])
+    evaluate.check_reproduced("model", p, p + 1e-9)
+    with pytest.raises(common.StepFailed, match="differs from the comparison"):
+        evaluate.check_reproduced("model", p, p + 1e-3)
+    with pytest.raises(common.StepFailed, match="do not give the reported scores"):
+        evaluate.check_scores("model", {"log_loss": 1.0}, {"log_loss": 1.1})
+
+
+def test_recalibration_finds_a_forecast_that_is_too_bold() -> None:
+    rng = np.random.default_rng(1)
+    logit = rng.normal(0, 1, 40_000)
+    hit = (rng.random(len(logit)) < 1 / (1 + np.exp(-logit))).astype(float)
+    honest = calibration.recalibration(1 / (1 + np.exp(-logit)), hit)
+    bold = calibration.recalibration(1 / (1 + np.exp(-2 * logit)), hit)
+    assert honest is not None and bold is not None
+    assert honest["slope"] == pytest.approx(1, abs=0.05) and bold["slope"] == pytest.approx(0.5, abs=0.03)
+    assert calibration.recalibration(np.full(10, 0.3), np.zeros(10)) is None
+
+
+def test_the_brier_parts_add_up_and_groups_are_equal() -> None:
+    rng = np.random.default_rng(2)
+    levels = np.array([[0.6, 0.25, 0.15], [0.2, 0.3, 0.5]])
+    p = np.repeat(levels, 500, axis=0)  # two groups of identical forecasts, so nothing varies inside a group
+    y = np.array([rng.choice(3, p=row) for row in p])
+    result = calibration.profile(p, y)
+    parts = result["brier_parts"]
+    assert parts["uncertainty"] - parts["resolution"] + parts["reliability"] == pytest.approx(result["scores"]["brier"], abs=1e-3)
+    assert {g["n"] for g in result["by_result"]["home"]["groups"]} == {100}
+
+
+def test_hard_metrics_by_hand() -> None:
+    y = np.array([0, 0, 1, 2])
+    called = np.array([0, 2, 0, 2])  # one home win missed, one draw called a home win
+    m = calibration.hard_metrics(y, np.eye(3)[called])
+    assert m["accuracy"] == 0.5 and m["confusion"] == [[1, 0, 1], [1, 0, 0], [0, 0, 1]]
+    assert m["by_result"]["home"] == {"precision": 0.5, "recall": 0.5, "false_positive_rate": 0.5, "f1": 0.5, "f2": 0.5}
+    assert m["by_result"]["draw"] == {"precision": 0.0, "recall": 0.0, "false_positive_rate": 0.0, "f1": 0.0, "f2": 0.0}
+    assert m["by_result"]["away"]["f2"] == pytest.approx(5 * 0.5 / (4 * 0.5 + 1), abs=1e-4)
+
+
+def test_an_alert_is_scored_against_the_average_rate() -> None:
+    p, hit = np.array([0.4, 0.35, 0.3, 0.2]), np.array([True, False, True, False])
+    assert calibration.alerts(p, hit, p >= 0.4) == {"alerts": 1, "rate": 0.25, "precision": 1.0, "lift": 2.0, "recall": 0.5, "f2": 0.5556}
+    assert calibration.alerts(p, hit, p >= 0.9)["f2"] == 0.0
+
+
+def test_division_medians_come_from_training_rows_only() -> None:
+    nan = np.nan
+    train, later = np.array([[1.0, 5.0], [3.0, nan], [10.0, 7.0]]), np.array([[nan, 100.0], [nan, 100.0]])
+    division, division_later = np.array(["A", "A", "B"]), np.array(["A", "C"])
+    a, b = refits.fill_by_division(train, later, division, division_later)
+    assert a.tolist() == [[1, 5, 0], [3, 5, 1], [10, 7, 0]]  # the column that has gaps in training gets a flag
+    assert b.tolist() == [[2, 100, 0], [3, 100, 0]]  # division A's median 2; C has none, so the overall median 3
+
+
+def test_recalibration_copes_with_extreme_forecasts() -> None:
+    p = np.array([1e-9, 1 - 1e-9] * 500 + [0.3, 0.7] * 50)
+    hit = np.array([0.0, 1.0, 1.0, 0.0] * 275)  # right half of the time
+    fit = calibration.recalibration(p, hit)
+    assert fit is not None and abs(fit["slope"]) < 0.05

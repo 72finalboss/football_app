@@ -15,6 +15,7 @@ from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
+from statistics import fmean
 from typing import Any
 
 import compare_ml_algorithms as cm
@@ -28,6 +29,8 @@ from process.statsbomb_check import check_statsbomb_match
 CACHE = BACKEND / ".statsbomb_cache"
 KNOWN = Path(__file__).with_name("known_issues.json")
 FIRST_SEASON, LAST_SEASON = cm.TRAIN_START.year, cm.TEST_END.year - 1  # start years of the seasons the comparison uses
+
+JUMP = 0.2  # a season-to-season change of a division's average shot count this large is looked at
 
 RULES: dict[str, str] = {
     "no_teams": "A dated line has no team names under the expected column names",
@@ -43,6 +46,7 @@ RULES: dict[str, str] = {
     "duplicate_match": "The same two teams are listed twice on one date",
     "team_twice_in_a_day": "A team plays two matches on one date",
     "odds_margin": "The closing odds imply probabilities that add up to less than 98% or more than 125%",
+    "shot_count_jump": "A division's average shots or shots on target change by 20% or more from one season to the next",
     "season_incomplete": "A finished season has fewer matches than every team meeting every other home and away",
     "statsbomb_score": "The goals in a match's event file do not add up to its listed score",
     "statsbomb_team_names": "The event file spells a team differently from the match list",
@@ -160,8 +164,11 @@ def missing_shots(by_season: dict[tuple[str, int], list[ClubResult]]) -> dict[st
     return dict(out)
 
 
-def model_rows(results: Sequence[ClubResult], window_days: int, min_history: int = cm.MIN_HISTORY) -> Counter[str]:
-    """How many matches of the comparison's seasons become model rows, and why the others do not (`build_features`)."""
+def model_rows(
+    results: Sequence[ClubResult], window_days: int, min_history: int = cm.MIN_HISTORY
+) -> tuple[list[ClubResult], Counter[str]]:
+    """The matches of the comparison's seasons that become model rows, and how many do not and why (`build_features`)."""
+    rows: list[ClubResult] = []
     first, end = cm.TRAIN_START.toordinal(), cm.TEST_END.toordinal()
     played: dict[str, list[int]] = defaultdict(list)
     by_day: dict[int, list[ClubResult]] = defaultdict(list)
@@ -178,11 +185,40 @@ def model_rows(results: Sequence[ClubResult], window_days: int, min_history: int
                 elif any(not any(refit - window_days <= d < refit for d in h) for h in history):
                     n["unrated"] += 1
                 else:
-                    n["model_rows"] += 1
+                    rows.append(r)
         for r in by_day[day]:  # after the whole day: a match never counts matches of its own date
             played[r.home].append(day)
             played[r.away].append(day)
-    return n
+    return rows, n
+
+
+def shot_means(by_season: dict[tuple[str, int], list[ClubResult]]) -> dict[str, dict[int, dict[str, float | None]]]:
+    """division -> season -> goals per match, shots and shots on target per team (None unless 90% of matches have them)."""
+    out: dict[str, dict[int, dict[str, float | None]]] = defaultdict(dict)
+    for (division, year), results in sorted(by_season.items()):
+        if not (FIRST_SEASON <= year <= LAST_SEASON and results):
+            continue
+        means: dict[str, float | None] = {"goals": round(fmean(r.home_score + r.away_score for r in results), 3)}
+        for stat in ("shots", "sot"):
+            per_team = [sum(pair) / 2 for r in results if (pair := r.shot_pair(stat))]
+            means[stat] = round(fmean(per_team), 3) if len(per_team) > 0.9 * len(results) else None
+        out[division][year] = means
+    return dict(out)
+
+
+def shot_changes(means: dict[str, dict[int, dict[str, float | None]]]) -> list[dict[str, Any]]:
+    """Every season-to-season change of a division's average shots and shots on target, largest first."""
+    out = []
+    for division, seasons in means.items():
+        for year, now in seasons.items():
+            for stat in ("shots", "sot"):
+                before = seasons.get(year - 1, {}).get(stat)
+                after = now[stat]
+                if before and after:
+                    goals = now["goals"] / seasons[year - 1]["goals"] - 1  # type: ignore[operator]
+                    out.append({"division": division, "season": year, "stat": stat, "before": before, "after": after,
+                                "change": round(after / before - 1, 4), "goals_change": round(goals, 4)})  # fmt: skip
+    return sorted(out, key=lambda c: -abs(c["change"]))
 
 
 # ------------------------------------------------------------------------------------------ live-model data
@@ -208,26 +244,42 @@ def split_known(broken: dict[str, list[str]], known: dict[str, list[dict[str, An
     return {k: v for k, v in new.items() if v}, {k: v for k, v in gone.items() if v}
 
 
-def run() -> None:
-    found = Found()
+def read_results(found: Found) -> tuple[dict[tuple[str, int], list[ClubResult]], Counter[str]]:
+    """Every season file through every rule: (division, season) -> matches, and the counts of the comparison's seasons."""
     by_season: dict[tuple[str, int], list[ClubResult]] = {}
     window: Counter[str] = Counter()
+    for division, year, path in results_files():
+        before = found.counts.copy()
+        results = check_results_file(path.name, division, year, cm.read_season_file(division, path), found)
+        if year is not None and year <= LAST_SEASON:
+            by_season[division, year] = results
+            if year >= FIRST_SEASON:
+                window += found.counts - before
+    found.broken["shot_count_jump"] = [
+        f"{c['division']} {c['season']}/{(c['season'] + 1) % 100:02d}, {'shots on target' if c['stat'] == 'sot' else 'shots'}: {c['change']:+.0%}"
+        for c in shot_changes(shot_means(by_season))
+        if abs(c["change"]) >= JUMP
+    ]
+    return by_season, window
+
+
+def goals_model_window() -> int:
+    """Days of results the app's goals model looks back on."""
+    return ClubPriorConfig.from_fitted(get_fitted_params().club_prior).glm_window_days
+
+
+def run() -> None:
+    found = Found()
     with ProcessPoolExecutor(4) as pool:
         matches = pool.map(check_statsbomb_match, statsbomb_jobs(), chunksize=16)  # runs while the result files are read here
-        for division, year, path in results_files():
-            before = found.counts.copy()
-            results = check_results_file(path.name, division, year, cm.read_season_file(division, path), found)
-            if year is not None and year <= LAST_SEASON:
-                by_season[division, year] = results
-                if year >= FIRST_SEASON:
-                    window += found.counts - before
+        by_season, window = read_results(found)
         for match in matches:
             found.counts["statsbomb_matches"] += 1
             for rule, bad in match.items():
                 if bad is True:
                     found.broken[rule].append(match["case"])
-    cfg = ClubPriorConfig.from_fitted(get_fitted_params().club_prior)
-    rows = model_rows([r for results in by_season.values() for r in results], cfg.glm_window_days)
+    window_days = goals_model_window()
+    rows, left_out = model_rows([r for results in by_season.values() for r in results], window_days)
     replay, skipped = hr.load_replay_fixtures()
 
     known = json.loads(KNOWN.read_text(encoding="utf-8"))
@@ -241,19 +293,19 @@ def run() -> None:
         ("Lines in the season files 2005/06 to 2025/26", window["lines"], None),
         ("Empty lines", None, window["dropped_blank"]),
         ("No final score", None, window["dropped_no_score"]),
-        (f"A team has fewer than {cm.MIN_HISTORY} earlier league matches", None, rows["short_history"]),
-        (f"A team has no league match in the {cfg.glm_window_days / 365:.0f} years the app's goals model looks back on", None, rows["unrated"]),
-        ("Matches the models are trained and tested on", rows["model_rows"], None),
+        (f"A team has fewer than {cm.MIN_HISTORY} earlier league matches", None, left_out["short_history"]),
+        (f"A team has no league match in the {window_days / 365:.0f} years the app's goals model looks back on", None, left_out["unrated"]),
+        ("Matches the models are trained and tested on", len(rows), None),
     ]
     left = window["lines"] - sum(d or 0 for _, _, d in funnel)
-    if left != rows["model_rows"]:
-        raise StepFailed(f"{left - rows['model_rows']} rows are unaccounted for between the files and the model")
+    if left != len(rows):
+        raise StepFailed(f"{left - len(rows)} rows are unaccounted for between the files and the model")
 
     shots = missing_shots(by_season)
     data = {
         "counts": dict(found.counts),
         "funnel": [{"step": s, "matches": n, "left_out": d} for s, n, d in funnel],
-        "glm_window_days": cfg.glm_window_days,
+        "glm_window_days": window_days,
         "rules": {rule: {"description": text, "cases": len(found.broken.get(rule, []))} for rule, text in RULES.items()},
         "missing_shot_counts": shots,
         "espn": {"used": len(replay), "left_out": dict(skipped)},
@@ -267,7 +319,7 @@ what is done about it, in `scripts/process/known_issues.json`; a row that is not
 
 {table(["Step", "Left out", "Matches"], [[s, d if d is not None else "", n if n is not None else ""] for s, n, d in funnel])}
 
-Every line is accounted for: {window["lines"]:,} lines less those left out are exactly the {rows["model_rows"]:,} model rows.
+Every line is accounted for: {window["lines"]:,} lines less those left out are exactly the {len(rows):,} model rows.
 
 ## Rules
 
@@ -296,4 +348,4 @@ get a "was missing" flag for each affected feature, so they can tell a filled-in
     write_report("2_checks", data, md)
     cases = sum(map(len, found.broken.values()))
     print(f"  {found.counts['lines']:,} lines and {found.counts['statsbomb_matches']:,} StatsBomb matches checked: {cases} known issues, 0 new")
-    print(f"  {window['lines']:,} lines -> {rows['model_rows']:,} model rows, all accounted for")
+    print(f"  {window['lines']:,} lines -> {len(rows):,} model rows, all accounted for")
