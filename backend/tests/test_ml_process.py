@@ -67,8 +67,9 @@ def test_each_rule_catches_its_fault(rule: str, line: str) -> None:
 def test_missing_matches_and_unknown_team_columns_are_caught() -> None:
     assert _found(GOOD[0]).broken["season_incomplete"] == ["1718-E0.csv: 1 of 2"]
     assert _found(GOOD[0], year=None).broken["season_incomplete"] == []  # one file holds every season: nothing to compare with
-    old_names = _found(*GOOD, header=HEADER.replace("HomeTeam,AwayTeam", "HT,AT"))
-    assert old_names.broken["no_teams"] == ["1718-E0.csv: 2 lines"]
+    assert _found(*GOOD, header=HEADER.replace("HomeTeam,AwayTeam", "HT,AT")).broken["no_teams"] == []
+    unknown = _found(*GOOD, header=HEADER.replace("HomeTeam,AwayTeam", "Team1,Team2"))
+    assert unknown.broken["no_teams"] == ["1718-E0.csv: 2 lines"]
 
 
 def test_late_2019_20_matches_are_allowed_only_that_season() -> None:

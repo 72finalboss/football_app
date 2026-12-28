@@ -68,6 +68,14 @@ def test_parser_reads_both_football_data_formats_and_skips_unplayed() -> None:
     assert parse_football_data_csv(new, "USA")[0] == ClubResult(date(2012, 3, 10), "USA/Colorado Rapids", "USA/Columbus Crew", 2, 0, "USA")
 
 
+def test_parser_reads_the_old_greek_files_as_the_same_clubs() -> None:
+    old = "Div,Date,HT,AT,FTHG,FTAG\nG1,24/08/02,Kalithea,AEK,1,1\nG1,16/09/00,Yiannina,Eth Asteras,2,0\n"
+    assert parse_football_data_csv(old, "G1") == [
+        ClubResult(date(2002, 8, 24), "GRE/Kallithea", "GRE/AEK", 1, 1, "G1"),
+        ClubResult(date(2000, 9, 16), "GRE/Giannina", "GRE/Ethnikos Asteras", 2, 0, "G1"),
+    ]
+
+
 def test_strength_ordering_and_home_advantage(index: ClubRatingsIndex) -> None:
     on = date(2023, 7, 1)
     strong_home = index.predict_lambdas("Alpha", "Delta", on)

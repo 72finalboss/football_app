@@ -89,7 +89,13 @@ from app.engine.international_ratings import (  # noqa: E402
     fit_elo_lambda_coefs,
     parse_international_results_csv,
 )
-from app.engine.match_timeline import MatchTimeline, expected_stoppage, parse_statsbomb_events  # noqa: E402
+from app.engine.match_timeline import (  # noqa: E402
+    MatchTimeline,
+    expected_stoppage,
+    listed_team_names,
+    parse_statsbomb_events,
+    use_listed_team_names,
+)
 from app.engine.shot_xg_model import PITCH_LENGTH_M, PITCH_WIDTH_M, shot_distance_angle  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -1780,8 +1786,21 @@ def eb_shrunk_rate(successes: float, trials: float, base: float, strength: float
     return (successes + strength * base) / (trials + strength)
 
 
+KEEPER_SAVE_OUTCOMES = frozenset({"Saved", "Saved to Post"})  # StatsBomb's spelling
 # StatsBomb shot outcomes that reached the goal frame (goal or keeper save)
-SHOT_ON_TARGET_OUTCOMES = frozenset({"Goal", "Saved", "Saved to Post"})
+SHOT_ON_TARGET_OUTCOMES = KEEPER_SAVE_OUTCOMES | {"Goal"}
+
+
+def shootout_rates(shootouts: Sequence[Sequence[tuple[str, str]]]) -> dict[str, Any]:
+    """Share of shoot-out kicks scored and saved by the keeper, from each shoot-out's (team, outcome) kicks."""
+    outcomes = [outcome for kicks in shootouts for _team, outcome in kicks]
+    n = max(1, len(outcomes))
+    return {
+        "n_shootouts": len(shootouts),
+        "kicks": len(outcomes),
+        "conversion_rate": round(outcomes.count("Goal") / n, 4),
+        "keeper_save_share": round(sum(o in KEEPER_SAVE_OUTCOMES for o in outcomes) / n, 4),
+    }
 
 
 def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[str, Any]:
@@ -1794,6 +1813,7 @@ def extract_compact_match(client: httpx.Client, meta: dict[str, Any]) -> dict[st
     a_team = meta["away_team"]["away_team_name"]
 
     evs = read_cached_json(client, f"events/{mid}.json")
+    use_listed_team_names(evs, listed_team_names(meta))
     total_evs = len(evs)
 
     shot_rows: list[tuple[list[float], int]] = []
@@ -2778,18 +2798,12 @@ def main() -> None:
         "n_team_matches": int(len(tallies)),
         "r2": round(float(1.0 - resid.var() / tallies[:, 0].var()), 4),
     }
-    # Shoot-out base rates (non-holdout StatsBomb shoot-outs)
-    so_kicks = [k for so in shootouts_train for k in so]
-    so_goals = sum(1 for _t, out in so_kicks if out == "Goal")
-    so_saved = sum(1 for _t, out in so_kicks if out in ("Saved", "Saved To Post"))
+    # Shoot-out base rates (non-holdout StatsBomb shoot-outs):
     # kick conversion and keeper saves from the StatsBomb kicks; who wins when kicking first from the hundreds of
     # full-international shoot-outs that record it (not used by the app's shoot-out model, which is symmetric: before
     # a shoot-out the coin toss is unknown)
     shootout_fit = {
-        "n_shootouts": len(shootouts_train),
-        "kicks": len(so_kicks),
-        "conversion_rate": round(so_goals / max(1, len(so_kicks)), 4),
-        "keeper_save_share": round(so_saved / max(1, len(so_kicks)), 4),
+        **shootout_rates(shootouts_train),
         "first_kicker_win_rate": first_kicker["win_rate"],
         "first_kicker": first_kicker,
     }

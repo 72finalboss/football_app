@@ -99,6 +99,18 @@ def test_a_statsbomb_match_is_built_for_the_device_and_never_listed(statsbomb_fi
         assert old.json()["detail"].startswith("statsbomb_import_on_device")
 
 
+def test_an_import_tells_teams_apart_by_id_when_the_event_file_spells_one_differently() -> None:
+    home, away = RAW["home_team"], RAW["away_team"]
+    ids = {home: 1, away: 2}
+
+    def parse(names: dict[str, str]) -> Any:
+        events = [{**e, "team": {"id": ids[e["team"]["name"]], "name": names[e["team"]["name"]]}} for e in RAW["events"]]
+        lineups = [{**lu, "team_id": ids[lu["team_name"]], "team_name": names[lu["team_name"]]} for lu in _lineups()]
+        return sb._parse_match_files(json.dumps(events).encode(), lineups, home, away, SB_ID, {1: home, 2: away})
+
+    assert parse({home: "Another Spelling", away: away}) == parse({home: home, away: away})
+
+
 def test_a_missing_statsbomb_match_is_404_and_a_huge_file_413(monkeypatch: pytest.MonkeyPatch) -> None:
     async def missing(rel_path: str, ttl_seconds: int = 3600) -> Any:
         req = httpx.Request("GET", f"{sb.SB_RAW_BASE}/{rel_path}")

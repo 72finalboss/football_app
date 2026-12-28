@@ -65,6 +65,32 @@ def test_committed_bundle_is_the_parser_output() -> None:
     assert {k: BUNDLE[k] for k in fields} == fields
 
 
+@pytest.mark.parametrize("respelled", ["home", "away"])
+def test_the_fit_tells_teams_apart_by_id_when_the_event_file_spells_one_differently(
+    respelled: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ids = {RAW["home_team"]: 1, RAW["away_team"]: 2}
+    meta = {
+        "match_id": 7, "_comp_id": 1238, "_season_id": 108, "_split": "report_club", "match_date": "2022-01-01",
+        "home_team": {"home_team_id": 1, "home_team_name": RAW["home_team"]},
+        "away_team": {"away_team_id": 2, "away_team_name": RAW["away_team"]},
+    }
+
+    def snapshot(names: dict[str, str]) -> dict[str, Any]:
+        events = [
+            {**e, "team": {"id": ids[e["team"]["name"]], "name": names.get(e["team"]["name"], e["team"]["name"])}}
+            for e in RAW["events"]
+        ]
+        monkeypatch.setattr(fb, "read_cached_json", lambda _client, _path: events)
+        return fb.extract_compact_match(None, meta)
+
+    listed, other = snapshot({}), snapshot({RAW[f"{respelled}_team"]: "Another Spelling"})
+    assert listed["snapshot"]["ft_h"] + listed["snapshot"]["ft_a"] > 0 and all(sum(t) for t in listed["team_shot_tally"])
+    for key in ("ft_h", "ft_a", "goals", "reds", "timeline"):
+        assert other["snapshot"][key] == listed["snapshot"][key]
+    assert other["team_shot_tally"] == listed["team_shot_tally"]
+
+
 @pytest.mark.parametrize("minute", CHECKPOINTS)
 def test_fit_and_app_compute_identical_features(minute: float) -> None:
     assert fb.checkpoint_row(FEED.timeline(), minute) == _app_row(managed_from_statsbomb_bundle(BUNDLE), minute)

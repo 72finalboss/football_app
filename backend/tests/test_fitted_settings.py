@@ -147,6 +147,11 @@ def test_window_count_shortcut_equals_the_glm_counts() -> None:
     assert len(np.unique(n_min)) > 3  # the short window makes the counts vary
 
 
+def test_a_shootout_kick_saved_onto_the_post_is_a_save() -> None:
+    kicks = [[("A", "Goal"), ("B", "Saved to Post"), ("A", "Saved")], [("C", "Post"), ("D", "Off T")]]
+    assert fb.shootout_rates(kicks) == {"n_shootouts": 2, "kicks": 5, "conversion_rate": 0.2, "keeper_save_share": 0.4}
+
+
 def test_first_kicker_rate_counts_only_recorded_shootouts_before_the_cut() -> None:
     """Plan 07, item 12: the first-kicker rate comes from martj42's shoot-outs that record who kicked first."""
     rows = [
