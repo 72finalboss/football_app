@@ -177,6 +177,7 @@ def test_a_run_with_nothing_left_to_train_still_reports_the_best_models(tmp_path
     monkeypatch.setattr(cm, "load_or_build_features", lambda: (data, cm.get_fitted_params(), "key"))
     monkeypatch.setattr(cm, "feature_inputs", dict)
     monkeypatch.setattr(cm, "model_inputs", lambda _key: {"code": "same"})
+    monkeypatch.setattr(cm, "run_record", lambda _started: {})  # asks for the version of xgboost, which the tests do not install
     monkeypatch.setattr(cm, "model_runs", lambda _rho: dict.fromkeys(forecasts))
     version = cm.version_of({"code": "same"})
     np.savez(cm.FEATURE_CACHE, seconds=1)
