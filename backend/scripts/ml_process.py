@@ -8,7 +8,10 @@
 1. sources   where the raw files came from, and that they are still the recorded ones
 2. checks    that the raw rows are what the models assume, and where every unused row went
 3. eda       what the raw matches look like
-6. evaluate  how good the forecasts are, and what they depend on (after `scripts/compare_ml_algorithms.py`)
+4. features  the feature matrix, and proof that no row has seen a later result (10 minutes when anything changed)
+5. train     tune, refit and forecast every test season with every algorithm (4 minutes when anything changed)
+6. evaluate  how good the forecasts are, and what they depend on
+7. summary   that all reports agree, on one page
 
 The raw files are not in the repository; `scripts/fit_and_backtest.py` downloads them into `.statsbomb_cache/`.
 """
@@ -25,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from process.common import StepFailed  # noqa: E402
 
-STEPS = {"sources": 1, "checks": 2, "eda": 3, "evaluate": 6}  # each is `run()` in `process/<step>.py`, loaded only when it runs (worker processes stay small)
+STEPS = {"sources": 1, "checks": 2, "eda": 3, "features": 4, "train": 5, "evaluate": 6, "summary": 7}  # each is `run()` in `process/<step>.py`, loaded only when it runs (worker processes stay small)
 
 
 def main(argv: list[str] | None = None) -> int:

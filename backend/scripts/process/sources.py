@@ -166,9 +166,10 @@ def fingerprint(sums: dict[str, str]) -> str:
     return hashlib.sha256("".join(f"{v}  {k}\n" for k, v in sorted(sums.items())).encode()).hexdigest()
 
 
-def data_version(manifest: dict[str, Any], *keys: str) -> str:
-    """Short name of the raw data behind a result: changes when any file of these sources changes."""
-    return hashlib.sha256("".join(manifest["sources"][k]["sha256"] for k in keys).encode()).hexdigest()[:12]
+def disk_version(key: str) -> str:
+    """The first characters of a source's fingerprint, from the files as they are on disk now."""
+    src = next(s for s in SOURCES if s.key == key)
+    return fingerprint({p.relative_to(BACKEND).as_posix(): _sha256(p) for p in source_files(src)[0]})[:12]
 
 
 def _blob_sha1(path: Path) -> str:

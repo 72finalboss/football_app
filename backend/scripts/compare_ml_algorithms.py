@@ -4,7 +4,7 @@
 Every algorithm sees the same matches, the same leak-free features and the same split, so the scores differ only
 because of the learning algorithm.
 
-Data: football-data.co.uk results of the 22 main European divisions, already cached by fit_and_backtest.py (this
+Data: football-data.co.uk results of 18 European divisions, already cached by fit_and_backtest.py (this
 script downloads nothing). European cup results only feed the club Elo, exactly as in the app.
 
 Features of a match use ONLY matches played on earlier dates:
@@ -22,23 +22,36 @@ The "app prior" competitor is the app's own pre-match club prior (Elo x time-dec
 refit weekly on earlier matches; it is scored on the same rows.
 
 Usage:  python scripts/compare_ml_algorithms.py   (writes reports/ml_algorithm_comparison.json)
+It is steps 4 and 5 of `scripts/ml_process.py`, which also checks the data, the features and the results.
+
+The feature matrix and the finished models are kept between runs under a version made of everything they depend on: raw
+files, club-name aliases, fitted app settings, feature code, and for the models also their settings and library versions.
 """
 
 from __future__ import annotations
 
+import ast
 import gc
 import hashlib
+import inspect
 import json
 import math
 import os
+import platform
+import subprocess
 import sys
+import textwrap
 import time
+import warnings
 from collections import defaultdict, deque
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import replace
-from datetime import date
+from datetime import UTC, date, datetime
+from functools import cache
+from importlib.metadata import version
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import httpx
 import numpy as np
@@ -50,8 +63,9 @@ sys.path.insert(0, str(ROOT_DIR))
 sys.path.insert(0, str(ROOT_DIR / "scripts"))
 
 import fit_and_backtest as fb  # noqa: E402
+from process import sources  # noqa: E402
 
-from app.engine import inplay_model  # noqa: E402
+from app.engine import club_ratings, inplay_model  # noqa: E402
 from app.engine.club_ratings import (  # noqa: E402
     MAIN_DIVISIONS,
     ClubPriorConfig,
@@ -69,6 +83,7 @@ REPORT_OUT = ROOT_DIR / "reports" / "ml_algorithm_comparison.json"
 FEATURE_CACHE = fb.CACHE_DIR / "ml_features.npz"
 CHECKPOINT = fb.CACHE_DIR / "ml_checkpoint.npz"
 N_JOBS = max(1, min(4, os.cpu_count() or 1))  # bounded parallelism keeps peak memory low
+WORKERS = 4  # models trained at the same time
 TRAIN_START = date(2005, 7, 1)  # 8 seasons after the first football-data season: Elo has converged
 VAL_START = date(2014, 7, 1)
 TEST_START = fb.CLUB_FRESH_TEST_START  # 2016-07-01, the app's untouched fresh-test window
@@ -133,22 +148,31 @@ def load_extra_columns(
     return out
 
 
-def build_index(
-    extra_results: list[ClubResult] | None = None, refit_step_days: int | None = 7
-) -> tuple[ClubRatingsIndex, FittedParams]:
-    """The app's club index (domestic history + European cups, calibrated config and learned aliases), optionally
-    with extra results appended. refit_step_days=None keeps the app's own GLM refit step."""
-    cal = get_fitted_params()
+def load_results() -> tuple[list[ClubResult], dict[str, str]]:
+    """Every result the app's club index holds (domestic history + European cups), and the learned club-name aliases."""
     aliases = load_club_aliases()  # learned by the last fit_and_backtest.py run
     with httpx.Client(timeout=30.0, follow_redirects=True) as client:  # cache hits only after a pipeline run
         club_results = fb.ensure_cached_football_data(client)
         cup_fixtures = fb.ensure_openfootball_cups(client)
     cups, _ = resolve_cup_fixtures(ClubRatingsIndex(club_results, aliases=aliases), cup_fixtures)
+    return club_results + cups, aliases
+
+
+def index_of(results: list[ClubResult], aliases: dict[str, str], refit_step_days: int | None = 7) -> ClubRatingsIndex:
+    """The app's club index with its calibrated config. refit_step_days=None keeps the app's own GLM refit step."""
+    cal = get_fitted_params()
     cfg = ClubPriorConfig.from_fitted(cal.club_prior)
     if refit_step_days is not None:
         cfg = replace(cfg, glm_refit_step_days=refit_step_days)
-    idx = ClubRatingsIndex(club_results + cups + list(extra_results or []), config=cfg, aliases=aliases)
-    return idx, cal
+    return ClubRatingsIndex(results, config=cfg, aliases=aliases)
+
+
+def build_index(
+    extra_results: list[ClubResult] | None = None, refit_step_days: int | None = 7
+) -> tuple[ClubRatingsIndex, FittedParams]:
+    """The app's club index on everything in the cache, optionally with extra results appended."""
+    results, aliases = load_results()
+    return index_of(results + list(extra_results or []), aliases, refit_step_days), get_fitted_params()
 
 
 # ----------------------------------------------------------------------------------------------- features
@@ -483,19 +507,52 @@ def model_grid(rho: float) -> dict[str, tuple[str, list[tuple[str, Any]]]]:
 # --------------------------------------------------------------------------------------------------- main
 
 
+def code_version(*parts: Path | Callable[..., Any] | type) -> str:
+    """Checksum of code as Python reads it: comments, layout and docstrings do not count."""
+    h = hashlib.sha256()
+    for part in parts:
+        tree = ast.parse(part.read_text(encoding="utf-8") if isinstance(part, Path) else textwrap.dedent(inspect.getsource(part)))
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and ast.get_docstring(node) is not None:
+                node.body = node.body[1:]
+        h.update(ast.dump(tree).encode("utf-8"))
+    return h.hexdigest()[:12]
+
+
+@cache
+def feature_inputs() -> dict[str, str]:
+    """Everything the feature matrix depends on, each under a short checksum of its current state."""
+    design = [FEATURE_NAMES, STACK_NAMES, sorted(MAIN_DIVISIONS.items()), TRAIN_START.isoformat(), TEST_END.isoformat(), MIN_HISTORY,
+              SHORT_FORM, LONG_FORM, VENUE_FORM]  # fmt: skip
+    return {
+        "results": sources.disk_version("football_data"),
+        "cups": sources.disk_version("openfootball_cups"),
+        "aliases": hashlib.sha256(json.dumps(load_club_aliases(), sort_keys=True).encode("utf-8")).hexdigest()[:12],
+        "app_settings": hashlib.sha256(FITTED_PARAMS_PATH.read_text(encoding="utf-8").encode("utf-8")).hexdigest()[:12],
+        "design": hashlib.sha256(json.dumps(design).encode("utf-8")).hexdigest()[:12],
+        # `process/features.py` also rebuilds some days from scratch, which catches a dependency missing here
+        "code": code_version(
+            Path(club_ratings.__file__), season_of, cached_main_division_files, read_season_file, odds_probabilities, load_extra_columns,
+            load_results, index_of, _mean, build_features, fb.ensure_cached_football_data, fb.ensure_openfootball_cups, fb.ClubPriorParts,
+            fb._club_glm_components, fb._club_shot_components, fb.club_adjustment_inputs, fb.club_adjustment_inputs_by_length,
+            fb.club_prior_parts, fb.compose_club_log_lambdas, fb.club_prior_log_lambdas,
+        ),
+    }  # fmt: skip
+
+
+def version_of(inputs: dict[str, str]) -> str:
+    return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode("utf-8")).hexdigest()[:12]
+
+
 def load_or_build_features() -> tuple[dict[str, np.ndarray], FittedParams, str]:
-    """Feature matrix for every candidate match, cached on disk under a key of the calibration + feature design."""
-    cal_bytes = FITTED_PARAMS_PATH.read_bytes()
-    design = [FEATURE_NAMES, TRAIN_START.isoformat(), TEST_END.isoformat(), MIN_HISTORY, SHORT_FORM, LONG_FORM, VENUE_FORM,
-              "app-prior=predict_ids-formula-v4",  # bump when the app-prior column's formula changes
-              "shots=inconsistent-on-target-dropped"]
-    key = hashlib.sha1(cal_bytes + json.dumps(design).encode("utf-8")).hexdigest()
-    cal = FittedParams.model_validate(json.loads(cal_bytes))
+    """Feature matrix for every candidate match, kept on disk under the version of its inputs."""
+    key = version_of(feature_inputs())
+    cal = get_fitted_params()
     if FEATURE_CACHE.exists():
         with np.load(FEATURE_CACHE, allow_pickle=False) as z:
             if str(z["key"]) == key:
                 print(f"  features loaded from {FEATURE_CACHE.name}", flush=True)
-                return {k: z[k] for k in z.files if k != "key"}, cal, key
+                return {k: z[k] for k in z.files if k not in ("key", "seconds")}, cal, key
     print("Loading cached results and building the app's club index ...", flush=True)
     idx, _ = build_index()
     extra = load_extra_columns()
@@ -505,30 +562,152 @@ def load_or_build_features() -> tuple[dict[str, np.ndarray], FittedParams, str]:
     del idx, extra
     gc.collect()
     print(f"  features for {len(data['y']):,} matches in {time.time() - t0:.0f}s", flush=True)
-    np.savez(FEATURE_CACHE, key=np.array(key), **data)
+    np.savez(FEATURE_CACHE, key=np.array(key), seconds=np.array(round(time.time() - t0)), **data)
     return data, cal, key
 
 
+class Data(NamedTuple):
+    """The matrix split as every model sees it."""
+
+    X: dict[str, np.ndarray]  # feature set -> matrix
+    y: np.ndarray
+    yh: np.ndarray
+    ya: np.ndarray
+    seasons: np.ndarray
+
+    @property
+    def train(self) -> np.ndarray:
+        return self.seasons < VAL_START.year
+
+    @property
+    def validation(self) -> np.ndarray:
+        return (self.seasons >= VAL_START.year) & (self.seasons < TEST_START.year)
+
+    @property
+    def test(self) -> np.ndarray:
+        return self.seasons >= TEST_START.year
+
+
+def split(data: dict[str, np.ndarray]) -> Data:
+    seasons = np.array([season_of(date.fromordinal(int(d))) for d in data["day"]])
+    return Data({"form_elo": data["X"], "stacked_on_app_prior": np.hstack([data["X"], data["stack"]])}, data["y"], data["yh"], data["ya"], seasons)
+
+
+def choose_setting(d: Data, F: np.ndarray, options: list[tuple[str, Any]]) -> tuple[str, Any, int | None, dict[str, float]]:
+    """Fit every setting on the training seasons and keep the one with the lowest validation log-loss."""
+    tr, va = d.train, d.validation
+    best = None
+    val_ll: dict[str, float] = {}
+    for label, make in options:
+        m = make().fit(F[tr], d.y[tr], yh=d.yh[tr], ya=d.ya[tr], X_val=F[va], y_val=d.y[va])
+        ll = score(m.predict_proba(F[va]), d.y[va])["log_loss"]
+        val_ll[label] = ll
+        if best is None or ll < best[0]:
+            best = (ll, label, make, getattr(m, "n_rounds", None))
+    assert best is not None
+    return best[1], best[2], best[3], val_ll
+
+
+def forecast_test_seasons(d: Data, F: np.ndarray, make: Any, n_rounds: int | None = None) -> tuple[np.ndarray, Any]:
+    """Every test season forecast by a model refitted on all earlier seasons, and the last of these models."""
+    te_pos = np.where(d.test)[0]
+    p = np.zeros((len(te_pos), 3))
+    m = None
+    for s in np.unique(d.seasons[te_pos]).tolist():
+        fit_rows = d.seasons < s
+        m = make()
+        if isinstance(m, XGB):
+            m.n_rounds = n_rounds
+        m.fit(F[fit_rows], d.y[fit_rows], yh=d.yh[fit_rows], ya=d.ya[fit_rows])
+        sel = d.seasons[te_pos] == s
+        p[sel] = m.predict_proba(F[te_pos[sel]])
+    return p, m
+
+
+def model_runs(rho: float) -> dict[str, tuple[str, str, list[tuple[str, Any]]]]:
+    """name -> (feature set, description, settings to try)."""
+    grid = model_grid(rho)
+    runs = {name: ("form_elo", desc, opts) for name, (desc, opts) in grid.items()}
+    return runs | {f"{name}+app_prior": ("stacked_on_app_prior", grid[name][0] + ", stacked", grid[name][1]) for name in ("multinomial_logistic", "xgboost")}
+
+
+def train_model(name: str, rho: float) -> tuple[str, dict[str, Any], np.ndarray]:
+    """One algorithm from tuning to its test forecasts, in its own process."""
+    warnings.filterwarnings("ignore", category=FutureWarning)  # scikit-learn's C -> alpha rename; same fit
+    with np.load(FEATURE_CACHE, allow_pickle=False) as z:
+        data = {k: z[k] for k in z.files if k != "key"}
+    d = split(data)
+    fset, desc, options = model_runs(rho)[name]
+    F = d.X[fset]
+    t0 = time.time()
+    label, make, n_rounds, val_ll = choose_setting(d, F, options)
+    p, m = forecast_test_seasons(d, F, make, n_rounds)
+    te = d.test
+    app = inplay_model.kickoff_outcome_probs(np.exp(data["stack"][te, 0]), np.exp(data["stack"][te, 1]), rho)
+    entry = {
+        "family": desc,
+        "features": fset,
+        "chosen": label + (f", rounds={n_rounds}" if n_rounds else ""),
+        "validation_log_loss": val_ll,
+        "test": score(p, d.y[te]),
+        "paired_vs_app_prior": paired_ll_diff(p, app, d.y[te], data["day"][te]),
+        "seconds": round(time.time() - t0, 1),
+    }
+    if isinstance(m, XGB):
+        gain = m.booster.get_score(importance_type="gain")
+        names = FEATURE_NAMES + (STACK_NAMES if fset != "form_elo" else [])
+        entry["top_features_by_gain"] = [names[int(k[1:])] for k, _ in sorted(gain.items(), key=lambda kv: -kv[1])[:8]]
+    return name, entry, p
+
+
+SLOWEST_FIRST = ("random_forest", "mlp_neural_net", "k_nearest_neighbours", "xgboost", "xgboost+app_prior")
+LIBRARIES = ("numpy", "scipy", "scikit-learn", "xgboost")
+
+
+def model_inputs(key: str) -> dict[str, str]:
+    """Everything the finished models depend on besides the machine."""
+    return {
+        "features": key,
+        "code": code_version(_prep, OrderedLogit, PoissonGoals, SklearnClassifier, KNN, XGB, model_grid, model_runs, choose_setting, forecast_test_seasons, split, Data),
+        "seed": str(SEED),
+        **{lib: version(lib) for lib in LIBRARIES},
+    }
+
+
+def run_record(started: datetime) -> dict[str, Any]:
+    """What someone needs to repeat this run: code, data, libraries, machine."""
+
+    def git(*args: str) -> str:
+        return subprocess.run(["git", *args], cwd=ROOT_DIR, capture_output=True, text=True, check=False).stdout.strip()
+
+    return {
+        "started": started.isoformat(timespec="seconds"),
+        "commit": git("rev-parse", "HEAD") or None,
+        "uncommitted_code": sorted(line[3:] for line in git("status", "--porcelain", "--", "app", "scripts").splitlines()),
+        "python": platform.python_version(),
+        "system": f"{platform.system()} {platform.release()} {platform.machine()}, {os.cpu_count()} threads",
+        "libraries": {lib: version(lib) for lib in LIBRARIES},
+        "seed": SEED,
+        "workers": WORKERS,
+    }
+
+
 def main() -> None:
-    t_all = time.time()
+    t_all, started = time.time(), datetime.now(UTC)
     data, cal, key = load_or_build_features()
     rho = cal.dixon_coles_rho
+    with np.load(FEATURE_CACHE, allow_pickle=False) as z:
+        feature_seconds = int(z["seconds"])
 
-    X, S, y, yh, ya, day = data["X"], data["stack"], data["y"], data["yh"], data["ya"], data["day"]
-    seasons = np.array([season_of(date.fromordinal(int(d))) for d in day])
+    S, y = data["stack"], data["y"]
+    d = split(data)
+    tr, va, te, seasons = d.train, d.validation, d.test, d.seasons
     app_p = inplay_model.kickoff_outcome_probs(np.exp(S[:, 0]), np.exp(S[:, 1]), rho)
-    tr = seasons < VAL_START.year
-    va = (seasons >= VAL_START.year) & (seasons < TEST_START.year)
-    te = seasons >= TEST_START.year
     test_seasons = sorted(set(seasons[te].tolist()))
     print(f"  train {tr.sum():,} | validation {va.sum():,} | test {te.sum():,} ({test_seasons[0]}/{test_seasons[-1] + 1})", flush=True)
 
-    feature_sets = {"form_elo": X, "stacked_on_app_prior": np.hstack([X, S])}
-    grid = model_grid(rho)
-    runs: list[tuple[str, str, str, list]] = [(name, "form_elo", desc, opts) for name, (desc, opts) in grid.items()]
-    runs += [(f"{name}+app_prior", "stacked_on_app_prior", grid[name][0] + ", stacked", grid[name][1])
-             for name in ("multinomial_logistic", "xgboost")]
-
+    inputs = model_inputs(key)
+    model_key = version_of(inputs)
     report: dict[str, Any] = {
         "protocol": {
             "train": [TRAIN_START.isoformat(), VAL_START.isoformat()],
@@ -541,6 +720,10 @@ def main() -> None:
             "dixon_coles_rho": rho,
         },
         "feature_key": key,
+        "feature_inputs": feature_inputs(),
+        "model_key": model_key,
+        "model_inputs": inputs,
+        "run": run_record(started),
         "complete": False,
         "models": {},
     }
@@ -556,71 +739,41 @@ def main() -> None:
         "validation": score(app_p[va], y[va]),
         "test": score(app_p[te], y[te]),
     }
-    test_probs: dict[str, np.ndarray] = {"app_prior": app_p[te]}
-    t = report["models"]["app_prior"]["test"]
-    print(f"  {'app_prior':<32} {'(the app)':<22} LL {t['log_loss']:.4f}  Brier {t['brier']:.4f}  RPS {t['rps']:.4f}  "
-          f"acc {t['accuracy']:.3f}", flush=True)
-    # resume: models finished by an earlier run on the same features
+
+    def show(name: str) -> None:
+        m = report["models"][name]
+        t = m["test"]
+        print(f"  {name:<32} {m.get('chosen', '(the app)'):<22} LL {t['log_loss']:.4f}  Brier {t['brier']:.4f}  RPS {t['rps']:.4f}  "
+              f"acc {t['accuracy']:.3f}" + (f"  ({m['seconds']:.0f}s)" if "seconds" in m else ""), flush=True)
+
+    show("app_prior")
+    done: dict[str, tuple[dict[str, Any], np.ndarray]] = {}
+    # resume: models finished by an earlier run with the same features, settings, code and libraries
     if CHECKPOINT.exists() and REPORT_OUT.exists():
         old = json.loads(REPORT_OUT.read_text(encoding="utf-8"))
         with np.load(CHECKPOINT, allow_pickle=False) as z:
-            if old.get("feature_key") == key and str(z["key"]) == key:
-                for name in z.files:
-                    if name != "key" and name in old["models"]:
-                        report["models"][name] = old["models"][name]
-                        test_probs[name] = z[name]
-                        print(f"  {name:<32} resumed from checkpoint", flush=True)
+            if old.get("model_key") == model_key and "model_key" in z.files and str(z["model_key"]) == model_key:
+                done = {name: (old["models"][name], z[name]) for name in z.files if name in old["models"]}
+                report["run"] = old["run"]  # the run that trained them
+                print(f"  resumed from the checkpoint: {', '.join(done)}", flush=True)
+    names = list(model_runs(rho))
 
     def checkpoint() -> None:
+        report["models"] |= {name: done[name][0] for name in names if name in done}  # always in the same order
         REPORT_OUT.parent.mkdir(parents=True, exist_ok=True)
-        REPORT_OUT.write_text(json.dumps(report, indent=2), encoding="utf-8")
-        np.savez(CHECKPOINT, key=np.array(key), **{k: v for k, v in test_probs.items() if k != "app_prior"})
+        REPORT_OUT.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8", newline="\n")
+        np.savez(CHECKPOINT, key=np.array(key), model_key=np.array(model_key), **{name: p for name, (_, p) in done.items()})
 
-    for name, fset, desc, opts in runs:
-        if name in test_probs:
-            continue
-        F = feature_sets[fset]
-        t0 = time.time()
-        best = None
-        val_ll: dict[str, float] = {}
-        for label, make in opts:  # hyper-parameters: fit on train, score on validation
-            m = make().fit(F[tr], y[tr], yh=yh[tr], ya=ya[tr], X_val=F[va], y_val=y[va])
-            ll = score(m.predict_proba(F[va]), y[va])["log_loss"]
-            val_ll[label] = ll
-            if best is None or ll < best[0]:
-                best = (ll, label, make, getattr(m, "n_rounds", None))
-        _, label, make, n_rounds = best
-        p_te = np.zeros((int(te.sum()), 3))
-        te_pos = np.where(te)[0]
-        for s in test_seasons:  # expanding-window refit before each test season
-            fit_rows = seasons < s
-            m = make()
-            if isinstance(m, XGB):
-                m.n_rounds = n_rounds
-            m.fit(F[fit_rows], y[fit_rows], yh=yh[fit_rows], ya=ya[fit_rows])
-            sel = seasons[te_pos] == s
-            p_te[sel] = m.predict_proba(F[te_pos[sel]])
-        entry = {
-            "family": desc,
-            "features": fset,
-            "chosen": label + (f", rounds={n_rounds}" if n_rounds else ""),
-            "validation_log_loss": val_ll,
-            "test": score(p_te, y[te]),
-            "paired_vs_app_prior": paired_ll_diff(p_te, app_p[te], y[te], day[te]),
-            "seconds": round(time.time() - t0, 1),
-        }
-        if isinstance(m, XGB):
-            gain = m.booster.get_score(importance_type="gain")
-            names = FEATURE_NAMES + (STACK_NAMES if fset != "form_elo" else [])
-            entry["top_features_by_gain"] = [
-                names[int(k[1:])] for k, _ in sorted(gain.items(), key=lambda kv: -kv[1])[:8]
-            ]
-        report["models"][name] = entry
-        test_probs[name] = p_te
-        checkpoint()
-        t = entry["test"]
-        print(f"  {name:<32} {entry['chosen']:<22} LL {t['log_loss']:.4f}  Brier {t['brier']:.4f}  RPS {t['rps']:.4f}  "
-              f"acc {t['accuracy']:.3f}  ({entry['seconds']:.0f}s)", flush=True)
+    if todo := sorted((n for n in names if n not in done), key=lambda n: SLOWEST_FIRST.index(n) if n in SLOWEST_FIRST else 99):
+        os.environ.setdefault("OPENBLAS_NUM_THREADS", str(N_JOBS))  # read by the workers
+        with ProcessPoolExecutor(min(WORKERS, len(todo))) as pool:
+            for job in as_completed([pool.submit(train_model, name, rho) for name in todo]):
+                name, entry, p = job.result()
+                done[name] = entry, p
+                checkpoint()
+                show(name)
+        report["run"]["seconds"] = {"features": feature_seconds, "models": round(time.time() - t_all)}
+    test_probs = {"app_prior": app_p[te]} | {name: p for name, (_, p) in done.items()}
 
     # per-season log-loss of the app prior and the two strongest learners
     ranked = sorted((k for k in report["models"] if k not in ("base_rates", "app_prior")), key=lambda k: report["models"][k]["test"]["log_loss"])
@@ -637,10 +790,9 @@ def main() -> None:
         "closing_odds": score(od[has], yt[has]),
         **{k: score(test_probs[k][has], yt[has]) for k in ["app_prior"] + ranked[:3]},
     }
-    report["seconds_total"] = round(time.time() - t_all, 1)
     report["complete"] = True
     checkpoint()
-    print(f"Wrote {REPORT_OUT} in {report['seconds_total']:.0f}s", flush=True)
+    print(f"  wrote {REPORT_OUT.name} in {time.time() - t_all:.0f} s", flush=True)
 
 
 if __name__ == "__main__":

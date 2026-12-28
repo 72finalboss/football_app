@@ -1,0 +1,108 @@
+{
+ "train": [
+  "2005-07-01",
+  "2014-07-01"
+ ],
+ "validation": [
+  "2014-07-01",
+  "2016-07-01"
+ ],
+ "test": [
+  "2016-07-01",
+  "2026-07-01"
+ ],
+ "seed": 20260701,
+ "features": [
+  "home_gf5",
+  "home_ga5",
+  "home_pts5",
+  "home_gf20",
+  "home_ga20",
+  "home_pts20",
+  "home_shots20_for",
+  "home_shots20_against",
+  "home_sot20_for",
+  "home_sot20_against",
+  "home_venue_gf10",
+  "home_venue_ga10",
+  "home_venue_pts10",
+  "home_log_matches",
+  "home_season_matches",
+  "home_log_rest_days",
+  "home_tier_change",
+  "away_gf5",
+  "away_ga5",
+  "away_pts5",
+  "away_gf20",
+  "away_ga20",
+  "away_pts20",
+  "away_shots20_for",
+  "away_shots20_against",
+  "away_sot20_for",
+  "away_sot20_against",
+  "away_venue_gf10",
+  "away_venue_ga10",
+  "away_venue_pts10",
+  "away_log_matches",
+  "away_season_matches",
+  "away_log_rest_days",
+  "away_tier_change",
+  "elo_diff",
+  "elo_level",
+  "div_prev_home_goals",
+  "div_prev_away_goals",
+  "div_prev_draw_rate"
+ ],
+ "stacked_extra_features": [
+  "app_log_lambda_home",
+  "app_log_lambda_away"
+ ],
+ "settings": {
+  "multinomial_logistic": [
+   "C=0.01",
+   "C=0.1",
+   "C=1"
+  ],
+  "ordered_logit": [
+   "mle"
+  ],
+  "poisson_regression_dc": [
+   "alpha=0.0001",
+   "alpha=0.01",
+   "alpha=1"
+  ],
+  "gaussian_naive_bayes": [
+   "default"
+  ],
+  "k_nearest_neighbours": [
+   "k=100",
+   "k=300",
+   "k=1000"
+  ],
+  "random_forest": [
+   "min_leaf=25",
+   "min_leaf=100",
+   "min_leaf=400"
+  ],
+  "xgboost": [
+   "depth=2",
+   "depth=3",
+   "depth=5"
+  ],
+  "mlp_neural_net": [
+   "alpha=0.0001",
+   "alpha=0.01",
+   "alpha=1"
+  ],
+  "multinomial_logistic+app_prior": [
+   "C=0.01",
+   "C=0.1",
+   "C=1"
+  ],
+  "xgboost+app_prior": [
+   "depth=2",
+   "depth=3",
+   "depth=5"
+  ]
+ }
+}
