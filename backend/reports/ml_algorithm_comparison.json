@@ -83,7 +83,7 @@
     ],
     "dixon_coles_rho": -0.0498
   },
-  "feature_key": "feb4847a82d9567f60b44edaeace1c2166337865",
+  "feature_key": "288d0f8386cefd79c72c21d97368dd50538dd4ac",
   "complete": true,
   "models": {
     "base_rates": {
@@ -138,7 +138,7 @@
         "se": 0.00038,
         "z": -1.45
       },
-      "seconds": 46.1
+      "seconds": 24.1
     },
     "ordered_logit": {
       "family": "linear, ordinal",
@@ -151,7 +151,7 @@
         "log_loss": 1.00484,
         "brier": 0.60103,
         "rps": 0.20461,
-        "accuracy": 0.5008,
+        "accuracy": 0.5007,
         "draws_called": 0.0,
         "mean_p_draw": 0.2639
       },
@@ -160,7 +160,7 @@
         "se": 0.00039,
         "z": -1.05
       },
-      "seconds": 46.3
+      "seconds": 31.9
     },
     "poisson_regression_dc": {
       "family": "linear, goal-count (Poisson) + Dixon-Coles",
@@ -182,9 +182,9 @@
       "paired_vs_app_prior": {
         "log_loss_gain": -0.00035,
         "se": 0.00027,
-        "z": -1.3
+        "z": -1.29
       },
-      "seconds": 35.9
+      "seconds": 26.0
     },
     "gaussian_naive_bayes": {
       "family": "generative, independence assumption",
@@ -194,7 +194,7 @@
         "default": 1.79071
       },
       "test": {
-        "log_loss": 1.95967,
+        "log_loss": 1.95968,
         "brier": 0.78886,
         "rps": 0.28117,
         "accuracy": 0.4526,
@@ -206,7 +206,7 @@
         "se": 0.01096,
         "z": -87.13
       },
-      "seconds": 16.0
+      "seconds": 9.9
     },
     "k_nearest_neighbours": {
       "family": "instance-based",
@@ -218,19 +218,19 @@
         "k=1000": 1.02446
       },
       "test": {
-        "log_loss": 1.01394,
-        "brier": 0.60714,
+        "log_loss": 1.01395,
+        "brier": 0.60715,
         "rps": 0.20734,
-        "accuracy": 0.4941,
+        "accuracy": 0.494,
         "draws_called": 0.0073,
         "mean_p_draw": 0.2716
       },
       "paired_vs_app_prior": {
-        "log_loss_gain": -0.00951,
+        "log_loss_gain": -0.00952,
         "se": 0.0006,
-        "z": -15.83
+        "z": -15.84
       },
-      "seconds": 101.3
+      "seconds": 52.9
     },
     "random_forest": {
       "family": "bagged trees",
@@ -242,19 +242,19 @@
         "min_leaf=400": 1.01989
       },
       "test": {
-        "log_loss": 1.00705,
-        "brier": 0.60258,
-        "rps": 0.2054,
+        "log_loss": 1.00707,
+        "brier": 0.60259,
+        "rps": 0.20541,
         "accuracy": 0.4993,
         "draws_called": 0.0013,
         "mean_p_draw": 0.2639
       },
       "paired_vs_app_prior": {
-        "log_loss_gain": -0.00262,
+        "log_loss_gain": -0.00264,
         "se": 0.00038,
-        "z": -6.87
+        "z": -6.93
       },
-      "seconds": 690.0
+      "seconds": 315.5
     },
     "xgboost": {
       "family": "boosted trees",
@@ -266,28 +266,28 @@
         "depth=5": 1.01424
       },
       "test": {
-        "log_loss": 1.00585,
+        "log_loss": 1.00584,
         "brier": 0.60177,
         "rps": 0.20501,
-        "accuracy": 0.4999,
+        "accuracy": 0.4998,
         "draws_called": 0.0008,
         "mean_p_draw": 0.2613
       },
       "paired_vs_app_prior": {
-        "log_loss_gain": -0.00142,
+        "log_loss_gain": -0.00141,
         "se": 0.00037,
-        "z": -3.82
+        "z": -3.8
       },
-      "seconds": 82.5,
+      "seconds": 55.8,
       "top_features_by_gain": [
         "elo_diff",
         "away_shots20_against",
         "away_shots20_for",
         "div_prev_away_goals",
+        "elo_level",
         "home_shots20_for",
-        "away_venue_pts10",
         "home_shots20_against",
-        "elo_level"
+        "home_sot20_for"
       ]
     },
     "mlp_neural_net": {
@@ -300,19 +300,19 @@
         "alpha=1": 1.01519
       },
       "test": {
-        "log_loss": 1.00561,
-        "brier": 0.60159,
-        "rps": 0.2049,
-        "accuracy": 0.4996,
+        "log_loss": 1.00574,
+        "brier": 0.60168,
+        "rps": 0.20494,
+        "accuracy": 0.5003,
         "draws_called": 0.0,
-        "mean_p_draw": 0.2625
+        "mean_p_draw": 0.2627
       },
       "paired_vs_app_prior": {
-        "log_loss_gain": -0.00118,
-        "se": 0.0004,
-        "z": -2.97
+        "log_loss_gain": -0.00131,
+        "se": 0.00039,
+        "z": -3.31
       },
-      "seconds": 998.8
+      "seconds": 182.6
     },
     "multinomial_logistic+app_prior": {
       "family": "linear, discriminative, stacked",
@@ -332,11 +332,11 @@
         "mean_p_draw": 0.2607
       },
       "paired_vs_app_prior": {
-        "log_loss_gain": 0.0013,
+        "log_loss_gain": 0.00131,
         "se": 0.00029,
         "z": 4.46
       },
-      "seconds": 49.2
+      "seconds": 26.2
     },
     "xgboost+app_prior": {
       "family": "boosted trees, stacked",
@@ -351,23 +351,23 @@
         "log_loss": 1.00403,
         "brier": 0.60055,
         "rps": 0.20444,
-        "accuracy": 0.5013,
+        "accuracy": 0.5014,
         "draws_called": 0.0025,
         "mean_p_draw": 0.2605
       },
       "paired_vs_app_prior": {
-        "log_loss_gain": 0.0004,
+        "log_loss_gain": 0.00041,
         "se": 0.00029,
-        "z": 1.4
+        "z": 1.42
       },
-      "seconds": 85.7,
+      "seconds": 105.2,
       "top_features_by_gain": [
         "elo_diff",
         "app_log_lambda_away",
         "app_log_lambda_home",
         "elo_level",
-        "away_shots20_against",
         "home_pts20",
+        "away_shots20_against",
         "home_sot20_for",
         "away_sot20_against"
       ]
@@ -406,9 +406,9 @@
       "2020/21": 1.0201,
       "2021/22": 1.0079,
       "2022/23": 0.995,
-      "2023/24": 0.995,
+      "2023/24": 0.9949,
       "2024/25": 0.9995,
-      "2025/26": 1.0118
+      "2025/26": 1.0117
     }
   },
   "bookmaker_reference": {
@@ -431,17 +431,17 @@
     },
     "multinomial_logistic+app_prior": {
       "log_loss": 1.00342,
-      "brier": 0.6001,
+      "brier": 0.60009,
       "rps": 0.20411,
       "accuracy": 0.5014,
       "draws_called": 0.0026,
       "mean_p_draw": 0.2607
     },
     "xgboost+app_prior": {
-      "log_loss": 1.00429,
-      "brier": 0.60074,
+      "log_loss": 1.00428,
+      "brier": 0.60073,
       "rps": 0.20448,
-      "accuracy": 0.501,
+      "accuracy": 0.5012,
       "draws_called": 0.0025,
       "mean_p_draw": 0.2605
     },
@@ -454,5 +454,5 @@
       "mean_p_draw": 0.2536
     }
   },
-  "seconds_total": 4694.7
+  "seconds_total": 1.7
 }

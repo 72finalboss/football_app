@@ -124,9 +124,10 @@ def load_extra_columns(
                     inv = np.array([1.0 / v for v in o])
                     probs = tuple((inv / inv.sum()).tolist())  # proportional overround removal
                     break
-            out[(d.toordinal(), team_id(div, home), team_id(div, away))] = (
-                num(r, "HS"), num(r, "AS"), num(r, "HST"), num(r, "AST"), probs,
-            )
+            sh, sa, th, ta = num(r, "HS"), num(r, "AS"), num(r, "HST"), num(r, "AST")
+            if not math.isnan(sh + sa + th + ta) and (th > sh or ta > sa):
+                th = ta = math.nan  # more on target than total: drop the on-target counts, as parse_football_data_csv does
+            out[(d.toordinal(), team_id(div, home), team_id(div, away))] = (sh, sa, th, ta, probs)
     return out
 
 
@@ -484,7 +485,8 @@ def load_or_build_features() -> tuple[dict[str, np.ndarray], FittedParams, str]:
     """Feature matrix for every candidate match, cached on disk under a key of the calibration + feature design."""
     cal_bytes = FITTED_PARAMS_PATH.read_bytes()
     design = [FEATURE_NAMES, TRAIN_START.isoformat(), TEST_END.isoformat(), MIN_HISTORY, SHORT_FORM, LONG_FORM, VENUE_FORM,
-              "app-prior=predict_ids-formula-v4"]  # bump when the app-prior column's formula changes
+              "app-prior=predict_ids-formula-v4",  # bump when the app-prior column's formula changes
+              "shots=inconsistent-on-target-dropped"]
     key = hashlib.sha1(cal_bytes + json.dumps(design).encode("utf-8")).hexdigest()
     cal = FittedParams.model_validate(json.loads(cal_bytes))
     if FEATURE_CACHE.exists():
