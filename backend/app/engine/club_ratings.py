@@ -58,7 +58,7 @@ import io
 import math
 import re
 from collections import Counter, OrderedDict, defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from typing import Any, NamedTuple
@@ -204,33 +204,55 @@ def _opt_count(raw: str | None) -> int | None:
     return v if v >= 0 else None
 
 
-def parse_football_data_csv(text: str, division: str) -> list[ClubResult]:
-    """Parse one football-data.co.uk CSV (per-season main format or single-file 'new' leagues format)."""
-    out: list[ClubResult] = []
-    txt = text.lstrip("﻿")
-    for r in csv.DictReader(io.StringIO(txt)):
+class FootballDataRow(NamedTuple):
+    """One line of a football-data.co.uk CSV: the raw cells, and either the match read from them or why there is none."""
+
+    line: int  # 1-based line in the file (the header is line 1)
+    cells: dict[str, str]
+    match_date: date | None
+    home: str
+    away: str
+    result: ClubResult | None
+    dropped: str | None  # "blank", "no_teams" (a dated line without team names), "bad_date" or "no_score" (unplayed)
+    on_target_dropped: bool  # more shots on target than shots: those counts are left out of `result`
+
+
+def read_football_data_csv(text: str, division: str) -> Iterator[FootballDataRow]:
+    """Every line of one football-data.co.uk CSV (per-season main format or single-file 'new' leagues format).
+
+    The only reader of these files: the app, the model comparison and the data checks all go through it, so a row is
+    kept, dropped or corrected the same way everywhere."""
+    reader = csv.DictReader(io.StringIO(text.lstrip("\ufeff")))
+    for r in reader:
         home = (r.get("HomeTeam") or r.get("Home") or "").strip()
         away = (r.get("AwayTeam") or r.get("Away") or "").strip()
         hs_raw = r.get("FTHG") if r.get("FTHG") not in (None, "") else r.get("HG")
         as_raw = r.get("FTAG") if r.get("FTAG") not in (None, "") else r.get("AG")
         d = _parse_fd_date(r.get("Date") or "")
         if not home or not away or d is None:
+            why = "no_teams" if d is not None else "bad_date" if home and away else "blank"
+            yield FootballDataRow(reader.line_num, r, d, home, away, None, why, False)
             continue
         try:
             hs, as_ = int(float(hs_raw or "")), int(float(as_raw or ""))
         except ValueError:
-            continue  # postponed / unplayed rows
+            yield FootballDataRow(reader.line_num, r, d, home, away, None, "no_score", False)
+            continue
         sh, sa = _opt_count(r.get("HS")), _opt_count(r.get("AS"))
         th, ta = _opt_count(r.get("HST")), _opt_count(r.get("AST"))
-        if sh is not None and sa is not None and th is not None and ta is not None and (th > sh or ta > sa):
-            th = ta = None  # inconsistent row (more on target than total): drop the on-target counts
-        out.append(
-            ClubResult(
-                d, team_id(division, home), team_id(division, away), hs, as_, division,
-                home_shots=sh, away_shots=sa, home_sot=th, away_sot=ta,
-            )
+        inconsistent = sh is not None and sa is not None and th is not None and ta is not None and (th > sh or ta > sa)
+        if inconsistent:
+            th = ta = None
+        result = ClubResult(
+            d, team_id(division, home), team_id(division, away), hs, as_, division,
+            home_shots=sh, away_shots=sa, home_sot=th, away_sot=ta,
         )
-    return out
+        yield FootballDataRow(reader.line_num, r, d, home, away, result, None, inconsistent)
+
+
+def parse_football_data_csv(text: str, division: str) -> list[ClubResult]:
+    """The matches of one football-data.co.uk CSV."""
+    return [row.result for row in read_football_data_csv(text, division) if row.result is not None]
 
 
 # ----------------------------------------------------------------------------------------------- European cups

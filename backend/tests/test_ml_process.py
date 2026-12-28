@@ -1,0 +1,195 @@
+"""The data and ML process (`scripts/ml_process.py`): each check catches the fault it is for. No raw data is needed."""
+
+from __future__ import annotations
+
+import json
+import sys
+from datetime import date, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+
+import ml_process  # noqa: E402
+from process import checks, common, sources  # noqa: E402
+from process.statsbomb_check import check_statsbomb_match  # noqa: E402
+
+from app.engine.club_ratings import ClubResult, parse_football_data_csv, read_football_data_csv  # noqa: E402
+
+HEADER = "Div,Date,HomeTeam,AwayTeam,FTHG,FTAG,FTR,HTHG,HTAG,HS,AS,HST,AST,PSCH,PSCD,PSCA"
+GOOD = [
+    "E0,12/08/17,Arsenal,Leicester,4,3,H,2,2,27,6,10,3,1.53,4.55,6.85",
+    "E0,19/08/17,Leicester,Arsenal,0,0,D,0,0,9,11,2,4,4.0,3.5,2.0",
+]
+
+
+def _found(*lines: str, header: str = HEADER, year: int | None = 2017) -> checks.Found:
+    found = checks.Found()
+    text = "\n".join([header, *lines]) + "\n"
+    checks.check_results_file("1718-E0.csv", "E0", year, read_football_data_csv(text, "E0"), found)
+    return found
+
+
+def test_a_correct_file_breaks_no_rule() -> None:
+    assert not any(_found(*GOOD).broken.values())
+
+
+@pytest.mark.parametrize(
+    ("rule", "line"),
+    [
+        ("bad_date", "E0,31/02/18,Arsenal,Leicester,1,0,H,0,0,9,6,4,3,,,"),
+        ("no_score", "E0,13/08/17,Burnley,Chelsea,,,,,,,,,,,,"),
+        ("outside_season", "E0,12/08/19,Burnley,Chelsea,1,0,H,0,0,9,6,4,3,,,"),
+        ("broken_text", "E0,13/08/17,Bur\ufffdley,Chelsea,1,0,H,0,0,9,6,4,3,,,"),
+        ("impossible_score", "E0,13/08/17,Burnley,Chelsea,-1,0,A,,,9,6,4,3,,,"),
+        ("impossible_score", "E0,13/08/17,Burnley,Chelsea,11,0,H,0,0,19,6,14,3,,,"),
+        ("impossible_shots", "E0,13/08/17,Burnley,Chelsea,1,0,H,0,0,-9,6,4,3,,,"),
+        ("impossible_shots", "E0,13/08/17,Burnley,Chelsea,1,0,H,0,0,x,6,4,3,,,"),
+        ("impossible_shots", "E0,13/08/17,Burnley,Chelsea,1,0,H,0,0,99,6,4,3,,,"),
+        ("on_target_over_shots", "E0,13/08/17,Burnley,Chelsea,1,0,H,0,0,6,14,9,4,,,"),
+        ("half_time_over_full_time", "E0,13/08/17,Burnley,Chelsea,1,0,H,2,0,9,6,4,3,,,"),
+        ("result_mismatch", "E0,13/08/17,Burnley,Chelsea,1,0,A,0,0,9,6,4,3,,,"),
+        ("duplicate_match", GOOD[0]),
+        ("team_twice_in_a_day", "E0,12/08/17,Arsenal,Chelsea,1,0,H,0,0,9,6,4,3,,,"),
+        ("team_twice_in_a_day", "E0,13/08/17,Chelsea,Chelsea,1,0,H,0,0,9,6,4,3,,,"),
+        ("odds_margin", "E0,13/08/17,Burnley,Chelsea,1,0,H,0,0,9,6,4,3,15.3,4.5,6.8"),
+    ],
+)
+def test_each_rule_catches_its_fault(rule: str, line: str) -> None:
+    broken = _found(*GOOD, line).broken
+    assert len(broken[rule]) == 1
+    assert {k for k, v in broken.items() if v} <= {rule, "season_incomplete"}  # a third team makes the season incomplete
+
+
+def test_missing_matches_and_unknown_team_columns_are_caught() -> None:
+    assert _found(GOOD[0]).broken["season_incomplete"] == ["1718-E0.csv: 1 of 2"]
+    assert _found(GOOD[0], year=None).broken["season_incomplete"] == []  # one file holds every season: nothing to compare with
+    old_names = _found(*GOOD, header=HEADER.replace("HomeTeam,AwayTeam", "HT,AT"))
+    assert old_names.broken["no_teams"] == ["1718-E0.csv: 2 lines"]
+
+
+def test_late_2019_20_matches_are_allowed_only_that_season() -> None:
+    late = "E0,26/07/20,Burnley,Chelsea,1,0,H,0,0,9,6,4,3,,,"
+    assert _found(late, year=2019).broken["outside_season"] == []
+    assert len(_found(late, year=2018).broken["outside_season"]) == 1
+
+
+def test_every_line_is_a_match_or_has_a_reason() -> None:
+    text = "\n".join([HEADER, *GOOD, ",,,,,,,,,,,,,,,", "E0,13/08/17,,,1,0,H,,,,,,,,,", "E0,13/08/17,Burnley,Chelsea,,,,,,,,,,,,"])
+    rows = list(read_football_data_csv(text, "E0"))
+    assert [r.dropped for r in rows] == [None, None, "blank", "no_teams", "no_score"]
+    assert [r.line for r in rows] == [2, 3, 4, 5, 6]
+    assert parse_football_data_csv(text, "E0") == [r.result for r in rows if r.result]
+
+
+def test_model_rows_counts_what_is_left_out() -> None:
+    start = date(2005, 8, 6)
+
+    def match(day: int, home: str, away: str) -> ClubResult:
+        return ClubResult(start + timedelta(days=day), home, away, 1, 0, "E0")
+
+    results = [match(7 * i, "ENG/A", "ENG/B") for i in range(6)] + [match(5000, "ENG/A", "ENG/B")]
+    # 5 matches build the history, the 6th is rated, and after 13 years nobody has a match in the 8-year window
+    assert checks.model_rows(results, window_days=8 * 365, min_history=5) == {"short_history": 5, "model_rows": 1, "unrated": 1}
+    # two matches on one date must not count each other
+    same_day = [match(7 * i, "ENG/A", "ENG/B") for i in range(4)] + [match(28, "ENG/A", "ENG/B")] * 2
+    assert checks.model_rows(same_day, window_days=8 * 365, min_history=5) == {"short_history": 6}
+
+
+def test_only_unlisted_or_vanished_cases_stop_the_process() -> None:
+    known = {"no_score": [{"decision": "", "reason": "", "cases": ["a", "b"]}]}
+    assert checks.split_known({"no_score": ["b", "a"]}, known) == ({}, {})
+    assert checks.split_known({"no_score": ["a", "b", "c"]}, known) == ({"no_score": ["c"]}, {})
+    assert checks.split_known({"no_score": ["a"], "bad_date": ["d"]}, known) == ({"bad_date": ["d"]}, {"no_score": ["b"]})
+
+
+def test_known_issues_are_complete() -> None:
+    known = json.loads(checks.KNOWN.read_text(encoding="utf-8"))
+    assert known.keys() <= checks.RULES.keys()
+    assert all(e["decision"] and e["reason"] and e["cases"] for entries in known.values() for e in entries)
+
+
+def _statsbomb(tmp_path: Path, **changes: Any) -> dict[str, Any]:
+    home, away = {"id": 1, "name": changes.get("home_name", "Caen")}, {"id": 2, "name": "Lille"}
+    shot = {"type": {"name": "Shot"}, "period": 1, "location": [100, 40], "shot": {"outcome": {"name": "Goal"}}}
+    events = [
+        {"type": {"name": "Starting XI"}, "period": 1, "team": home},
+        {"type": {"name": "Starting XI"}, "period": 1, "team": away},
+        {**shot, "team": home, "location": changes.get("location", [100, 40])},
+        {"type": {"name": "Own Goal For"}, "period": 2, "team": away},
+        {**shot, "team": away, "period": 5},  # a shoot-out kick is not a goal
+    ]
+    path = tmp_path / "7.json"
+    path.write_text(json.dumps(events[changes.get("skip", 0) :]), encoding="utf-8")
+    listed = {
+        "match_id": 7, "home_score": changes.get("home_score", 1), "away_score": 1,
+        "home_team": {"home_team_id": 1, "home_team_name": "Caen"}, "away_team": {"away_team_id": 2, "away_team_name": "Lille"},
+    }  # fmt: skip
+    return check_statsbomb_match((path, "Ligue 1", listed))
+
+
+@pytest.mark.parametrize(
+    ("rule", "changes"),
+    [
+        (None, {}),
+        ("statsbomb_score", {"home_score": 2}),
+        ("statsbomb_team_names", {"home_name": "Stade Malherbe Caen"}),
+        ("statsbomb_line_ups", {"skip": 1}),
+        ("statsbomb_shot_location", {"location": None}),
+    ],
+)
+def test_statsbomb_rules(tmp_path: Path, rule: str | None, changes: dict[str, Any]) -> None:
+    result = _statsbomb(tmp_path, **changes)
+    assert [k for k, v in result.items() if v is True] == ([rule] if rule else [])
+
+
+def test_changed_missing_and_extra_raw_files_are_told_apart(tmp_path: Path) -> None:
+    folder = tmp_path / sources.CACHE / "football_data"
+    folder.mkdir(parents=True)
+    for name in ("a.csv", "b.csv", "c.csv"):
+        (folder / name).write_text(name, encoding="utf-8")
+    (folder / "d.missing").write_text("404", encoding="utf-8")
+    before = sources.checksums(tmp_path)["football_data"]
+    assert [Path(k).name for k in before] == ["a.csv", "b.csv", "c.csv"]
+    (folder / "a.csv").write_text("changed", encoding="utf-8")
+    (folder / "b.csv").unlink()
+    (folder / "e.csv").write_text("new", encoding="utf-8")
+    after = sources.checksums(tmp_path)["football_data"]
+    diff = {k: [Path(p).name for p in v] for k, v in sources.differences(before, after).items()}
+    assert diff == {"missing": ["b.csv"], "changed": ["a.csv"], "not in the record": ["e.csv"]}
+    assert sources.fingerprint(before) != sources.fingerprint(after)
+
+
+def test_the_record_of_the_raw_data_is_consistent() -> None:
+    manifest = sources.load_manifest()["sources"]
+    assert list(manifest) == [s.key for s in sources.SOURCES]
+    lines = sources.CHECKSUMS.read_text(encoding="utf-8").splitlines()
+    recorded = {path: digest for digest, path in (line.split("  ", 1) for line in lines)}
+    assert len(recorded) == len(lines) == sum(e["files"] for e in manifest.values())
+    for src in sources.SOURCES:
+        entry = manifest[src.key]
+        mine = {p: d for p, d in recorded.items() if any(p == f or p.startswith(f"{f}/") for f in src.folders)}
+        assert sources.fingerprint(mine) == entry["sha256"], src.key
+        assert entry["terms"] and entry["terms_url"]
+        assert bool(src.github) == bool(entry.get("version")), src.key
+
+
+def test_openfootball_files_map_to_their_season_folder() -> None:
+    assert sources._season_folder("2010-11-en.1.json") == "2010-11/en.1.json"
+    assert sources._season_folder("2025-mls.json") == "2025/mls.json"
+
+
+def test_the_process_stops_at_the_first_failing_step(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    ran: list[str] = []
+
+    def fail() -> None:
+        raise common.StepFailed("a file is missing")
+
+    monkeypatch.setattr(sources, "run", fail)
+    monkeypatch.setattr(checks, "run", lambda: ran.append("checks"))
+    assert ml_process.main([]) == 1
+    assert ran == [] and "a file is missing" in capsys.readouterr().err
+    assert ml_process.main(["checks"]) == 0
+    assert ran == ["checks"]
