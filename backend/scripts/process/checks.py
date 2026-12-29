@@ -9,13 +9,14 @@ Two kinds of result:
 from __future__ import annotations
 
 import json
+import math
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
-from statistics import fmean
+from statistics import fmean, stdev
 from typing import Any
 
 import compare_ml_algorithms as cm
@@ -30,6 +31,7 @@ CACHE = BACKEND / ".statsbomb_cache"
 KNOWN = Path(__file__).with_name("known_issues.json")
 FIRST_SEASON, LAST_SEASON = cm.TRAIN_START.year, cm.TEST_END.year - 1  # start years of the seasons the comparison uses
 
+PINNACLE, AVERAGE = ("PSCH", "PSCD", "PSCA"), ("AvgCH", "AvgCD", "AvgCA")  # closing odds of one bookmaker, and the average of many
 JUMP = 0.2  # a season-to-season change of a division's average shot count this large is looked at
 
 RULES: dict[str, str] = {
@@ -61,6 +63,8 @@ class Found:
 
     broken: dict[str, list[str]] = field(default_factory=lambda: defaultdict(list))
     counts: Counter[str] = field(default_factory=Counter)
+    odds_source: dict[int, Counter[str]] = field(default_factory=lambda: defaultdict(Counter))  # season -> where the benchmark odds come from
+    average_behind_pinnacle: list[float] = field(default_factory=list)  # log-loss, one per match that has both closing odds
 
 
 def _number(raw: Any) -> float | None:
@@ -128,7 +132,12 @@ def check_results_file(name: str, division: str, start_year: int | None, rows: I
                 if min(o) > 1.0:
                     if not 0.98 <= sum(1.0 / v for v in o) <= 1.25:
                         found.broken["odds_margin"].append(case)
+                    found.odds_source[start_year]["pinnacle" if keys[0].startswith("PS") else "market_average"] += 1
                     break
+            pinnacle, average = (cm.odds_probabilities({k: c.get(k, "") for k in keys}) for keys in (PINNACLE, AVERAGE))
+            if pinnacle and average:
+                y = 0 if r.home_score > r.away_score else 1 if r.home_score == r.away_score else 2
+                found.average_behind_pinnacle.append(math.log(pinnacle[y] / average[y]))
         for goals, shots, on_target in ((r.home_score, r.home_shots, r.home_sot), (r.away_score, r.away_shots, r.away_sot)):
             found.counts["more_goals_than_shots_on_target"] += on_target is not None and goals > on_target
             found.counts["more_goals_than_shots"] += shots is not None and goals > shots
@@ -301,6 +310,15 @@ def run() -> None:
     if left != len(rows):
         raise StepFailed(f"{left - len(rows)} rows are unaccounted for between the files and the model")
 
+    test_odds = {y: found.odds_source[y] for y in range(cm.TEST_START.year, LAST_SEASON + 1)}
+    last_odds, behind = test_odds[LAST_SEASON], found.average_behind_pinnacle
+    odds = {
+        "source_by_season": {y: dict(n) for y, n in test_odds.items()},
+        "average_behind_pinnacle": {"matches": len(behind), "log_loss": round(fmean(behind), 5), "se": round(stdev(behind) / math.sqrt(len(behind)), 5)},
+    }
+    average_before = sum(n["market_average"] for y, n in test_odds.items() if y < LAST_SEASON)
+    share_average = (average_before + last_odds["market_average"]) / sum(n.total() for n in test_odds.values())
+
     shots = missing_shots(by_season)
     data = {
         "counts": dict(found.counts),
@@ -308,6 +326,7 @@ def run() -> None:
         "glm_window_days": window_days,
         "rules": {rule: {"description": text, "cases": len(found.broken.get(rule, []))} for rule, text in RULES.items()},
         "missing_shot_counts": shots,
+        "benchmark_odds": odds,
         "espn": {"used": len(replay), "left_out": dict(skipped)},
     }
     md = f"""# Step 2: data checks
@@ -336,6 +355,10 @@ Checked on {found.counts["lines"]:,} lines of match results (1997/98 to today) a
   comparison starts a season on 1 July, so it counts these matches in 2020/21.
 - **ESPN feed:** {len(replay):,} finished matches are used. {skipped["details_do_not_give_the_score"]} are left out because their listed goals do not add up to the score,
   and {skipped["not_finished_or_no_90_score"]} because they have no final 90-minute score.
+- **The benchmark odds change source in {LAST_SEASON}/{(LAST_SEASON + 1) % 100}:** {last_odds["market_average"]:,} of that season's {last_odds.total():,} matches with odds have none from Pinnacle, so the average
+  of many bookmakers is used instead. In the other nine test seasons together that happens {average_before:,} times. On the {len(behind):,} matches with both
+  closing odds, the average's log-loss is {fmean(behind):.5f} ± {odds["average_behind_pinnacle"]["se"]:.5f} higher, so the switch makes the benchmark of all test seasons about {fmean(behind) * share_average:.5f} worse.
+  Odds are never a model input.
 
 ## Share of matches without shot counts
 

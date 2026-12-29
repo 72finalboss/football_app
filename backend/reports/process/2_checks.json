@@ -535,6 +535,51 @@
    "2025": 0.0
   }
  },
+ "benchmark_odds": {
+  "source_by_season": {
+   "2016": {
+    "pinnacle": 6328,
+    "market_average": 18
+   },
+   "2017": {
+    "pinnacle": 6315,
+    "market_average": 31
+   },
+   "2018": {
+    "pinnacle": 6203,
+    "market_average": 1
+   },
+   "2019": {
+    "pinnacle": 5729,
+    "market_average": 6
+   },
+   "2020": {
+    "pinnacle": 6395,
+    "market_average": 3
+   },
+   "2021": {
+    "pinnacle": 6404
+   },
+   "2022": {
+    "pinnacle": 6337
+   },
+   "2023": {
+    "pinnacle": 6335
+   },
+   "2024": {
+    "pinnacle": 6217
+   },
+   "2025": {
+    "pinnacle": 2511,
+    "market_average": 3671
+   }
+  },
+  "average_behind_pinnacle": {
+   "matches": 39915,
+   "log_loss": 0.00068,
+   "se": 0.00013
+  }
+ },
  "espn": {
   "used": 15256,
   "left_out": {

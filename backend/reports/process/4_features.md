@@ -81,6 +81,12 @@ Example, the first training match (2005-07-29, Ligue 1):
 | `home_shots20_for` | missing | 11.50 | (11.50 - 11.60) / 1.69 = -0.06 | 1 |
 | `elo_diff` | 0.24 |  | (0.24 + 0.00) / 0.35 = 0.70 |  |
 
+## Very long gaps between matches
+
+In 356 matches (166 in the test seasons) one team had not played for more than 200 days, at most 2,655. Mostly these are clubs coming back from
+a division that is not in the data: they did play, but the data does not show it. They are in 11 of the 18 divisions. **So:** the values are kept.
+The column is a logarithm, which already holds them in (2,655 days becomes 7.9, a normal week 2.1).
+
 ## What the columns say about the result
 
 ![Elo and results](img/4_elo.png)

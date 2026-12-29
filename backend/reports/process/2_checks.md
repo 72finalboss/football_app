@@ -49,6 +49,10 @@ Checked on 287,499 lines of match results (1997/98 to today) and 2,291 StatsBomb
   comparison starts a season on 1 July, so it counts these matches in 2020/21.
 - **ESPN feed:** 15,256 finished matches are used. 237 are left out because their listed goals do not add up to the score,
   and 258 because they have no final 90-minute score.
+- **The benchmark odds change source in 2025/26:** 3,671 of that season's 6,182 matches with odds have none from Pinnacle, so the average
+  of many bookmakers is used instead. In the other nine test seasons together that happens 59 times. On the 39,915 matches with both
+  closing odds, the average's log-loss is 0.00068 ± 0.00013 higher, so the switch makes the benchmark of all test seasons about 0.00004 worse.
+  Odds are never a model input.
 
 ## Share of matches without shot counts
 
