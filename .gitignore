@@ -54,3 +54,6 @@ backend/.statsbomb_cache/
 
 # ESPN monthly scoreboards for the feed-replay holdout (scripts/holdout_report.py --collect)
 backend/.espn_replay_cache/
+
+# Slides and speaker notes stay on the author's computer
+docs/defense/

@@ -7,6 +7,8 @@
 
 1. sources   where the raw files came from, and that they are still the recorded ones
 2. checks    that the raw rows are what the models assume, and where every unused row went
+3. eda       what the raw matches look like
+6. evaluate  how good the forecasts are, and what they depend on (after `scripts/compare_ml_algorithms.py`)
 
 The raw files are not in the repository; `scripts/fit_and_backtest.py` downloads them into `.statsbomb_cache/`.
 """
@@ -23,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from process.common import StepFailed  # noqa: E402
 
-STEPS = ("sources", "checks")  # each is `run()` in `process/<step>.py`, loaded only when it runs (worker processes stay small)
+STEPS = {"sources": 1, "checks": 2, "eda": 3, "evaluate": 6}  # each is `run()` in `process/<step>.py`, loaded only when it runs (worker processes stay small)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -36,7 +38,7 @@ def main(argv: list[str] | None = None) -> int:
     chosen = [s for s in STEPS if s in args.steps or not args.steps]
     if args.record and "sources" not in chosen:
         parser.error("--record belongs to the step `sources`")
-    for number, name in enumerate(STEPS, 1):
+    for name, number in STEPS.items():
         if name not in chosen:
             continue
         print(f"{number}. {name}", flush=True)

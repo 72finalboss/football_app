@@ -95,6 +95,10 @@
    "description": "The closing odds imply probabilities that add up to less than 98% or more than 125%",
    "cases": 6
   },
+  "shot_count_jump": {
+   "description": "A division's average shots or shots on target change by 20% or more from one season to the next",
+   "cases": 14
+  },
   "season_incomplete": {
    "description": "A finished season has fewer matches than every team meeting every other home and away",
    "cases": 9

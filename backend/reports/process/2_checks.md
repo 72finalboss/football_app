@@ -35,6 +35,7 @@ Checked on 287,499 lines of match results (1997/98 to today) and 2,291 StatsBomb
 | The same two teams are listed twice on one date | 0 | Nothing to do |
 | A team plays two matches on one date | 0 | Nothing to do |
 | The closing odds imply probabilities that add up to less than 98% or more than 125% | 6 | Kept: odds are only a benchmark, never a model input. |
+| A division's average shots or shots on target change by 20% or more from one season to the next | 14 | Kept as recorded. |
 | A finished season has fewer matches than every team meeting every other home and away | 9 | Kept: the season was stopped early. Kept: one match is missing. |
 | The goals in a match's event file do not add up to its listed score | 0 | Nothing to do |
 | The event file spells a team differently from the match list | 51 | Scores are read correctly. Known fault, not repaired yet: 11 of these matches get a wrong score in the live model's club holdout. |

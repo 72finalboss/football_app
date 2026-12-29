@@ -164,5 +164,27 @@
     "Indian Super league 2021/2022, match 3827767"
    ]
   }
+ ],
+ "shot_count_jump": [
+  {
+   "decision": "Kept as recorded.",
+   "reason": "Goals per match changed by less than 10% in 12 of these 14 cases, so the change is probably in how shots are counted, not in how teams play. The source documents no such change. Dividing the counts by each league's recent average changes the test log-loss by 0.00004 (standard error 0.00008), so the models do not depend on it (step 6).",
+   "cases": [
+    "B1 2020/21, shots: +35%",
+    "D1 2007/08, shots on target: -38%",
+    "E0 2013/14, shots on target: -37%",
+    "E1 2013/14, shots on target: -23%",
+    "E1 2013/14, shots: +23%",
+    "F1 2007/08, shots: +31%",
+    "F2 2018/19, shots on target: -23%",
+    "G1 2022/23, shots: +29%",
+    "G1 2023/24, shots on target: +23%",
+    "I1 2007/08, shots: +29%",
+    "I1 2018/19, shots: -20%",
+    "I2 2018/19, shots: +21%",
+    "P1 2018/19, shots: +39%",
+    "T1 2018/19, shots: +39%"
+   ]
+  }
  ]
 }
