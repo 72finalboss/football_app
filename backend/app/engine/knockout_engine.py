@@ -8,7 +8,7 @@ from app.engine import inplay_model
 from app.engine.fitted_params import get_fitted_params
 from app.engine.penalty_shootout import compute_markov_penalty_shootout
 from app.schemas.analytics_schema import KnockoutQualificationResult
-from app.schemas.match_schema import KnockoutConfig, PlayerProfile, TrajectoryQueryResult
+from app.schemas.match_schema import KnockoutConfig, PlayerProfile, TeamSide, TrajectoryQueryResult
 
 
 def evaluate_knockout_qualification(
@@ -19,6 +19,7 @@ def evaluate_knockout_qualification(
     roster: list[PlayerProfile] | None = None,
     shootout_takers_override: dict[str, list[str]] | None = None,
     total_minutes: int = 90,
+    shootout_winner: TeamSide | None = None,
 ) -> KnockoutQualificationResult:
     """
     Compute exact To-Qualify probabilities across:
@@ -26,6 +27,8 @@ def evaluate_knockout_qualification(
       2. Extra Time (30 minutes) modeled via Dixon-Coles Poisson with red-card & Bayesian carry-over
       3. Exact 5-Taker + GK Save% + Sudden-Death Markov Penalty Shootout when tied after Extra Time
     `total_minutes`: the match length `query_result` was computed with (120 once extra time is being played).
+    `shootout_winner`: the side that won the shoot-out, once it is over: a level tie is that side's, with no extra time
+    left to play and no shoot-out left to forecast (`shootout_detail` None).
     """
     et_factor = get_fitted_params().extra_time_intensity_factor
 
@@ -57,7 +60,7 @@ def evaluate_knockout_qualification(
 
     # A 120-minute match length (the match has gone to extra time) means score_matrix_11x11 already covers ET, at
     # every minute; a 90-minute one, stoppage time included, ends at full time, so a tie still plays ET
-    already_in_et = total_minutes >= 120
+    already_in_et = total_minutes >= 120 or shootout_winner is not None
     if already_in_et:
         home_et = 0.0
         away_et = 0.0
@@ -79,12 +82,16 @@ def evaluate_knockout_qualification(
         away_et = tie_90 * p_away_win_et_cond
         pens_prob = tie_90 * p_draw_et_cond
 
-    shootout_detail = compute_markov_penalty_shootout(
-        roster=roster,
-        fallback_home_skill=knockout_config.home_penalty_skill,
-        shootout_takers_override=shootout_takers_override,
-    )
-    pen_home_skill = shootout_detail.home_shootout_win_prob
+    if shootout_winner is not None:
+        shootout_detail = None
+        pen_home_skill = 1.0 if shootout_winner == "home" else 0.0
+    else:
+        shootout_detail = compute_markov_penalty_shootout(
+            roster=roster,
+            fallback_home_skill=knockout_config.home_penalty_skill,
+            shootout_takers_override=shootout_takers_override,
+        )
+        pen_home_skill = shootout_detail.home_shootout_win_prob
     home_pens = pens_prob * pen_home_skill
     away_pens = pens_prob * (1.0 - pen_home_skill)
 

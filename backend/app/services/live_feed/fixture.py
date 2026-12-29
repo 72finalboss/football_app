@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
@@ -15,6 +17,7 @@ from app.schemas.match_schema import (
     MatchStatus,
     PlayerProfile,
     PreMatchPriorInfo,
+    TeamSide,
 )
 from app.services.prematch_prior import fallback_lambdas
 
@@ -55,13 +58,23 @@ class ExternalFixtureData:
     away_alt_name: str = ""
     kickoff: datetime | None = None
     # False: the fixture carries the score and clock but not the match's events, cards or roster (score-only feeds,
-    # ESPN's scoreboard entry when its summary failed); it then never replaces what the match already knows
+    # ESPN's scoreboard entry when its summary failed); it then never replaces what the match already knows. `events`
+    # is then empty, or the goals and red cards of a finished match as the feed lists them, adding up to `state`
     events_known: bool = True
     shootout: bool = False  # play is over and a penalty shoot-out decides the tie (the score is the final one)
+    shootout_winner: TeamSide | None = None  # the side that won a finished match's penalty shoot-out
     suspended: bool = False  # play is suspended: the clock stands still
     called_off: CalledOff | None = None  # why the match is not played (on) as listed (see `not_played`)
     # the (home, away) team keys this fixture matches by across feeds, set by `LiveFeed.sync`
     identity: frozenset[tuple[str, str]] = frozenset()
+
+
+def events_add_up(events: Iterable[MatchEvent], state: MatchStateSnapshot) -> bool:
+    """Whether the goals and red cards among `events` are exactly those of `state`."""
+    n = Counter((e.type, e.team) for e in events)
+    return (n["goal", "home"], n["goal", "away"], n["red_card", "home"], n["red_card", "away"]) == (
+        state.home_goals, state.away_goals, state.home_reds, state.away_reds,
+    )
 
 
 def not_played(fx: ExternalFixtureData, why: CalledOff) -> ExternalFixtureData:

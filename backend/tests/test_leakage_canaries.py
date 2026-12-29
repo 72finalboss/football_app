@@ -402,6 +402,7 @@ def _poison_future(mm: ManagedMatch) -> None:
     mm.added_time += 6
     names = [p.name for p in mm.base_roster]
     mm.shootout_takers = {"home": names[:5][::-1], "away": names[-5:]}
+    mm.shootout_winner = "away"
 
 
 @pytest.mark.parametrize("minute", [30.0, 75.0, 89.5])

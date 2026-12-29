@@ -1326,6 +1326,7 @@
     "home": [],
     "away": []
   },
+  "shootout_winner": null,
   "minute_telemetry": {
     "1": {
       "h_passes": 6,

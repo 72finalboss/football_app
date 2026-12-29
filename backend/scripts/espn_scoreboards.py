@@ -33,7 +33,7 @@ if str(BACKEND) not in sys.path:
 from app.engine.club_ratings import ALL_DIVISIONS  # noqa: E402
 from app.engine.competitions import ESPN_SYNC_COMPETITIONS, club_division  # noqa: E402
 from app.schemas.match_schema import MatchEvent  # noqa: E402
-from app.services.live_feed.espn import ESPN_SITE_PATH, _event_clock, espn_get  # noqa: E402
+from app.services.live_feed.espn import ESPN_SITE_PATH, espn_get, scoreboard_events  # noqa: E402
 from app.services.prospective_ledger import ScoreboardFixture, parse_scoreboard_events, regulation_result  # noqa: E402
 
 CACHE = BACKEND / ".espn_replay_cache"
@@ -122,34 +122,12 @@ def final_stoppages(months_: Iterable[str], cache: Path = CACHE) -> dict[str, fl
 
 def regulation_events(event: dict[str, Any], home_id: str, away_id: str) -> list[MatchEvent] | None:
     """The goals and red cards of regulation time (stoppage included) in an ESPN scoreboard event's `details`,
-    classified and timed as the app does for key events (`espn._event_clock`; own goals are listed under the team
-    credited with them). None when the event has no `details`."""
+    as the app reads them (`espn.scoreboard_events`). None when the event has no `details`."""
     comp = (event.get("competitions") or [{}])[0]
     if "details" not in comp:
         return None
-    out: list[MatchEvent] = []
-    for i, d in enumerate(comp.get("details") or []):
-        if d.get("shootout"):
-            continue
-        clock = str((d.get("clock") or {}).get("displayValue") or "")
-        minute, added = _event_clock(clock)
-        if not clock or minute > 90.0:
-            continue  # extra time or a shoot-out: after the 90' result
-        tid = str((d.get("team") or {}).get("id") or "")
-        side = "home" if tid == home_id else ("away" if tid == away_id else None)
-        if side is None:
-            continue
-        text = str((d.get("type") or {}).get("text") or "").lower()
-        if bool(d.get("scoringPlay")) or (
-            ("goal" in text or "penalty - scored" in text) and "miss" not in text and "saved" not in text
-        ):
-            kind = "goal"
-        elif bool(d.get("redCard")) or "red card" in text or "second yellow" in text:
-            kind = "red_card"
-        else:
-            continue
-        out.append(MatchEvent(id=f"r{i}", minute=minute, added_minute=added, type=kind, team=side))  # type: ignore[arg-type]
-    return out
+    # past 90': extra time, after the 90' result
+    return [e for e in scoreboard_events(comp, home_id, away_id, "r") if e.minute <= 90.0]
 
 
 @dataclass(frozen=True)
