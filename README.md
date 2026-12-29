@@ -135,7 +135,8 @@ same engine the parity tests check against the backend's:
 
 The device keeps these matches in localStorage (one entry per match, at most 30, the least recently changed dropped
 first), so they survive reloads and app restarts, and nobody else sees them; its follows (at most 40, for 3 days)
-and alert rules too. Supabase's `custom_matches` and `alert_rules` tables are no longer read or written.
+and alert rules too. Supabase's `custom_matches`, `alert_rules` and `what_if_logs` tables are no longer read or
+written.
 
 ### Machine-learning algorithm comparison (pre-match 1X2)
 `scripts/compare_ml_algorithms.py` trains every algorithm on the same leak-free features (club Elo; goals / points form over the last 5 and 20 league matches; shots and shots on target over the last 20; venue form; rest days; promotion; previous-season league averages — all from matches before kick-off) for 18 European divisions. Hyper-parameters are chosen on 2014/15–2015/16; every test season 2016/17–2025/26 (`62,144` matches) is predicted by a model refit on all earlier seasons. Bookmaker odds are never a feature. Report: `backend/reports/ml_algorithm_comparison.json`.
