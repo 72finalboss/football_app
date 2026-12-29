@@ -26,7 +26,7 @@ import {
   staggerContainerVariants,
   staggerItemVariants,
 } from "@/components/motion/MotionPrimitives";
-import { PwaInstallBanner } from "@/components/pwa/PwaInstallBanner";
+import { ANDROID_APK_URL, PwaInstallBanner } from "@/components/pwa/PwaInstallBanner";
 import {
   deleteDeviceMatch,
   fetchLiveFeedStatus,
@@ -832,8 +832,7 @@ export default function LobbyPage() {
             {lang === "vi" ? "Bảng điểm dự báo" : "Scorecard"}
           </Link>
           <a
-            href="/downloads/football-live-prob.apk"
-            download="football-live-prob.apk"
+            href={ANDROID_APK_URL}
             className="hover:text-[#F5F6F8] transition-colors"
           >
             Android .APK

@@ -98,7 +98,9 @@ container the first sync after a start took 394 s with 24 threads, 86 s with one
    `?sslmode=require` (`backend/.env.example`). `GET /api/v1/health` shows `database.connected` and `keep_awake`; the
    service log says why a database could not be reached, and the app tries again every minute.
 2. Phone builds: repository variable `BACKEND_URL=https://<service>.onrender.com`. The APK / IPA workflows then build
-   with `NEXT_PUBLIC_API_URL` and `NEXT_PUBLIC_WS_URL` (wss://) set.
+   with `NEXT_PUBLIC_API_URL` and `NEXT_PUBLIC_WS_URL` (wss://) set. Every push to `main` puts the APK on the
+   `android-latest` release, which the website's Android link downloads. Each build is signed with its own key, so
+   uninstall the old app before installing a new one.
 3. Local web app against the hosted backend:
    `BACKEND_INTERNAL_URL=https://<service>.onrender.com NEXT_PUBLIC_WS_URL=wss://<service>.onrender.com npm run dev`.
 

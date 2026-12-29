@@ -12,6 +12,10 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 }
 
+/** The newest build of main, put there by .github/workflows/build-apk.yml. */
+export const ANDROID_APK_URL =
+  "https://github.com/72finalboss/football_app/releases/download/android-latest/football-live-prob.apk";
+
 const IOS_IPA_WORKFLOW_URL =
   "https://github.com/72finalboss/football_app/actions/workflows/build-ios.yml";
 
@@ -55,8 +59,7 @@ export function PwaInstallBanner({ compact = false }: PwaInstallBannerProps) {
     <div className="space-y-2.5">
       <div className={`flex flex-wrap items-center gap-2 text-xs ${compact ? "flex-col items-stretch" : ""}`}>
         <a
-          href="/downloads/football-live-prob.apk"
-          download="football-live-prob.apk"
+          href={ANDROID_APK_URL}
           id="download-android-apk-btn"
           className="inline-flex items-center justify-between gap-2 px-3 py-2 rounded-lg btn-editorial-ghost text-[#E5E7EB] font-medium"
         >
