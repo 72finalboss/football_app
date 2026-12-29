@@ -13,8 +13,8 @@
      cannot contain this match yet. A FINISHED match never uses standings: they already include its own result.
   4. Otherwise the calibrated average home / away goals.
 
-The ratings indexes are built from downloads that are refreshed at most every 12 hours; `resolve` loads the one it
-needs itself (`warm` only saves the first fixture the wait). Tests and tools inject ready indexes with
+The ratings indexes are built from downloads that are refreshed at most every 12 hours, the old ones serving meanwhile;
+`resolve` loads the one it needs itself (`warm` only saves the first fixture the wait). Tests and tools inject ready indexes with
 `PreMatchPrior.with_indexes`, or `PreMatchPrior.offline()` for none at all.
 """
 
@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -72,6 +73,8 @@ from app.engine.strength_model import compute_lambdas_from_season_stats
 from app.engine.team_names import canonical_club_name, norm_key, strip_affixes
 from app.schemas.match_schema import PreMatchPriorInfo, PriorSource, TeamSeasonStatsInput
 
+logger = logging.getLogger(__name__)
+
 _DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 ALIASES_PATH = _DATA_DIR / "club_name_aliases.json"
 SB_CLUB_PRIORS_PATH = _DATA_DIR / "statsbomb_club_priors.json"
@@ -121,14 +124,16 @@ T = TypeVar("T")
 
 
 class RefreshingIndex(Generic[T]):
-    """An index built by `loader`, kept for 12 h; after a failed load the next attempt waits 10 minutes."""
+    """An index built by `loader`. After 12 h it is loaded again, the old one being used until the new one is ready; after
+    a failed load the next attempt waits 10 minutes. One load serves every caller, and a caller that gives up (a poll past
+    its deadline) does not stop it."""
 
     def __init__(self, loader: Callable[[], Awaitable[T]] | None, initial: T | None = None) -> None:
         self._loader = loader
         self._index = initial
         self._loaded_at = time.monotonic() if initial is not None else 0.0
         self._last_fail = -1e9
-        self._lock = asyncio.Lock()
+        self._loading: asyncio.Task[None] | None = None
 
     @classmethod
     def fixed(cls, index: T | None) -> RefreshingIndex[T]:
@@ -138,23 +143,24 @@ class RefreshingIndex(Generic[T]):
     def current(self) -> T | None:
         return self._index
 
-    def _fresh(self, force: bool) -> bool:
-        return self._index is not None and not force and time.monotonic() - self._loaded_at < _REFRESH_SECONDS
-
-    async def get(self, force_refresh: bool = False) -> T | None:
-        if self._loader is None or self._fresh(force_refresh):
+    async def get(self) -> T | None:
+        now = time.monotonic()
+        fresh = self._index is not None and now - self._loaded_at < _REFRESH_SECONDS
+        if self._loader is None or fresh or now - self._last_fail < _RETRY_AFTER_FAIL_SECONDS:
             return self._index
-        if self._index is None and not force_refresh and time.monotonic() - self._last_fail < _RETRY_AFTER_FAIL_SECONDS:
-            return None
-        async with self._lock:
-            if self._fresh(force_refresh):
-                return self._index
-            try:
-                self._index = await self._loader()
-                self._loaded_at = time.monotonic()
-            except Exception:
-                self._last_fail = time.monotonic()
+        if self._loading is None or self._loading.done():
+            self._loading = asyncio.create_task(self._load(self._loader))
+        if self._index is None:
+            await asyncio.shield(self._loading)
         return self._index
+
+    async def _load(self, loader: Callable[[], Awaitable[T]]) -> None:
+        try:
+            self._index = await loader()
+            self._loaded_at = time.monotonic()
+        except Exception as exc:
+            self._last_fail = time.monotonic()
+            logger.warning("ratings not loaded, trying again in %d minutes: %r", _RETRY_AFTER_FAIL_SECONDS // 60, exc)
 
 
 # Rating math (an Elo pass, a GLM fit per new kickoff date) costs seconds of CPU. On the event loop it froze every

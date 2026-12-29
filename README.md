@@ -139,7 +139,8 @@ same engine the parity tests check against the backend's:
 
 The device keeps these matches in localStorage (one entry per match, at most 30, the least recently changed dropped
 first), so they survive reloads and app restarts, and nobody else sees them; its follows (at most 40, for 3 days)
-and alert rules too. Supabase's `custom_matches` and `alert_rules` tables are no longer read or written.
+and alert rules too. Supabase's `custom_matches`, `alert_rules` and `what_if_logs` tables are no longer read or
+written.
 
 ### Machine-learning algorithm comparison (pre-match 1X2)
 **How it was made, step by step** (sources, checks, EDA, features, training, evaluation, decisions and known limits): [`docs/PROCESS.md`](docs/PROCESS.md). Last run: [summary](backend/reports/process/7_summary.md). Walk-through in Vietnamese: [notebook](backend/notebooks/prematch_process_vi.ipynb).

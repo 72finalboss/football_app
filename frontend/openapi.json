@@ -7009,6 +7009,7 @@
         "properties": {
           "question": {
             "type": "string",
+            "maxLength": 500,
             "title": "Question",
             "default": ""
           },
