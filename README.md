@@ -148,10 +148,10 @@ and alert rules too. Supabase's `custom_matches` and `alert_rules` tables are no
 | Poisson regression on goals → Dixon-Coles | 1.0048 | 0.6010 | 0.2046 | 50.1% | −0.0003 ± 0.0003 |
 | Ordered logit (away < draw < home) | 1.0048 | 0.6010 | 0.2046 | 50.1% | −0.0004 ± 0.0004 |
 | Multinomial logistic | 1.0050 | 0.6011 | 0.2046 | 50.1% | −0.0005 ± 0.0004 |
-| MLP neural net (64-32, strongest L2) | 1.0056 | 0.6016 | 0.2049 | 50.0% | −0.0012 ± 0.0004 |
-| XGBoost (depth 3) | 1.0059 | 0.6018 | 0.2050 | 50.0% | −0.0014 ± 0.0004 |
+| MLP neural net (64-32, strongest L2) | 1.0057 | 0.6017 | 0.2049 | 50.0% | −0.0013 ± 0.0004 |
+| XGBoost (depth 3) | 1.0058 | 0.6018 | 0.2050 | 50.0% | −0.0014 ± 0.0004 |
 | Random forest | 1.0071 | 0.6026 | 0.2054 | 49.9% | −0.0026 ± 0.0004 |
-| k-nearest neighbours (k=300) | 1.0139 | 0.6071 | 0.2073 | 49.4% | −0.0095 ± 0.0006 |
+| k-nearest neighbours (k=300) | 1.0140 | 0.6071 | 0.2073 | 49.4% | −0.0095 ± 0.0006 |
 | Gaussian Naive Bayes | 1.9597 | 0.7889 | 0.2812 | 45.3% | −0.955 |
 | League base rates | 1.0760 | 0.6510 | 0.2285 | 43.7% | — |
 | *Bookmaker closing odds (reference, 62,091 matches)* | *0.9892* | *0.5905* | *0.1998* | *51.3%* | — |

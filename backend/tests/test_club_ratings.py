@@ -5,9 +5,11 @@ from __future__ import annotations
 import asyncio
 import math
 import random
+import sys
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import date, timedelta
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -28,6 +30,9 @@ from app.engine.club_ratings import (
 from app.engine.competitions import club_division, is_club_rating_competition
 from app.schemas.match_schema import TeamSeasonStatsInput
 from app.services.prematch_prior import PreMatchPrior, TeamRef, fallback_lambdas
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from compare_ml_algorithms import load_extra_columns  # noqa: E402
 
 
 def _league(start: date, seasons: int = 3, seed: int = 3) -> list[ClubResult]:
@@ -389,6 +394,21 @@ def test_parser_reads_shot_counts_and_drops_inconsistent_on_target() -> None:
     assert a.shot_pair("sot") == (10, 3) and a.shot_pair("shots") == (27, 6)
     assert b.shot_pair("sot") is None and b.shot_pair("shots") == (6, 14)  # 9 on target from 6 shots: dropped
     assert c.shot_pair("sot") is None and c.shot_pair("shots") is None
+
+
+def test_ml_comparison_reads_the_same_shot_counts_as_the_app(tmp_path: Path) -> None:
+    text = (
+        "Div,Date,HomeTeam,AwayTeam,FTHG,FTAG,HS,AS,HST,AST\n"
+        "E0,12/08/17,Arsenal,Leicester,4,3,27,6,10,3\n"
+        "E0,13/08/17,Brighton,Man City,0,2,6,14,9,4\n"
+        "E0,14/08/17,Burnley,Chelsea,3,2,,,,\n"
+    )
+    path = tmp_path / "1718-E0.csv"
+    path.write_text(text, encoding="utf-8")
+    extra = load_extra_columns([("E0", path)])
+    for r in parse_football_data_csv(text, "E0"):
+        got = [None if math.isnan(v) else v for v in extra[(r.match_date.toordinal(), r.home, r.away)][:4]]
+        assert got == [r.home_shots, r.away_shots, r.home_sot, r.away_sot]
 
 
 def test_shot_config_round_trips_from_fitted_params(fitted_block: Callable[..., Any]) -> None:
