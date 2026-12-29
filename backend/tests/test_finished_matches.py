@@ -201,9 +201,15 @@ def test_a_replay_tells_who_won_on_penalties_at_the_final_whistle_and_not_before
     for minute in (80.0, 118.0, end - 0.1):
         replay.current_minute = unaware.current_minute = minute
         assert replay.snapshot().analytics.knockout == unaware.snapshot().analytics.knockout
+        assert replay.to_coach_lab("home") == unaware.to_coach_lab("home")
     replay.current_minute = end
     odds = replay.snapshot().analytics.knockout
     assert (odds.home_qualify_prob, odds.shootout_detail) == (1.0 if winner == "home" else 0.0, None)
+    # the coach panel says the same, and no substitution can change it
+    for side in ("home", "away"):
+        lab = replay.to_coach_lab(side)
+        assert lab.baseline_qualify_prob == (1.0 if winner == side else 0.0)
+        assert lab.player_swaps and {s.qualify_delta for s in lab.player_swaps} == {0.0}
     assert replay.to_seed().shootout_winner == winner
 
 
