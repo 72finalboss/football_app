@@ -1,16 +1,16 @@
-# ⚽ LiveProb Tactical v3.1 — StatsBomb-Calibrated Live Football & Exact Scoreline Engine
+# ⚽ LiveProb Tactical v3.9 — StatsBomb-Calibrated Live Football & Exact Scoreline Engine
 
 > **Nền tảng phân tích định lượng bóng đá trực tiếp hiệu chỉnh trên dữ liệu sự kiện thực tế Hudl / StatsBomb Open Data (`1,940` trận · `47,750` cú sút · `6,821,452` sự kiện) dành cho Huấn Luyện Viên & Bình Luận Viên (`0' → 90'+ / 120'`): Dự Báo Tỉ Số Chính Xác Dixon-Coles (`#1 Score`, `Top 5`, Bảng `0–5+` `6×6`), Đồng Bộ `32` Giải ESPN Trực Tiếp Mỗi `20s`, Duyệt Toàn Bộ `80` Mùa Giải StatsBomb (`3,961` Trận), Điền Nhanh CLB Top-5 Châu Âu OpenFootball (`2026-27` / `2025-26`), Thay Người Cầu Thủ Thực Tế (`Starter → Sub`), Chạm Sân Tính xG Hình Học & Luân Lưu 5 Lượt Markov trên Web, PWA, Android `.APK` & iOS `.IPA`.**
 
 ---
 
-## ✨ Tính Năng Trọng Tâm v3.1 / Core Capabilities (Zero Heuristics · Zero Fake Data)
+## ✨ Tính Năng Trọng Tâm v3.9 / Core Capabilities (Zero Heuristics · Zero Fake Data)
 
 1. **Explicit Exact Scoreline Prediction & Multi-League StatsBomb Engine (`tr.query(minute)`)**
    - **Exact Final Scoreline Forecast**: Tích chập tỉ số hiện tại $(g_H(t), g_A(t))$ với phân phối bàn thắng còn lại Bivariate Poisson + Dixon-Coles ($\hat{\rho} = -0.0498$, $\kappa = 0.209$), hiển thị trực tiếp **Tỉ số chung cuộc khả dĩ #1 (`#1 Most Likely Final Score`)**, **Top 5 tỉ số khả dĩ nhất (%)**, **Bàn thắng & xG chung cuộc dự kiến (`Projected FT Goals & xG`)**, và **Lưới xác suất tỉ số rút gọn `0–5+` (`6×6` tổng `100%`)**.
    - **Large-Scale Empirical Calibration (`fit_and_backtest.py`)**: Huấn luyện trên **1,802 trận** (Ngoại Hạng Anh, La Liga, Serie A, Bundesliga, Ligue 1 `2015/16`, World Cup `2018 & 2022`, Euro `2020`, Bundesliga `23/24` Leverkusen & PL `03/04` Arsenal) & kiểm tra trên **138 trận holdout** (UEFA Euro `2024` + Copa América `2024` + AFCON `2023` + 3 Chung kết UCL). Bộ holdout này đã được dùng để so sánh các phiên bản từ v3 (log-loss của nó được chấm lại qua 13 commit), nên các con số dưới đây chỉ mang tính tham khảo, không phải phép thử sạch; phép thử sạch là sổ dự báo tiền trận và trong trận (`/scorecard`):
      - **Phân loại 1X2 & Hiệu chuẩn (holdout)**: `Macro ROC-AUC = 0.787` (trong trận **`0.804`**), `Macro F1 = 0.573` (trong trận **`0.600`**), `RPS = 0.1488` (trong trận `0.1408`), `1X2 Brier = 0.516`, `Log-Loss = 0.853`, sai số hiệu chuẩn **`ECE = 3.4%` (`0.034`)**. Lần fit lại mô hình trong trận (plan 07, mục 3) làm log-loss của holdout này tăng `0.848 → 0.853` nhưng cải thiện mọi phép thử lớn hơn (xem "In-play accuracy" bên dưới).
-     - **Dự báo tỉ số đầu trận (`0'`)**: `1X2 Brier = 0.6155` (v3.2: `0.648`; tỉ lệ cơ sở `0.679`), `Top-1 = 19.6%`, `Top-3 = 47.8%`, `Goal MAE = 0.79`.
+     - **Dự báo tỉ số đầu trận (`0'`)**: `1X2 Brier = 0.6155` (v3.2: `0.648`; tỉ lệ cơ sở `0.680`), `Top-1 = 19.6%`, `Top-3 = 47.8%`, `Goal MAE = 0.79`.
      - **Dự báo tỉ số trực tiếp trong trận**: `Top-1 = 32.6%`, `Top-3 = 66.5%`, `Goal MAE = 0.62` (đạt **`52.2%` Top-1** & **`91.3%` Top-3** ở phút `75'`).
    - **Leak-Free National-Team Priors (v3.3, `international_ratings.py`)**: Trận đội tuyển quốc gia (World Cup, Euro, Copa América, AFCON, Nations League, vòng loại, giao hữu) dùng λ₀ từ **Elo (chuẩn eloratings) × Poisson GLM suy giảm theo thời gian có xét sân trung lập**, chỉ dùng **50,093 trận quốc tế trước giờ bóng lăn** (`martj42/international_results`, CC0); siêu tham số chọn bằng walk-forward trên `4,147` trận `2016–2022`; từ v3.9 cả các hằng số Elo cũng được chọn (K như nhau cho mọi loại trận — tốt hơn tỉ lệ K của eloratings —, mũ cách biệt bàn thắng `1.5`, lợi thế sân nhà `40`), cùng cửa sổ GLM `25` năm và ngưỡng `12` trận trong cửa sổ (ít hơn → dùng trung bình bàn thắng). Kiểm định mới hoàn toàn chưa dùng khi tinh chỉnh (`2023-01 → 2026-11`, `3,266` trận): log-loss `0.836` (v3.9); so cặp với v3.8 trên cùng các trận và cùng ρ của ứng dụng: `0.8342 → 0.8354` (`−0.0012 ± 0.0010`, trong phạm vi nhiễu).
    - **Leak-Free Club Priors (v3.4, `club_ratings.py`)**: Trận CLB dùng λ₀ từ **Elo × Poisson GLM suy giảm theo thời gian** trên **`228,442` trận của `29` hạng đấu** (`football-data.co.uk`, 1997–2026), chỉ dùng kết quả **trước ngày bóng lăn** (mốc cắt = ngày sớm hơn giữa feed và dữ liệu, chống lệch múi giờ). Siêu tham số chọn trên `2010–2015` (`40,665` trận); kiểm định mới `2016-07 → 2026-06` (`95,469` trận, v3.9): log-loss **`1.0142`** vs tỉ lệ cơ sở hạng đấu `1.072` (Big-5: `0.978` vs `1.072`). **Phong độ dứt điểm (v3.7)**: một GLM Poisson thứ hai (cùng cửa sổ, suy giảm theo thời gian) trên **số cú sút** (`HS`/`AS` của football-data.co.uk, có cho 18 hạng đấu châu Âu) đo khả năng tạo và chặn cơ hội của mỗi đội — ít nhiễu hơn bàn thắng. Trên tập kiểm định `2010–2015` chọn: tất cả cú sút (so với sút trúng đích), chu kỳ bán rã `90` ngày, link `2.015` sang thang bàn thắng, trọng số (bàn thắng, cú sút, Elo) = (`0.1`, `0.3`, `0.6`); log-loss kiểm định `1.0176 → 1.0160` (`17,506` trận có số cú sút). Kiểm định mới: **`1.0164 → 1.0148`** (trên `59,486` trận có số cú sút: `1.0077 → 1.0052`), Big-5 `0.9810 → 0.9795`. Chỉ dùng khi hai đội cùng một hệ thống giải quốc gia (xếp hạng cú sút chỉ so một đội với giải của nó: dùng cho trận Cúp châu Âu làm log-loss cúp tệ hơn ở cả mùa kiểm định lẫn mùa thử); giải không có số cú sút (MLS, Brasil, Nhật…) giữ nguyên prior bàn thắng. **Phong độ ngắn hạn & thăng hạng (v3.8)**: với trận hai đội cùng quốc gia, prior được hiệu chỉnh thêm log λ += β·x theo (1) **phong độ `10` trận giải gần nhất** (độ dài chọn trong `3/5/8/10` trên tập kiểm định, v3.9; v3.8: `5`) (bàn thắng / bàn thua trung bình trừ mức trung bình của hạng đấu) và (2) **thăng hạng** (tỉ lệ có trọng số suy giảm các trận trong cửa sổ đá ở hạng đấu khác: ≈ `+1` với đội vừa lên hạng, giảm dần khi đội đá ở hạng mới). Hệ số ước lượng bằng hồi quy Poisson với prior làm offset trên `2010–2015`; một nhóm chỉ được giữ nếu cải thiện log-loss trên các mùa không dùng để ước lượng nó (chia đôi tại `2013-01`): `1.01997 → 1.01952`. Đội vừa lên hạng ghi ít hơn ~`2.9%` và để thủng nhiều hơn ~`4.1%` so với chỉ số của nó (chỉ số được tích lũy ở hạng dưới). **Số ngày nghỉ** đã thử và bị loại (khi thử ở v3.8 chỉ cải thiện `0.00001`). Kiểm định mới `2016–2026` (v3.9): **`1.0148 → 1.0142`** (`+0.0007 ± 0.0001`), Big-5 `0.9794 → 0.9779` (`+0.0016 ± 0.0003`); bỏ phong độ còn `1.0146`, bỏ thăng hạng còn `1.0143`; trận cúp châu Âu không đổi. Giải không có dữ liệu dùng walk-forward trong mùa (chỉ trận trước ngày thi đấu); trận đã kết thúc không bao giờ dùng bảng xếp hạng hiện tại. **Sức mạnh giải đấu (v3.5)**: `2,293` trận Cúp C1/C2/C3 (`openfootball/champions-league`, tỉ số 90') nối các giải với nhau (Elo cup K=`20`, offset quốc gia GLM τ=`8`, chọn trên UCL `2013–2016`); kiểm định mới trận cúp `2016-07 → 2026-06` (`1,880` trận): log-loss **`0.976`** vs `1.012` nếu coi các giải ngang nhau (cải thiện `0.036 ± 0.005`). Giải ngoài châu Âu (MLS, Brasil, Argentina, Mexico, Nhật) không có trận cúp nối → offset 0 (ngang một giải châu Âu trung bình). **CLB chỉ có dữ liệu cúp (v3.9)**: CLB của quốc gia không có dữ liệu giải quốc nội (`204` CLB, `37` quốc gia; Monaco, xứ Wales và Liechtenstein đi theo giải Pháp / Anh / Thụy Sĩ) được xếp hạng từ chính các trận cúp châu Âu của mình (`1,927` trận): tấn công / phòng ngự của CLB và hệ số quốc gia quanh một mức trung bình tự do, ước lượng trên các trận cúp trước ngày thi đấu với mô hình giải quốc nội giữ cố định (L2 τ=`16`, quốc gia τ=`32`, chọn trên cúp `2013–2016`), nên dự báo cho CLB của các giải có dữ liệu không đổi. Kiểm định mới `2016-07 → 2026-06` (`1,554` trận được xếp hạng): log-loss **`0.932`** vs `1.053` của số bàn trung bình (cải thiện `0.121 ± 0.012`; CLB giải có dữ liệu gặp CLB chỉ có cúp `+0.178 ± 0.017`, hai CLB chỉ có cúp `+0.012 ± 0.013`); số bàn của đội khách vẫn bị dự báo cao (`1.31` vs `1.20`). Trận cúp đầu tiên của một CLB chưa có dữ liệu không được xếp hạng (dùng số bàn trung bình).
@@ -27,23 +27,23 @@
 
 3. **Coach's Sideline Decision Lab — Real Player Swaps**
    - **Real Starter Out → Bench Sub In Engine**: Mô phỏng thay từng cầu thủ thực tế đang trên sân bằng cầu thủ dự bị dựa trên `xG/90`, `xA/90` (co Empirical-Bayes về trung bình vị trí, StatsBomb) và hệ số suy giảm thể lực theo số phút: hệ số tấn công = `1 + (đóng góp người vào − người ra × thể lực) / tổng đóng góp trên sân`; không có hệ số phòng ngự cấp cầu thủ (dữ liệu không xác định được). Chỉ đề xuất khi có đội hình thật (ESPN / StatsBomb / CSV).
-   - **Khuyến nghị HLV (Coach Call)**: Nêu phương án thay người tốt nhất và mức thay đổi xác suất thắng (xác suất đi tiếp với trận loại trực tiếp); nếu không có thay người nào cải thiện, hoặc nguồn dữ liệu không có đội hình, khuyến nghị nói rõ điều đó. Các tư thế đội hình (Khối Thấp / Cân Bằng / Pressing Cao) đã được bỏ: hệ số ước lượng trên StatsBomb đều nằm trong sai số so với đội hình cân bằng (Khối Thấp: tấn công `0.985 ± 0.034`, phòng ngự `1.000 ± 0.033`; Pressing Cao: `1.034 ± 0.021`, `1.015 ± 0.020`). Thẻ đỏ (`β_self = 0.43`, `β_opp = 0.52`) và độ mệt (pressing giảm `12%/35'`, sàn `0.67`) đều được hồi quy từ dữ liệu.
+   - **Khuyến nghị HLV (Coach Call)**: Nêu phương án thay người tốt nhất và mức thay đổi xác suất thắng (xác suất đi tiếp với trận loại trực tiếp); nếu không có thay người nào cải thiện, hoặc nguồn dữ liệu không có đội hình, khuyến nghị nói rõ điều đó. Các tư thế đội hình (Khối Thấp / Cân Bằng / Pressing Cao) đã được bỏ: hệ số ước lượng trên StatsBomb đều nằm trong sai số so với đội hình cân bằng (Khối Thấp: tấn công `0.985 ± 0.034`, phòng ngự `1.000 ± 0.033`; Pressing Cao: `1.034 ± 0.021`, `1.015 ± 0.020`). Thẻ đỏ (`β_self = 0.42`, `β_opp = 0.52`) và độ mệt (pressing giảm `12%/35'`, sàn `0.67`) đều được hồi quy từ dữ liệu.
 
 4. **Broadcast Caster Desk, Tap-on-Pitch Geometric Shot xG, Counterfactual WPA & 5-Taker Shootout**
    - **Tap-on-Pitch Geometric Logistic Shot xG (`ROC-AUC = 0.742`, `PR-AUC = 0.231`, `F1-Max = 0.285`, `Brier = 0.0705`)**: Huấn luyện trên `44,446` cú sút StatsBomb & kiểm định trên `3,304` cú sút độc lập; chạm trực tiếp lên mặt sân SVG để tính tức thì khoảng cách (m), góc sút mở ($^\circ$) và xác suất bàn thắng hình học Logistic.
    - **Exact Counterfactual Player WPA**: Định lượng giá trị mỗi cú sút / bàn thắng bằng đối chứng xác suất trước và sau pha dứt điểm thực tế.
-   - **5-Taker + GK Save% + Sudden-Death Markov Shootout**: Giải quy hoạch động Poisson-Binomial 5 người sút luân lưu cụ thể, tỉ lệ cản phá của thủ môn và chuỗi Markov luân lưu đột tử. Tỉ lệ sút thành công trong loạt luân lưu (`64.4%`) và phần thủ môn cản phá (`26.3%`) ước lượng từ `13` loạt luân lưu StatsBomb (`118` lượt sút; mẫu nhỏ, sai số lớn); kỹ năng từng cầu thủ là tỉ lệ penalty co Beta-Binomial về trung bình.
+   - **5-Taker + GK Save% + Sudden-Death Markov Shootout**: Giải quy hoạch động Poisson-Binomial 5 người sút luân lưu cụ thể, tỉ lệ cản phá của thủ môn và chuỗi Markov luân lưu đột tử. Tỉ lệ sút thành công trong loạt luân lưu (`64.4%`) và phần thủ môn cản phá (`26.3%`) ước lượng từ `13` loạt luân lưu StatsBomb (`118` lượt sút; mẫu nhỏ, sai số lớn); kỹ năng từng cầu thủ là tỉ lệ penalty co Beta-Binomial về trung bình. Khi loạt luân lưu đã kết thúc, đội thắng có `100%` đi tiếp và phần dự báo luân lưu được ẩn.
    - **OBS / vMix Broadcast Overlay Studio (`/broadcast`)**: Đồ họa Lower-Third trực tiếp (hiển thị cả `#1 Predicted FT Score`) hỗ trợ nền tối, **Chroma Green (`#00FF00`)** và **Trong suốt (`Transparent`)**.
 
 5. **Cross-Platform Distribution (Web PWA + Android `.APK` + Native iOS `.IPA`)**
-   - Hỗ trợ đầy đủ **PWA**, bản cài đặt Android **`football-live-prob.apk`**, và native Capacitor iOS Xcode project + cloud macOS **`.IPA`** build cho iPhone / iPad.
+   - Hỗ trợ đầy đủ **PWA**, bản cài đặt Android **[`football-live-prob.apk`](https://github.com/72finalboss/football_app/releases/download/android-latest/football-live-prob.apk)** (luôn là bản mới nhất của `main`; gỡ bản cũ trước khi cài), và native Capacitor iOS Xcode project + cloud macOS **`.IPA`** build cho iPhone / iPad.
 
 6. **Editorial Obsidian Dark UI/UX (`v5`) & Animated `/broadcast` Studio**
    - **Minimalist Swiss-Tech Canvas (`#090A0C`) & Framer Motion Physics**: Font chữ `Plus Jakarta Sans` + `JetBrains Mono` (`tabular-nums`), hiệu ứng số lật Odometer (`ScoreDigit`), vòng sóng bàn thắng/thẻ đỏ (`LivePulseWave`) và đường gạch chân chia sẻ `layoutId`.
    - **Smooth Historical Timeline Scrubber**: Tua thanh thời gian (`0' → FT`) các trận đấu đã kết thúc mượt mà không làm giật hay tải lại toàn bộ trang.
    - **What-If Slide-Over Drawer (`⌘K`) — Voice, Red Cards & Chained Scenarios**: Hỗ trợ nhập liệu bằng giọng nói song ngữ (`Web Speech API`), ô nhập trực tiếp số thẻ đỏ mỗi đội (`0–4`), và ghép chuỗi 2–4 biến cố liên tiếp (Kèm thác xác suất & Ghost Curve).
    - **`Simple | Pro` Specialist Metrics Toggle**: Nút chuyển nhanh giữa chế độ **Cơ bản** (ẩn các chỉ số `xG`, `ρ`, `λ`, `Bayes ×`) và **Chuyên sâu** dành cho chuyên gia.
-   - **Tab Toán Học & Độ Chính Xác (`Model & Math`)**: Trình bày 4 công thức cốt lõi bằng ngôn ngữ dễ hiểu, phân phối cường độ ghi bàn theo 15 phút, đường cong tin cậy StatsBomb (`ECE = 3.7%`) và bảng độ chính xác ngoại mẫu (`91.3%` Top-3 ở phút `75'`).
+   - **Tab Toán Học & Độ Chính Xác (`Model & Math`)**: Trình bày 4 công thức cốt lõi bằng ngôn ngữ dễ hiểu, phân phối cường độ ghi bàn theo 15 phút, đường cong tin cậy StatsBomb (`ECE = 3.4%`) và bảng độ chính xác ngoại mẫu (`91.3%` Top-3 ở phút `75'`).
    - **Animated `/broadcast` OBS Lower-Third**: Thanh đồ họa TV trực tiếp có hiệu ứng lật tỉ số, chuyển động thanh xác suất 1X2 và hỗ trợ **Chroma `#0F0` / Alpha Trong suốt**.
 
 ---
@@ -71,7 +71,7 @@ python3 scripts/predict_new_matches.py    # score matches played after the datas
 uvicorn app.main:app --reload --port 8000
 
 # Frontend (TypeScript + Next.js)
-cd frontend && npm install && npm run lint && npm run dev
+cd frontend && npm install && npm run lint && npm test && npm run dev
 
 # Build Android .APK (Capacitor + Gradle)
 cd frontend && npm run cap:sync:android && cd android && ./gradlew assembleDebug
@@ -91,6 +91,8 @@ The disk is wiped on every restart, so the prospective ledger and the finished m
 The image runs numpy with one BLAS thread (`OPENBLAS_NUM_THREADS=1` in `backend/Dockerfile`): the host can show 24
 CPUs to a container allowed 0.1, and a thread per CPU made the rating math 20-30x slower there (in a `--cpus 0.1`
 container the first sync after a start took 394 s with 24 threads, 86 s with one).
+The results behind the ratings are downloaded on first use and again after 12 h. The old ratings stay in use until the
+new ones are ready, and a failed download is tried again after 10 minutes.
 
 1. Deploy: Render Dashboard > New > Blueprint > connect this repo > pick the branch > Deploy Blueprint. Every push that
    changes `backend/` redeploys. Provider keys (`FOOTBALL_DATA_API_TOKEN`) and `DATABASE_URL` go in the service's
@@ -114,7 +116,8 @@ same engine the parity tests check against the backend's:
   the device, for that viewer only.
 - **Open in Sandbox**: on a live match, copies it to the device at the minute it is at. The copy shows exactly what
   the live match showed, then every control works on it.
-- **Custom matches**: made, played and kept on the device. **What-If** also runs on the device.
+- **Custom matches**: made, played and kept on the device. **What-If** also runs on the device. The server's own What-If
+  route takes questions of at most 500 characters and saves none of them.
 - **StatsBomb imports**: `GET /statsbomb/seed` prepares any Open Data match for the device that asked, which then keeps
   and plays it; the server never lists it. One match is prepared at a time (a request that waits 30 s for its turn
   gets 503 with `Retry-After`), its files at most 15 MB and parsed in a worker thread, and the last 16 are kept.
@@ -137,6 +140,13 @@ same engine the parity tests check against the backend's:
   rounds shows none there, as the engine always plays extra time first.
 - **Matches called off**: one abandoned while it is played stops being live and keeps its last minute and score; it goes
   on, or starts over, when ESPN says so. One postponed or cancelled before kick-off stays listed as not played.
+- **Goal minutes of finished matches**: a match first seen after full time gets its goals and red cards at their real
+  minutes, from the list in ESPN's scoreboard. The list is used only when it adds up to the score (`14,391` of `14,629`
+  cached matches with goals); otherwise the goals show at the final minute. The auto-sync reads only ESPN's current
+  list, so a match that has already left it is corrected by syncing its league for that date, in the import window or
+  with `POST /matches/sync-external` and `{"leagues": ["ita.1"], "date": "20261220"}`.
+- **Penalty shoot-outs**: once one is over, its winner is through (100%), read from ESPN's shoot-out score or from the
+  kicks of a StatsBomb replay. A replay shows it only from the final whistle on: an earlier minute keeps its forecast.
 - **Alert rules**: kept and checked on the device; `/alerts` answers 410.
 
 The device keeps these matches in localStorage (one entry per match, at most 30, the least recently changed dropped
@@ -164,6 +174,10 @@ written.
 | Gaussian Naive Bayes | 1.9287 | 0.7802 | 0.2796 | 46.8% | −0.924 |
 | League base rates | 1.0760 | 0.6510 | 0.2285 | 43.7% | — |
 | *Bookmaker closing odds (reference, 62,091 matches)* | *0.9892* | *0.5905* | *0.1998* | *51.3%* | — |
+
+**The app runs the app prior (third row), not the stacked model that ranks first.** The other models are trained only to
+compare with it. The best one is `0.0013` better in log-loss, a small gain, and covers only these 18 divisions; the
+app's ratings cover 29 divisions, the European cups and national teams.
 
 Why: outcomes are noisy and mostly additive in team strength, so low-variance linear / count models win. The learners' edge over the goals-only prior (v3.6: 1.0079 in an earlier run) came from features that prior ignored. v3.7 added **shot form** (1.0055, earlier run) and v3.8 adds **recent form (last 10 league matches) and promotion**: the app's prior (`1.0044`) now beats every standalone learner; the closest, Poisson regression, is `0.0003 ± 0.0003` behind, within noise. Stacking a multinomial logistic on top of the app's prior still helps (`+0.0013 ± 0.0003`); stacking XGBoost does not clearly (`+0.0004 ± 0.0003`). The table's 1X2 probabilities use the app's fitted Dixon-Coles ρ (`−0.0498`, plain maximum likelihood; the earlier hand-set prior on ρ gave the app prior `1.0042`). Trees find few real interactions and give coarse probabilities. The MLP only matches linear models under heavy regularization. k-NN suffers in ~40 correlated dimensions. Naive Bayes counts the same strength signal many times and becomes overconfident. Draws are almost never the single likeliest outcome, so accuracy stays near 50% for every model; log-loss, Brier and RPS are the meaningful scores.
 
