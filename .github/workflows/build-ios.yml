@@ -32,7 +32,6 @@ jobs:
             export NEXT_PUBLIC_API_URL="$BACKEND_URL" NEXT_PUBLIC_WS_URL="${BACKEND_URL/#http/ws}"
           fi
           CAPACITOR_BUILD=true npm run build
-          rm -rf out/downloads
 
       - name: Sync Capacitor iOS Project
         working-directory: frontend

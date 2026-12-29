@@ -54,7 +54,6 @@ jobs:
             export NEXT_PUBLIC_API_URL="$BACKEND_URL" NEXT_PUBLIC_WS_URL="${BACKEND_URL/#http/ws}"
           fi
           CAPACITOR_BUILD=true npm run build
-          rm -rf out/downloads
 
       - name: Initialize & Sync Capacitor Android
         working-directory: frontend
@@ -75,3 +74,41 @@ jobs:
         with:
           name: football-live-prob-apk
           path: frontend/android/app/build/outputs/apk/debug/app-debug.apk
+
+  # the website's Android link (ANDROID_APK_URL in PwaInstallBanner.tsx): always main's newest build
+  release-android-apk:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build-android-apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: android-release
+    steps:
+      - name: Download Compiled APK Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: football-live-prob-apk
+
+      - name: Put the APK on the android-latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BACKEND_URL: ${{ vars.BACKEND_URL }}
+        run: |
+          if [ -z "$BACKEND_URL" ]; then
+            echo "::error::The repository variable BACKEND_URL is empty: this app has no server to call"
+            exit 1
+          fi
+          if [ "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" != "$GITHUB_SHA" ]; then
+            echo "main has moved on: its newer build is the one to release"
+            exit 0
+          fi
+          mv app-debug.apk football-live-prob.apk
+          notes="The newest Android app, built from main at $GITHUB_SHA. Uninstall an older version first: each build is signed with its own key."
+          if gh release view android-latest > /dev/null 2>&1; then
+            gh release upload android-latest football-live-prob.apk --clobber
+            gh release edit android-latest --notes "$notes"
+          else
+            gh release create android-latest football-live-prob.apk --target "$GITHUB_SHA" --title "Android app (latest build)" --notes "$notes"
+          fi
