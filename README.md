@@ -59,12 +59,13 @@ docker compose up --build -d
 
 ### Local Development, Calibration & Tests
 ```bash
-# Backend (315 tests + ruff)
+# Backend (tests + ruff)
 cd backend && pip install -r requirements.txt && pytest -v && ruff check .
 python3 scripts/fit_and_backtest.py   # Re-run StatsBomb MLE calibration & holdout backtest (~35 min with the caches; downloads the 2024/25 ESPN scoreboards for the stoppage table, goal timing and club-name aliases if missing; ends with the report below)
 python3 scripts/holdout_report.py --collect --write  # report-only holdouts (see "In-play accuracy by input level")
 python3 scripts/eda_report.py   # data report -> backend/reports/eda.md: goals, results, stoppage and goal timing by competition and season, training vs holdout mix, missing shot counts, feed team names the ratings don't resolve
-pip install -r requirements-research.txt   # optional: scikit-learn + xgboost for the two research scripts below
+pip install -r requirements-research.txt   # optional: scikit-learn, xgboost and matplotlib for the three scripts below
+python3 scripts/ml_process.py             # the data and ML process in 7 steps, from raw files to reports (see docs/PROCESS.md)
 python3 scripts/compare_ml_algorithms.py  # 8 ML algorithms vs the app prior, same leak-free features & 2016-2026 test seasons
 python3 scripts/predict_new_matches.py    # score matches played after the dataset cutoff (see "New matches")
 uvicorn app.main:app --reload --port 8000
@@ -138,6 +139,8 @@ first), so they survive reloads and app restarts, and nobody else sees them; its
 and alert rules too. Supabase's `custom_matches` and `alert_rules` tables are no longer read or written.
 
 ### Machine-learning algorithm comparison (pre-match 1X2)
+**How it was made, step by step** (sources, checks, EDA, features, training, evaluation, decisions and known limits): [`docs/PROCESS.md`](docs/PROCESS.md). Last run: [summary](backend/reports/process/7_summary.md). Walk-through in Vietnamese: [notebook](backend/notebooks/prematch_process_vi.ipynb).
+
 `scripts/compare_ml_algorithms.py` trains every algorithm on the same leak-free features (club Elo; goals / points form over the last 5 and 20 league matches; shots and shots on target over the last 20; venue form; rest days; promotion; previous-season league averages — all from matches before kick-off) for 18 European divisions. Hyper-parameters are chosen on 2014/15–2015/16; every test season 2016/17–2025/26 (`62,144` matches) is predicted by a model refit on all earlier seasons. Bookmaker odds are never a feature. Report: `backend/reports/ml_algorithm_comparison.json`.
 
 | Model | Log-loss | Brier | RPS | Accuracy | Gain vs app prior (± SE) |
@@ -194,7 +197,7 @@ The calibration data stops at `2026-07-01`. To test the model on matches it has 
 
 Before the refit, 6 of these stoppage predictions were wrong. They came from three matches with long stoppage, each equalised after 90'+3: Croatia–Albania (8 minutes), Mozambique–Ghana (6) and Cape Verde–Egypt (13). With the old stoppage table the app expected about one more minute at 90'+3; with the 2024/25 table it expects about 3.3. Against the shipped model on the same checkpoints: 80'–90' `−0.026 ± 0.011`, stoppage `−0.058 ± 0.023`.
 
-**Club holdout** (StatsBomb club matches no setting was fitted or tuned on; not a representative sample, checkpoints 0'–75'): Indian Super League 2021/22 (`115` matches) `0.818 ± 0.037`; Barcelona's La Liga matches 2016/17–2020/21 (`172`) `0.57`–`0.77` per season; PSG's Ligue 1 matches 2021/22–2022/23 (`58`) `0.72` and `0.54`; MLS 2023 (`6`) `0.82`. All `351` matches: `0.6981 ± 0.0306`; ESPN-like inputs `−0.0010 ± 0.0010`, score only `+0.0031 ± 0.0014`. Against the shipped model: `−0.0010 ± 0.0020` (exact score `−0.044 ± 0.012`).
+**Club holdout** (StatsBomb club matches no setting was fitted or tuned on; not a representative sample, checkpoints 0'–75'): Indian Super League 2021/22 (`115` matches; `11` of them were scored against a wrong result, see the known limits in [`docs/PROCESS.md`](docs/PROCESS.md)) `0.818 ± 0.037`; Barcelona's La Liga matches 2016/17–2020/21 (`172`) `0.57`–`0.77` per season; PSG's Ligue 1 matches 2021/22–2022/23 (`58`) `0.72` and `0.54`; MLS 2023 (`6`) `0.82`. All `351` matches: `0.6981 ± 0.0306`; ESPN-like inputs `−0.0010 ± 0.0010`, score only `+0.0031 ± 0.0014`. Against the shipped model: `−0.0010 ± 0.0020` (exact score `−0.044 ± 0.012`).
 
 **ESPN feed replay** (`15,256` finished matches, August 2024 – June 2026, of the 32 competitions the app follows; `python scripts/holdout_report.py --collect` downloads ESPN's monthly scoreboards into `backend/.espn_replay_cache/`). Each match is replayed with score, clock and red cards only, from the goal and red-card minutes in the scoreboard. The prior is the one the app serves, using results before kick-off only. `237` matches whose listed goals did not give their score were left out (`backend/reports/eda.md` has every competition's figures). The baseline is the same model with league-average rates, as in the prospective ledger. Stoppage checkpoints exist only for matches from August 2025 on (after the 2024/25 matches that set the stoppage table), still being played then.
 
