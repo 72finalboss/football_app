@@ -1,0 +1,168 @@
+{
+ "no_teams": [
+  {
+   "decision": "Known gap, not repaired yet: the 1,142 matches in these 5 files are not used.",
+   "reason": "The Greek files of 2000/01 to 2004/05 call the team columns HT and AT, which the reader does not know. All 1,142 matches are before the comparison's first season, so no model row is missing, but the early ratings of Greek clubs start without them. Measured on 2026-12-28 with the logistic regression on 39 features: reading them moves Greek Elo gaps by 52 points on average in 2005/06 and by about 1 to 2 from 2015/16 on, and the test log-loss by 0.00001 (standard error 0.00001). Repairing it changes the ratings, so it needs its own change and a new run.",
+   "cases": [
+    "0001-G1.csv: 240 lines",
+    "0102-G1.csv: 182 lines",
+    "0203-G1.csv: 240 lines",
+    "0304-G1.csv: 240 lines",
+    "0405-G1.csv: 240 lines"
+   ]
+  }
+ ],
+ "no_score": [
+  {
+   "decision": "Left out: there is no result to learn from.",
+   "reason": "The source lists the match without a final score. Chapecoense - Atletico-MG was never played, after the Chapecoense air disaster.",
+   "cases": [
+    "1415-G1.csv 2015-05-10 Niki Volos - OFI",
+    "1819-G1.csv 2019-03-17 Panathinaikos - Olympiakos",
+    "2526-F2.csv 2025-12-05 Bastia - Red Star",
+    "BRA.csv 2016-12-11 Chapecoense-SC - Atletico-MG"
+   ]
+  }
+ ],
+ "impossible_score": [
+  {
+   "decision": "Kept: the result is real.",
+   "reason": "Ajax won 13-0 at VVV-Venlo on 24 October 2020, the record win in the Eredivisie.",
+   "cases": [
+    "2021-N1.csv 2020-10-24 VVV Venlo - Ajax 0-13"
+   ]
+  }
+ ],
+ "on_target_over_shots": [
+  {
+   "decision": "The match is kept; its on-target counts are treated as missing.",
+   "reason": "One of the two counts must be wrong and nothing shows which. The app and the comparison do the same. Using the counts as they are changes the test log-loss by less than 0.00001.",
+   "cases": [
+    "0001-E0.csv 2000-10-14 Coventry - Tottenham",
+    "0001-E0.csv 2001-04-13 Bradford - Charlton",
+    "0001-E1.csv 2000-09-17 West Brom - Birmingham",
+    "0001-E1.csv 2000-10-28 Wolves - Watford",
+    "0001-E1.csv 2000-12-02 Wolves - Barnsley",
+    "0001-E1.csv 2001-03-10 Birmingham - Crewe",
+    "0001-E1.csv 2001-04-28 West Brom - Huddersfield",
+    "0001-E2.csv 2001-01-01 Notts County - Stoke",
+    "0001-E2.csv 2001-01-20 Walsall - Swansea",
+    "2122-E0.csv 2021-08-15 Newcastle - West Ham",
+    "2122-SC1.csv 2022-02-25 Hamilton - Inverness C",
+    "2223-E2.csv 2023-04-15 Accrington - Fleetwood Town",
+    "2425-E1.csv 2024-11-10 Burnley - Swansea",
+    "2425-SC1.csv 2024-08-24 Airdrie Utd - Queens Park",
+    "2425-SP2.csv 2024-09-07 Huesca - Burgos",
+    "2627-I1.csv 2026-10-29 Fiorentina - Atalanta"
+   ]
+  }
+ ],
+ "odds_margin": [
+  {
+   "decision": "Kept: odds are only a benchmark, never a model input.",
+   "reason": "The odds in the file are probably mistyped or were taken at different moments. They are 6 of the 62,091 test matches with odds.",
+   "cases": [
+    "2526-E1.csv 2025-12-09 Preston - Coventry",
+    "2526-E2.csv 2025-12-09 Exeter - AFC Wimbledon",
+    "2526-E2.csv 2026-01-27 Plymouth - Mansfield",
+    "2526-E2.csv 2026-01-27 Rotherham - Northampton",
+    "2526-SC0.csv 2026-05-16 Celtic - Hearts",
+    "2526-SP2.csv 2026-03-23 Castellon - Cultural Leonesa"
+   ]
+  }
+ ],
+ "season_incomplete": [
+  {
+   "decision": "Kept: the season was stopped early.",
+   "reason": "2019/20 was cut short by COVID-19 in Belgium, the Netherlands, France and English League One.",
+   "cases": [
+    "1920-B1.csv: 232 of 240",
+    "1920-E2.csv: 400 of 506",
+    "1920-F1.csv: 279 of 380",
+    "1920-F2.csv: 280 of 380",
+    "1920-N1.csv: 232 of 306"
+   ]
+  },
+  {
+   "decision": "Kept: one match is missing.",
+   "reason": "The missing match is the one listed under no_score.",
+   "cases": [
+    "1415-G1.csv: 305 of 306",
+    "1819-G1.csv: 239 of 240",
+    "2526-F2.csv: 305 of 306"
+   ]
+  },
+  {
+   "decision": "Kept: one match is missing.",
+   "reason": "One Ligue 2 match is not in the source's file; the reason is not known.",
+   "cases": [
+    "2324-F2.csv: 379 of 380"
+   ]
+  }
+ ],
+ "statsbomb_team_names": [
+  {
+   "decision": "Scores are read correctly.",
+   "reason": "Only the away team is spelled differently (Marseille, Caen). The live model's reader treats every name that is not the home team as the away team, so all scores come out right.",
+   "cases": [
+    "Ligue 1 2015/2016, match 3829430",
+    "Ligue 1 2015/2016, match 3829438",
+    "Ligue 1 2015/2016, match 3829443",
+    "Ligue 1 2015/2016, match 3829455",
+    "Ligue 1 2015/2016, match 3829477",
+    "Ligue 1 2015/2016, match 3829479",
+    "Ligue 1 2015/2016, match 3829500",
+    "Ligue 1 2015/2016, match 3829508",
+    "Ligue 1 2015/2016, match 3829518",
+    "Ligue 1 2015/2016, match 3900637",
+    "Ligue 1 2015/2016, match 3901173",
+    "Ligue 1 2015/2016, match 3901178",
+    "Ligue 1 2015/2016, match 3901179",
+    "Ligue 1 2015/2016, match 3901200",
+    "Ligue 1 2015/2016, match 3901201",
+    "Ligue 1 2015/2016, match 3901216",
+    "Ligue 1 2015/2016, match 3901223",
+    "Ligue 1 2015/2016, match 3901229",
+    "Ligue 1 2015/2016, match 3901242",
+    "Ligue 1 2015/2016, match 3901246",
+    "Ligue 1 2022/2023, match 3837747"
+   ]
+  },
+  {
+   "decision": "Known fault, not repaired yet: 11 of these matches get a wrong score in the live model's club holdout.",
+   "reason": "The match list says SC Delhi where the event files say Hyderabad. When that team plays at home, the live model's reader gives its goals to the other side. The matches are used only in a report (the Indian Super League holdout), not to fit anything.",
+   "cases": [
+    "Indian Super league 2021/2022, match 3813268",
+    "Indian Super league 2021/2022, match 3813272",
+    "Indian Super league 2021/2022, match 3813277",
+    "Indian Super league 2021/2022, match 3813287",
+    "Indian Super league 2021/2022, match 3813288",
+    "Indian Super league 2021/2022, match 3813290",
+    "Indian Super league 2021/2022, match 3813291",
+    "Indian Super league 2021/2022, match 3813295",
+    "Indian Super league 2021/2022, match 3813299",
+    "Indian Super league 2021/2022, match 3813304",
+    "Indian Super league 2021/2022, match 3813305",
+    "Indian Super league 2021/2022, match 3813306",
+    "Indian Super league 2021/2022, match 3813309",
+    "Indian Super league 2021/2022, match 3817848",
+    "Indian Super league 2021/2022, match 3817855",
+    "Indian Super league 2021/2022, match 3817857",
+    "Indian Super league 2021/2022, match 3817860",
+    "Indian Super league 2021/2022, match 3817863",
+    "Indian Super league 2021/2022, match 3817864",
+    "Indian Super league 2021/2022, match 3817869",
+    "Indian Super league 2021/2022, match 3817871",
+    "Indian Super league 2021/2022, match 3817878",
+    "Indian Super league 2021/2022, match 3817879",
+    "Indian Super league 2021/2022, match 3817884",
+    "Indian Super league 2021/2022, match 3817887",
+    "Indian Super league 2021/2022, match 3817889",
+    "Indian Super league 2021/2022, match 3817892",
+    "Indian Super league 2021/2022, match 3817897",
+    "Indian Super league 2021/2022, match 3827338",
+    "Indian Super league 2021/2022, match 3827767"
+   ]
+  }
+ ]
+}

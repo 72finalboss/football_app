@@ -1,0 +1,144 @@
+{
+ "files": 3868,
+ "sources": {
+  "football_data": {
+   "name": "football-data.co.uk league results",
+   "url": "https://www.football-data.co.uk/mmz4281/{season}/{division}.csv and /new/{country}.csv",
+   "used_for": "Pre-match model: results, shot counts and (as a benchmark only) closing odds; the app's club ratings",
+   "terms": "States no licence. data.php says \"its use is intended for private individuals only, NOT commerical or data training products using automated bots/scrapers/AI\" and \"All data provided by Football-Data are made available for the purposes of league match prediction only.\"",
+   "terms_url": "https://www.football-data.co.uk/data.php",
+   "terms_read": "2026-12-28",
+   "in_this_repository": "No raw files; only totals, ratings and scores computed from them",
+   "files": 533,
+   "bytes": 54793901,
+   "addresses_not_found": 0,
+   "file_dates": [
+    "2026-12-11",
+    "2026-12-11"
+   ],
+   "sha256": "7d87f9575acd8b5049f2372aa799d93c58be1e2d72382fe2b4284da0b7e35f16"
+  },
+  "new_matches": {
+   "name": "football-data.co.uk, matches after the dataset ends",
+   "url": "https://www.football-data.co.uk/mmz4281/2627/{division}.csv and /new/{country}.csv, downloaded by hand",
+   "used_for": "Confirming finished models on matches no choice has seen (`predict_new_matches.py`)",
+   "terms": "As above",
+   "terms_url": "https://www.football-data.co.uk/data.php",
+   "terms_read": "2026-12-28",
+   "in_this_repository": "No raw files; only scores",
+   "files": 29,
+   "bytes": 7428793,
+   "addresses_not_found": 0,
+   "file_dates": [
+    "2026-12-12",
+    "2026-12-12"
+   ],
+   "sha256": "3309cb6e24cdedd59a1d0d399754f133fd67ce6bf7d6e84eaf0f72c819ac5cf7"
+  },
+  "statsbomb": {
+   "name": "Hudl / StatsBomb Open Data",
+   "url": "https://raw.githubusercontent.com/hudl/open-data/master/data/",
+   "used_for": "Live model: goals, shots with positions, cards and substitutions by minute",
+   "terms": "StatsBomb Public Data User Agreement: for analysis and research. The user may not \"edit, distort, distribute, reproduce, sell or in any way provide the data to any external or third party\" (1.2.1) or commercially exploit it (1.2.2), and must accredit published analysis with the StatsBomb logo (1.4)",
+   "terms_url": "https://github.com/hudl/open-data/blob/master/LICENSE.pdf",
+   "terms_read": "2026-12-28",
+   "in_this_repository": "Five matches converted for the app (`app/data/statsbomb_bundled/`) and one test file",
+   "files": 2357,
+   "bytes": 6941587135,
+   "addresses_not_found": 0,
+   "file_dates": [
+    "2026-12-11",
+    "2026-12-16"
+   ],
+   "sha256": "5fd8f2dfcaa94bd221a57649619665bfce1ab6650b78efa3eefd4bb454b3a39c",
+   "github": "hudl/open-data",
+   "version": {
+    "commit": "4b73468fc5b0f1950f9f66fada70ad3a4f9327cb",
+    "commit_date": "2026-09-07"
+   }
+  },
+  "international": {
+   "name": "martj42 international results",
+   "url": "https://raw.githubusercontent.com/martj42/international_results/{commit}/results.csv and shootouts.csv",
+   "used_for": "The app's national-team ratings and the shoot-out first-kicker rate",
+   "terms": "CC0 1.0 (public domain)",
+   "terms_url": "https://github.com/martj42/international_results/blob/master/LICENSE",
+   "terms_read": "2026-12-28",
+   "in_this_repository": "No raw files",
+   "files": 2,
+   "bytes": 3807570,
+   "addresses_not_found": 0,
+   "file_dates": [
+    "2026-12-11",
+    "2026-12-18"
+   ],
+   "sha256": "0c93f7d48f8fd470b43d33c1115891d21e26f17700d3ce112700951d633b2f01",
+   "github": "martj42/international_results",
+   "version": {
+    "commit": "ca84241bb3eed854a1956a2fab442fe4daad40dd",
+    "commit_date": "2026-11-23"
+   }
+  },
+  "openfootball_leagues": {
+   "name": "openfootball football.json",
+   "url": "https://raw.githubusercontent.com/openfootball/football.json/master/{season}/{league}.json",
+   "used_for": "Live model: goal minutes of league matches",
+   "terms": "CC0 1.0 (public domain)",
+   "terms_url": "https://github.com/openfootball/football.json",
+   "terms_read": "2026-12-28",
+   "in_this_repository": "No raw files",
+   "files": 177,
+   "bytes": 18356045,
+   "addresses_not_found": 86,
+   "file_dates": [
+    "2026-12-11",
+    "2026-12-11"
+   ],
+   "sha256": "2e093448a75dde72130f910aa8fbac67557610115b6054ec022de421c34a9c06",
+   "github": "openfootball/football.json",
+   "version": {
+    "commit": "3b8066e9c5825a84536185b8f11482cee3c7cb97",
+    "commit_date": "2026-12-10"
+   }
+  },
+  "openfootball_cups": {
+   "name": "openfootball champions-league",
+   "url": "https://raw.githubusercontent.com/openfootball/champions-league/master/{season}/{cup}.txt",
+   "used_for": "Club ratings: European cup results, which link the national leagues",
+   "terms": "CC0 1.0 (public domain)",
+   "terms_url": "https://github.com/openfootball/champions-league",
+   "terms_read": "2026-12-28",
+   "in_this_repository": "No raw files",
+   "files": 30,
+   "bytes": 345602,
+   "addresses_not_found": 60,
+   "file_dates": [
+    "2026-12-11",
+    "2026-12-11"
+   ],
+   "sha256": "f5b242b0d9f9690019fc3841283670c6f655ecdd94fd3b15084aa1c70c28d2ab",
+   "github": "openfootball/champions-league",
+   "version": {
+    "commit": "abfaeddc2ee3d14f99ecc163c9ddb46cb4d67cef",
+    "commit_date": "2026-07-02"
+   }
+  },
+  "espn": {
+   "name": "ESPN monthly scoreboards",
+   "url": "https://site.api.espn.com/apis/site/v2/sports/soccer/{competition}/scoreboard?dates={month}",
+   "used_for": "Live model: stoppage-time table, goal timing and the feed replay",
+   "terms": "An undocumented public address with no licence statement. Disney's general terms bar automated extraction and non-personal use; whether they cover this address was not confirmed",
+   "terms_url": "https://disneytermsofuse.com/english/",
+   "terms_read": "2026-12-28",
+   "in_this_repository": "No raw files",
+   "files": 740,
+   "bytes": 167147070,
+   "addresses_not_found": 0,
+   "file_dates": [
+    "2026-12-16",
+    "2026-12-17"
+   ],
+   "sha256": "4362be43c0947661b98f30b0f85e499c6ed27631ff1c67c26febd5878becd59b"
+  }
+ }
+}

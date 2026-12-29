@@ -26,16 +26,15 @@ Usage:  python scripts/compare_ml_algorithms.py   (writes reports/ml_algorithm_c
 
 from __future__ import annotations
 
-import csv
 import gc
 import hashlib
-import io
 import json
 import math
 import os
 import sys
 import time
 from collections import defaultdict, deque
+from collections.abc import Iterator
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
@@ -58,9 +57,9 @@ from app.engine.club_ratings import (  # noqa: E402
     ClubPriorConfig,
     ClubRatingsIndex,
     ClubResult,
-    _parse_fd_date,
+    FootballDataRow,
+    read_football_data_csv,
     resolve_cup_fixtures,
-    team_id,
 )
 from app.engine.fitted_params import FITTED_PARAMS_PATH, FittedParams, get_fitted_params  # noqa: E402
 from app.services.prematch_prior import load_club_aliases  # noqa: E402
@@ -96,38 +95,41 @@ def cached_main_division_files() -> list[tuple[str, Path]]:
     ]
 
 
+def read_season_file(division: str, path: Path) -> Iterator[FootballDataRow]:
+    """Every line of one cached football-data.co.uk file, through the app's own reader."""
+    return read_football_data_csv(path.read_bytes().decode("utf-8", errors="replace"), division)
+
+
+# closing odds of a match, first complete set wins: Pinnacle closing, Pinnacle, then market averages
+ODDS_COLUMNS = (("PSCH", "PSCD", "PSCA"), ("PSH", "PSD", "PSA"), ("AvgCH", "AvgCD", "AvgCA"), ("AvgH", "AvgD", "AvgA"), ("BbAvH", "BbAvD", "BbAvA"))
+
+
+def odds_probabilities(cells: dict[str, str]) -> tuple[float, float, float] | None:
+    """(home, draw, away) probabilities of the first complete odds set, bookmaker margin removed in proportion."""
+    for keys in ODDS_COLUMNS:
+        try:
+            o = [float(cells.get(k) or "nan") for k in keys]
+        except ValueError:
+            continue
+        if all(v > 1.0 for v in o):
+            inv = np.array([1.0 / v for v in o])
+            h, d, a = (inv / inv.sum()).tolist()
+            return h, d, a
+    return None
+
+
 def load_extra_columns(
     files: list[tuple[str, Path]] | None = None,
 ) -> dict[tuple[int, str, str], tuple[float, float, float, float, tuple[float, float, float] | None]]:
     """(date, home id, away id) -> (home shots, away shots, home SoT, away SoT, closing-odds probabilities or None)
     from football-data.co.uk CSVs (default: the cached main-division season files)."""
     out: dict[tuple[int, str, str], tuple[float, float, float, float, tuple[float, float, float] | None]] = {}
-
-    def num(r: dict[str, str], key: str) -> float:
-        try:
-            return float(r.get(key) or "nan")
-        except ValueError:
-            return math.nan
-
-    odds_sets = (("PSCH", "PSCD", "PSCA"), ("PSH", "PSD", "PSA"), ("AvgCH", "AvgCD", "AvgCA"), ("AvgH", "AvgD", "AvgA"), ("BbAvH", "BbAvD", "BbAvA"))
     for div, path in cached_main_division_files() if files is None else files:
-        for r in csv.DictReader(io.StringIO(path.read_bytes().decode("utf-8", errors="replace").lstrip("\ufeff"))):
-            home = (r.get("HomeTeam") or r.get("Home") or "").strip()
-            away = (r.get("AwayTeam") or r.get("Away") or "").strip()
-            d = _parse_fd_date(r.get("Date") or "")
-            if not home or not away or d is None:
+        for row in read_season_file(div, path):
+            if (r := row.result) is None:
                 continue
-            probs = None
-            for keys in odds_sets:  # Pinnacle closing first, then market averages
-                o = [num(r, k) for k in keys]
-                if all(v > 1.0 for v in o):
-                    inv = np.array([1.0 / v for v in o])
-                    probs = tuple((inv / inv.sum()).tolist())  # proportional overround removal
-                    break
-            sh, sa, th, ta = num(r, "HS"), num(r, "AS"), num(r, "HST"), num(r, "AST")
-            if not math.isnan(sh + sa + th + ta) and (th > sh or ta > sa):
-                th = ta = math.nan  # more on target than total: drop the on-target counts, as parse_football_data_csv does
-            out[(d.toordinal(), team_id(div, home), team_id(div, away))] = (sh, sa, th, ta, probs)
+            sh, sa, th, ta = (math.nan if v is None else float(v) for v in (r.home_shots, r.away_shots, r.home_sot, r.away_sot))
+            out[(r.match_date.toordinal(), r.home, r.away)] = (sh, sa, th, ta, odds_probabilities(row.cells))
     return out
 
 
