@@ -30,6 +30,7 @@ import { t } from "@/lib/i18n";
 import { matchHref } from "@/lib/matchHref";
 import { isWeakPrior, priorTagText, priorTagTitle } from "@/lib/priorProvenance";
 import { formatMinuteDisplay, formatPct } from "@/lib/probabilityFormatters";
+import { xgKnown } from "@/lib/xg";
 import { useMatchStore } from "@/store/useMatchStore";
 import type {
   AlertRuleResponse,
@@ -345,7 +346,7 @@ export function MatchHeader({
                 {showProMetrics && (
                   <>
                     <span>
-                      xG <AnimatedNumber value={match.live_stats.home_xg} decimals={2} />
+                      xG {xgKnown(match.live_stats, match.state) ? <AnimatedNumber value={match.live_stats.home_xg} decimals={2} /> : "—"}
                     </span>
                     {Math.abs(activeQuery.bayesian_multiplier_home - 1) >= 0.03 && (
                       <span className="text-emerald-400 text-[11px]">
@@ -430,7 +431,7 @@ export function MatchHeader({
                 {showProMetrics && (
                   <>
                     <span>
-                      xG <AnimatedNumber value={match.live_stats.away_xg} decimals={2} />
+                      xG {xgKnown(match.live_stats, match.state) ? <AnimatedNumber value={match.live_stats.away_xg} decimals={2} /> : "—"}
                     </span>
                     {Math.abs(activeQuery.bayesian_multiplier_away - 1) >= 0.03 && (
                       <span className="text-amber-400 text-[11px]">

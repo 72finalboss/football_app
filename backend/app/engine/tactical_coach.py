@@ -229,6 +229,7 @@ def _evaluate_modified_rates(
     defense_mult: float,
     knockout_config: KnockoutConfig,
     roster_override: list[PlayerProfile] | None = None,
+    shootout_winner: TeamSide | None = None,
 ) -> tuple[float, float, float, float, float, float | None]:
     """Evaluate modified (lam_h, lam_a) returning (win, draw, loss, clean_sheet, concede_10m, qualify)."""
     rem_h, rem_a = base_q.exact_remaining_xg
@@ -278,6 +279,7 @@ def _evaluate_modified_rates(
             knockout_config,
             roster=roster_override,
             total_minutes=engine.total_minutes,
+            shootout_winner=shootout_winner,
         )
         qual_p = ko_res.home_qualify_prob if focus_side == "home" else ko_res.away_qualify_prob
 
@@ -317,6 +319,7 @@ def simulate_single_player_swap(
     sub_in: PlayerProfile,
     knockout_config: KnockoutConfig,
     full_roster: list[PlayerProfile] | None = None,
+    shootout_winner: TeamSide | None = None,
 ) -> PlayerSwapRecommendation:
     """Evaluate exact Win%, Concede-10'%, Qualify% (including shootout taker update!) for one Starter -> Sub swap."""
     base_win, _base_d, _base_l, _base_cs, base_c10, base_qual = _evaluate_modified_rates(
@@ -327,6 +330,7 @@ def simulate_single_player_swap(
         defense_mult=1.0,
         knockout_config=knockout_config,
         roster_override=full_roster,
+        shootout_winner=shootout_winner,
     )
     team_on_pitch = [p for p in (full_roster or []) if p.team == focus_side and p.is_on_pitch] or [starter_out]
     att_m, def_m, fat_pct = compute_player_swap_multipliers(starter_out, sub_in, team_on_pitch)
@@ -351,6 +355,7 @@ def simulate_single_player_swap(
         defense_mult=def_m,
         knockout_config=knockout_config,
         roster_override=swapped_roster,
+        shootout_winner=shootout_winner,
     )
     wd = round(w - base_win, 4)
     c10d = round(c10 - base_c10, 4)
@@ -405,8 +410,10 @@ def evaluate_coach_decision_lab(
     focus_side: TeamSide = "home",
     knockout_config: KnockoutConfig | None = None,
     roster: list[PlayerProfile] | None = None,
+    shootout_winner: TeamSide | None = None,
 ) -> CoachDecisionLabResponse:
-    """Evaluate the feed line-up's real Starter->Sub swaps for `focus_side`; the coach call names the best one."""
+    """Evaluate the feed line-up's real Starter->Sub swaps for `focus_side`; the coach call names the best one.
+    `shootout_winner`: as in `evaluate_knockout_qualification`, once the shoot-out is over."""
     ko_cfg = knockout_config or KnockoutConfig()
     focus_team = home_team if focus_side == "home" else away_team
     opp_team = away_team if focus_side == "home" else home_team
@@ -422,6 +429,7 @@ def evaluate_coach_decision_lab(
         defense_mult=1.0,
         knockout_config=ko_cfg,
         roster_override=effective_roster,
+        shootout_winner=shootout_winner,
     )
 
     # Evaluate Real Starter Out -> Bench Player In Swaps
@@ -443,6 +451,7 @@ def evaluate_coach_decision_lab(
                     sub_in=sb_in,
                     knockout_config=ko_cfg,
                     full_roster=effective_roster,
+                    shootout_winner=shootout_winner,
                 )
             )
 

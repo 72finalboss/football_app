@@ -170,7 +170,8 @@ function evaluateModifiedRates(
   attackMult: number,
   defenseMult: number,
   ko: KnockoutConfig,
-  rosterOverride: readonly PlayerProfile[] | null
+  rosterOverride: readonly PlayerProfile[] | null,
+  shootoutWinner: TeamSide | null
 ): [number, number, number, number, number, number | null] {
   const [remH, remA] = exactRemainingXg(baseQ);
   const lh = focusSide === "home" ? remH * attackMult : remH * defenseMult;
@@ -209,7 +210,9 @@ function evaluateModifiedRates(
       eng.lambdaAwayPre * (focusSide === "home" ? defenseMult : attackMult),
       ko,
       eng.totalMinutes,
-      rosterOverride
+      rosterOverride,
+      null,
+      shootoutWinner
     );
     qual = focusSide === "home" ? res.home_qualify_prob : res.away_qualify_prob;
   }
@@ -238,9 +241,10 @@ export function simulateSwap(
   starterOut: PlayerProfile,
   subIn: PlayerProfile,
   ko: KnockoutConfig,
-  fullRoster: readonly PlayerProfile[] | null
+  fullRoster: readonly PlayerProfile[] | null,
+  shootoutWinner: TeamSide | null
 ): PlayerSwapRecommendation {
-  const [baseWin, , , , baseC10, baseQual] = evaluateModifiedRates(eng, baseQ, focusSide, 1, 1, ko, fullRoster);
+  const [baseWin, , , , baseC10, baseQual] = evaluateModifiedRates(eng, baseQ, focusSide, 1, 1, ko, fullRoster, shootoutWinner);
   const onPitch = (fullRoster ?? []).filter((p) => p.team === focusSide && p.is_on_pitch);
   const [attM, defM, fatPct] = swapMultipliers(starterOut, subIn, onPitch.length > 0 ? onPitch : [starterOut]);
 
@@ -255,7 +259,7 @@ export function simulateSwap(
               : p
         )
       : null;
-  const [w, , , , c10, qp] = evaluateModifiedRates(eng, baseQ, focusSide, attM, defM, ko, swapped);
+  const [w, , , , c10, qp] = evaluateModifiedRates(eng, baseQ, focusSide, attM, defM, ko, swapped, shootoutWinner);
   const remOwn = focusSide === "home" ? baseQ.remaining_xg.home : baseQ.remaining_xg.away;
   const remOpp = focusSide === "home" ? baseQ.remaining_xg.away : baseQ.remaining_xg.home;
   const attPct = pyRound((attM - 1) * 100, 1);
@@ -337,16 +341,18 @@ export interface CoachLabInput {
   knockout: KnockoutConfig;
   /** The line-up at the current minute (`activeRosterAt`); empty when the source has none. */
   roster: readonly PlayerProfile[];
+  /** The side that won the shoot-out, once it is over. */
+  shootoutWinner: TeamSide | null;
 }
 
 /** backend evaluate_coach_decision_lab: the line-up's real starter -> bench swaps for `focusSide`. */
 export function coachLab(input: CoachLabInput, focusSide: TeamSide = "home"): CoachDecisionLabResponse {
-  const { engine: eng, query: q, knockout: ko } = input;
+  const { engine: eng, query: q, knockout: ko, shootoutWinner } = input;
   const focusTeam = focusSide === "home" ? input.homeTeam : input.awayTeam;
   const oppTeam = focusSide === "home" ? input.awayTeam : input.homeTeam;
   // no line-up from the feed -> no player-level options (no invented squad)
   const roster = input.roster.some((p) => p.team === focusSide) ? input.roster : [];
-  const [baseWin, baseDraw, baseLoss, , , baseQual] = evaluateModifiedRates(eng, q, focusSide, 1, 1, ko, roster);
+  const [baseWin, baseDraw, baseLoss, , , baseQual] = evaluateModifiedRates(eng, q, focusSide, 1, 1, ko, roster, shootoutWinner);
 
   const onPitch = roster.filter((p) => p.team === focusSide && p.is_on_pitch);
   const bench = roster.filter((p) => p.team === focusSide && !p.is_on_pitch);
@@ -356,7 +362,7 @@ export function coachLab(input: CoachLabInput, focusSide: TeamSide = "home"): Co
   const subs = outBench.length > 0 ? outBench : bench;
 
   const candidates: PlayerSwapRecommendation[] = [];
-  for (const out of starters) for (const inn of subs) candidates.push(simulateSwap(eng, q, focusSide, out, inn, ko, roster));
+  for (const out of starters) for (const inn of subs) candidates.push(simulateSwap(eng, q, focusSide, out, inn, ko, roster, shootoutWinner));
   const sortKey = (s: PlayerSwapRecommendation) => (ko.enabled && s.qualify_delta !== null ? s.qualify_delta : s.win_delta);
   candidates.sort((a, b) => sortKey(b) - sortKey(a) || b.projected_goals_delta - a.projected_goals_delta);
 

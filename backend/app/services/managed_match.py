@@ -647,6 +647,9 @@ class EvaluatedSnapshot:
             away_reds=st.away_reds,
             added_time=self.added_time,
         )
+        # the real shoot-out's takers and winner only once it is reached (the final whistle has gone)
+        self.shootout_reached = self.minute >= match.total_minutes + match.added_time - 1e-9
+        self.shootout_winner = match.shootout_winner if self.shootout_reached else None
         self._coach: dict[str, CoachDecisionLabResponse] = {}
 
     @cached_property
@@ -715,17 +718,15 @@ class EvaluatedSnapshot:
             added_time=self.added_time,
             view_at=self.view_at,
         )
-        # the real shoot-out's takers and winner only once it is reached (the final whistle has gone)
-        shootout_reached = self.minute >= m.total_minutes + m.added_time - 1e-9
         ko = evaluate_knockout_qualification(
             q,
             lam_h_pre,
             lam_a_pre,
             m.knockout_config,
             roster=self.roster,
-            shootout_takers_override=(m.shootout_takers or None) if shootout_reached else None,
+            shootout_takers_override=(m.shootout_takers or None) if self.shootout_reached else None,
             total_minutes=self.total_minutes,
-            shootout_winner=m.shootout_winner if shootout_reached else None,
+            shootout_winner=self.shootout_winner,
         )
         return MatchAnalyticsResponse(
             match_id=m.match_id,
@@ -757,6 +758,7 @@ class EvaluatedSnapshot:
                 focus_side=focus_side,
                 knockout_config=m.knockout_config,
                 roster=self.roster,
+                shootout_winner=self.shootout_winner,
             )
             self._coach[focus_side] = hit
         return hit

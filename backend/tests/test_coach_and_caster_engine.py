@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from app.engine.bayesian_live_stats import compute_bayesian_lambda_multipliers
+from app.engine.bayesian_live_stats import compute_bayesian_lambda_multipliers, xg_known
 from app.engine.broadcast_caster import build_caster_desk, compute_next_goal_swing
 from app.engine.knockout_engine import evaluate_knockout_qualification
 from app.engine.momentum import build_ribbon_and_markers
@@ -16,7 +16,7 @@ from app.engine.tactical_coach import (
 from app.engine.trajectory import TrajectoryEngine
 from app.engine.wpa_analytics import compute_player_wpa_leaderboard
 from app.schemas.analytics_schema import ShotEvent
-from app.schemas.match_schema import KnockoutConfig, LiveTacticalStats, MatchEvent, PlayerProfile
+from app.schemas.match_schema import KnockoutConfig, LiveTacticalStats, MatchEvent, MatchStateSnapshot, PlayerProfile
 
 
 def _player(pid: str, pos: str, on: bool, xg: float) -> PlayerProfile:
@@ -161,7 +161,7 @@ def test_knockout_two_leg_and_broadcast_caster_desk() -> None:
     from app.engine.bayesian_live_stats import summarize_bayesian_adjustment
 
     bayes = summarize_bayesian_adjustment(1.74, 1.28, 72.0, stats, "Man City", "Real Madrid", 90, 5)
-    desk = build_caster_desk(
+    desk_input = dict(
         match_id="ko",
         home_team="Man City",
         away_team="Real Madrid",
@@ -181,6 +181,7 @@ def test_knockout_two_leg_and_broadcast_caster_desk() -> None:
         goal_threat=threat,
         coach_lab=lab,
     )
+    desk = build_caster_desk(**desk_input)
     assert len(desk.talking_points) >= 5
     assert "Man City" in desk.briefing_markdown_en
     assert "Man City" in desk.briefing_markdown_vi
@@ -188,3 +189,23 @@ def test_knockout_two_leg_and_broadcast_caster_desk() -> None:
     joined = (desk.briefing_markdown_en + desk.briefing_markdown_vi).lower()
     for banned in ("kelly", "bookmaker", "+ev", "paper trade", "handicap"):
         assert banned not in joined
+    assert "1.95 xG" in desk.briefing_markdown_en and "1.95 xG" in desk.briefing_markdown_vi
+
+    # A feed that counts shots but sends no xG (ESPN): the desk says so instead of "0.00 xG from 7 shots"
+    no_xg = build_caster_desk(**{**desk_input, "live_stats": stats.model_copy(update={"home_xg": 0.0, "away_xg": 0.0})})
+    assert "tp-finishing" in {p.id for p in desk.talking_points} - {p.id for p in no_xg.talking_points}
+    assert " xG`" not in no_xg.model_dump_json() and "0.00 xG" not in no_xg.model_dump_json()
+    assert "this feed has no xG" in no_xg.briefing_markdown_en
+
+
+@pytest.mark.parametrize(
+    ("stats", "goals", "known"),
+    [
+        ({}, 0, True),  # nothing has happened yet: 0.00 is right
+        ({"home_shots": 3}, 0, False),
+        ({}, 1, False),  # a feed with the score only
+        ({"home_shots": 3, "away_xg": 0.1}, 0, True),
+    ],
+)
+def test_zero_xg_counts_as_unknown_once_there_are_shots_or_goals(stats: dict, goals: int, known: bool) -> None:
+    assert xg_known(LiveTacticalStats(**stats), MatchStateSnapshot(home_goals=goals)) is known

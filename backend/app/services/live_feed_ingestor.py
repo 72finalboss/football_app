@@ -144,6 +144,7 @@ class LiveMatchManager:
             sub_in=sb_in,
             knockout_config=match.knockout_config,
             full_roster=roster_now,
+            shootout_winner=snap.shootout_winner,
         )
         return rec
 

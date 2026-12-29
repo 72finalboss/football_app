@@ -445,6 +445,15 @@ export class MatchSnapshot {
     };
   }
 
+  /** The real shoot-out's takers and winner are used only once it is reached (the final whistle has gone). */
+  private get shootoutReached(): boolean {
+    return this.minute >= this.seed.summary.total_minutes + this.seed.summary.added_time - 1e-9;
+  }
+
+  private get shootoutWinner(): TeamSide | null {
+    return this.shootoutReached ? (this.seed.shootoutWinner ?? null) : null;
+  }
+
   /** backend ManagedMatch.to_full_state. */
   fullState(): MatchFullStateResponse {
     const { ribbon, markers } = this.ribbonAndMarkers;
@@ -472,8 +481,6 @@ export class MatchSnapshot {
         return trQuery({ ...eng, totalMinutes: Math.max(1, Math.trunc(v.total)), liveStats: v.stats }, Math.max(0, m), state, v.added);
       },
     });
-    // the real shoot-out's takers and winner only once it is reached (the final whistle has gone)
-    const shootoutReached = this.minute >= s.total_minutes + s.added_time - 1e-9;
     const takers = Object.keys(seed.shootoutTakers).length > 0 ? seed.shootoutTakers : null;
     const ko = knockoutQualification(
       q,
@@ -482,8 +489,8 @@ export class MatchSnapshot {
       s.knockout,
       this.totalMinutes,
       this.roster,
-      shootoutReached ? takers : null,
-      shootoutReached ? (seed.shootoutWinner ?? null) : null
+      this.shootoutReached ? takers : null,
+      this.shootoutWinner
     );
     this.analyticsCache = {
       match_id: s.match_id,
@@ -518,6 +525,7 @@ export class MatchSnapshot {
           awayTeam: s.away_team,
           knockout: s.knockout,
           roster: this.roster,
+          shootoutWinner: this.shootoutWinner,
         },
         focusSide
       );
@@ -532,7 +540,7 @@ export class MatchSnapshot {
     const out = roster.find((p) => p.player_id === playerOutId);
     const inn = roster.find((p) => p.player_id === playerInId);
     if (!out || !inn) return null;
-    return simulateSwap(this.engine, this.query, side, out, inn, this.seed.summary.knockout, roster);
+    return simulateSwap(this.engine, this.query, side, out, inn, this.seed.summary.knockout, roster, this.shootoutWinner);
   }
 
   /** backend ManagedMatch.to_broadcast_desk. */

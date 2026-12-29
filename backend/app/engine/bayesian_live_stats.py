@@ -17,7 +17,7 @@ from app.schemas.analytics_schema import (
     MomentumBarPoint,
     ShotEvent,
 )
-from app.schemas.match_schema import LiveTacticalStats, MatchEvent
+from app.schemas.match_schema import LiveTacticalStats, MatchEvent, MatchStateSnapshot
 
 # Decay of the momentum chart: the model's own fast decayed-xG feature
 MOMENTUM_CHART_DECAY_MIN = XG_FAST_DECAY_MIN
@@ -27,6 +27,14 @@ def _has_meaningful_stats(stats: LiveTacticalStats | None) -> bool:
     if stats is None:
         return False
     return stats.home_xg > 0.0 or stats.away_xg > 0.0 or stats.home_shots > 0 or stats.away_shots > 0
+
+
+def xg_known(stats: LiveTacticalStats, score: MatchStateSnapshot) -> bool:
+    """False when shots or goals were counted but the feed sent no xG (ESPN): its 0.00 then means unknown, and is not
+    shown as a number."""
+    if stats.home_xg > 0.0 or stats.away_xg > 0.0:
+        return True
+    return stats.home_shots + stats.away_shots + score.home_goals + score.away_goals == 0
 
 
 def live_xg_signal(stats: LiveTacticalStats) -> tuple[float, float]:

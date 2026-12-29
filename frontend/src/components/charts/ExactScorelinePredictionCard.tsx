@@ -4,7 +4,9 @@ import React from "react";
 import { motion } from "framer-motion";
 import { Sparkles } from "lucide-react";
 import { AnimatedNumber, SPRING_SNAPPY } from "@/components/motion/MotionPrimitives";
-import { formatPct } from "@/lib/probabilityFormatters";
+import { CALIBRATED } from "@/lib/offline/engine";
+import { formatMetric, formatPct } from "@/lib/probabilityFormatters";
+import { xgKnown } from "@/lib/xg";
 import { useMatchStore } from "@/store/useMatchStore";
 import type { MatchFullStateResponse, ScorelinePredictionSummary } from "@/types/match";
 
@@ -75,7 +77,7 @@ export function ExactScorelinePredictionCard({ data }: ExactScorelinePredictionC
         <div>
           {showProMetrics ? (
             <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#646B78]">
-              Dixon-Coles Bivariate · <span className="normal-case">ρ</span> = −0.071
+              Dixon-Coles Bivariate · <span className="normal-case">ρ</span> = {formatMetric(CALIBRATED.dixon_coles_rho, 4)}
             </p>
           ) : (
             <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#646B78]">
@@ -145,8 +147,9 @@ export function ExactScorelinePredictionCard({ data }: ExactScorelinePredictionC
                     {lang === "vi" ? "Tổng xG cả trận" : "Proj. Final xG"}
                   </div>
                   <div className="font-mono text-xs text-[#D1D5DB] tabular-nums mt-0.5">
-                    {match.home_short} {sp.projected_final_xg.home.toFixed(2)} –{" "}
-                    {sp.projected_final_xg.away.toFixed(2)} {match.away_short}
+                    {xgKnown(match.live_stats, match.state)
+                      ? `${match.home_short} ${sp.projected_final_xg.home.toFixed(2)} – ${sp.projected_final_xg.away.toFixed(2)} ${match.away_short}`
+                      : "—"}
                   </div>
                 </div>
               )}

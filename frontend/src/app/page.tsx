@@ -48,6 +48,7 @@ import {
 import { matchHref } from "@/lib/matchHref";
 import { CALIBRATED } from "@/lib/offline/engine";
 import { formatMinuteDisplay } from "@/lib/probabilityFormatters";
+import { xgKnown } from "@/lib/xg";
 import { useMatchStore } from "@/store/useMatchStore";
 import type { LiveFeedStatus } from "@/types/match";
 
@@ -718,7 +719,7 @@ export default function LobbyPage() {
                       </div>
                       {(showProMetrics || m.state.home_reds > 0) && (
                         <div className="mt-1 flex items-center gap-2 text-[11px] font-mono text-[#646B78] tabular-nums">
-                          {showProMetrics && <span>xG {m.live_stats.home_xg.toFixed(2)}</span>}
+                          {showProMetrics && <span>xG {xgKnown(m.live_stats, m.state) ? m.live_stats.home_xg.toFixed(2) : "—"}</span>}
                           {m.state.home_reds > 0 && (
                             <span className="text-rose-400">RC ×{m.state.home_reds}</span>
                           )}
@@ -741,7 +742,7 @@ export default function LobbyPage() {
                           {m.state.away_reds > 0 && (
                             <span className="text-rose-400">RC ×{m.state.away_reds}</span>
                           )}
-                          {showProMetrics && <span>xG {m.live_stats.away_xg.toFixed(2)}</span>}
+                          {showProMetrics && <span>xG {xgKnown(m.live_stats, m.state) ? m.live_stats.away_xg.toFixed(2) : "—"}</span>}
                         </div>
                       )}
                     </div>
