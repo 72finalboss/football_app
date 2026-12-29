@@ -346,6 +346,10 @@ _KNOCKOUT_SLUG_WORDS = ("champions", "europa", "cup", "world")
 # the African and Concacaf club cups decide a tie level on aggregate by away goals (they end at full time, e.g. the
 # 2025 CAF semi-final Al Ahly - Sundowns): not modelled
 _AWAY_GOALS_SLUG_PREFIXES = ("caf.", "concacaf.")
+# tournaments that play extra time from their first knockout round on (all 51 level matches of nine editions of 2021-26;
+# not for third place in the Africa Cup). Others go straight to penalties in a round of 16: the Under-17 World Cup, the
+# Leagues Cup
+_EXTRA_TIME_TOURNAMENTS = frozenset({"fifa.world", "fifa.cwc", "uefa.euro", "caf.nations", "afc.asian.cup", "afc.champions"})
 
 
 def _aggregate(comp: dict[str, Any], competitor: dict[str, Any]) -> int | None:
@@ -395,12 +399,15 @@ def _knockout(
     slug: str, round_name: str, comp: dict[str, Any], total_minutes: int, first_leg: tuple[int, int] | None
 ) -> bool:
     """Whether the match's qualification odds can be told. In a two-leg tie, whatever its round is called: in the second
-    leg, with the first one's score known. A single match: in a final round, or once it is in extra time."""
-    if not any(w in slug for w in _KNOCKOUT_SLUG_WORDS):
+    leg, with the first one's score known. A single match: from the quarter-finals on (in `_EXTRA_TIME_TOURNAMENTS` from
+    the round of 32 or 16 on), or once it is in extra time."""
+    tournament = slug in _EXTRA_TIME_TOURNAMENTS
+    if not tournament and not any(w in slug for w in _KNOCKOUT_SLUG_WORDS):
         return False
     if comp.get("leg"):
         return first_leg is not None and not slug.startswith(_AWAY_GOALS_SLUG_PREFIXES)
-    return "final" in round_name.lower() or total_minutes == 120
+    round_name = round_name.lower()
+    return "final" in round_name or (tournament and "round of" in round_name) or total_minutes == 120
 
 
 def _final_clock(display_clock: str, shown_minute: float, total_minutes: int, last_event_minute: float) -> tuple[float, int]:
