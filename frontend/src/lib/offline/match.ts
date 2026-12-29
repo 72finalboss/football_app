@@ -52,6 +52,8 @@ export interface OfflineMatchSeed {
   roster: PlayerProfile[];
   substitutions: Substitution[];
   shootoutTakers: ShootoutTakers;
+  /** The side that won the shoot-out (backend shootout_winner); missing in matches saved by an older version. */
+  shootoutWinner?: TeamSide | null;
   /** Scoring-rate multipliers from applied substitutions (backend manual_rate_mult_home / _away). */
   rateMult: { home: number; away: number };
   /** A feed match whose play is over with a shoot-out under way (backend ManagedMatch.shootout). */
@@ -89,6 +91,7 @@ export function seedFromApi(s: MatchSeed): OfflineMatchSeed {
     roster: s.roster,
     substitutions: s.substitutions,
     shootoutTakers: s.shootout_takers,
+    shootoutWinner: s.shootout_winner,
     rateMult: { home: s.rate_mult_home, away: s.rate_mult_away },
     shootout: s.shootout,
   };
@@ -469,7 +472,7 @@ export class MatchSnapshot {
         return trQuery({ ...eng, totalMinutes: Math.max(1, Math.trunc(v.total)), liveStats: v.stats }, Math.max(0, m), state, v.added);
       },
     });
-    // the real shoot-out takers only once the shoot-out is reached (the final whistle has gone)
+    // the real shoot-out's takers and winner only once it is reached (the final whistle has gone)
     const shootoutReached = this.minute >= s.total_minutes + s.added_time - 1e-9;
     const takers = Object.keys(seed.shootoutTakers).length > 0 ? seed.shootoutTakers : null;
     const ko = knockoutQualification(
@@ -479,7 +482,8 @@ export class MatchSnapshot {
       s.knockout,
       this.totalMinutes,
       this.roster,
-      shootoutReached ? takers : null
+      shootoutReached ? takers : null,
+      shootoutReached ? (seed.shootoutWinner ?? null) : null
     );
     this.analyticsCache = {
       match_id: s.match_id,

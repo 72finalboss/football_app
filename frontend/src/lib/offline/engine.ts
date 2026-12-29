@@ -623,7 +623,9 @@ export function knockoutQualification(
   ko: KnockoutConfig,
   totalMinutes = 90,
   roster: readonly PlayerProfile[] | null = null,
-  shootoutTakers: ShootoutTakers | null = null
+  shootoutTakers: ShootoutTakers | null = null,
+  /** The side that won the shoot-out, once it is over: a level tie is that side's, with nothing left to forecast. */
+  shootoutWinner: TeamSide | null = null
 ): KnockoutQualificationResult {
   const etFactor = CAL.extra_time_intensity_factor;
   const flH = ko.is_two_leg ? ko.first_leg_home_goals : 0;
@@ -667,7 +669,7 @@ export function knockoutQualification(
   }
   // a 120-minute match length already covers extra time (see knockout_engine.py); a 90-minute one, stoppage
   // included, does not
-  const alreadyInEt = totalMinutes >= 120;
+  const alreadyInEt = totalMinutes >= 120 || shootoutWinner !== null;
   let homeEt = 0;
   let awayEt = 0;
   let pens = tie90;
@@ -697,9 +699,10 @@ export function knockoutQualification(
     awayEt = tie90 * pAwayEt;
     pens = tie90 * pDrawEt;
   }
-  const so = markovShootout(roster, ko.home_penalty_skill, shootoutTakers);
-  const homePens = pens * so.home_shootout_win_prob;
-  const awayPens = pens * (1 - so.home_shootout_win_prob);
+  const so = shootoutWinner === null ? markovShootout(roster, ko.home_penalty_skill, shootoutTakers) : null;
+  const homeWinsPens = so ? so.home_shootout_win_prob : shootoutWinner === "home" ? 1 : 0;
+  const homePens = pens * homeWinsPens;
+  const awayPens = pens * (1 - homeWinsPens);
   const totalHome = pyRound(home90 + homeEt + homePens, 6);
   return {
     ...base,

@@ -184,6 +184,7 @@ class ManagedMatch:
     base_roster: list[PlayerProfile] = field(default_factory=list)
     substitutions: list[dict[str, Any]] = field(default_factory=list)
     shootout_takers: dict[str, list[str]] = field(default_factory=dict)
+    shootout_winner: TeamSide | None = None  # the side that won the penalty shoot-out, once it is over
     minute_telemetry: dict[str, dict[str, Any]] = field(default_factory=dict)
     manual_rate_mult_home: float = 1.0
     manual_rate_mult_away: float = 1.0
@@ -585,6 +586,7 @@ class ManagedMatch:
             roster=self.base_roster,
             substitutions=[Substitution(**sb) for sb in self.substitutions],
             shootout_takers={k: list(v) for k, v in self.shootout_takers.items()},
+            shootout_winner=self.shootout_winner,
             rate_mult_home=self.manual_rate_mult_home,
             rate_mult_away=self.manual_rate_mult_away,
             shootout=self.shootout,
@@ -713,7 +715,7 @@ class EvaluatedSnapshot:
             added_time=self.added_time,
             view_at=self.view_at,
         )
-        # the real shoot-out takers only once the shoot-out is reached (the final whistle has gone)
+        # the real shoot-out's takers and winner only once it is reached (the final whistle has gone)
         shootout_reached = self.minute >= m.total_minutes + m.added_time - 1e-9
         ko = evaluate_knockout_qualification(
             q,
@@ -723,6 +725,7 @@ class EvaluatedSnapshot:
             roster=self.roster,
             shootout_takers_override=(m.shootout_takers or None) if shootout_reached else None,
             total_minutes=self.total_minutes,
+            shootout_winner=m.shootout_winner if shootout_reached else None,
         )
         return MatchAnalyticsResponse(
             match_id=m.match_id,
@@ -791,6 +794,7 @@ def managed_from_statsbomb_bundle(bundle: dict[str, Any]) -> ManagedMatch:
         base_roster=[PlayerProfile(**pl) for pl in (bundle.get("roster") or [])],
         substitutions=list(bundle.get("substitutions") or []),
         shootout_takers=dict(bundle.get("shootout_takers") or {}),
+        shootout_winner=bundle.get("shootout_winner"),
         minute_telemetry=dict(bundle.get("minute_telemetry") or {}),
         knockout_config=KnockoutConfig(
             enabled=bool(ko_raw.get("enabled", False)),

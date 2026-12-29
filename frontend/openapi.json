@@ -4084,6 +4084,21 @@
             "type": "object",
             "title": "Shootout Takers"
           },
+          "shootout_winner": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "home",
+                  "away"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shootout Winner"
+          },
           "rate_mult_home": {
             "type": "number",
             "title": "Rate Mult Home",
@@ -4117,6 +4132,7 @@
           "roster",
           "substitutions",
           "shootout_takers",
+          "shootout_winner",
           "rate_mult_home",
           "rate_mult_away",
           "shootout"

@@ -1809,6 +1809,8 @@ export interface components {
             shootout_takers: {
                 [key: string]: string[];
             };
+            /** Shootout Winner */
+            shootout_winner: ("home" | "away") | null;
             /**
              * Rate Mult Home
              * @default 1

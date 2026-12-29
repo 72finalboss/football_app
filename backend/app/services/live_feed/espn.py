@@ -24,6 +24,7 @@ from app.engine.match_timeline import effective_minute
 from app.engine.player_profiles import default_profile_fields
 from app.schemas.match_schema import (
     CalledOff,
+    EventType,
     LiveTacticalStats,
     MatchEvent,
     MatchStateSnapshot,
@@ -37,6 +38,7 @@ from app.services.live_feed.fixture import (
     ExternalFixtureData,
     FeedUnavailableError,
     abbr,
+    events_add_up,
     final_whistle,
     not_played,
     parse_kickoff,
@@ -158,6 +160,50 @@ def _scoreboard_reds(comp: dict[str, Any], team_id: str) -> int:
         ):
             reds += 1
     return reds
+
+
+def scoreboard_events(comp: dict[str, Any], home_id: str, away_id: str, id_prefix: str) -> list[MatchEvent]:
+    """The goals and red cards listed in a scoreboard entry's `details`, without those of a shoot-out, classified and
+    timed as a summary's key events (`_event_clock`). An own goal is listed under the team credited with it."""
+    out: list[MatchEvent] = []
+    for i, d in enumerate(comp.get("details") or []):
+        clock = str((d.get("clock") or {}).get("displayValue") or "")
+        tid = str((d.get("team") or {}).get("id") or "")
+        side: TeamSide | None = "home" if tid == home_id else ("away" if tid == away_id else None)
+        if d.get("shootout") or not clock or side is None:
+            continue
+        text = str((d.get("type") or {}).get("text") or "").lower()
+        athletes = d.get("athletesInvolved") or []
+        player = str(athletes[0].get("displayName") or "") if athletes else ""
+        own_goal = bool(d.get("ownGoal")) or "own goal" in text
+        if bool(d.get("scoringPlay")) or (
+            ("goal" in text or "penalty - scored" in text) and "miss" not in text and "saved" not in text
+        ):
+            kind: EventType = "goal"
+            vi, en = ("Phản lưới", "Own Goal") if own_goal else ("Bàn thắng", "Goal")
+            player = f"{player} (OG)" if own_goal and player else player
+        elif bool(d.get("redCard")) or "red card" in text or "second yellow" in text:
+            kind, vi, en = "red_card", "Thẻ đỏ", "Red Card"
+        else:
+            continue
+        minute, added = _event_clock(clock)
+        out.append(
+            MatchEvent(
+                id=f"{id_prefix}{i}", minute=min(125.0, minute), added_minute=min(30, added), type=kind, team=side,
+                player=player, detail_vi=vi, detail_en=en,
+            )
+        )
+    return out
+
+
+def _shootout_winner(home_c: dict[str, Any], away_c: dict[str, Any]) -> TeamSide | None:
+    """The side that won a finished match's penalty shoot-out, by its `shootoutScore` (the `advance` flag is missing in
+    one shoot-out of eight); None without a shoot-out."""
+    try:
+        home, away = float(home_c["shootoutScore"]), float(away_c["shootoutScore"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return None if home == away else ("home" if home > away else "away")
 
 
 def _live_from_scoreboard(event: dict[str, Any]) -> ExternalFixtureData | None:
@@ -750,6 +796,7 @@ async def parse_espn_summary_payload(
         substitutions=subs,
         knockout_enabled=_knockout(slug, (header.get("season") or {}).get("name") or "", comp, total_mins, first_leg),
         first_leg=first_leg,
+        shootout_winner=_shootout_winner(home_c, away_c) if m_status == "ft" else None,
         home_alt_name=str(h_tm.get("shortDisplayName") or ""),
         away_alt_name=str(a_tm.get("shortDisplayName") or ""),
         kickoff=parse_kickoff(comp.get("date")),
@@ -901,8 +948,21 @@ async def _espn_scoreboard_event(
     minute_val, added_t = _parse_clock_minute(disp_clock, status_type, comp.get("status") or {})
     m_status: MatchStatus = "live" if status_type == "in" else ("ft" if status_type == "post" else "pre_match")
     total_mins = 120 if _espn_went_to_extra_time(comp.get("status") or {}, disp_clock) else 90
+    h_tm = home_c.get("team") or {}
+    a_tm = away_c.get("team") or {}
+    state = MatchStateSnapshot(home_goals=score_value(home_c.get("score")), away_goals=score_value(away_c.get("score")))
+    listed: list[MatchEvent] = []
     if m_status == "ft":
-        minute_val, added_t = _final_clock(disp_clock, minute_val, total_mins, 0.0)
+        # the entry lists a finished match's goals and red cards (some, mostly friendlies, only a part or none)
+        h_id, a_id = (str(tm.get("id") or c.get("id") or "") for tm, c in ((h_tm, home_c), (a_tm, away_c)))
+        with_reds = state.model_copy(
+            update={"home_reds": _scoreboard_reds(comp, h_id), "away_reds": _scoreboard_reds(comp, a_id)}
+        )
+        found = scoreboard_events(comp, h_id, a_id, f"espn-{eid}-d-")
+        if events_add_up(found, with_reds):
+            state, listed = with_reds, found
+        last_event = max((effective_minute(e.minute, e.added_minute, total_mins) for e in listed), default=0.0)
+        minute_val, added_t = _final_clock(disp_clock, minute_val, total_mins, last_event)
 
     # Live matches: the full summary carries events, cards and rosters (a recent one is brought up to date instead)
     if m_status == "live":
@@ -917,8 +977,6 @@ async def _espn_scoreboard_event(
         if rich is not None:
             return rich
 
-    h_tm = home_c.get("team") or {}
-    a_tm = away_c.get("team") or {}
     h_team = h_tm.get("shortDisplayName") or h_tm.get("displayName") or "Home"
     a_team = a_tm.get("shortDisplayName") or a_tm.get("displayName") or "Away"
     est = await (prior or prematch_prior()).resolve(
@@ -953,17 +1011,16 @@ async def _espn_scoreboard_event(
         lambda_home_pre=lam_h0,
         prior=est.info(),
         lambda_away_pre=lam_a0,
-        state=MatchStateSnapshot(
-            home_goals=score_value(home_c.get("score")),
-            away_goals=score_value(away_c.get("score")),
-        ),
+        state=state,
+        events=listed,
         live_stats=live_stats,
         provider="espn",
         provider_match_id=eid,
         home_alt_name=str(h_tm.get("displayName") or ""),
         away_alt_name=str(a_tm.get("displayName") or ""),
         kickoff=parse_kickoff(comp.get("date") or event.get("date")),
-        events_known=False,  # a scoreboard entry has no key events, cards or roster
+        events_known=False,  # no substitutions or roster, and no events of a match in play
+        shootout_winner=_shootout_winner(home_c, away_c) if m_status == "ft" else None,
         knockout_enabled=_knockout(slug, str(comp.get("altGameNote") or ""), comp, total_mins, first_leg),
         first_leg=first_leg,
     )

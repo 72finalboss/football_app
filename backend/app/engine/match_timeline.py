@@ -222,6 +222,7 @@ class StatsBombFeed:
     substitutions: list[dict[str, Any]]
     shootout_takers: dict[str, list[str]]
     minute_counts: dict[int, dict[str, int]]
+    shootout_winner: TeamSide | None = None
 
     def timeline(self) -> MatchTimeline:
         return MatchTimeline.from_feed(self.events, self.shots, self.minute_counts, self.regulation_minutes)
@@ -235,6 +236,7 @@ class StatsBombFeed:
             "shots": [sh.model_dump(mode="json") for sh in self.shots],
             "substitutions": self.substitutions,
             "shootout_takers": self.shootout_takers,
+            "shootout_winner": self.shootout_winner,
             "minute_telemetry": {str(k): v for k, v in self.minute_counts.items()},
         }
 
@@ -269,6 +271,7 @@ def parse_statsbomb_events(evs: Sequence[dict[str, Any]], home_team: str, away_t
     shots: list[ShotEvent] = []
     subs: list[dict[str, Any]] = []
     takers: dict[str, list[str]] = {"home": [], "away": []}
+    shootout_goals = {"home": 0, "away": 0}
     counts: dict[int, dict[str, int]] = defaultdict(lambda: dict.fromkeys(_COUNT_KEYS, 0))
 
     for pos, e in enumerate(evs):
@@ -279,6 +282,7 @@ def parse_statsbomb_events(evs: Sequence[dict[str, Any]], home_team: str, away_t
         if period == 5:
             if etype == "Shot" and "player" in e:
                 takers[side].append(e["player"]["name"])
+                shootout_goals[side] += e["shot"]["outcome"]["name"] == "Goal"
             continue
 
         clock, added = statsbomb_clock(period, float(e.get("minute", 0)) + float(e.get("second", 0)) / 60.0, regulation)
@@ -357,6 +361,7 @@ def parse_statsbomb_events(evs: Sequence[dict[str, Any]], home_team: str, away_t
                     )
                 )
 
+    pens_h, pens_a = shootout_goals["home"], shootout_goals["away"]
     return StatsBombFeed(
         regulation_minutes=regulation,
         added_time=max(0, last_minute - regulation),
@@ -365,4 +370,5 @@ def parse_statsbomb_events(evs: Sequence[dict[str, Any]], home_team: str, away_t
         substitutions=subs,
         shootout_takers=takers,
         minute_counts=dict(sorted(counts.items())),
+        shootout_winner=None if pens_h == pens_a else ("home" if pens_h > pens_a else "away"),
     )

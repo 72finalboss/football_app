@@ -19,9 +19,11 @@ from app.schemas.match_schema import (
     MatchEvent,
     MatchStateSnapshot,
     PreMatchPriorInfo,
+    TeamSide,
 )
 from app.services.live_feed import ExternalFixtureData
 from app.services.live_feed.feed import same_match_keys
+from app.services.live_feed.fixture import events_add_up
 from app.services.live_feed.provider import ProviderCapabilities
 from app.services.managed_match import ESPN_LIVE_POLL_INTERVAL_SECONDS, FEED_STALE_AFTER_SECONDS, ManagedMatch
 from app.services.packed_match import PackedMatch
@@ -81,12 +83,34 @@ def _stopped(ext: ExternalFixtureData, match: ManagedMatch) -> ExternalFixtureDa
     )
 
 
-def _with_final_score(match: ManagedMatch, home_goals: int, away_goals: int) -> ManagedMatch:
+def _final_events(
+    match: ManagedMatch | None, state: MatchStateSnapshot, minute: float, listed: list[MatchEvent]
+) -> list[MatchEvent]:
+    """The events of a finished match whose feed sent `listed` (`ExternalFixtureData.events` without `events_known`):
+    those known (`events_from_polls`), unless one of them was made from a score, at the minute of a poll, and `listed`
+    adds up to the result: then `listed`, which has the real minutes."""
+    events = events_from_polls(match, state, minute, final=True)
+    made = any(e.id.startswith(POLL_EVENT_PREFIX) for e in events)
+    return list(listed) if made and events_add_up(listed, state) else events
+
+
+def _with_result(
+    match: ManagedMatch,
+    result: MatchStateSnapshot,
+    listed: list[MatchEvent] | None = None,
+    shootout_winner: TeamSide | None = None,
+) -> ManagedMatch:
     """The finished `match` with this result, all else as it was: its clock too, which a feed's list of fixtures ends
     earlier (90') than the match's own summary (its last event, 97')."""
-    state = match.state_at(match.current_minute).model_copy(update={"home_goals": home_goals, "away_goals": away_goals})
-    events = events_from_polls(match, state, match.current_minute, final=True)
-    return replace(match, manual_state_override=state, all_scripted_events=events)
+    known = match.state_at(match.current_minute)
+    state = MatchStateSnapshot(
+        home_goals=result.home_goals, away_goals=result.away_goals,
+        home_reds=max(result.home_reds, known.home_reds), away_reds=max(result.away_reds, known.away_reds),
+    )
+    return replace(
+        match, manual_state_override=state, shootout_winner=shootout_winner or match.shootout_winner,
+        all_scripted_events=_final_events(match, state, match.current_minute, listed or []),
+    )
 
 
 def _with_stats(
@@ -245,7 +269,11 @@ def managed_from_external(
         headline_vi=hl_vi,
         headline_en=hl_en,
         all_scripted_events=(
-            ext.events if ext.events_known else events_from_polls(existing, state, minute, final=ext.status == "ft")
+            ext.events
+            if ext.events_known
+            else _final_events(existing, state, minute, ext.events)
+            if ext.status == "ft"
+            else events_from_polls(existing, state, minute)
         ),
         base_roster=ext.roster if ext.roster else (existing.base_roster if existing else []),
         substitutions=ext.substitutions if ext.substitutions else (existing.substitutions if existing else []),
@@ -258,6 +286,7 @@ def managed_from_external(
         identity=ext.identity or (existing.identity if existing else frozenset()),
         kickoff=ext.kickoff or (existing.kickoff if existing else None),
         shootout=ext.shootout,
+        shootout_winner=ext.shootout_winner or (existing.shootout_winner if existing else None),
         called_off=ext.called_off,
         fed_at=time.monotonic(),
         stats_history=history,
@@ -341,7 +370,7 @@ class MatchList:
                 return
             now, then = listed.state_at(listed.current_minute), match.summary.state
             if (now.home_goals, now.away_goals) != (then.home_goals, then.away_goals):
-                self._matches[match.match_id] = _with_final_score(saved, now.home_goals, now.away_goals)
+                self._matches[match.match_id] = _with_result(saved, now)
                 return
             del self._matches[match.match_id]
         self._packed[match.match_id] = match
@@ -423,8 +452,8 @@ class MatchList:
         """Add `ext`'s match (as a follow when `follow`), or update it from `ext`; returns the match (unchanged when
         `ext` is ignored). From one feed, a match never goes back: an earlier status, or an earlier minute of the same
         status and length, is an older answer and is ignored (it only moves back when extra time starts, as the clock
-        is re-read for 120 minutes). But a finished match takes another score whatever the minute: a correction, from
-        an answer whose clock ends earlier. And a match called off while it was played is paused (`_stopped`): it goes on
+        is re-read for 120 minutes). But a finished match takes a result whatever the minute (another score, a shoot-out's
+        winner, the real minutes of goals): a correction, from an answer whose clock ends earlier. And a match called off while it was played is paused (`_stopped`): it goes on
         when the feed has it in play again, or starts over when the feed has it at an earlier minute or still to play.
         A fixture from another feed is decided by `_tracked`."""
         existing, may_update = self._tracked(ext)
@@ -451,12 +480,16 @@ class MatchList:
                     self._matches[ext.match_id] = managed_from_external(again, self._capabilities(ext.provider))
                     return self._matches[ext.match_id]
                 existing.mark_fed()  # its feed answers (halftime "HT" reads as 0'): not stale
-                now, score = existing.state_at(existing.current_minute), (ext.state.home_goals, ext.state.away_goals)
-                if ext.status != "ft" or score == (now.home_goals, now.away_goals):
+                if ext.status != "ft":
                     return existing
                 if not ext.events_known:
-                    self._matches[ext.match_id] = _with_final_score(existing, *score)
+                    corrected = _with_result(existing, ext.state, ext.events, ext.shootout_winner)
+                    if corrected != existing:
+                        self._matches[ext.match_id] = corrected
                     return self._matches[ext.match_id]
+                now = existing.state_at(existing.current_minute)
+                if (ext.state.home_goals, ext.state.away_goals) == (now.home_goals, now.away_goals):
+                    return existing
         match = managed_from_external(ext, self._capabilities(ext.provider), existing)
         if match == existing:  # nothing new (a finished match at every sync): keep what was computed for it
             existing.mark_fed()

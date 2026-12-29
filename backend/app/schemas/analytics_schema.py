@@ -558,6 +558,8 @@ class MatchSeed(ApiModel):
     roster: list[PlayerProfile] = Field(default_factory=list)
     substitutions: list[Substitution] = Field(default_factory=list)
     shootout_takers: dict[str, list[str]] = Field(default_factory=dict)
+    # the side that won the penalty shoot-out, once the match is over (shown only from the final whistle on)
+    shootout_winner: TeamSide | None = None
     # scoring-rate multipliers from applied substitutions
     rate_mult_home: float = 1.0
     rate_mult_away: float = 1.0
