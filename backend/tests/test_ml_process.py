@@ -33,6 +33,14 @@ def _found(*lines: str, header: str = HEADER, year: int | None = 2017) -> checks
     return found
 
 
+def test_the_source_of_the_benchmark_odds_is_counted() -> None:
+    header = "Div,Date,HomeTeam,AwayTeam,FTHG,FTAG,FTR,PSCH,PSCD,PSCA,AvgCH,AvgCD,AvgCA"
+    both, average_only = "E0,12/08/17,Arsenal,Leicester,1,0,H,2,4,4,4,4,2", "E0,19/08/17,Leicester,Arsenal,0,0,D,,,,2,4,4"
+    found = _found(both, average_only, "E0,20/08/17,Burnley,Chelsea,1,0,H,,,,,,", header=header)
+    assert found.odds_source == {2017: {"pinnacle": 1, "market_average": 1}}
+    assert found.average_behind_pinnacle == [pytest.approx(np.log(0.5 / 0.25))]  # the home win: 50% against 25%
+
+
 def test_a_correct_file_breaks_no_rule() -> None:
     assert not any(_found(*GOOD).broken.values())
 

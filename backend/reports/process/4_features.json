@@ -704,5 +704,27 @@
    "dispersion": 1.0036,
    "se": 0.0072
   }
+ },
+ "long_gaps": {
+  "over_days": 200,
+  "matches": {
+   "train": 153,
+   "validation": 37,
+   "test": 166
+  },
+  "longest_days": 2655,
+  "divisions": {
+   "B1": 17,
+   "D2": 33,
+   "E2": 51,
+   "F2": 32,
+   "G1": 28,
+   "I2": 43,
+   "N1": 33,
+   "P1": 26,
+   "SC1": 29,
+   "SP2": 36,
+   "T1": 28
+  }
  }
 }

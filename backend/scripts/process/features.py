@@ -29,6 +29,7 @@ class Column(NamedTuple):
     missing: str = ""  # when the value is missing; empty: never
 
 
+LONG_GAP = 200  # days without a match; longer than any summer break
 SOLVER = 1e-4  # the app's goals model is fitted by an iterative solver, which stops a hair apart on a shorter club list
 NO_SHOTS = "no shots recorded in those matches"
 PER_TEAM: dict[str, Column] = {
@@ -170,6 +171,10 @@ def describe(data: dict[str, np.ndarray]) -> dict[str, Any]:
     elo = [{"mean_gap": round(float(gap[tenth == k].mean()), 1), "matches": int((tenth == k).sum()),
             "HDA": np.round(np.bincount(y[tr][tenth == k], minlength=3) / (tenth == k).sum(), 4).tolist()} for k in range(10)]  # fmt: skip
 
+    rest = np.expm1(X[:, [N.index("home_log_rest_days"), N.index("away_log_rest_days")]]).max(1)
+    long = rest > LONG_GAP
+    names, n_long = np.unique(data["division"][long], return_counts=True)
+
     poisson = {}
     for i, (side, goals) in enumerate((("home", data["yh"][tr]), ("away", data["ya"][tr]))):
         lam = np.exp(S[tr, i])
@@ -179,6 +184,8 @@ def describe(data: dict[str, np.ndarray]) -> dict[str, Any]:
         "matches": {k: int(m.sum()) for k, m in splits.items()}, "rows_with_a_gap": {k: round(float(np.isnan(X[m]).any(1).mean()), 4) for k, m in splits.items()},
         "columns": columns, "example": {"day": date.fromordinal(int(data["day"][0])).isoformat(), "division": str(data["division"][0]), "values": worked_example(X, tr, 0)},
         "pairs_over_0.8": sorted(pairs, key=lambda p: -abs(p[2])), "elo_tenths_train": elo, "goal_dispersion_train": poisson,
+        "long_gaps": {"over_days": LONG_GAP, "matches": {k: int((long & m).sum()) for k, m in splits.items()}, "longest_days": round(float(rest.max())),
+                      "divisions": dict(zip(names.tolist(), n_long.tolist(), strict=True))},
     }  # fmt: skip
 
 
@@ -201,6 +208,7 @@ def run() -> None:
     by_result = max(N, key=lambda n: abs(columns[n]["r_with_home_minus_away_win"]))
     low, high = d["elo_tenths_train"][0], d["elo_tenths_train"][-1]
     spread = d["goal_dispersion_train"]
+    away = d["long_gaps"]
 
     def dictionary(names: list[str]) -> list[list[Any]]:
         rows = []
@@ -257,6 +265,12 @@ Example, the first training match ({d["example"]["day"]}, {charts.DIVISIONS[d["e
 {table(["Column", "Raw value", "Filled with the median", "Minus mean, divided by standard deviation", '"Was missing" flag'], [
     [f"`{e['column']}`", "missing" if e["raw"] is None else f"{e['raw']:.2f}", f"{e['median']:.2f}" if e["raw"] is None else "", f"({e['raw'] if e['raw'] is not None else e['median']:.2f} {'-' if e['mean'] >= 0 else '+'} {abs(e['mean']):.2f}) / {e['sd']:.2f} = {e['scaled']:.2f}",
      "" if e["flag"] is None else e["flag"]] for e in d["example"]["values"]])}
+
+## Very long gaps between matches
+
+In {sum(away["matches"].values())} matches ({away["matches"]["test"]} in the test seasons) one team had not played for more than {LONG_GAP} days, at most {away["longest_days"]:,}. Mostly these are clubs coming back from
+a division that is not in the data: they did play, but the data does not show it. They are in {len(away["divisions"])} of the 18 divisions. **So:** the values are kept.
+The column is a logarithm, which already holds them in ({away["longest_days"]:,} days becomes {math.log1p(away["longest_days"]):.1f}, a normal week {math.log1p(7):.1f}).
 
 ## What the columns say about the result
 

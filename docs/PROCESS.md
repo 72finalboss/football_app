@@ -59,6 +59,7 @@ known, so that check supports the choice but could not have made it.
 | 2026-12-28 | Read the team names of five old Greek files (2000/01 to 2004/05) from their `HT` and `AT` columns, and join four club names they spell differently | Their 1,142 matches had been skipped. All were played before the first training season, so they only change the ratings that the later matches start from | Rule of the data, not of the score |
 | 2026-12-28 | Match StatsBomb teams by id, not by name (live model) | The event files spell three clubs differently from the match list. This gave 11 Indian Super League matches a wrong score in a report, and left the away shots, goals and red cards of 20 Ligue 1 training matches out of two small parts of the fit | Rule of the data, not of the score |
 | 2026-12-28 | Count "Saved to Post" as a save in shoot-outs, and refit the live model | The code looked for another spelling ("Saved To Post"), so the keeper's share of shoot-out kicks was too low | Rule of the data, not of the score |
+| 2026-12-29 | Keep gaps of more than 200 days between two matches of a team (356 matches) as they are | The team did play, but in a division the data does not have. Limiting the gap to 30 days changes the test log-loss of the logistic regression by 0.00002 ± 0.00002 (checked once, by hand; not part of the steps) | Test, *afterwards* |
 | 2026-12-28 | Do not add a curved Elo effect | It helps slightly on validation (0.0004 ± 0.0003), but it was found after the test seasons had been examined. It should be confirmed on new matches first | Open |
 
 ## Known limits
@@ -68,6 +69,11 @@ known, so that check supports the choice but could not have made it.
 - **554 matches of 2019/20 count as 2020/21**, because they were played after June 2020 (COVID-19).
 - **The number of awarded matches before 2016/17 is unknown.** Awarded results are recognised by their missing odds, which the source has
   only for later seasons.
+- **The benchmark odds of 2025/26 are not quite those of earlier seasons.** For 3,671 of its 6,182 matches the source has no Pinnacle odds, so the
+  market average is used. That average is slightly worse (0.0007 in log-loss), which moves the benchmark of all test seasons by about
+  0.00004 (step 2). Comparing the odds of 2025/26 alone with another season needs this in mind.
+- **Rest days are wrong for teams back from a division that is not in the data.** 356 matches show a gap of more than 200 days, at most 2,655
+  (step 4).
 - **football-data.co.uk may correct old files.** The record shows which version was used, but the source keeps no old versions.
 
 ## Rule for future changes
