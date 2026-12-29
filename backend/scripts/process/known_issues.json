@@ -1,17 +1,4 @@
 {
- "no_teams": [
-  {
-   "decision": "Known gap, not repaired yet: the 1,142 matches in these 5 files are not used.",
-   "reason": "The Greek files of 2000/01 to 2004/05 call the team columns HT and AT, which the reader does not know. All 1,142 matches are before the comparison's first season, so no model row is missing, but the early ratings of Greek clubs start without them. Measured on 2026-12-28 with the logistic regression on 39 features: reading them moves Greek Elo gaps by 52 points on average in 2005/06 and by about 1 to 2 from 2015/16 on, and the test log-loss by 0.00001 (standard error 0.00001). Repairing it changes the ratings, so it needs its own change and a new run.",
-   "cases": [
-    "0001-G1.csv: 240 lines",
-    "0102-G1.csv: 182 lines",
-    "0203-G1.csv: 240 lines",
-    "0304-G1.csv: 240 lines",
-    "0405-G1.csv: 240 lines"
-   ]
-  }
- ],
  "no_score": [
   {
    "decision": "Left out: there is no result to learn from.",
@@ -102,8 +89,8 @@
  ],
  "statsbomb_team_names": [
   {
-   "decision": "Scores are read correctly.",
-   "reason": "Only the away team is spelled differently (Marseille, Caen). The live model's reader treats every name that is not the home team as the away team, so all scores come out right.",
+   "decision": "Teams are matched by their id, and take the match list's name.",
+   "reason": "The event files say Marseille and Caen where the match list says Olympique de Marseille and Stade Malherbe Caen, always for the away team. Until 2026-12-28 teams were matched by name: the scores came out right, but the live model's fit left out these away teams' shots, goals and red cards in two small parts (the red-card effect and the shot-count estimate of xG).",
    "cases": [
     "Ligue 1 2015/2016, match 3829430",
     "Ligue 1 2015/2016, match 3829438",
@@ -129,8 +116,8 @@
    ]
   },
   {
-   "decision": "Known fault, not repaired yet: 11 of these matches get a wrong score in the live model's club holdout.",
-   "reason": "The match list says SC Delhi where the event files say Hyderabad. When that team plays at home, the live model's reader gives its goals to the other side. The matches are used only in a report (the Indian Super League holdout), not to fit anything.",
+   "decision": "Teams are matched by their id, and take the match list's name.",
+   "reason": "The match list says SC Delhi where the event files say Hyderabad. Until 2026-12-28 teams were matched by name, which gave that team's home goals to the other side: 11 matches had a wrong score. They are used only in a report (the Indian Super League holdout), not to fit anything.",
    "cases": [
     "Indian Super league 2021/2022, match 3813268",
     "Indian Super league 2021/2022, match 3813272",

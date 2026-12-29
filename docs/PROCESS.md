@@ -54,20 +54,17 @@ known, so that check supports the choice but could not have made it.
 | 2026-12-12 | Standardise the features for linear, neighbour and neural models | Regularisation and distances need one scale. For the logistic regression it makes no measurable difference (step 6) | Design; test, *afterwards* |
 | 2026-12-12 | Settings of each algorithm | Lowest log-loss (step 5) | Validation |
 | 2026-12-28 | Treat impossible on-target counts as missing (6 matches in the training and test seasons) | More shots on target than shots cannot be right. No score changes | Rule of the data, not of the score |
-| 2026-12-28 | Keep the shot counts although 14 league averages jump by 20% or more | Dividing by the league's average looked slightly better on validation (0.0004 ± 0.0002) but not on test (-0.00004 ± 0.00008); with ten changes tried, that is within chance (step 6) | Validation and test, *afterwards* |
+| 2026-12-28 | Keep the shot counts although 14 league averages jump by 20% or more | Dividing by the league's average looked slightly better on validation (0.0004 ± 0.0002) but not on test (-0.00005 ± 0.00008); with ten changes tried, that is within chance (step 6) | Validation and test, *afterwards* |
 | 2026-12-28 | Do not add the division as a feature | No gain on validation or test (step 6) | Validation and test, *afterwards* |
+| 2026-12-28 | Read the team names of five old Greek files (2000/01 to 2004/05) from their `HT` and `AT` columns, and join four club names they spell differently | Their 1,142 matches had been skipped. All were played before the first training season, so they only change the ratings that the later matches start from | Rule of the data, not of the score |
+| 2026-12-28 | Match StatsBomb teams by id, not by name (live model) | The event files spell three clubs differently from the match list. This gave 11 Indian Super League matches a wrong score in a report, and left the away shots, goals and red cards of 20 Ligue 1 training matches out of two small parts of the fit | Rule of the data, not of the score |
+| 2026-12-28 | Count "Saved to Post" as a save in shoot-outs, and refit the live model | The code looked for another spelling ("Saved To Post"), so the keeper's share of shoot-out kicks was too low | Rule of the data, not of the score |
 | 2026-12-28 | Do not add a curved Elo effect | It helps slightly on validation (0.0004 ± 0.0003), but it was found after the test seasons had been examined. It should be confirmed on new matches first | Open |
 
 ## Known limits
 
 - **The test seasons have been looked at.** Settings were chosen on validation, but the design and these checks grew while test results were
   visible. The cleanest evidence is the last section of step 6: matches played after the data ends.
-- **Greek seasons 2000/01 to 2004/05 are not read** (1,142 matches): their files name the team columns differently. All are before the
-  first training season; reading them changes the test log-loss by about 0.00001.
-- **Eleven matches of the Indian Super League holdout have a wrong score** in the live model's report, because the source spells one club
-  two ways. They are used only in the README's club holdout, not to fit anything.
-- **The live model misses some shoot-out saves:** `fit_and_backtest.py` looks for "Saved To Post", the data says "Saved to Post".
-  Repairing this means refitting the live model.
 - **554 matches of 2019/20 count as 2020/21**, because they were played after June 2020 (COVID-19).
 - **The number of awarded matches before 2016/17 is unknown.** Awarded results are recognised by their missing odds, which the source has
   only for later seasons.

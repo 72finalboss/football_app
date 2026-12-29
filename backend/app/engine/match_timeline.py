@@ -245,6 +245,21 @@ def _card(e: dict[str, Any]) -> str:
     )
 
 
+def listed_team_names(match: Mapping[str, Any]) -> dict[int, str]:
+    """Team id -> name in StatsBomb's match list, for a match of that list."""
+    sides = ((match[f"{side}_team"], side) for side in ("home", "away"))
+    return {team[f"{side}_team_id"]: team[f"{side}_team_name"] for team, side in sides if f"{side}_team_id" in team}
+
+
+def use_listed_team_names(evs: Iterable[dict[str, Any]], names: Mapping[int, str]) -> None:
+    """Rename the events' teams, in place, as the match list has them. Some event files spell a club differently (the
+    list's SC Delhi is their Hyderabad), and everything that reads events tells the two teams apart by name."""
+    for e in evs:
+        team = e.get("team") or {}
+        if team.get("id") in names:
+            team["name"] = names[team["id"]]
+
+
 def parse_statsbomb_events(evs: Sequence[dict[str, Any]], home_team: str, away_team: str, id_prefix: str) -> StatsBombFeed:
     """The one StatsBomb event parser (the fit, the bundled replays and catalog imports). Minutes are kept to 0.01',
     pitch positions to 0.01 and xG to 4 decimals, the precision the bundles store."""

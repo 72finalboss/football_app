@@ -165,6 +165,32 @@ def test_any_changed_input_makes_a_new_version() -> None:
     assert len({cm.version_of(inputs), *(cm.version_of(inputs | {k: "changed"}) for k in inputs)}) == 4
 
 
+def test_a_run_with_nothing_left_to_train_still_reports_the_best_models(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    rng, seasons = np.random.default_rng(1), np.repeat(np.arange(2012, 2018), 20)
+    n, test = len(seasons), seasons >= 2016
+    data = {"X": np.zeros((n, 39)), "stack": np.zeros((n, 2)), "y": rng.integers(0, 3, n), "yh": np.zeros(n), "ya": np.zeros(n),
+            "day": np.array([date(s, 9, 1).toordinal() for s in seasons]), "odds": np.full((n, 3), 1 / 3)}  # fmt: skip
+    forecasts = {name: rng.dirichlet([5, 5, 5], test.sum()) for name in ("a", "b", "c", "d")}
+    monkeypatch.setattr(cm, "FEATURE_CACHE", tmp_path / "features.npz")
+    monkeypatch.setattr(cm, "CHECKPOINT", tmp_path / "forecasts.npz")
+    monkeypatch.setattr(cm, "REPORT_OUT", tmp_path / "report.json")
+    monkeypatch.setattr(cm, "load_or_build_features", lambda: (data, cm.get_fitted_params(), "key"))
+    monkeypatch.setattr(cm, "feature_inputs", dict)
+    monkeypatch.setattr(cm, "model_inputs", lambda _key: {"code": "same"})
+    monkeypatch.setattr(cm, "run_record", lambda _started: {})  # asks for the version of xgboost, which the tests do not install
+    monkeypatch.setattr(cm, "model_runs", lambda _rho: dict.fromkeys(forecasts))
+    version = cm.version_of({"code": "same"})
+    np.savez(cm.FEATURE_CACHE, seconds=1)
+    np.savez(cm.CHECKPOINT, model_key=version, **forecasts)
+    models = {name: {"test": cm.score(p, data["y"][test])} for name, p in forecasts.items()}
+    cm.REPORT_OUT.write_text(json.dumps({"model_key": version, "run": {}, "models": models}), encoding="utf-8")
+    cm.main()
+    report = json.loads(cm.REPORT_OUT.read_text(encoding="utf-8"))
+    ranked = sorted(models, key=lambda name: models[name]["test"]["log_loss"])
+    assert list(report["per_season_log_loss"]) == ["app_prior", *ranked[:2]]
+    assert list(report["bookmaker_reference"]) == ["n_matches", "closing_odds", "app_prior", *ranked[:3]]
+
+
 def test_every_column_has_an_entry_and_a_wrong_value_is_found() -> None:
     good = np.array([[(features.column(n).low + features.column(n).high) / 2 for n in features.ALL]])
     assert features.out_of_range(good) == []

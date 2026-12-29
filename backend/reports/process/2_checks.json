@@ -4,7 +4,6 @@
   "played_after_june_2020": 554,
   "more_goals_than_shots_on_target": 656,
   "more_goals_than_shots": 12,
-  "dropped_no_teams": 1142,
   "dropped_blank": 6644,
   "dropped_no_score": 5,
   "statsbomb_matches": 2291
@@ -28,7 +27,7 @@
   {
    "step": "A team has fewer than 5 earlier league matches",
    "matches": null,
-   "left_out": 1042
+   "left_out": 1013
   },
   {
    "step": "A team has no league match in the 8 years the app's goals model looks back on",
@@ -37,7 +36,7 @@
   },
   {
    "step": "Matches the models are trained and tested on",
-   "matches": 131035,
+   "matches": 131064,
    "left_out": null
   }
  ],
@@ -45,7 +44,7 @@
  "rules": {
   "no_teams": {
    "description": "A dated line has no team names under the expected column names",
-   "cases": 5
+   "cases": 0
   },
   "bad_date": {
    "description": "A line has team names but no valid date",

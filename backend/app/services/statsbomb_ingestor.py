@@ -10,7 +10,7 @@ from typing import Any
 
 import httpx
 
-from app.engine.match_timeline import parse_statsbomb_events
+from app.engine.match_timeline import listed_team_names, parse_statsbomb_events, use_listed_team_names
 from app.engine.player_profiles import default_profile_fields
 from app.schemas.match_schema import StatsBombCatalogEntry, StatsBombSeasonEntry
 from app.services.cache_service import cache_service
@@ -282,7 +282,7 @@ async def fetch_or_build_statsbomb_bundle(
     )
     lam_h_pre, lam_a_pre = sb_prior.lambdas
     roster_list, feed_fields = await asyncio.to_thread(
-        _parse_match_files, evs_raw, lus, h_name, a_name, int(statsbomb_match_id)
+        _parse_match_files, evs_raw, lus, h_name, a_name, int(statsbomb_match_id), listed_team_names(meta) if meta else {}
     )
     del evs_raw
     # a knockout tie by its stage name alone: extra time or a shoot-out having been played is the match's outcome
@@ -310,11 +310,12 @@ async def fetch_or_build_statsbomb_bundle(
 
 
 def _parse_match_files(
-    evs_raw: bytes, lus: list[dict[str, Any]], h_name: str, a_name: str, statsbomb_match_id: int
+    evs_raw: bytes, lus: list[dict[str, Any]], h_name: str, a_name: str, statsbomb_match_id: int, listed_names: dict[int, str]
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """(the roster, the bundle's event fields) from a match's raw event file and its line-ups: the CPU-heavy part of
     an import, run in a worker thread."""
     evs = json.loads(evs_raw)
+    use_listed_team_names(evs, listed_names)
     starters_set: dict[str, set[str]] = {h_name: set(), a_name: set()}
     for e in evs:
         if e["type"]["name"] == "Starting XI":
@@ -323,7 +324,7 @@ def _parse_match_files(
 
     roster_list: list[dict[str, Any]] = []
     for lu_team in lus:
-        tname = lu_team["team_name"]
+        tname = listed_names.get(lu_team.get("team_id"), lu_team["team_name"])
         side = "home" if tname == h_name else "away"
         for pl in lu_team.get("lineup", []):
             pname = pl["player_name"]

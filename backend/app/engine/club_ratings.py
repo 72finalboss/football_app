@@ -158,6 +158,16 @@ def football_data_url(division: str, start_year: int | None = None) -> str:
     return f"{FOOTBALL_DATA_BASE}/mmz4281/{season_code(start_year)}/{division}.csv"
 
 
+# The Greek files of 2000/01 to 2004/05 spell four clubs differently from the other seasons; read as they are, each
+# would be a new club without its earlier results
+RESPELLED_CLUBS: dict[tuple[str, str], str] = {
+    ("G1", "Eth Asteras"): "Ethnikos Asteras",
+    ("G1", "Kalithea"): "Kallithea",
+    ("G1", "Proodeftiki"): "Proodeytiki",
+    ("G1", "Yiannina"): "Giannina",
+}
+
+
 def _parse_fd_date(raw: str) -> date | None:
     s = (raw or "").strip()
     try:
@@ -172,7 +182,8 @@ def _parse_fd_date(raw: str) -> date | None:
 
 def team_id(division: str, name: str) -> str:
     """Country-namespaced team id ('ENG/Man United'): football-data names are only unique within a country."""
-    return f"{ALL_DIVISIONS[division][0]}/{name.strip()}"
+    name = name.strip()
+    return f"{ALL_DIVISIONS[division][0]}/{RESPELLED_CLUBS.get((division, name), name)}"
 
 
 @dataclass(frozen=True)
@@ -224,8 +235,9 @@ def read_football_data_csv(text: str, division: str) -> Iterator[FootballDataRow
     kept, dropped or corrected the same way everywhere."""
     reader = csv.DictReader(io.StringIO(text.lstrip("\ufeff")))
     for r in reader:
-        home = (r.get("HomeTeam") or r.get("Home") or "").strip()
-        away = (r.get("AwayTeam") or r.get("Away") or "").strip()
+        # HT / AT: the Greek files of 2000/01 to 2004/05
+        home = (r.get("HomeTeam") or r.get("Home") or r.get("HT") or "").strip()
+        away = (r.get("AwayTeam") or r.get("Away") or r.get("AT") or "").strip()
         hs_raw = r.get("FTHG") if r.get("FTHG") not in (None, "") else r.get("HG")
         as_raw = r.get("FTAG") if r.get("FTAG") not in (None, "") else r.get("AG")
         d = _parse_fd_date(r.get("Date") or "")
