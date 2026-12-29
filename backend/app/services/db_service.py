@@ -51,23 +51,6 @@ class CustomMatchRecord(Base):
     )
 
 
-class WhatIfLogRecord(Base):
-    """Audit log of What-If queries and computed probability swings."""
-
-    __tablename__ = "what_if_logs"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    match_id: Mapped[str] = mapped_column(String(64), index=True)
-    question: Mapped[str] = mapped_column(Text)
-    lang: Mapped[str] = mapped_column(String(8), default="vi")
-    intent_type: Mapped[str] = mapped_column(String(32))
-    home_win_delta: Mapped[float] = mapped_column(Float, default=0.0)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        default=lambda: datetime.now(UTC),
-    )
-
-
 class AlertRuleRecord(Base):
     """Coach & Caster alert rule. No longer read or written: each device keeps and checks its own rules; the table
     is kept so existing databases need no migration."""
@@ -264,28 +247,6 @@ class DatabaseService:
         self._engine = None
         self._session_factory = None
         self._connected = False
-
-    async def log_what_if_query(
-        self,
-        match_id: str,
-        question: str,
-        lang: str,
-        intent_type: str,
-        home_win_delta: float,
-    ) -> None:
-        if not self._connected or self._session_factory is None:
-            return
-        async with self._session_factory() as session:
-            session.add(
-                WhatIfLogRecord(
-                    match_id=match_id,
-                    question=question,
-                    lang=lang,
-                    intent_type=intent_type,
-                    home_win_delta=home_win_delta,
-                )
-            )
-            await session.commit()
 
     async def add_prospective_prediction(self, row: dict[str, Any]) -> bool:
         """Append a pre-match prediction; refused at/after kick-off and skipped if identical to the latest one."""

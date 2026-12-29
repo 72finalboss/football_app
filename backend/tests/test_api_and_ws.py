@@ -3,6 +3,7 @@
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.services.db_service import Base
 
 
 def test_health_and_real_statsbomb_matches_endpoints() -> None:
@@ -79,6 +80,15 @@ def test_strength_conversion_and_what_if_on_a_server_match() -> None:
         q_resp = client.get("/api/v1/matches/sb-3869685/query?minute=30")
         assert q_resp.status_code == 200
         assert q_resp.json()["minute"] == 30.0
+
+
+def test_a_what_if_question_is_short_and_not_saved() -> None:
+    with TestClient(app) as client:
+        url = "/api/v1/matches/sb-3869685/what-if"
+        assert client.post(url, json={"question": "x" * 500}).status_code == 200
+        assert client.post(url, json={"question": "x" * 501}).status_code == 422
+    # nobody read the saved questions, and anyone could fill the database with them
+    assert "what_if_logs" not in Base.metadata.tables
 
 
 def test_websocket_streams_a_match_and_ignores_playback_commands() -> None:

@@ -11,7 +11,6 @@ from app.schemas.whatif_schema import (
     WhatIfQueryRequest,
     WhatIfSimulationResponse,
 )
-from app.services.db_service import db_service
 from app.services.live_feed_ingestor import live_match_manager
 
 router = APIRouter(prefix="/api/v1", tags=["what-if"])
@@ -42,13 +41,6 @@ async def simulate_what_if(
         added_time=snap.added_time,  # the stoppage known now (`ManagedMatch.clock_at`)
     )
 
-    await db_service.log_what_if_query(
-        match_id=match_id,
-        question=sim_response.question,
-        lang=payload.lang,
-        intent_type=sim_response.scenario.intent_type,
-        home_win_delta=sim_response.deltas.home_win,
-    )
     return sim_response
 
 
@@ -73,12 +65,5 @@ async def simulate_chained_what_if(
         home_team=match.home_team,
         away_team=match.away_team,
         added_time=snap.added_time,  # the stoppage known now (`ManagedMatch.clock_at`)
-    )
-    await db_service.log_what_if_query(
-        match_id=match_id,
-        question=f"Chain ({len(payload.steps)} steps)",
-        lang=payload.lang,
-        intent_type="compound",
-        home_win_delta=chain_res.cumulative_deltas.home_win,
     )
     return chain_res

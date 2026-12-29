@@ -47,7 +47,7 @@ class ScenarioSpec(ApiModel):
 class WhatIfQueryRequest(ApiModel):
     """User request to simulate a counterfactual What-If scenario via NLP or sliders."""
 
-    question: str = ""
+    question: str = Field(default="", max_length=500)
     lang: Literal["vi", "en"] = "vi"
     added_time: int | None = Field(default=None, ge=0, le=25)
     override_minute: float | None = Field(default=None, ge=0.0, le=125.0)
