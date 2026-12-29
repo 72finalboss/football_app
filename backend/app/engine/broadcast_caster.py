@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from app.engine.bayesian_live_stats import xg_known
 from app.engine.knockout_engine import evaluate_knockout_qualification
 from app.engine.trajectory import TrajectoryEngine
 from app.schemas.analytics_schema import (
@@ -136,6 +137,7 @@ def build_caster_desk(
     st = query_result.state
     score_text = f"{st.home_goals}–{st.away_goals}"
     minute_int = int(round(query_result.minute))
+    has_xg = xg_known(live_stats, st)
     next_swing = compute_next_goal_swing(engine, query_result, home_team, away_team, knockout_config)
 
     points: list[CasterTalkingPoint] = []
@@ -248,29 +250,30 @@ def build_caster_desk(
             )
         )
 
-    # 5. Finishing Clinicality vs xG Discrepancy
-    points.append(
-        CasterTalkingPoint(
-            id="tp-finishing",
-            category="finishing",
-            priority=2,
-            badge_vi="CHẤT LƯỢNG xG",
-            badge_en="xG VS GOALS",
-            headline_vi=f"xG {live_stats.home_xg:.2f} – {live_stats.away_xg:.2f} | Sắc bén: {home_short} {home_finishing.finishing_delta:+.2f} vs {away_short} {away_finishing.finishing_delta:+.2f}",
-            headline_en=f"xG {live_stats.home_xg:.2f} – {live_stats.away_xg:.2f} | Finishing: {home_short} {home_finishing.finishing_delta:+.2f} vs {away_short} {away_finishing.finishing_delta:+.2f}",
-            script_vi=(
-                f"{home_team} đã tạo ra {live_stats.home_xg:.2f} xG từ {live_stats.home_shots} cú sút "
-                f"(hiệu suất {home_finishing.finishing_delta:+.2f}), trong khi {away_team} có {live_stats.away_xg:.2f} xG "
-                f"từ {live_stats.away_shots} pha dứt điểm ({away_finishing.finishing_delta:+.2f})."
-            ),
-            script_en=(
-                f"{home_team} have produced {live_stats.home_xg:.2f} xG from {live_stats.home_shots} shots "
-                f"({home_finishing.finishing_delta:+.2f} finishing delta), compared to {live_stats.away_xg:.2f} xG "
-                f"on {live_stats.away_shots} shots for {away_team} ({away_finishing.finishing_delta:+.2f})."
-            ),
-            metric_highlight=f"{live_stats.home_xg:.2f}–{live_stats.away_xg:.2f} xG",
+    # 5. Finishing Clinicality vs xG Discrepancy (nothing to say when the feed has no xG)
+    if has_xg:
+        points.append(
+            CasterTalkingPoint(
+                id="tp-finishing",
+                category="finishing",
+                priority=2,
+                badge_vi="CHẤT LƯỢNG xG",
+                badge_en="xG VS GOALS",
+                headline_vi=f"xG {live_stats.home_xg:.2f} – {live_stats.away_xg:.2f} | Sắc bén: {home_short} {home_finishing.finishing_delta:+.2f} vs {away_short} {away_finishing.finishing_delta:+.2f}",
+                headline_en=f"xG {live_stats.home_xg:.2f} – {live_stats.away_xg:.2f} | Finishing: {home_short} {home_finishing.finishing_delta:+.2f} vs {away_short} {away_finishing.finishing_delta:+.2f}",
+                script_vi=(
+                    f"{home_team} đã tạo ra {live_stats.home_xg:.2f} xG từ {live_stats.home_shots} cú sút "
+                    f"(hiệu suất {home_finishing.finishing_delta:+.2f}), trong khi {away_team} có {live_stats.away_xg:.2f} xG "
+                    f"từ {live_stats.away_shots} pha dứt điểm ({away_finishing.finishing_delta:+.2f})."
+                ),
+                script_en=(
+                    f"{home_team} have produced {live_stats.home_xg:.2f} xG from {live_stats.home_shots} shots "
+                    f"({home_finishing.finishing_delta:+.2f} finishing delta), compared to {live_stats.away_xg:.2f} xG "
+                    f"on {live_stats.away_shots} shots for {away_team} ({away_finishing.finishing_delta:+.2f})."
+                ),
+                metric_highlight=f"{live_stats.home_xg:.2f}–{live_stats.away_xg:.2f} xG",
+            )
         )
-    )
 
     # 6. Live Tactical Momentum & Bayesian Pressure
     points.append(
@@ -313,6 +316,7 @@ def build_caster_desk(
     # 8. Broadcast MVP (WPA Leader)
     if mvp is not None:
         mvp_team = home_team if mvp.team == "home" else away_team
+        mvp_xg = f", {mvp.xg:.2f} xG" if has_xg else ""
         points.append(
             CasterTalkingPoint(
                 id="tp-mvp",
@@ -324,11 +328,11 @@ def build_caster_desk(
                 headline_en=f"Probability MVP: {mvp.player} ({mvp_team}) — {mvp.total_wpa * 100:+.1f}% WPA",
                 script_vi=(
                     f"{mvp.player} đang dẫn đầu chỉ số Win-Probability Added với {mvp.total_wpa * 100:+.1f}% "
-                    f"({mvp.goals} bàn, {mvp.shots} cú sút, {mvp.xg:.2f} xG)."
+                    f"({mvp.goals} bàn, {mvp.shots} cú sút{mvp_xg})."
                 ),
                 script_en=(
                     f"{mvp.player} leads the match in Win-Probability Added at {mvp.total_wpa * 100:+.1f}% "
-                    f"({mvp.goals}G, {mvp.shots} shots, {mvp.xg:.2f} xG)."
+                    f"({mvp.goals}G, {mvp.shots} shots{mvp_xg})."
                 ),
                 metric_highlight=f"{mvp.total_wpa * 100:+.1f}% WPA",
             )
@@ -348,6 +352,8 @@ def build_caster_desk(
         else ""
     )
 
+    xg_line = f"{home_team} `{live_stats.home_xg:.2f} xG` ({home_finishing.finishing_delta:+.2f}) vs {away_team} `{live_stats.away_xg:.2f} xG` ({away_finishing.finishing_delta:+.2f})"
+
     briefing_vi = "\n".join(
         [
             f"# Báo Cáo Chiến Thuật & Bình Luận Trực Tiếp — {home_team} {score_text} {away_team} ({minute_int}')",
@@ -355,7 +361,7 @@ def build_caster_desk(
             "## 1. Dự Báo Tỉ Số & Áp Lực Xác Suất",
             f"- **Xác suất kết quả**: {home_team} **{query_result.probabilities.home_win * 100:.1f}%** · Hòa **{query_result.probabilities.draw * 100:.1f}%** · {away_team} **{query_result.probabilities.away_win * 100:.1f}%**",
             sc_line_vi,
-            f"- **xG & Dứt điểm**: {home_team} `{live_stats.home_xg:.2f} xG` ({home_finishing.finishing_delta:+.2f}) vs {away_team} `{live_stats.away_xg:.2f} xG` ({away_finishing.finishing_delta:+.2f})",
+            f"- **xG & Dứt điểm**: {xg_line if has_xg else 'nguồn dữ liệu này không có xG'}",
             f"- **Nguy cơ có bàn trong 10' tới**: **{goal_threat.next_10m * 100:.1f}%** ({home_short} thủng lưới: {goal_threat.home_concede_10m * 100:.1f}% · {away_short} thủng lưới: {goal_threat.away_concede_10m * 100:.1f}%)",
             f"- **Cập nhật Bayesian**: {bayesian.signal_summary_vi}",
             "",
@@ -377,7 +383,7 @@ def build_caster_desk(
             "## 1. Exact Scoreline & Probability Snapshot",
             f"- **Match Outlook**: {home_team} **{query_result.probabilities.home_win * 100:.1f}%** · Draw **{query_result.probabilities.draw * 100:.1f}%** · {away_team} **{query_result.probabilities.away_win * 100:.1f}%**",
             sc_line_en,
-            f"- **xG & Finishing**: {home_team} `{live_stats.home_xg:.2f} xG` ({home_finishing.finishing_delta:+.2f}) vs {away_team} `{live_stats.away_xg:.2f} xG` ({away_finishing.finishing_delta:+.2f})",
+            f"- **xG & Finishing**: {xg_line if has_xg else 'this feed has no xG'}",
             f"- **Next-10' Goal Threat**: **{goal_threat.next_10m * 100:.1f}%** ({home_short} concede risk: {goal_threat.home_concede_10m * 100:.1f}% · {away_short} concede risk: {goal_threat.away_concede_10m * 100:.1f}%)",
             f"- **Bayesian Tempo Read**: {bayesian.signal_summary_en}",
             "",

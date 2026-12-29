@@ -263,8 +263,8 @@ function ScorecardBody({ card, lang }: { card: ProspectiveScorecardResponse; lan
         <h2 className="text-sm font-medium text-[#F5F6F8]">{vi ? "Trong trận (trận đang đá)" : "In play (live matches)"}</h2>
         <p className="text-xs text-[#9CA3AF] max-w-3xl">
           {vi
-            ? "Tỉ lệ 1X2 ứng dụng hiển thị khi trận đang đá, ghi lại trước khi có kết quả (tối đa một lần mỗi 15 phút, chỉ trong 90 phút chính thức) và chấm theo kết quả sau 90'. Đây là phép thử trong trận sạch: bộ holdout 138 trận của bước hiệu chỉnh đã được dùng lại để so sánh các phiên bản. Mốc so sánh: cùng tỉ số, thẻ đỏ và thời gian với tỉ lệ bàn thắng trung bình giải."
-            : "The 1X2 the app showed while matches were being played, logged before the result existed (at most once per 15 minutes, regulation time only) and scored against the 90' result. This is the clean in-play test: the fit's 138-match holdout has been reused to compare versions. Baseline: the same score, red cards and clock with league-average scoring rates."}
+            ? "Tỉ lệ 1X2 ứng dụng hiển thị khi trận đang đá, ghi lại trước khi có kết quả (tối đa một lần mỗi 5 phút, và một lần trong bù giờ hiệp hai) và chấm theo kết quả sau 90'. Đây là phép thử trong trận sạch: bộ holdout 138 trận của bước hiệu chỉnh đã được dùng lại để so sánh các phiên bản. Mốc so sánh: cùng tỉ số, thẻ đỏ và thời gian với tỉ lệ bàn thắng trung bình giải."
+            : "The 1X2 the app showed while matches were being played, logged before the result existed (at most once per 5 minutes, and once in second-half stoppage time) and scored against the 90' result. This is the clean in-play test: the fit's 138-match holdout has been reused to compare versions. Baseline: the same score, red cards and clock with league-average scoring rates."}
         </p>
         {card.inplay ? (
           <div className="surface-card rounded-2xl p-5 overflow-x-auto">

@@ -11,6 +11,7 @@ import {
 import { isLocalMatchId, logPitchShot, previewShotXg, updateLiveStats } from "@/lib/apiClient";
 import { CALIBRATED } from "@/lib/offline/engine";
 import { formatMinuteDisplay, formatSignedDelta } from "@/lib/probabilityFormatters";
+import { xgKnown } from "@/lib/xg";
 import { useMatchStore } from "@/store/useMatchStore";
 import type {
   LiveTacticalStats,
@@ -465,7 +466,7 @@ export function TacticalShotMapPanel({
         {/* Stat adjuster rows */}
         <div className="space-y-3.5 text-xs">
           {[
-            { label: lang === "vi" ? "Bàn thắng kỳ vọng (xG)" : "Live Expected Goals (xG)", hKey: "home_xg" as const, aKey: "away_xg" as const, step: 0.25, max: 10, fmt: (v: number) => v.toFixed(2) },
+            { label: lang === "vi" ? "Bàn thắng kỳ vọng (xG)" : "Live Expected Goals (xG)", hKey: "home_xg" as const, aKey: "away_xg" as const, step: 0.25, max: 10, fmt: (v: number) => (xgKnown(draftStats, match.state) ? v.toFixed(2) : "—") },
             { label: lang === "vi" ? "Sút trúng đích" : "Shots on Target", hKey: "home_sot" as const, aKey: "away_sot" as const, step: 1, max: 30, fmt: (v: number) => String(Math.round(v)) },
             { label: lang === "vi" ? "Tổng số cú sút" : "Total Shots", hKey: "home_shots" as const, aKey: "away_shots" as const, step: 1, max: 40, fmt: (v: number) => String(Math.round(v)) },
             { label: lang === "vi" ? "Kiểm soát bóng" : "Possession", hKey: "home_possession" as const, aKey: "away_possession" as const, step: 1, max: 100, fmt: (v: number) => `${Math.round(v)}%` },
@@ -601,7 +602,7 @@ export function TacticalShotMapPanel({
                   <span className="text-[#9CA3AF] text-[11px]">
                     {p.goals > 0 ? `${p.goals}G · ` : ""}
                     {p.red_cards > 0 ? `${p.red_cards}RC · ` : ""}
-                    {p.shots}sh · {p.xg.toFixed(2)} xG
+                    {p.shots}sh{xgKnown(match.live_stats, match.state) ? ` · ${p.xg.toFixed(2)} xG` : ""}
                   </span>
                   <span
                     className={`font-medium ${

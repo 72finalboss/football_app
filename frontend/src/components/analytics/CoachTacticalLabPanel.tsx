@@ -10,6 +10,7 @@ import {
 } from "@/components/motion/MotionPrimitives";
 import { isLocalMatchId, simulateSwap, updateMatchRoster } from "@/lib/apiClient";
 import { formatPct, formatSignedDelta } from "@/lib/probabilityFormatters";
+import { xgKnown } from "@/lib/xg";
 import { useMatchStore } from "@/store/useMatchStore";
 import type {
   CoachDecisionLabResponse,
@@ -118,6 +119,7 @@ export function CoachTacticalLabPanel({
 
   const gt = analytics.goal_threat;
   const realSwaps = coachLab.player_swaps;
+  const hasXg = xgKnown(match.live_stats, match.state);
 
   return (
     <div id="coach-tactical-lab-panel" className="space-y-7">
@@ -469,23 +471,26 @@ export function CoachTacticalLabPanel({
                     </span>
                     <span
                       className={`font-mono font-medium ${
-                        diag.finishing_delta >= 0.2
+                        !hasXg
+                          ? "text-[#D1D5DB]"
+                          : diag.finishing_delta >= 0.2
                           ? "text-emerald-400"
                           : diag.finishing_delta <= -0.4
                           ? "text-rose-400"
                           : "text-[#D1D5DB]"
                       }`}
                     >
-                      G−xG {diag.finishing_delta >= 0 ? "+" : ""}
-                      {diag.finishing_delta.toFixed(2)}
+                      G−xG {hasXg ? `${diag.finishing_delta >= 0 ? "+" : ""}${diag.finishing_delta.toFixed(2)}` : "—"}
                     </span>
                   </div>
                   <div className="font-mono text-[11px] text-[#9CA3AF] tabular-nums">
-                    {diag.goals}G / {diag.xg.toFixed(2)} xG · {diag.xg_per_shot.toFixed(2)} xG/sh · {diag.sot}{" "}
+                    {diag.goals}G / {hasXg ? `${diag.xg.toFixed(2)} xG · ${diag.xg_per_shot.toFixed(2)} xG/sh` : "— xG"} · {diag.sot}{" "}
                     {lang === "vi" ? "trúng đích" : "on target"}
                   </div>
                   <div className="text-[11px] text-[#646B78] leading-relaxed">
-                    {lang === "vi" ? diag.verdict_vi : diag.verdict_en}
+                    {!hasXg
+                      ? lang === "vi" ? "Nguồn dữ liệu này không có xG" : "This feed has no xG"
+                      : lang === "vi" ? diag.verdict_vi : diag.verdict_en}
                   </div>
                 </div>
               );
@@ -508,10 +513,10 @@ export function CoachTacticalLabPanel({
                 </div>
                 <div className="flex items-center justify-between font-mono text-[11px] tabular-nums">
                   <span className="text-emerald-400">
-                    {match.home_short} {z.home_xg.toFixed(2)} ({z.home_shots}) · {z.home_share_pct}%
+                    {match.home_short} {hasXg ? `${z.home_xg.toFixed(2)} (${z.home_shots}) · ${z.home_share_pct}%` : "—"}
                   </span>
                   <span className="text-amber-400">
-                    {match.away_short} {z.away_xg.toFixed(2)} ({z.away_shots}) · {z.away_share_pct}%
+                    {match.away_short} {hasXg ? `${z.away_xg.toFixed(2)} (${z.away_shots}) · ${z.away_share_pct}%` : "—"}
                   </span>
                 </div>
                 <div className="h-[3px] rounded-full bg-white/[0.06] overflow-hidden flex">

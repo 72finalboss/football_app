@@ -34,6 +34,7 @@ import {
   type EngineInputs,
 } from "./engine";
 import { firstMax, pyFixed, pyRound, pySigned } from "./pyformat";
+import { xgKnown } from "../xg";
 
 type MatchRates = Pick<MatchSummary, "lambda_home_pre" | "lambda_away_pre" | "total_minutes" | "live_stats">;
 
@@ -445,26 +446,30 @@ export function casterDesk(d: CasterDeskInput): BroadcastCasterDeskResponse {
     });
   }
 
+  const hasXg = xgKnown(ls, st);
   const xgH = pyFixed(ls.home_xg, 2);
   const xgA = pyFixed(ls.away_xg, 2);
-  points.push({
-    id: "tp-finishing",
-    category: "finishing",
-    priority: 2,
-    badge_vi: "CHẤT LƯỢNG xG",
-    badge_en: "xG VS GOALS",
-    headline_vi: `xG ${xgH} – ${xgA} | Sắc bén: ${d.homeShort} ${pySigned(hf.finishing_delta, 2)} vs ${d.awayShort} ${pySigned(af.finishing_delta, 2)}`,
-    headline_en: `xG ${xgH} – ${xgA} | Finishing: ${d.homeShort} ${pySigned(hf.finishing_delta, 2)} vs ${d.awayShort} ${pySigned(af.finishing_delta, 2)}`,
-    script_vi:
-      `${d.homeTeam} đã tạo ra ${xgH} xG từ ${ls.home_shots} cú sút ` +
-      `(hiệu suất ${pySigned(hf.finishing_delta, 2)}), trong khi ${d.awayTeam} có ${xgA} xG ` +
-      `từ ${ls.away_shots} pha dứt điểm (${pySigned(af.finishing_delta, 2)}).`,
-    script_en:
-      `${d.homeTeam} have produced ${xgH} xG from ${ls.home_shots} shots ` +
-      `(${pySigned(hf.finishing_delta, 2)} finishing delta), compared to ${xgA} xG ` +
-      `on ${ls.away_shots} shots for ${d.awayTeam} (${pySigned(af.finishing_delta, 2)}).`,
-    metric_highlight: `${xgH}–${xgA} xG`,
-  });
+  // nothing to say when the feed has no xG
+  if (hasXg) {
+    points.push({
+      id: "tp-finishing",
+      category: "finishing",
+      priority: 2,
+      badge_vi: "CHẤT LƯỢNG xG",
+      badge_en: "xG VS GOALS",
+      headline_vi: `xG ${xgH} – ${xgA} | Sắc bén: ${d.homeShort} ${pySigned(hf.finishing_delta, 2)} vs ${d.awayShort} ${pySigned(af.finishing_delta, 2)}`,
+      headline_en: `xG ${xgH} – ${xgA} | Finishing: ${d.homeShort} ${pySigned(hf.finishing_delta, 2)} vs ${d.awayShort} ${pySigned(af.finishing_delta, 2)}`,
+      script_vi:
+        `${d.homeTeam} đã tạo ra ${xgH} xG từ ${ls.home_shots} cú sút ` +
+        `(hiệu suất ${pySigned(hf.finishing_delta, 2)}), trong khi ${d.awayTeam} có ${xgA} xG ` +
+        `từ ${ls.away_shots} pha dứt điểm (${pySigned(af.finishing_delta, 2)}).`,
+      script_en:
+        `${d.homeTeam} have produced ${xgH} xG from ${ls.home_shots} shots ` +
+        `(${pySigned(hf.finishing_delta, 2)} finishing delta), compared to ${xgA} xG ` +
+        `on ${ls.away_shots} shots for ${d.awayTeam} (${pySigned(af.finishing_delta, 2)}).`,
+      metric_highlight: `${xgH}–${xgA} xG`,
+    });
+  }
 
   points.push({
     id: "tp-momentum",
@@ -497,6 +502,7 @@ export function casterDesk(d: CasterDeskInput): BroadcastCasterDeskResponse {
   if (mvp !== null) {
     const mvpTeam = mvp.team === "home" ? d.homeTeam : d.awayTeam;
     const wpa = pySigned(mvp.total_wpa * 100, 1);
+    const mvpXg = hasXg ? `, ${pyFixed(mvp.xg, 2)} xG` : "";
     points.push({
       id: "tp-mvp",
       category: "mvp",
@@ -505,8 +511,8 @@ export function casterDesk(d: CasterDeskInput): BroadcastCasterDeskResponse {
       badge_en: "BROADCAST MVP",
       headline_vi: `MVP tác động xác suất: ${mvp.player} (${mvpTeam}) — ${wpa}% WPA`,
       headline_en: `Probability MVP: ${mvp.player} (${mvpTeam}) — ${wpa}% WPA`,
-      script_vi: `${mvp.player} đang dẫn đầu chỉ số Win-Probability Added với ${wpa}% (${mvp.goals} bàn, ${mvp.shots} cú sút, ${pyFixed(mvp.xg, 2)} xG).`,
-      script_en: `${mvp.player} leads the match in Win-Probability Added at ${wpa}% (${mvp.goals}G, ${mvp.shots} shots, ${pyFixed(mvp.xg, 2)} xG).`,
+      script_vi: `${mvp.player} đang dẫn đầu chỉ số Win-Probability Added với ${wpa}% (${mvp.goals} bàn, ${mvp.shots} cú sút${mvpXg}).`,
+      script_en: `${mvp.player} leads the match in Win-Probability Added at ${wpa}% (${mvp.goals}G, ${mvp.shots} shots${mvpXg}).`,
       metric_highlight: `${wpa}% WPA`,
     });
   }
@@ -523,13 +529,15 @@ export function casterDesk(d: CasterDeskInput): BroadcastCasterDeskResponse {
     : "";
   const mvpWpa = mvp ? pySigned(mvp.total_wpa * 100, 1) : "";
 
+  const xgLine = `${d.homeTeam} \`${xgH} xG\` (${pySigned(hf.finishing_delta, 2)}) vs ${d.awayTeam} \`${xgA} xG\` (${pySigned(af.finishing_delta, 2)})`;
+
   const briefingVi = [
     `# Báo Cáo Chiến Thuật & Bình Luận Trực Tiếp — ${d.homeTeam} ${scoreText} ${d.awayTeam} (${minuteInt}')`,
     "",
     "## 1. Dự Báo Tỉ Số & Áp Lực Xác Suất",
     `- **Xác suất kết quả**: ${d.homeTeam} **${pct(p.home_win, 1)}%** · Hòa **${pct(p.draw, 1)}%** · ${d.awayTeam} **${pct(p.away_win, 1)}%**`,
     scVi,
-    `- **xG & Dứt điểm**: ${d.homeTeam} \`${xgH} xG\` (${pySigned(hf.finishing_delta, 2)}) vs ${d.awayTeam} \`${xgA} xG\` (${pySigned(af.finishing_delta, 2)})`,
+    `- **xG & Dứt điểm**: ${hasXg ? xgLine : "nguồn dữ liệu này không có xG"}`,
     `- **Nguy cơ có bàn trong 10' tới**: **${pct(gt.next_10m, 1)}%** (${d.homeShort} thủng lưới: ${pct(gt.home_concede_10m, 1)}% · ${d.awayShort} thủng lưới: ${pct(gt.away_concede_10m, 1)}%)`,
     `- **Cập nhật Bayesian**: ${bay.signal_summary_vi}`,
     "",
@@ -548,7 +556,7 @@ export function casterDesk(d: CasterDeskInput): BroadcastCasterDeskResponse {
     "## 1. Exact Scoreline & Probability Snapshot",
     `- **Match Outlook**: ${d.homeTeam} **${pct(p.home_win, 1)}%** · Draw **${pct(p.draw, 1)}%** · ${d.awayTeam} **${pct(p.away_win, 1)}%**`,
     scEn,
-    `- **xG & Finishing**: ${d.homeTeam} \`${xgH} xG\` (${pySigned(hf.finishing_delta, 2)}) vs ${d.awayTeam} \`${xgA} xG\` (${pySigned(af.finishing_delta, 2)})`,
+    `- **xG & Finishing**: ${hasXg ? xgLine : "this feed has no xG"}`,
     `- **Next-10' Goal Threat**: **${pct(gt.next_10m, 1)}%** (${d.homeShort} concede risk: ${pct(gt.home_concede_10m, 1)}% · ${d.awayShort} concede risk: ${pct(gt.away_concede_10m, 1)}%)`,
     `- **Bayesian Tempo Read**: ${bay.signal_summary_en}`,
     "",

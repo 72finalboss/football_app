@@ -30,6 +30,7 @@ import {
 } from "@/lib/apiClient";
 import { loadMatchDates, sinceOf } from "@/lib/matchDates";
 import { formatMinuteDisplay, formatPct } from "@/lib/probabilityFormatters";
+import { xgKnown } from "@/lib/xg";
 import { useMatchStore } from "@/store/useMatchStore";
 import type {
   BroadcastCasterDeskResponse,
@@ -289,7 +290,7 @@ function BroadcastStudioContent() {
                 </div>
                 {effectiveShowPro && (
                   <div className="text-[11px] font-mono text-[#9CA3AF] mt-0.5">
-                    xG <AnimatedNumber value={m.live_stats.home_xg} decimals={2} /> ·{" "}
+                    xG {xgKnown(m.live_stats, m.state) ? <AnimatedNumber value={m.live_stats.home_xg} decimals={2} /> : "—"} ·{" "}
                     <span className="text-emerald-400">
                       ×{analytics.bayesian.multiplier_home.toFixed(2)}
                     </span>
@@ -340,7 +341,7 @@ function BroadcastStudioContent() {
                 </div>
                 {effectiveShowPro && (
                   <div className="text-[11px] font-mono text-[#9CA3AF] mt-0.5">
-                    xG <AnimatedNumber value={m.live_stats.away_xg} decimals={2} /> ·{" "}
+                    xG {xgKnown(m.live_stats, m.state) ? <AnimatedNumber value={m.live_stats.away_xg} decimals={2} /> : "—"} ·{" "}
                     <span className="text-amber-400">
                       ×{analytics.bayesian.multiplier_away.toFixed(2)}
                     </span>
