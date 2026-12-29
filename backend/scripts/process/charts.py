@@ -231,3 +231,40 @@ def ablation(variants: dict[str, Any], vi: bool = False) -> Figure:
     ax.grid(axis="y", visible=False)
     ax.legend(loc="lower left")
     return fig
+
+
+def missing_values(columns: dict[str, Any], vi: bool = False) -> Figure:
+    """Share of missing values per column and split, home and away columns averaged (they hardly differ)."""
+    names = [n.removeprefix("home_") for n in columns if n.startswith("home_") and columns[n]["missing"]["train"] > 0]
+    fig, ax = plt.subplots(figsize=(9.5, 2.9), layout="constrained")
+    splits = (("train", "Train 2005–2014" if vi else "Training 2005–2014", INK), ("validation", "Validation 2014–2016", MUTED), ("test", "Test 2016–2026", "#D8C9A3"))
+    for k, (split, label, colour) in enumerate(splits):
+        v = [(columns[f"home_{n}"]["missing"][split] + columns[f"away_{n}"]["missing"][split]) / 2 for n in names]
+        x = [i + (k - 1) * 0.27 for i in range(len(names))]
+        ax.bar(x, v, width=0.25, color=colour, label=label)
+        for xi, value in zip(x, v, strict=True):
+            ax.text(xi, value + 0.008, f"{value:.0%}", ha="center", fontsize=8)
+    ax.set_xticks(range(len(names)), names)
+    ax.set_ylim(top=0.58)
+    ax.yaxis.set_major_formatter(PercentFormatter(1, 0))
+    ax.set_title("Tỷ lệ giá trị thiếu theo cột" if vi else "Share of missing values by column")
+    ax.grid(axis="x", visible=False)
+    ax.legend(loc="upper right", ncols=3, fontsize=9)
+    return fig
+
+
+def elo_and_results(tenths: list[dict[str, Any]], vi: bool = False) -> Figure:
+    fig, ax = plt.subplots(figsize=(9.5, 3.8), layout="constrained")
+    names = ("Chủ thắng", "Hòa", "Khách thắng") if vi else ("Home win", "Draw", "Away win")
+    x = [t["mean_gap"] for t in tenths]
+    for k, (name, colour) in enumerate(zip(names, (HOME, DRAW, AWAY), strict=True)):
+        v = [t["HDA"][k] for t in tenths]
+        ax.plot(x, v, "o-", color=colour, lw=2, ms=6, mec="white", mew=1)
+        ax.text(x[-1] + 12, v[-1], name, color=INK, va="center", fontsize=9)
+    ax.set_xlim(right=x[-1] + 95)
+    ax.set_ylim(bottom=0)
+    ax.yaxis.set_major_formatter(PercentFormatter(1, 0))
+    ax.set_title("Kết quả theo chênh lệch Elo, tập train (10 nhóm bằng nhau)" if vi else "Results by Elo gap, training matches (10 equal groups)")
+    ax.set_xlabel("Elo đội nhà trừ Elo đội khách" if vi else "Home Elo minus away Elo")
+    ax.grid(axis="x", visible=False)
+    return fig

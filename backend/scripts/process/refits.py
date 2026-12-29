@@ -48,7 +48,7 @@ MLP_SEEDS = (1, 2)  # besides the reported one
 
 def load() -> dict[str, np.ndarray]:
     with np.load(cm.FEATURE_CACHE) as f:
-        data = {k: f[k] for k in f.files}
+        data = {k: f[k] for k in f.files if k != "seconds"}
     data["season"] = np.array([cm.season_of(date.fromordinal(int(d))) for d in data["day"]])
     return data
 

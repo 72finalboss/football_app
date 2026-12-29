@@ -1,1328 +1,9 @@
 {
- "feature_key": "288d0f8386cefd79c72c21d97368dd50538dd4ac",
+ "feature_key": "42d7cf7df20f",
+ "model_key": "816dc1c5f9ea",
  "n_test": 62144,
  "awarded": 53,
  "models": {
-  "multinomial_logistic": {
-   "n": 62144,
-   "scores": {
-    "log_loss": 1.00499,
-    "brier": 0.60108,
-    "rps": 0.20464,
-    "accuracy": 0.5008,
-    "draws_called": 0.0018,
-    "mean_p_draw": 0.2603
-   },
-   "hard": {
-    "accuracy": 0.5008,
-    "confusion": [
-     [
-      22212,
-      48,
-      4901
-     ],
-     [
-      11498,
-      33,
-      4823
-     ],
-     [
-      9719,
-      32,
-      8878
-     ]
-    ],
-    "by_result": {
-     "home": {
-      "precision": 0.5115,
-      "recall": 0.8178,
-      "false_positive_rate": 0.6065,
-      "f1": 0.6293,
-      "f2": 0.7303
-     },
-     "draw": {
-      "precision": 0.292,
-      "recall": 0.002,
-      "false_positive_rate": 0.0017,
-      "f1": 0.004,
-      "f2": 0.0025
-     },
-     "away": {
-      "precision": 0.4773,
-      "recall": 0.4766,
-      "false_positive_rate": 0.2235,
-      "f1": 0.4769,
-      "f2": 0.4767
-     }
-    },
-    "macro": {
-     "precision": 0.4269,
-     "recall": 0.4321,
-     "false_positive_rate": 0.2772,
-     "f1": 0.3701,
-     "f2": 0.4032
-    },
-    "weighted": {
-     "precision": 0.4435,
-     "recall": 0.5008,
-     "false_positive_rate": 0.3325,
-     "f1": 0.4191,
-     "f2": 0.4628
-    }
-   },
-   "average_ece": 0.00844,
-   "brier_parts": {
-    "uncertainty": 0.64986,
-    "resolution": 0.04733,
-    "reliability": 0.00037
-   },
-   "by_result": {
-    "home": {
-     "mean_predicted": 0.4417,
-     "observed_rate": 0.43707,
-     "ece": 0.01216,
-     "recalibration": {
-      "slope": 0.9346,
-      "slope_se": 0.0126,
-      "intercept": -0.0347,
-      "intercept_se": 0.0089
-     },
-     "groups": [
-      {
-       "n": 6215,
-       "predicted": 0.15598,
-       "observed": 0.17635,
-       "low": 0.16707,
-       "high": 0.18602
-      },
-      {
-       "n": 6215,
-       "predicted": 0.26888,
-       "observed": 0.28029,
-       "low": 0.26926,
-       "high": 0.29159
-      },
-      {
-       "n": 6215,
-       "predicted": 0.32922,
-       "observed": 0.33226,
-       "low": 0.32066,
-       "high": 0.34407
-      },
-      {
-       "n": 6215,
-       "predicted": 0.37551,
-       "observed": 0.37281,
-       "low": 0.36087,
-       "high": 0.3849
-      },
-      {
-       "n": 6214,
-       "predicted": 0.41612,
-       "observed": 0.40489,
-       "low": 0.39275,
-       "high": 0.41715
-      },
-      {
-       "n": 6214,
-       "predicted": 0.45525,
-       "observed": 0.45011,
-       "low": 0.43778,
-       "high": 0.46251
-      },
-      {
-       "n": 6214,
-       "predicted": 0.49732,
-       "observed": 0.47892,
-       "low": 0.46651,
-       "high": 0.49135
-      },
-      {
-       "n": 6214,
-       "predicted": 0.54705,
-       "observed": 0.52317,
-       "low": 0.51074,
-       "high": 0.53557
-      },
-      {
-       "n": 6214,
-       "predicted": 0.616,
-       "observed": 0.59334,
-       "low": 0.58107,
-       "high": 0.60549
-      },
-      {
-       "n": 6214,
-       "predicted": 0.7558,
-       "observed": 0.75861,
-       "low": 0.74781,
-       "high": 0.76909
-      }
-     ]
-    },
-    "draw": {
-     "mean_predicted": 0.26028,
-     "observed_rate": 0.26316,
-     "ece": 0.00722,
-     "recalibration": {
-      "slope": 1.0057,
-      "slope_se": 0.039,
-      "intercept": 0.0209,
-      "intercept_se": 0.0411
-     },
-     "groups": [
-      {
-       "n": 6215,
-       "predicted": 0.15834,
-       "observed": 0.15012,
-       "low": 0.14146,
-       "high": 0.15922
-      },
-      {
-       "n": 6215,
-       "predicted": 0.21596,
-       "observed": 0.21915,
-       "low": 0.20904,
-       "high": 0.2296
-      },
-      {
-       "n": 6215,
-       "predicted": 0.23977,
-       "observed": 0.24457,
-       "low": 0.23404,
-       "high": 0.25541
-      },
-      {
-       "n": 6215,
-       "predicted": 0.25395,
-       "observed": 0.27401,
-       "low": 0.26307,
-       "high": 0.28524
-      },
-      {
-       "n": 6214,
-       "predicted": 0.26462,
-       "observed": 0.27953,
-       "low": 0.26851,
-       "high": 0.29082
-      },
-      {
-       "n": 6214,
-       "predicted": 0.27377,
-       "observed": 0.27551,
-       "low": 0.26454,
-       "high": 0.28675
-      },
-      {
-       "n": 6214,
-       "predicted": 0.28248,
-       "observed": 0.28661,
-       "low": 0.2755,
-       "high": 0.29798
-      },
-      {
-       "n": 6214,
-       "predicted": 0.29143,
-       "observed": 0.28017,
-       "low": 0.26915,
-       "high": 0.29147
-      },
-      {
-       "n": 6214,
-       "predicted": 0.30197,
-       "observed": 0.30367,
-       "low": 0.29236,
-       "high": 0.31522
-      },
-      {
-       "n": 6214,
-       "predicted": 0.32056,
-       "observed": 0.31831,
-       "low": 0.30685,
-       "high": 0.33
-      }
-     ]
-    },
-    "away": {
-     "mean_predicted": 0.29801,
-     "observed_rate": 0.29977,
-     "ece": 0.00595,
-     "recalibration": {
-      "slope": 0.9462,
-      "slope_se": 0.013,
-      "intercept": -0.0319,
-      "intercept_se": 0.0136
-     },
-     "groups": [
-      {
-       "n": 6215,
-       "predicted": 0.07608,
-       "observed": 0.08319,
-       "low": 0.07657,
-       "high": 0.09031
-      },
-      {
-       "n": 6215,
-       "predicted": 0.14829,
-       "observed": 0.1675,
-       "low": 0.15842,
-       "high": 0.17699
-      },
-      {
-       "n": 6215,
-       "predicted": 0.19198,
-       "observed": 0.20225,
-       "low": 0.19245,
-       "high": 0.21242
-      },
-      {
-       "n": 6215,
-       "predicted": 0.22775,
-       "observed": 0.22944,
-       "low": 0.21916,
-       "high": 0.24006
-      },
-      {
-       "n": 6214,
-       "predicted": 0.26051,
-       "observed": 0.25974,
-       "low": 0.24898,
-       "high": 0.27078
-      },
-      {
-       "n": 6214,
-       "predicted": 0.29487,
-       "observed": 0.29417,
-       "low": 0.28297,
-       "high": 0.30563
-      },
-      {
-       "n": 6214,
-       "predicted": 0.33286,
-       "observed": 0.33312,
-       "low": 0.32151,
-       "high": 0.34494
-      },
-      {
-       "n": 6214,
-       "predicted": 0.38044,
-       "observed": 0.37142,
-       "low": 0.35949,
-       "high": 0.38351
-      },
-      {
-       "n": 6214,
-       "predicted": 0.45109,
-       "observed": 0.44207,
-       "low": 0.42976,
-       "high": 0.45445
-      },
-      {
-       "n": 6214,
-       "predicted": 0.61637,
-       "observed": 0.6149,
-       "low": 0.60274,
-       "high": 0.62693
-      }
-     ]
-    }
-   },
-   "behind_best": {
-    "gain": 0.00186,
-    "se": 0.00019,
-    "z": 9.77
-   }
-  },
-  "ordered_logit": {
-   "n": 62144,
-   "scores": {
-    "log_loss": 1.00484,
-    "brier": 0.60103,
-    "rps": 0.20461,
-    "accuracy": 0.5007,
-    "draws_called": 0.0,
-    "mean_p_draw": 0.2639
-   },
-   "hard": {
-    "accuracy": 0.5007,
-    "confusion": [
-     [
-      22181,
-      0,
-      4980
-     ],
-     [
-      11459,
-      0,
-      4895
-     ],
-     [
-      9692,
-      0,
-      8937
-     ]
-    ],
-    "by_result": {
-     "home": {
-      "precision": 0.5119,
-      "recall": 0.8166,
-      "false_positive_rate": 0.6046,
-      "f1": 0.6293,
-      "f2": 0.7298
-     },
-     "draw": {
-      "precision": 0.0,
-      "recall": 0.0,
-      "false_positive_rate": 0.0,
-      "f1": 0.0,
-      "f2": 0.0
-     },
-     "away": {
-      "precision": 0.4751,
-      "recall": 0.4797,
-      "false_positive_rate": 0.2269,
-      "f1": 0.4774,
-      "f2": 0.4788
-     }
-    },
-    "macro": {
-     "precision": 0.329,
-     "recall": 0.4321,
-     "false_positive_rate": 0.2772,
-     "f1": 0.3689,
-     "f2": 0.4028
-    },
-    "weighted": {
-     "precision": 0.3661,
-     "recall": 0.5007,
-     "false_positive_rate": 0.3323,
-     "f1": 0.4182,
-     "f2": 0.4625
-    }
-   },
-   "average_ece": 0.00679,
-   "brier_parts": {
-    "uncertainty": 0.64986,
-    "resolution": 0.04733,
-    "reliability": 0.00027
-   },
-   "by_result": {
-    "home": {
-     "mean_predicted": 0.43942,
-     "observed_rate": 0.43707,
-     "ece": 0.0118,
-     "recalibration": {
-      "slope": 0.9203,
-      "slope_se": 0.0123,
-      "intercept": -0.0286,
-      "intercept_se": 0.009
-     },
-     "groups": [
-      {
-       "n": 6215,
-       "predicted": 0.15712,
-       "observed": 0.1749,
-       "low": 0.16566,
-       "high": 0.18454
-      },
-      {
-       "n": 6215,
-       "predicted": 0.26418,
-       "observed": 0.28286,
-       "low": 0.2718,
-       "high": 0.29419
-      },
-      {
-       "n": 6215,
-       "predicted": 0.32327,
-       "observed": 0.33403,
-       "low": 0.32241,
-       "high": 0.34586
-      },
-      {
-       "n": 6215,
-       "predicted": 0.36928,
-       "observed": 0.36782,
-       "low": 0.35592,
-       "high": 0.37989
-      },
-      {
-       "n": 6214,
-       "predicted": 0.41032,
-       "observed": 0.40457,
-       "low": 0.39243,
-       "high": 0.41683
-      },
-      {
-       "n": 6214,
-       "predicted": 0.45049,
-       "observed": 0.44625,
-       "low": 0.43393,
-       "high": 0.45864
-      },
-      {
-       "n": 6214,
-       "predicted": 0.49342,
-       "observed": 0.48439,
-       "low": 0.47198,
-       "high": 0.49682
-      },
-      {
-       "n": 6214,
-       "predicted": 0.54497,
-       "observed": 0.52446,
-       "low": 0.51203,
-       "high": 0.53686
-      },
-      {
-       "n": 6214,
-       "predicted": 0.61658,
-       "observed": 0.58915,
-       "low": 0.57687,
-       "high": 0.60133
-      },
-      {
-       "n": 6214,
-       "predicted": 0.7647,
-       "observed": 0.76231,
-       "low": 0.75157,
-       "high": 0.77273
-      }
-     ]
-    },
-    "draw": {
-     "mean_predicted": 0.26387,
-     "observed_rate": 0.26316,
-     "ece": 0.00439,
-     "recalibration": {
-      "slope": 0.9227,
-      "slope_se": 0.0365,
-      "intercept": -0.0815,
-      "intercept_se": 0.0379
-     },
-     "groups": [
-      {
-       "n": 6215,
-       "predicted": 0.1442,
-       "observed": 0.14819,
-       "low": 0.13957,
-       "high": 0.15724
-      },
-      {
-       "n": 6215,
-       "predicted": 0.21685,
-       "observed": 0.21899,
-       "low": 0.20888,
-       "high": 0.22944
-      },
-      {
-       "n": 6215,
-       "predicted": 0.24816,
-       "observed": 0.25664,
-       "low": 0.24593,
-       "high": 0.26764
-      },
-      {
-       "n": 6215,
-       "predicted": 0.26651,
-       "observed": 0.26903,
-       "low": 0.25815,
-       "high": 0.28019
-      },
-      {
-       "n": 6214,
-       "predicted": 0.27896,
-       "observed": 0.27181,
-       "low": 0.26089,
-       "high": 0.28301
-      },
-      {
-       "n": 6214,
-       "predicted": 0.28775,
-       "observed": 0.28194,
-       "low": 0.27089,
-       "high": 0.29326
-      },
-      {
-       "n": 6214,
-       "predicted": 0.29401,
-       "observed": 0.2953,
-       "low": 0.28409,
-       "high": 0.30677
-      },
-      {
-       "n": 6214,
-       "predicted": 0.29836,
-       "observed": 0.29128,
-       "low": 0.28011,
-       "high": 0.3027
-      },
-      {
-       "n": 6214,
-       "predicted": 0.30104,
-       "observed": 0.29932,
-       "low": 0.28806,
-       "high": 0.31083
-      },
-      {
-       "n": 6214,
-       "predicted": 0.30289,
-       "observed": 0.29916,
-       "low": 0.28791,
-       "high": 0.31067
-      }
-     ]
-    },
-    "away": {
-     "mean_predicted": 0.29671,
-     "observed_rate": 0.29977,
-     "ece": 0.00419,
-     "recalibration": {
-      "slope": 0.9685,
-      "slope_se": 0.0132,
-      "intercept": -0.0083,
-      "intercept_se": 0.0139
-     },
-     "groups": [
-      {
-       "n": 6215,
-       "predicted": 0.08267,
-       "observed": 0.0827,
-       "low": 0.07611,
-       "high": 0.08981
-      },
-      {
-       "n": 6215,
-       "predicted": 0.15154,
-       "observed": 0.16653,
-       "low": 0.15748,
-       "high": 0.176
-      },
-      {
-       "n": 6215,
-       "predicted": 0.19315,
-       "observed": 0.20193,
-       "low": 0.19214,
-       "high": 0.21209
-      },
-      {
-       "n": 6215,
-       "predicted": 0.22734,
-       "observed": 0.23411,
-       "low": 0.22375,
-       "high": 0.2448
-      },
-      {
-       "n": 6214,
-       "predicted": 0.259,
-       "observed": 0.25748,
-       "low": 0.24676,
-       "high": 0.2685
-      },
-      {
-       "n": 6214,
-       "predicted": 0.2917,
-       "observed": 0.29739,
-       "low": 0.28616,
-       "high": 0.30888
-      },
-      {
-       "n": 6214,
-       "predicted": 0.32865,
-       "observed": 0.32845,
-       "low": 0.31688,
-       "high": 0.34023
-      },
-      {
-       "n": 6214,
-       "predicted": 0.37516,
-       "observed": 0.37432,
-       "low": 0.36236,
-       "high": 0.38642
-      },
-      {
-       "n": 6214,
-       "predicted": 0.44465,
-       "observed": 0.44158,
-       "low": 0.42928,
-       "high": 0.45396
-      },
-      {
-       "n": 6214,
-       "predicted": 0.61331,
-       "observed": 0.61329,
-       "low": 0.60112,
-       "high": 0.62533
-      }
-     ]
-    }
-   },
-   "behind_best": {
-    "gain": 0.00171,
-    "se": 0.00029,
-    "z": 5.99
-   }
-  },
-  "poisson_regression_dc": {
-   "n": 62144,
-   "scores": {
-    "log_loss": 1.00479,
-    "brier": 0.60098,
-    "rps": 0.20459,
-    "accuracy": 0.5014,
-    "draws_called": 0.0,
-    "mean_p_draw": 0.2536
-   },
-   "hard": {
-    "accuracy": 0.5014,
-    "confusion": [
-     [
-      22302,
-      0,
-      4859
-     ],
-     [
-      11533,
-      0,
-      4821
-     ],
-     [
-      9769,
-      0,
-      8860
-     ]
-    ],
-    "by_result": {
-     "home": {
-      "precision": 0.5115,
-      "recall": 0.8211,
-      "false_positive_rate": 0.6089,
-      "f1": 0.6303,
-      "f2": 0.7324
-     },
-     "draw": {
-      "precision": 0.0,
-      "recall": 0.0,
-      "false_positive_rate": 0.0,
-      "f1": 0.0,
-      "f2": 0.0
-     },
-     "away": {
-      "precision": 0.4779,
-      "recall": 0.4756,
-      "false_positive_rate": 0.2225,
-      "f1": 0.4767,
-      "f2": 0.4761
-     }
-    },
-    "macro": {
-     "precision": 0.3298,
-     "recall": 0.4322,
-     "false_positive_rate": 0.2771,
-     "f1": 0.369,
-     "f2": 0.4028
-    },
-    "weighted": {
-     "precision": 0.3668,
-     "recall": 0.5014,
-     "false_positive_rate": 0.3328,
-     "f1": 0.4184,
-     "f2": 0.4628
-    }
-   },
-   "average_ece": 0.00781,
-   "brier_parts": {
-    "uncertainty": 0.64986,
-    "resolution": 0.04736,
-    "reliability": 0.00028
-   },
-   "by_result": {
-    "home": {
-     "mean_predicted": 0.44002,
-     "observed_rate": 0.43707,
-     "ece": 0.00544,
-     "recalibration": {
-      "slope": 0.9968,
-      "slope_se": 0.0135,
-      "intercept": -0.0141,
-      "intercept_se": 0.0091
-     },
-     "groups": [
-      {
-       "n": 6215,
-       "predicted": 0.17137,
-       "observed": 0.1757,
-       "low": 0.16644,
-       "high": 0.18536
-      },
-      {
-       "n": 6215,
-       "predicted": 0.28254,
-       "observed": 0.28206,
-       "low": 0.27101,
-       "high": 0.29338
-      },
-      {
-       "n": 6215,
-       "predicted": 0.33737,
-       "observed": 0.33033,
-       "low": 0.31874,
-       "high": 0.34212
-      },
-      {
-       "n": 6215,
-       "predicted": 0.37837,
-       "observed": 0.37023,
-       "low": 0.35831,
-       "high": 0.38231
-      },
-      {
-       "n": 6214,
-       "predicted": 0.41429,
-       "observed": 0.40747,
-       "low": 0.39531,
-       "high": 0.41974
-      },
-      {
-       "n": 6214,
-       "predicted": 0.44893,
-       "observed": 0.4485,
-       "low": 0.43617,
-       "high": 0.4609
-      },
-      {
-       "n": 6214,
-       "predicted": 0.48673,
-       "observed": 0.4794,
-       "low": 0.467,
-       "high": 0.49183
-      },
-      {
-       "n": 6214,
-       "predicted": 0.53264,
-       "observed": 0.5251,
-       "low": 0.51268,
-       "high": 0.5375
-      },
-      {
-       "n": 6214,
-       "predicted": 0.59865,
-       "observed": 0.59446,
-       "low": 0.5822,
-       "high": 0.60661
-      },
-      {
-       "n": 6214,
-       "predicted": 0.74935,
-       "observed": 0.75748,
-       "low": 0.74667,
-       "high": 0.76798
-      }
-     ]
-    },
-    "draw": {
-     "mean_predicted": 0.25355,
-     "observed_rate": 0.26316,
-     "ece": 0.01004,
-     "recalibration": {
-      "slope": 1.0635,
-      "slope_se": 0.0419,
-      "intercept": 0.1181,
-      "intercept_se": 0.0454
-     },
-     "groups": [
-      {
-       "n": 6215,
-       "predicted": 0.15053,
-       "observed": 0.14964,
-       "low": 0.14099,
-       "high": 0.15872
-      },
-      {
-       "n": 6215,
-       "predicted": 0.21686,
-       "observed": 0.21561,
-       "low": 0.20556,
-       "high": 0.22601
-      },
-      {
-       "n": 6215,
-       "predicted": 0.24087,
-       "observed": 0.24393,
-       "low": 0.23341,
-       "high": 0.25476
-      },
-      {
-       "n": 6215,
-       "predicted": 0.25359,
-       "observed": 0.27611,
-       "low": 0.26513,
-       "high": 0.28736
-      },
-      {
-       "n": 6214,
-       "predicted": 0.26215,
-       "observed": 0.27567,
-       "low": 0.2647,
-       "high": 0.28691
-      },
-      {
-       "n": 6214,
-       "predicted": 0.26898,
-       "observed": 0.27889,
-       "low": 0.26788,
-       "high": 0.29017
-      },
-      {
-       "n": 6214,
-       "predicted": 0.27505,
-       "observed": 0.28194,
-       "low": 0.27089,
-       "high": 0.29326
-      },
-      {
-       "n": 6214,
-       "predicted": 0.28086,
-       "observed": 0.29031,
-       "low": 0.27916,
-       "high": 0.30172
-      },
-      {
-       "n": 6214,
-       "predicted": 0.28744,
-       "observed": 0.29643,
-       "low": 0.2852,
-       "high": 0.30791
-      },
-      {
-       "n": 6214,
-       "predicted": 0.29921,
-       "observed": 0.32314,
-       "low": 0.31163,
-       "high": 0.33488
-      }
-     ]
-    },
-    "away": {
-     "mean_predicted": 0.30643,
-     "observed_rate": 0.29977,
-     "ece": 0.00796,
-     "recalibration": {
-      "slope": 1.0237,
-      "slope_se": 0.0142,
-      "intercept": -0.0176,
-      "intercept_se": 0.0139
-     },
-     "groups": [
-      {
-       "n": 6215,
-       "predicted": 0.08879,
-       "observed": 0.08335,
-       "low": 0.07673,
-       "high": 0.09048
-      },
-      {
-       "n": 6215,
-       "predicted": 0.16756,
-       "observed": 0.16605,
-       "low": 0.15701,
-       "high": 0.17551
-      },
-      {
-       "n": 6215,
-       "predicted": 0.21047,
-       "observed": 0.2029,
-       "low": 0.19308,
-       "high": 0.21308
-      },
-      {
-       "n": 6215,
-       "predicted": 0.24411,
-       "observed": 0.23363,
-       "low": 0.22327,
-       "high": 0.24431
-      },
-      {
-       "n": 6214,
-       "predicted": 0.27439,
-       "observed": 0.25684,
-       "low": 0.24613,
-       "high": 0.26785
-      },
-      {
-       "n": 6214,
-       "predicted": 0.30499,
-       "observed": 0.29723,
-       "low": 0.286,
-       "high": 0.30872
-      },
-      {
-       "n": 6214,
-       "predicted": 0.33886,
-       "observed": 0.32539,
-       "low": 0.31386,
-       "high": 0.33715
-      },
-      {
-       "n": 6214,
-       "predicted": 0.38161,
-       "observed": 0.38027,
-       "low": 0.36828,
-       "high": 0.39241
-      },
-      {
-       "n": 6214,
-       "predicted": 0.44569,
-       "observed": 0.43772,
-       "low": 0.42543,
-       "high": 0.45009
-      },
-      {
-       "n": 6214,
-       "predicted": 0.60793,
-       "observed": 0.61442,
-       "low": 0.60225,
-       "high": 0.62645
-      }
-     ]
-    }
-   },
-   "behind_best": {
-    "gain": 0.00166,
-    "se": 0.00025,
-    "z": 6.61
-   }
-  },
-  "gaussian_naive_bayes": {
-   "n": 62144,
-   "scores": {
-    "log_loss": 1.95968,
-    "brier": 0.78886,
-    "rps": 0.28117,
-    "accuracy": 0.4526,
-    "draws_called": 0.2129,
-    "mean_p_draw": 0.2368
-   },
-   "hard": {
-    "accuracy": 0.4526,
-    "confusion": [
-     [
-      13201,
-      5717,
-      8243
-     ],
-     [
-      5299,
-      3876,
-      7179
-     ],
-     [
-      3943,
-      3638,
-      11048
-     ]
-    ],
-    "by_result": {
-     "home": {
-      "precision": 0.5882,
-      "recall": 0.486,
-      "false_positive_rate": 0.2642,
-      "f1": 0.5323,
-      "f2": 0.5035
-     },
-     "draw": {
-      "precision": 0.2929,
-      "recall": 0.237,
-      "false_positive_rate": 0.2043,
-      "f1": 0.262,
-      "f2": 0.2464
-     },
-     "away": {
-      "precision": 0.4174,
-      "recall": 0.5931,
-      "false_positive_rate": 0.3544,
-      "f1": 0.4899,
-      "f2": 0.547
-     }
-    },
-    "macro": {
-     "precision": 0.4328,
-     "recall": 0.4387,
-     "false_positive_rate": 0.2743,
-     "f1": 0.4281,
-     "f2": 0.4323
-    },
-    "weighted": {
-     "precision": 0.4593,
-     "recall": 0.4526,
-     "false_positive_rate": 0.2755,
-     "f1": 0.4485,
-     "f2": 0.4489
-    }
-   },
-   "average_ece": 0.21034,
-   "brier_parts": {
-    "uncertainty": 0.64986,
-    "resolution": 0.03961,
-    "reliability": 0.17651
-   },
-   "by_result": {
-    "home": {
-     "mean_predicted": 0.35409,
-     "observed_rate": 0.43707,
-     "ece": 0.23889,
-     "recalibration": {
-      "slope": 0.1303,
-      "slope_se": 0.0019,
-      "intercept": -0.0604,
-      "intercept_se": 0.0088
-     },
-     "groups": [
-      {
-       "n": 6215,
-       "predicted": 4e-05,
-       "observed": 0.18423,
-       "low": 0.17479,
-       "high": 0.19406
-      },
-      {
-       "n": 6215,
-       "predicted": 0.00249,
-       "observed": 0.30298,
-       "low": 0.29168,
-       "high": 0.31452
-      },
-      {
-       "n": 6215,
-       "predicted": 0.01775,
-       "observed": 0.33837,
-       "low": 0.32671,
-       "high": 0.35023
-      },
-      {
-       "n": 6215,
-       "predicted": 0.05825,
-       "observed": 0.38053,
-       "low": 0.36854,
-       "high": 0.39267
-      },
-      {
-       "n": 6214,
-       "predicted": 0.13507,
-       "observed": 0.41744,
-       "low": 0.40524,
-       "high": 0.42975
-      },
-      {
-       "n": 6214,
-       "predicted": 0.26147,
-       "observed": 0.44368,
-       "low": 0.43136,
-       "high": 0.45606
-      },
-      {
-       "n": 6214,
-       "predicted": 0.45431,
-       "observed": 0.47136,
-       "low": 0.45897,
-       "high": 0.48378
-      },
-      {
-       "n": 6214,
-       "predicted": 0.69789,
-       "observed": 0.51513,
-       "low": 0.5027,
-       "high": 0.52754
-      },
-      {
-       "n": 6214,
-       "predicted": 0.91725,
-       "observed": 0.58706,
-       "low": 0.57477,
-       "high": 0.59925
-      },
-      {
-       "n": 6214,
-       "predicted": 0.99665,
-       "observed": 0.72996,
-       "low": 0.71879,
-       "high": 0.74086
-      }
-     ]
-    },
-    "draw": {
-     "mean_predicted": 0.23684,
-     "observed_rate": 0.26316,
-     "ece": 0.16099,
-     "recalibration": {
-      "slope": 0.0658,
-      "slope_se": 0.0031,
-      "intercept": -0.8721,
-      "intercept_se": 0.0114
-     },
-     "groups": [
-      {
-       "n": 6215,
-       "predicted": 0.00013,
-       "observed": 0.1683,
-       "low": 0.15921,
-       "high": 0.17781
-      },
-      {
-       "n": 6215,
-       "predicted": 0.00515,
-       "observed": 0.22751,
-       "low": 0.21726,
-       "high": 0.2381
-      },
-      {
-       "n": 6215,
-       "predicted": 0.03096,
-       "observed": 0.25245,
-       "low": 0.24181,
-       "high": 0.2634
-      },
-      {
-       "n": 6215,
-       "predicted": 0.08538,
-       "observed": 0.25969,
-       "low": 0.24894,
-       "high": 0.27074
-      },
-      {
-       "n": 6214,
-       "predicted": 0.16031,
-       "observed": 0.27406,
-       "low": 0.26311,
-       "high": 0.28529
-      },
-      {
-       "n": 6214,
-       "predicted": 0.24231,
-       "observed": 0.27873,
-       "low": 0.26772,
-       "high": 0.29001
-      },
-      {
-       "n": 6214,
-       "predicted": 0.32319,
-       "observed": 0.2887,
-       "low": 0.27757,
-       "high": 0.3001
-      },
-      {
-       "n": 6214,
-       "predicted": 0.40326,
-       "observed": 0.285,
-       "low": 0.27391,
-       "high": 0.29636
-      },
-      {
-       "n": 6214,
-       "predicted": 0.48831,
-       "observed": 0.29546,
-       "low": 0.28425,
-       "high": 0.30693
-      },
-      {
-       "n": 6214,
-       "predicted": 0.6295,
-       "observed": 0.30174,
-       "low": 0.29045,
-       "high": 0.31327
-      }
-     ]
-    },
-    "away": {
-     "mean_predicted": 0.40907,
-     "observed_rate": 0.29977,
-     "ece": 0.23114,
-     "recalibration": {
-      "slope": 0.141,
-      "slope_se": 0.0021,
-      "intercept": -0.7835,
-      "intercept_se": 0.0091
-     },
-     "groups": [
-      {
-       "n": 6215,
-       "predicted": 0.00013,
-       "observed": 0.10056,
-       "low": 0.09333,
-       "high": 0.10829
-      },
-      {
-       "n": 6215,
-       "predicted": 0.00605,
-       "observed": 0.17844,
-       "low": 0.16912,
-       "high": 0.18816
-      },
-      {
-       "n": 6215,
-       "predicted": 0.03855,
-       "observed": 0.20692,
-       "low": 0.19703,
-       "high": 0.21717
-      },
-      {
-       "n": 6215,
-       "predicted": 0.11184,
-       "observed": 0.24087,
-       "low": 0.2304,
-       "high": 0.25166
-      },
-      {
-       "n": 6214,
-       "predicted": 0.23093,
-       "observed": 0.26987,
-       "low": 0.25898,
-       "high": 0.28105
-      },
-      {
-       "n": 6214,
-       "predicted": 0.39035,
-       "observed": 0.29949,
-       "low": 0.28822,
-       "high": 0.31099
-      },
-      {
-       "n": 6214,
-       "predicted": 0.58503,
-       "observed": 0.32024,
-       "low": 0.30876,
-       "high": 0.33195
-      },
-      {
-       "n": 6214,
-       "predicted": 0.78858,
-       "observed": 0.36965,
-       "low": 0.35773,
-       "high": 0.38173
-      },
-      {
-       "n": 6214,
-       "predicted": 0.94211,
-       "observed": 0.42469,
-       "low": 0.41245,
-       "high": 0.43702
-      },
-      {
-       "n": 6214,
-       "predicted": 0.99737,
-       "observed": 0.58706,
-       "low": 0.57477,
-       "high": 0.59925
-      }
-     ]
-    }
-   },
-   "behind_best": {
-    "gain": 0.95655,
-    "se": 0.01088,
-    "z": 87.93
-   }
-  },
   "k_nearest_neighbours": {
    "n": 62144,
    "scores": {
@@ -1651,336 +332,6 @@
     "gain": 0.01082,
     "se": 0.00068,
     "z": 15.81
-   }
-  },
-  "random_forest": {
-   "n": 62144,
-   "scores": {
-    "log_loss": 1.00707,
-    "brier": 0.60259,
-    "rps": 0.20541,
-    "accuracy": 0.4993,
-    "draws_called": 0.0013,
-    "mean_p_draw": 0.2639
-   },
-   "hard": {
-    "accuracy": 0.4993,
-    "confusion": [
-     [
-      23065,
-      27,
-      4069
-     ],
-     [
-      12246,
-      24,
-      4084
-     ],
-     [
-      10661,
-      30,
-      7938
-     ]
-    ],
-    "by_result": {
-     "home": {
-      "precision": 0.5017,
-      "recall": 0.8492,
-      "false_positive_rate": 0.6548,
-      "f1": 0.6308,
-      "f2": 0.7459
-     },
-     "draw": {
-      "precision": 0.2963,
-      "recall": 0.0015,
-      "false_positive_rate": 0.0012,
-      "f1": 0.0029,
-      "f2": 0.0018
-     },
-     "away": {
-      "precision": 0.4933,
-      "recall": 0.4261,
-      "false_positive_rate": 0.1874,
-      "f1": 0.4573,
-      "f2": 0.438
-     }
-    },
-    "macro": {
-     "precision": 0.4304,
-     "recall": 0.4256,
-     "false_positive_rate": 0.2811,
-     "f1": 0.3636,
-     "f2": 0.3953
-    },
-    "weighted": {
-     "precision": 0.4451,
-     "recall": 0.4993,
-     "false_positive_rate": 0.3427,
-     "f1": 0.4135,
-     "f2": 0.4578
-    }
-   },
-   "average_ece": 0.00909,
-   "brier_parts": {
-    "uncertainty": 0.64986,
-    "resolution": 0.04575,
-    "reliability": 0.00044
-   },
-   "by_result": {
-    "home": {
-     "mean_predicted": 0.44122,
-     "observed_rate": 0.43707,
-     "ece": 0.01145,
-     "recalibration": {
-      "slope": 1.1161,
-      "slope_se": 0.0152,
-      "intercept": 0.0075,
-      "intercept_se": 0.0092
-     },
-     "groups": [
-      {
-       "n": 6215,
-       "predicted": 0.20159,
-       "observed": 0.17458,
-       "low": 0.16534,
-       "high": 0.18422
-      },
-      {
-       "n": 6215,
-       "predicted": 0.30279,
-       "observed": 0.28817,
-       "low": 0.27705,
-       "high": 0.29956
-      },
-      {
-       "n": 6215,
-       "predicted": 0.3495,
-       "observed": 0.33628,
-       "low": 0.32464,
-       "high": 0.34813
-      },
-      {
-       "n": 6215,
-       "predicted": 0.38394,
-       "observed": 0.372,
-       "low": 0.36007,
-       "high": 0.3841
-      },
-      {
-       "n": 6214,
-       "predicted": 0.41387,
-       "observed": 0.4131,
-       "low": 0.40091,
-       "high": 0.42539
-      },
-      {
-       "n": 6214,
-       "predicted": 0.44438,
-       "observed": 0.43482,
-       "low": 0.42254,
-       "high": 0.44719
-      },
-      {
-       "n": 6214,
-       "predicted": 0.47997,
-       "observed": 0.48423,
-       "low": 0.47182,
-       "high": 0.49666
-      },
-      {
-       "n": 6214,
-       "predicted": 0.5233,
-       "observed": 0.52237,
-       "low": 0.50994,
-       "high": 0.53477
-      },
-      {
-       "n": 6214,
-       "predicted": 0.584,
-       "observed": 0.59414,
-       "low": 0.58188,
-       "high": 0.60629
-      },
-      {
-       "n": 6214,
-       "predicted": 0.72896,
-       "observed": 0.75105,
-       "low": 0.74014,
-       "high": 0.76164
-      }
-     ]
-    },
-    "draw": {
-     "mean_predicted": 0.26388,
-     "observed_rate": 0.26316,
-     "ece": 0.00507,
-     "recalibration": {
-      "slope": 1.047,
-      "slope_se": 0.0408,
-      "intercept": 0.0437,
-      "intercept_se": 0.0421
-     },
-     "groups": [
-      {
-       "n": 6215,
-       "predicted": 0.16124,
-       "observed": 0.15205,
-       "low": 0.14334,
-       "high": 0.16119
-      },
-      {
-       "n": 6215,
-       "predicted": 0.22166,
-       "observed": 0.21641,
-       "low": 0.20635,
-       "high": 0.22682
-      },
-      {
-       "n": 6215,
-       "predicted": 0.24684,
-       "observed": 0.25358,
-       "low": 0.24292,
-       "high": 0.26455
-      },
-      {
-       "n": 6215,
-       "predicted": 0.26068,
-       "observed": 0.25712,
-       "low": 0.24641,
-       "high": 0.26813
-      },
-      {
-       "n": 6214,
-       "predicted": 0.27022,
-       "observed": 0.28098,
-       "low": 0.26994,
-       "high": 0.29229
-      },
-      {
-       "n": 6214,
-       "predicted": 0.27805,
-       "observed": 0.27953,
-       "low": 0.26851,
-       "high": 0.29082
-      },
-      {
-       "n": 6214,
-       "predicted": 0.28534,
-       "observed": 0.2821,
-       "low": 0.27105,
-       "high": 0.29343
-      },
-      {
-       "n": 6214,
-       "predicted": 0.29291,
-       "observed": 0.29079,
-       "low": 0.27964,
-       "high": 0.30221
-      },
-      {
-       "n": 6214,
-       "predicted": 0.30201,
-       "observed": 0.3048,
-       "low": 0.29347,
-       "high": 0.31636
-      },
-      {
-       "n": 6214,
-       "predicted": 0.3199,
-       "observed": 0.31429,
-       "low": 0.30287,
-       "high": 0.32594
-      }
-     ]
-    },
-    "away": {
-     "mean_predicted": 0.2949,
-     "observed_rate": 0.29977,
-     "ece": 0.01076,
-     "recalibration": {
-      "slope": 1.1123,
-      "slope_se": 0.0154,
-      "intercept": 0.1156,
-      "intercept_se": 0.0154
-     },
-     "groups": [
-      {
-       "n": 6215,
-       "predicted": 0.09929,
-       "observed": 0.0864,
-       "low": 0.07967,
-       "high": 0.09365
-      },
-      {
-       "n": 6215,
-       "predicted": 0.17293,
-       "observed": 0.16637,
-       "low": 0.15732,
-       "high": 0.17584
-      },
-      {
-       "n": 6215,
-       "predicted": 0.20871,
-       "observed": 0.2029,
-       "low": 0.19308,
-       "high": 0.21308
-      },
-      {
-       "n": 6215,
-       "predicted": 0.23773,
-       "observed": 0.23572,
-       "low": 0.22533,
-       "high": 0.24643
-      },
-      {
-       "n": 6214,
-       "predicted": 0.26542,
-       "observed": 0.26328,
-       "low": 0.25247,
-       "high": 0.27437
-      },
-      {
-       "n": 6214,
-       "predicted": 0.29201,
-       "observed": 0.29401,
-       "low": 0.28282,
-       "high": 0.30547
-      },
-      {
-       "n": 6214,
-       "predicted": 0.32082,
-       "observed": 0.32829,
-       "low": 0.31672,
-       "high": 0.34007
-      },
-      {
-       "n": 6214,
-       "predicted": 0.35899,
-       "observed": 0.37689,
-       "low": 0.36492,
-       "high": 0.38901
-      },
-      {
-       "n": 6214,
-       "predicted": 0.42026,
-       "observed": 0.43724,
-       "low": 0.42495,
-       "high": 0.44961
-      },
-      {
-       "n": 6214,
-       "predicted": 0.57289,
-       "observed": 0.60669,
-       "low": 0.59449,
-       "high": 0.61877
-      }
-     ]
-    }
-   },
-   "behind_best": {
-    "gain": 0.00395,
-    "se": 0.00044,
-    "z": 8.94
    }
   },
   "xgboost": {
@@ -2313,42 +664,702 @@
     "z": 7.41
    }
   },
-  "mlp_neural_net": {
+  "xgboost+app_prior": {
    "n": 62144,
    "scores": {
-    "log_loss": 1.00574,
-    "brier": 0.60168,
-    "rps": 0.20494,
-    "accuracy": 0.5003,
-    "draws_called": 0.0,
-    "mean_p_draw": 0.2627
+    "log_loss": 1.00403,
+    "brier": 0.60055,
+    "rps": 0.20444,
+    "accuracy": 0.5014,
+    "draws_called": 0.0025,
+    "mean_p_draw": 0.2605
    },
    "hard": {
-    "accuracy": 0.5003,
+    "accuracy": 0.5014,
     "confusion": [
      [
-      22558,
-      0,
-      4603
+      22538,
+      42,
+      4581
      ],
      [
-      11779,
-      0,
+      11722,
+      57,
       4575
      ],
      [
-      10097,
-      1,
-      8531
+      10007,
+      55,
+      8567
      ]
     ],
     "by_result": {
      "home": {
-      "precision": 0.5077,
-      "recall": 0.8305,
-      "false_positive_rate": 0.6253,
-      "f1": 0.6302,
-      "f2": 0.7368
+      "precision": 0.5091,
+      "recall": 0.8298,
+      "false_positive_rate": 0.6211,
+      "f1": 0.6311,
+      "f2": 0.737
+     },
+     "draw": {
+      "precision": 0.3701,
+      "recall": 0.0035,
+      "false_positive_rate": 0.0021,
+      "f1": 0.0069,
+      "f2": 0.0043
+     },
+     "away": {
+      "precision": 0.4834,
+      "recall": 0.4599,
+      "false_positive_rate": 0.2104,
+      "f1": 0.4713,
+      "f2": 0.4644
+     }
+    },
+    "macro": {
+     "precision": 0.4542,
+     "recall": 0.4311,
+     "false_positive_rate": 0.2779,
+     "f1": 0.3698,
+     "f2": 0.4019
+    },
+    "weighted": {
+     "precision": 0.4648,
+     "recall": 0.5014,
+     "false_positive_rate": 0.3351,
+     "f1": 0.4189,
+     "f2": 0.4625
+    }
+   },
+   "average_ece": 0.00574,
+   "brier_parts": {
+    "uncertainty": 0.64986,
+    "resolution": 0.04735,
+    "reliability": 0.00015
+   },
+   "by_result": {
+    "home": {
+     "mean_predicted": 0.44028,
+     "observed_rate": 0.43707,
+     "ece": 0.00623,
+     "recalibration": {
+      "slope": 1.022,
+      "slope_se": 0.0137,
+      "intercept": -0.0096,
+      "intercept_se": 0.0091
+     },
+     "groups": [
+      {
+       "n": 6215,
+       "predicted": 0.18255,
+       "observed": 0.17474,
+       "low": 0.1655,
+       "high": 0.18438
+      },
+      {
+       "n": 6215,
+       "predicted": 0.28573,
+       "observed": 0.28817,
+       "low": 0.27705,
+       "high": 0.29956
+      },
+      {
+       "n": 6215,
+       "predicted": 0.33706,
+       "observed": 0.32341,
+       "low": 0.31189,
+       "high": 0.33515
+      },
+      {
+       "n": 6215,
+       "predicted": 0.37842,
+       "observed": 0.37184,
+       "low": 0.35991,
+       "high": 0.38393
+      },
+      {
+       "n": 6214,
+       "predicted": 0.41228,
+       "observed": 0.40618,
+       "low": 0.39403,
+       "high": 0.41844
+      },
+      {
+       "n": 6214,
+       "predicted": 0.44356,
+       "observed": 0.45124,
+       "low": 0.4389,
+       "high": 0.46364
+      },
+      {
+       "n": 6214,
+       "predicted": 0.48146,
+       "observed": 0.48262,
+       "low": 0.47021,
+       "high": 0.49505
+      },
+      {
+       "n": 6214,
+       "predicted": 0.5285,
+       "observed": 0.51979,
+       "low": 0.50736,
+       "high": 0.5322
+      },
+      {
+       "n": 6214,
+       "predicted": 0.59775,
+       "observed": 0.59334,
+       "low": 0.58107,
+       "high": 0.60549
+      },
+      {
+       "n": 6214,
+       "predicted": 0.75563,
+       "observed": 0.75941,
+       "low": 0.74863,
+       "high": 0.76988
+      }
+     ]
+    },
+    "draw": {
+     "mean_predicted": 0.26051,
+     "observed_rate": 0.26316,
+     "ece": 0.00592,
+     "recalibration": {
+      "slope": 0.9583,
+      "slope_se": 0.0363,
+      "intercept": -0.0287,
+      "intercept_se": 0.0383
+     },
+     "groups": [
+      {
+       "n": 6215,
+       "predicted": 0.14718,
+       "observed": 0.15012,
+       "low": 0.14146,
+       "high": 0.15922
+      },
+      {
+       "n": 6215,
+       "predicted": 0.21452,
+       "observed": 0.2148,
+       "low": 0.20477,
+       "high": 0.22519
+      },
+      {
+       "n": 6215,
+       "predicted": 0.24095,
+       "observed": 0.24714,
+       "low": 0.23658,
+       "high": 0.25802
+      },
+      {
+       "n": 6215,
+       "predicted": 0.25521,
+       "observed": 0.26887,
+       "low": 0.25799,
+       "high": 0.28003
+      },
+      {
+       "n": 6214,
+       "predicted": 0.26708,
+       "observed": 0.271,
+       "low": 0.26009,
+       "high": 0.28219
+      },
+      {
+       "n": 6214,
+       "predicted": 0.27745,
+       "observed": 0.28468,
+       "low": 0.2736,
+       "high": 0.29603
+      },
+      {
+       "n": 6214,
+       "predicted": 0.2855,
+       "observed": 0.28178,
+       "low": 0.27074,
+       "high": 0.2931
+      },
+      {
+       "n": 6214,
+       "predicted": 0.29314,
+       "observed": 0.30109,
+       "low": 0.28981,
+       "high": 0.31262
+      },
+      {
+       "n": 6214,
+       "predicted": 0.30246,
+       "observed": 0.30319,
+       "low": 0.29188,
+       "high": 0.31473
+      },
+      {
+       "n": 6214,
+       "predicted": 0.32159,
+       "observed": 0.30898,
+       "low": 0.29761,
+       "high": 0.32058
+      }
+     ]
+    },
+    "away": {
+     "mean_predicted": 0.29921,
+     "observed_rate": 0.29977,
+     "ece": 0.00507,
+     "recalibration": {
+      "slope": 1.0278,
+      "slope_se": 0.014,
+      "intercept": 0.0244,
+      "intercept_se": 0.0142
+     },
+     "groups": [
+      {
+       "n": 6215,
+       "predicted": 0.08567,
+       "observed": 0.08463,
+       "low": 0.07797,
+       "high": 0.09181
+      },
+      {
+       "n": 6215,
+       "predicted": 0.16354,
+       "observed": 0.16348,
+       "low": 0.15449,
+       "high": 0.17288
+      },
+      {
+       "n": 6215,
+       "predicted": 0.20413,
+       "observed": 0.20531,
+       "low": 0.19545,
+       "high": 0.21553
+      },
+      {
+       "n": 6215,
+       "predicted": 0.23533,
+       "observed": 0.22816,
+       "low": 0.21789,
+       "high": 0.23876
+      },
+      {
+       "n": 6214,
+       "predicted": 0.26493,
+       "observed": 0.25571,
+       "low": 0.24502,
+       "high": 0.26671
+      },
+      {
+       "n": 6214,
+       "predicted": 0.2938,
+       "observed": 0.29611,
+       "low": 0.28488,
+       "high": 0.30758
+      },
+      {
+       "n": 6214,
+       "predicted": 0.32806,
+       "observed": 0.33811,
+       "low": 0.32645,
+       "high": 0.34997
+      },
+      {
+       "n": 6214,
+       "predicted": 0.37419,
+       "observed": 0.36917,
+       "low": 0.35725,
+       "high": 0.38124
+      },
+      {
+       "n": 6214,
+       "predicted": 0.4432,
+       "observed": 0.44593,
+       "low": 0.43361,
+       "high": 0.45832
+      },
+      {
+       "n": 6214,
+       "predicted": 0.59932,
+       "observed": 0.6112,
+       "low": 0.59901,
+       "high": 0.62325
+      }
+     ]
+    }
+   },
+   "behind_best": {
+    "gain": 0.0009,
+    "se": 0.0003,
+    "z": 3.05
+   }
+  },
+  "multinomial_logistic": {
+   "n": 62144,
+   "scores": {
+    "log_loss": 1.00499,
+    "brier": 0.60108,
+    "rps": 0.20464,
+    "accuracy": 0.5008,
+    "draws_called": 0.0018,
+    "mean_p_draw": 0.2603
+   },
+   "hard": {
+    "accuracy": 0.5008,
+    "confusion": [
+     [
+      22212,
+      48,
+      4901
+     ],
+     [
+      11498,
+      33,
+      4823
+     ],
+     [
+      9719,
+      32,
+      8878
+     ]
+    ],
+    "by_result": {
+     "home": {
+      "precision": 0.5115,
+      "recall": 0.8178,
+      "false_positive_rate": 0.6065,
+      "f1": 0.6293,
+      "f2": 0.7303
+     },
+     "draw": {
+      "precision": 0.292,
+      "recall": 0.002,
+      "false_positive_rate": 0.0017,
+      "f1": 0.004,
+      "f2": 0.0025
+     },
+     "away": {
+      "precision": 0.4773,
+      "recall": 0.4766,
+      "false_positive_rate": 0.2235,
+      "f1": 0.4769,
+      "f2": 0.4767
+     }
+    },
+    "macro": {
+     "precision": 0.4269,
+     "recall": 0.4321,
+     "false_positive_rate": 0.2772,
+     "f1": 0.3701,
+     "f2": 0.4032
+    },
+    "weighted": {
+     "precision": 0.4435,
+     "recall": 0.5008,
+     "false_positive_rate": 0.3325,
+     "f1": 0.4191,
+     "f2": 0.4628
+    }
+   },
+   "average_ece": 0.00844,
+   "brier_parts": {
+    "uncertainty": 0.64986,
+    "resolution": 0.04733,
+    "reliability": 0.00037
+   },
+   "by_result": {
+    "home": {
+     "mean_predicted": 0.4417,
+     "observed_rate": 0.43707,
+     "ece": 0.01216,
+     "recalibration": {
+      "slope": 0.9346,
+      "slope_se": 0.0126,
+      "intercept": -0.0347,
+      "intercept_se": 0.0089
+     },
+     "groups": [
+      {
+       "n": 6215,
+       "predicted": 0.15598,
+       "observed": 0.17635,
+       "low": 0.16707,
+       "high": 0.18602
+      },
+      {
+       "n": 6215,
+       "predicted": 0.26888,
+       "observed": 0.28029,
+       "low": 0.26926,
+       "high": 0.29159
+      },
+      {
+       "n": 6215,
+       "predicted": 0.32922,
+       "observed": 0.33226,
+       "low": 0.32066,
+       "high": 0.34407
+      },
+      {
+       "n": 6215,
+       "predicted": 0.37551,
+       "observed": 0.37281,
+       "low": 0.36087,
+       "high": 0.3849
+      },
+      {
+       "n": 6214,
+       "predicted": 0.41612,
+       "observed": 0.40489,
+       "low": 0.39275,
+       "high": 0.41715
+      },
+      {
+       "n": 6214,
+       "predicted": 0.45525,
+       "observed": 0.45011,
+       "low": 0.43778,
+       "high": 0.46251
+      },
+      {
+       "n": 6214,
+       "predicted": 0.49732,
+       "observed": 0.47892,
+       "low": 0.46651,
+       "high": 0.49135
+      },
+      {
+       "n": 6214,
+       "predicted": 0.54705,
+       "observed": 0.52317,
+       "low": 0.51074,
+       "high": 0.53557
+      },
+      {
+       "n": 6214,
+       "predicted": 0.616,
+       "observed": 0.59334,
+       "low": 0.58107,
+       "high": 0.60549
+      },
+      {
+       "n": 6214,
+       "predicted": 0.7558,
+       "observed": 0.75861,
+       "low": 0.74781,
+       "high": 0.76909
+      }
+     ]
+    },
+    "draw": {
+     "mean_predicted": 0.26028,
+     "observed_rate": 0.26316,
+     "ece": 0.00722,
+     "recalibration": {
+      "slope": 1.0057,
+      "slope_se": 0.039,
+      "intercept": 0.0209,
+      "intercept_se": 0.0411
+     },
+     "groups": [
+      {
+       "n": 6215,
+       "predicted": 0.15834,
+       "observed": 0.15012,
+       "low": 0.14146,
+       "high": 0.15922
+      },
+      {
+       "n": 6215,
+       "predicted": 0.21596,
+       "observed": 0.21915,
+       "low": 0.20904,
+       "high": 0.2296
+      },
+      {
+       "n": 6215,
+       "predicted": 0.23977,
+       "observed": 0.24457,
+       "low": 0.23404,
+       "high": 0.25541
+      },
+      {
+       "n": 6215,
+       "predicted": 0.25395,
+       "observed": 0.27401,
+       "low": 0.26307,
+       "high": 0.28524
+      },
+      {
+       "n": 6214,
+       "predicted": 0.26462,
+       "observed": 0.27953,
+       "low": 0.26851,
+       "high": 0.29082
+      },
+      {
+       "n": 6214,
+       "predicted": 0.27377,
+       "observed": 0.27551,
+       "low": 0.26454,
+       "high": 0.28675
+      },
+      {
+       "n": 6214,
+       "predicted": 0.28248,
+       "observed": 0.28661,
+       "low": 0.2755,
+       "high": 0.29798
+      },
+      {
+       "n": 6214,
+       "predicted": 0.29143,
+       "observed": 0.28017,
+       "low": 0.26915,
+       "high": 0.29147
+      },
+      {
+       "n": 6214,
+       "predicted": 0.30197,
+       "observed": 0.30367,
+       "low": 0.29236,
+       "high": 0.31522
+      },
+      {
+       "n": 6214,
+       "predicted": 0.32056,
+       "observed": 0.31831,
+       "low": 0.30685,
+       "high": 0.33
+      }
+     ]
+    },
+    "away": {
+     "mean_predicted": 0.29801,
+     "observed_rate": 0.29977,
+     "ece": 0.00595,
+     "recalibration": {
+      "slope": 0.9462,
+      "slope_se": 0.013,
+      "intercept": -0.0319,
+      "intercept_se": 0.0136
+     },
+     "groups": [
+      {
+       "n": 6215,
+       "predicted": 0.07608,
+       "observed": 0.08319,
+       "low": 0.07657,
+       "high": 0.09031
+      },
+      {
+       "n": 6215,
+       "predicted": 0.14829,
+       "observed": 0.1675,
+       "low": 0.15842,
+       "high": 0.17699
+      },
+      {
+       "n": 6215,
+       "predicted": 0.19198,
+       "observed": 0.20225,
+       "low": 0.19245,
+       "high": 0.21242
+      },
+      {
+       "n": 6215,
+       "predicted": 0.22775,
+       "observed": 0.22944,
+       "low": 0.21916,
+       "high": 0.24006
+      },
+      {
+       "n": 6214,
+       "predicted": 0.26051,
+       "observed": 0.25974,
+       "low": 0.24898,
+       "high": 0.27078
+      },
+      {
+       "n": 6214,
+       "predicted": 0.29487,
+       "observed": 0.29417,
+       "low": 0.28297,
+       "high": 0.30563
+      },
+      {
+       "n": 6214,
+       "predicted": 0.33286,
+       "observed": 0.33312,
+       "low": 0.32151,
+       "high": 0.34494
+      },
+      {
+       "n": 6214,
+       "predicted": 0.38044,
+       "observed": 0.37142,
+       "low": 0.35949,
+       "high": 0.38351
+      },
+      {
+       "n": 6214,
+       "predicted": 0.45109,
+       "observed": 0.44207,
+       "low": 0.42976,
+       "high": 0.45445
+      },
+      {
+       "n": 6214,
+       "predicted": 0.61637,
+       "observed": 0.6149,
+       "low": 0.60274,
+       "high": 0.62693
+      }
+     ]
+    }
+   },
+   "behind_best": {
+    "gain": 0.00186,
+    "se": 0.00019,
+    "z": 9.77
+   }
+  },
+  "poisson_regression_dc": {
+   "n": 62144,
+   "scores": {
+    "log_loss": 1.00479,
+    "brier": 0.60098,
+    "rps": 0.20459,
+    "accuracy": 0.5014,
+    "draws_called": 0.0,
+    "mean_p_draw": 0.2536
+   },
+   "hard": {
+    "accuracy": 0.5014,
+    "confusion": [
+     [
+      22302,
+      0,
+      4859
+     ],
+     [
+      11533,
+      0,
+      4821
+     ],
+     [
+      9769,
+      0,
+      8860
+     ]
+    ],
+    "by_result": {
+     "home": {
+      "precision": 0.5115,
+      "recall": 0.8211,
+      "false_positive_rate": 0.6089,
+      "f1": 0.6303,
+      "f2": 0.7324
      },
      "draw": {
       "precision": 0.0,
@@ -2358,289 +1369,949 @@
       "f2": 0.0
      },
      "away": {
-      "precision": 0.4817,
-      "recall": 0.4579,
-      "false_positive_rate": 0.2109,
-      "f1": 0.4695,
-      "f2": 0.4625
+      "precision": 0.4779,
+      "recall": 0.4756,
+      "false_positive_rate": 0.2225,
+      "f1": 0.4767,
+      "f2": 0.4761
      }
     },
     "macro": {
      "precision": 0.3298,
-     "recall": 0.4295,
-     "false_positive_rate": 0.2788,
-     "f1": 0.3666,
-     "f2": 0.3998
+     "recall": 0.4322,
+     "false_positive_rate": 0.2771,
+     "f1": 0.369,
+     "f2": 0.4028
     },
     "weighted": {
-     "precision": 0.3663,
-     "recall": 0.5003,
-     "false_positive_rate": 0.3365,
-     "f1": 0.4162,
-     "f2": 0.4607
+     "precision": 0.3668,
+     "recall": 0.5014,
+     "false_positive_rate": 0.3328,
+     "f1": 0.4184,
+     "f2": 0.4628
     }
    },
-   "average_ece": 0.00593,
+   "average_ece": 0.00781,
    "brier_parts": {
     "uncertainty": 0.64986,
-    "resolution": 0.04663,
-    "reliability": 0.0002
+    "resolution": 0.04736,
+    "reliability": 0.00028
    },
    "by_result": {
     "home": {
-     "mean_predicted": 0.44107,
+     "mean_predicted": 0.44002,
      "observed_rate": 0.43707,
-     "ece": 0.00659,
+     "ece": 0.00544,
      "recalibration": {
-      "slope": 1.0334,
-      "slope_se": 0.0139,
-      "intercept": -0.0105,
+      "slope": 0.9968,
+      "slope_se": 0.0135,
+      "intercept": -0.0141,
       "intercept_se": 0.0091
      },
      "groups": [
       {
        "n": 6215,
-       "predicted": 0.19036,
-       "observed": 0.17442,
-       "low": 0.16518,
-       "high": 0.18405
+       "predicted": 0.17137,
+       "observed": 0.1757,
+       "low": 0.16644,
+       "high": 0.18536
       },
       {
        "n": 6215,
-       "predicted": 0.285,
-       "observed": 0.28109,
-       "low": 0.27006,
-       "high": 0.2924
+       "predicted": 0.28254,
+       "observed": 0.28206,
+       "low": 0.27101,
+       "high": 0.29338
       },
       {
        "n": 6215,
-       "predicted": 0.33839,
-       "observed": 0.33757,
-       "low": 0.32592,
-       "high": 0.34942
+       "predicted": 0.33737,
+       "observed": 0.33033,
+       "low": 0.31874,
+       "high": 0.34212
       },
       {
        "n": 6215,
-       "predicted": 0.37831,
-       "observed": 0.36991,
-       "low": 0.35799,
-       "high": 0.38199
+       "predicted": 0.37837,
+       "observed": 0.37023,
+       "low": 0.35831,
+       "high": 0.38231
       },
       {
        "n": 6214,
-       "predicted": 0.41187,
-       "observed": 0.41648,
-       "low": 0.40428,
-       "high": 0.42878
+       "predicted": 0.41429,
+       "observed": 0.40747,
+       "low": 0.39531,
+       "high": 0.41974
       },
       {
        "n": 6214,
-       "predicted": 0.44491,
-       "observed": 0.4345,
-       "low": 0.42222,
-       "high": 0.44686
+       "predicted": 0.44893,
+       "observed": 0.4485,
+       "low": 0.43617,
+       "high": 0.4609
       },
       {
        "n": 6214,
-       "predicted": 0.48211,
-       "observed": 0.48278,
-       "low": 0.47037,
-       "high": 0.49521
+       "predicted": 0.48673,
+       "observed": 0.4794,
+       "low": 0.467,
+       "high": 0.49183
       },
       {
        "n": 6214,
-       "predicted": 0.52957,
-       "observed": 0.52285,
-       "low": 0.51042,
-       "high": 0.53525
+       "predicted": 0.53264,
+       "observed": 0.5251,
+       "low": 0.51268,
+       "high": 0.5375
       },
       {
        "n": 6214,
-       "predicted": 0.60123,
+       "predicted": 0.59865,
        "observed": 0.59446,
        "low": 0.5822,
        "high": 0.60661
       },
       {
        "n": 6214,
-       "predicted": 0.74901,
-       "observed": 0.75668,
-       "low": 0.74585,
-       "high": 0.76719
+       "predicted": 0.74935,
+       "observed": 0.75748,
+       "low": 0.74667,
+       "high": 0.76798
       }
      ]
     },
     "draw": {
-     "mean_predicted": 0.26275,
+     "mean_predicted": 0.25355,
      "observed_rate": 0.26316,
-     "ece": 0.00388,
+     "ece": 0.01004,
      "recalibration": {
-      "slope": 1.0769,
-      "slope_se": 0.0425,
-      "intercept": 0.0802,
-      "intercept_se": 0.044
+      "slope": 1.0635,
+      "slope_se": 0.0419,
+      "intercept": 0.1181,
+      "intercept_se": 0.0454
      },
      "groups": [
       {
        "n": 6215,
-       "predicted": 0.16067,
-       "observed": 0.1527,
-       "low": 0.14397,
-       "high": 0.16185
+       "predicted": 0.15053,
+       "observed": 0.14964,
+       "low": 0.14099,
+       "high": 0.15872
       },
       {
        "n": 6215,
-       "predicted": 0.22136,
-       "observed": 0.21464,
-       "low": 0.20461,
-       "high": 0.22502
+       "predicted": 0.21686,
+       "observed": 0.21561,
+       "low": 0.20556,
+       "high": 0.22601
       },
       {
        "n": 6215,
-       "predicted": 0.24737,
-       "observed": 0.24843,
-       "low": 0.23785,
-       "high": 0.25933
+       "predicted": 0.24087,
+       "observed": 0.24393,
+       "low": 0.23341,
+       "high": 0.25476
       },
       {
        "n": 6215,
-       "predicted": 0.26266,
-       "observed": 0.27112,
-       "low": 0.26021,
-       "high": 0.28231
+       "predicted": 0.25359,
+       "observed": 0.27611,
+       "low": 0.26513,
+       "high": 0.28736
       },
       {
        "n": 6214,
-       "predicted": 0.27269,
-       "observed": 0.27309,
-       "low": 0.26216,
-       "high": 0.28431
+       "predicted": 0.26215,
+       "observed": 0.27567,
+       "low": 0.2647,
+       "high": 0.28691
       },
       {
        "n": 6214,
-       "predicted": 0.28008,
-       "observed": 0.27953,
-       "low": 0.26851,
-       "high": 0.29082
+       "predicted": 0.26898,
+       "observed": 0.27889,
+       "low": 0.26788,
+       "high": 0.29017
       },
       {
        "n": 6214,
-       "predicted": 0.28607,
-       "observed": 0.28951,
-       "low": 0.27836,
-       "high": 0.30091
+       "predicted": 0.27505,
+       "observed": 0.28194,
+       "low": 0.27089,
+       "high": 0.29326
       },
       {
        "n": 6214,
-       "predicted": 0.29171,
-       "observed": 0.28999,
-       "low": 0.27884,
-       "high": 0.3014
+       "predicted": 0.28086,
+       "observed": 0.29031,
+       "low": 0.27916,
+       "high": 0.30172
       },
       {
        "n": 6214,
-       "predicted": 0.29776,
+       "predicted": 0.28744,
+       "observed": 0.29643,
+       "low": 0.2852,
+       "high": 0.30791
+      },
+      {
+       "n": 6214,
+       "predicted": 0.29921,
+       "observed": 0.32314,
+       "low": 0.31163,
+       "high": 0.33488
+      }
+     ]
+    },
+    "away": {
+     "mean_predicted": 0.30643,
+     "observed_rate": 0.29977,
+     "ece": 0.00796,
+     "recalibration": {
+      "slope": 1.0237,
+      "slope_se": 0.0142,
+      "intercept": -0.0176,
+      "intercept_se": 0.0139
+     },
+     "groups": [
+      {
+       "n": 6215,
+       "predicted": 0.08879,
+       "observed": 0.08335,
+       "low": 0.07673,
+       "high": 0.09048
+      },
+      {
+       "n": 6215,
+       "predicted": 0.16756,
+       "observed": 0.16605,
+       "low": 0.15701,
+       "high": 0.17551
+      },
+      {
+       "n": 6215,
+       "predicted": 0.21047,
+       "observed": 0.2029,
+       "low": 0.19308,
+       "high": 0.21308
+      },
+      {
+       "n": 6215,
+       "predicted": 0.24411,
+       "observed": 0.23363,
+       "low": 0.22327,
+       "high": 0.24431
+      },
+      {
+       "n": 6214,
+       "predicted": 0.27439,
+       "observed": 0.25684,
+       "low": 0.24613,
+       "high": 0.26785
+      },
+      {
+       "n": 6214,
+       "predicted": 0.30499,
+       "observed": 0.29723,
+       "low": 0.286,
+       "high": 0.30872
+      },
+      {
+       "n": 6214,
+       "predicted": 0.33886,
+       "observed": 0.32539,
+       "low": 0.31386,
+       "high": 0.33715
+      },
+      {
+       "n": 6214,
+       "predicted": 0.38161,
+       "observed": 0.38027,
+       "low": 0.36828,
+       "high": 0.39241
+      },
+      {
+       "n": 6214,
+       "predicted": 0.44569,
+       "observed": 0.43772,
+       "low": 0.42543,
+       "high": 0.45009
+      },
+      {
+       "n": 6214,
+       "predicted": 0.60793,
+       "observed": 0.61442,
+       "low": 0.60225,
+       "high": 0.62645
+      }
+     ]
+    }
+   },
+   "behind_best": {
+    "gain": 0.00166,
+    "se": 0.00025,
+    "z": 6.61
+   }
+  },
+  "ordered_logit": {
+   "n": 62144,
+   "scores": {
+    "log_loss": 1.00484,
+    "brier": 0.60103,
+    "rps": 0.20461,
+    "accuracy": 0.5007,
+    "draws_called": 0.0,
+    "mean_p_draw": 0.2639
+   },
+   "hard": {
+    "accuracy": 0.5007,
+    "confusion": [
+     [
+      22181,
+      0,
+      4980
+     ],
+     [
+      11459,
+      0,
+      4895
+     ],
+     [
+      9692,
+      0,
+      8937
+     ]
+    ],
+    "by_result": {
+     "home": {
+      "precision": 0.5119,
+      "recall": 0.8166,
+      "false_positive_rate": 0.6046,
+      "f1": 0.6293,
+      "f2": 0.7298
+     },
+     "draw": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "false_positive_rate": 0.0,
+      "f1": 0.0,
+      "f2": 0.0
+     },
+     "away": {
+      "precision": 0.4751,
+      "recall": 0.4797,
+      "false_positive_rate": 0.2269,
+      "f1": 0.4774,
+      "f2": 0.4788
+     }
+    },
+    "macro": {
+     "precision": 0.329,
+     "recall": 0.4321,
+     "false_positive_rate": 0.2772,
+     "f1": 0.3689,
+     "f2": 0.4028
+    },
+    "weighted": {
+     "precision": 0.3661,
+     "recall": 0.5007,
+     "false_positive_rate": 0.3323,
+     "f1": 0.4182,
+     "f2": 0.4625
+    }
+   },
+   "average_ece": 0.00679,
+   "brier_parts": {
+    "uncertainty": 0.64986,
+    "resolution": 0.04733,
+    "reliability": 0.00027
+   },
+   "by_result": {
+    "home": {
+     "mean_predicted": 0.43942,
+     "observed_rate": 0.43707,
+     "ece": 0.0118,
+     "recalibration": {
+      "slope": 0.9203,
+      "slope_se": 0.0123,
+      "intercept": -0.0286,
+      "intercept_se": 0.009
+     },
+     "groups": [
+      {
+       "n": 6215,
+       "predicted": 0.15712,
+       "observed": 0.1749,
+       "low": 0.16566,
+       "high": 0.18454
+      },
+      {
+       "n": 6215,
+       "predicted": 0.26418,
+       "observed": 0.28286,
+       "low": 0.2718,
+       "high": 0.29419
+      },
+      {
+       "n": 6215,
+       "predicted": 0.32327,
+       "observed": 0.33403,
+       "low": 0.32241,
+       "high": 0.34586
+      },
+      {
+       "n": 6215,
+       "predicted": 0.36928,
+       "observed": 0.36782,
+       "low": 0.35592,
+       "high": 0.37989
+      },
+      {
+       "n": 6214,
+       "predicted": 0.41032,
+       "observed": 0.40457,
+       "low": 0.39243,
+       "high": 0.41683
+      },
+      {
+       "n": 6214,
+       "predicted": 0.45049,
+       "observed": 0.44625,
+       "low": 0.43393,
+       "high": 0.45864
+      },
+      {
+       "n": 6214,
+       "predicted": 0.49342,
+       "observed": 0.48439,
+       "low": 0.47198,
+       "high": 0.49682
+      },
+      {
+       "n": 6214,
+       "predicted": 0.54497,
+       "observed": 0.52446,
+       "low": 0.51203,
+       "high": 0.53686
+      },
+      {
+       "n": 6214,
+       "predicted": 0.61658,
+       "observed": 0.58915,
+       "low": 0.57687,
+       "high": 0.60133
+      },
+      {
+       "n": 6214,
+       "predicted": 0.7647,
+       "observed": 0.76231,
+       "low": 0.75157,
+       "high": 0.77273
+      }
+     ]
+    },
+    "draw": {
+     "mean_predicted": 0.26387,
+     "observed_rate": 0.26316,
+     "ece": 0.00439,
+     "recalibration": {
+      "slope": 0.9227,
+      "slope_se": 0.0365,
+      "intercept": -0.0815,
+      "intercept_se": 0.0379
+     },
+     "groups": [
+      {
+       "n": 6215,
+       "predicted": 0.1442,
+       "observed": 0.14819,
+       "low": 0.13957,
+       "high": 0.15724
+      },
+      {
+       "n": 6215,
+       "predicted": 0.21685,
+       "observed": 0.21899,
+       "low": 0.20888,
+       "high": 0.22944
+      },
+      {
+       "n": 6215,
+       "predicted": 0.24816,
+       "observed": 0.25664,
+       "low": 0.24593,
+       "high": 0.26764
+      },
+      {
+       "n": 6215,
+       "predicted": 0.26651,
+       "observed": 0.26903,
+       "low": 0.25815,
+       "high": 0.28019
+      },
+      {
+       "n": 6214,
+       "predicted": 0.27896,
+       "observed": 0.27181,
+       "low": 0.26089,
+       "high": 0.28301
+      },
+      {
+       "n": 6214,
+       "predicted": 0.28775,
+       "observed": 0.28194,
+       "low": 0.27089,
+       "high": 0.29326
+      },
+      {
+       "n": 6214,
+       "predicted": 0.29401,
+       "observed": 0.2953,
+       "low": 0.28409,
+       "high": 0.30677
+      },
+      {
+       "n": 6214,
+       "predicted": 0.29836,
+       "observed": 0.29128,
+       "low": 0.28011,
+       "high": 0.3027
+      },
+      {
+       "n": 6214,
+       "predicted": 0.30104,
+       "observed": 0.29932,
+       "low": 0.28806,
+       "high": 0.31083
+      },
+      {
+       "n": 6214,
+       "predicted": 0.30289,
+       "observed": 0.29916,
+       "low": 0.28791,
+       "high": 0.31067
+      }
+     ]
+    },
+    "away": {
+     "mean_predicted": 0.29671,
+     "observed_rate": 0.29977,
+     "ece": 0.00419,
+     "recalibration": {
+      "slope": 0.9685,
+      "slope_se": 0.0132,
+      "intercept": -0.0083,
+      "intercept_se": 0.0139
+     },
+     "groups": [
+      {
+       "n": 6215,
+       "predicted": 0.08267,
+       "observed": 0.0827,
+       "low": 0.07611,
+       "high": 0.08981
+      },
+      {
+       "n": 6215,
+       "predicted": 0.15154,
+       "observed": 0.16653,
+       "low": 0.15748,
+       "high": 0.176
+      },
+      {
+       "n": 6215,
+       "predicted": 0.19315,
+       "observed": 0.20193,
+       "low": 0.19214,
+       "high": 0.21209
+      },
+      {
+       "n": 6215,
+       "predicted": 0.22734,
+       "observed": 0.23411,
+       "low": 0.22375,
+       "high": 0.2448
+      },
+      {
+       "n": 6214,
+       "predicted": 0.259,
+       "observed": 0.25748,
+       "low": 0.24676,
+       "high": 0.2685
+      },
+      {
+       "n": 6214,
+       "predicted": 0.2917,
        "observed": 0.29739,
        "low": 0.28616,
        "high": 0.30888
       },
       {
        "n": 6214,
-       "predicted": 0.30716,
-       "observed": 0.31526,
-       "low": 0.30382,
-       "high": 0.32692
+       "predicted": 0.32865,
+       "observed": 0.32845,
+       "low": 0.31688,
+       "high": 0.34023
+      },
+      {
+       "n": 6214,
+       "predicted": 0.37516,
+       "observed": 0.37432,
+       "low": 0.36236,
+       "high": 0.38642
+      },
+      {
+       "n": 6214,
+       "predicted": 0.44465,
+       "observed": 0.44158,
+       "low": 0.42928,
+       "high": 0.45396
+      },
+      {
+       "n": 6214,
+       "predicted": 0.61331,
+       "observed": 0.61329,
+       "low": 0.60112,
+       "high": 0.62533
       }
      ]
+    }
+   },
+   "behind_best": {
+    "gain": 0.00171,
+    "se": 0.00029,
+    "z": 5.99
+   }
+  },
+  "gaussian_naive_bayes": {
+   "n": 62144,
+   "scores": {
+    "log_loss": 1.95968,
+    "brier": 0.78886,
+    "rps": 0.28117,
+    "accuracy": 0.4526,
+    "draws_called": 0.2129,
+    "mean_p_draw": 0.2368
+   },
+   "hard": {
+    "accuracy": 0.4526,
+    "confusion": [
+     [
+      13201,
+      5717,
+      8243
+     ],
+     [
+      5299,
+      3876,
+      7179
+     ],
+     [
+      3943,
+      3638,
+      11048
+     ]
+    ],
+    "by_result": {
+     "home": {
+      "precision": 0.5882,
+      "recall": 0.486,
+      "false_positive_rate": 0.2642,
+      "f1": 0.5323,
+      "f2": 0.5035
+     },
+     "draw": {
+      "precision": 0.2929,
+      "recall": 0.237,
+      "false_positive_rate": 0.2043,
+      "f1": 0.262,
+      "f2": 0.2464
+     },
+     "away": {
+      "precision": 0.4174,
+      "recall": 0.5931,
+      "false_positive_rate": 0.3544,
+      "f1": 0.4899,
+      "f2": 0.547
+     }
     },
-    "away": {
-     "mean_predicted": 0.29618,
-     "observed_rate": 0.29977,
-     "ece": 0.00731,
+    "macro": {
+     "precision": 0.4328,
+     "recall": 0.4387,
+     "false_positive_rate": 0.2743,
+     "f1": 0.4281,
+     "f2": 0.4323
+    },
+    "weighted": {
+     "precision": 0.4593,
+     "recall": 0.4526,
+     "false_positive_rate": 0.2755,
+     "f1": 0.4485,
+     "f2": 0.4489
+    }
+   },
+   "average_ece": 0.21034,
+   "brier_parts": {
+    "uncertainty": 0.64986,
+    "resolution": 0.03961,
+    "reliability": 0.17651
+   },
+   "by_result": {
+    "home": {
+     "mean_predicted": 0.35409,
+     "observed_rate": 0.43707,
+     "ece": 0.23889,
      "recalibration": {
-      "slope": 1.0468,
-      "slope_se": 0.0145,
-      "intercept": 0.0554,
-      "intercept_se": 0.0146
+      "slope": 0.1303,
+      "slope_se": 0.0019,
+      "intercept": -0.0604,
+      "intercept_se": 0.0088
      },
      "groups": [
       {
        "n": 6215,
-       "predicted": 0.08476,
-       "observed": 0.08367,
-       "low": 0.07704,
-       "high": 0.09081
+       "predicted": 4e-05,
+       "observed": 0.18423,
+       "low": 0.17479,
+       "high": 0.19406
       },
       {
        "n": 6215,
-       "predicted": 0.16,
-       "observed": 0.1646,
-       "low": 0.15559,
-       "high": 0.17403
+       "predicted": 0.00249,
+       "observed": 0.30298,
+       "low": 0.29168,
+       "high": 0.31452
       },
       {
        "n": 6215,
-       "predicted": 0.20392,
-       "observed": 0.20788,
-       "low": 0.19798,
-       "high": 0.21815
+       "predicted": 0.01775,
+       "observed": 0.33837,
+       "low": 0.32671,
+       "high": 0.35023
       },
       {
        "n": 6215,
-       "predicted": 0.23717,
-       "observed": 0.22977,
-       "low": 0.21948,
-       "high": 0.24039
+       "predicted": 0.05825,
+       "observed": 0.38053,
+       "low": 0.36854,
+       "high": 0.39267
       },
       {
        "n": 6214,
-       "predicted": 0.26647,
-       "observed": 0.27261,
-       "low": 0.26168,
-       "high": 0.28382
+       "predicted": 0.13507,
+       "observed": 0.41744,
+       "low": 0.40524,
+       "high": 0.42975
       },
       {
        "n": 6214,
-       "predicted": 0.29513,
+       "predicted": 0.26147,
+       "observed": 0.44368,
+       "low": 0.43136,
+       "high": 0.45606
+      },
+      {
+       "n": 6214,
+       "predicted": 0.45431,
+       "observed": 0.47136,
+       "low": 0.45897,
+       "high": 0.48378
+      },
+      {
+       "n": 6214,
+       "predicted": 0.69789,
+       "observed": 0.51513,
+       "low": 0.5027,
+       "high": 0.52754
+      },
+      {
+       "n": 6214,
+       "predicted": 0.91725,
+       "observed": 0.58706,
+       "low": 0.57477,
+       "high": 0.59925
+      },
+      {
+       "n": 6214,
+       "predicted": 0.99665,
+       "observed": 0.72996,
+       "low": 0.71879,
+       "high": 0.74086
+      }
+     ]
+    },
+    "draw": {
+     "mean_predicted": 0.23684,
+     "observed_rate": 0.26316,
+     "ece": 0.16099,
+     "recalibration": {
+      "slope": 0.0658,
+      "slope_se": 0.0031,
+      "intercept": -0.8721,
+      "intercept_se": 0.0114
+     },
+     "groups": [
+      {
+       "n": 6215,
+       "predicted": 0.00013,
+       "observed": 0.1683,
+       "low": 0.15921,
+       "high": 0.17781
+      },
+      {
+       "n": 6215,
+       "predicted": 0.00515,
+       "observed": 0.22751,
+       "low": 0.21726,
+       "high": 0.2381
+      },
+      {
+       "n": 6215,
+       "predicted": 0.03096,
+       "observed": 0.25245,
+       "low": 0.24181,
+       "high": 0.2634
+      },
+      {
+       "n": 6215,
+       "predicted": 0.08538,
+       "observed": 0.25969,
+       "low": 0.24894,
+       "high": 0.27074
+      },
+      {
+       "n": 6214,
+       "predicted": 0.16031,
+       "observed": 0.27406,
+       "low": 0.26311,
+       "high": 0.28529
+      },
+      {
+       "n": 6214,
+       "predicted": 0.24231,
+       "observed": 0.27873,
+       "low": 0.26772,
+       "high": 0.29001
+      },
+      {
+       "n": 6214,
+       "predicted": 0.32319,
+       "observed": 0.2887,
+       "low": 0.27757,
+       "high": 0.3001
+      },
+      {
+       "n": 6214,
+       "predicted": 0.40326,
        "observed": 0.285,
        "low": 0.27391,
        "high": 0.29636
       },
       {
        "n": 6214,
-       "predicted": 0.32705,
-       "observed": 0.3291,
-       "low": 0.31752,
-       "high": 0.34088
+       "predicted": 0.48831,
+       "observed": 0.29546,
+       "low": 0.28425,
+       "high": 0.30693
       },
       {
        "n": 6214,
-       "predicted": 0.37081,
-       "observed": 0.37464,
-       "low": 0.36268,
-       "high": 0.38675
+       "predicted": 0.6295,
+       "observed": 0.30174,
+       "low": 0.29045,
+       "high": 0.31327
+      }
+     ]
+    },
+    "away": {
+     "mean_predicted": 0.40907,
+     "observed_rate": 0.29977,
+     "ece": 0.23114,
+     "recalibration": {
+      "slope": 0.141,
+      "slope_se": 0.0021,
+      "intercept": -0.7835,
+      "intercept_se": 0.0091
+     },
+     "groups": [
+      {
+       "n": 6215,
+       "predicted": 0.00013,
+       "observed": 0.10056,
+       "low": 0.09333,
+       "high": 0.10829
+      },
+      {
+       "n": 6215,
+       "predicted": 0.00605,
+       "observed": 0.17844,
+       "low": 0.16912,
+       "high": 0.18816
+      },
+      {
+       "n": 6215,
+       "predicted": 0.03855,
+       "observed": 0.20692,
+       "low": 0.19703,
+       "high": 0.21717
+      },
+      {
+       "n": 6215,
+       "predicted": 0.11184,
+       "observed": 0.24087,
+       "low": 0.2304,
+       "high": 0.25166
       },
       {
        "n": 6214,
-       "predicted": 0.43715,
-       "observed": 0.44207,
-       "low": 0.42976,
-       "high": 0.45445
+       "predicted": 0.23093,
+       "observed": 0.26987,
+       "low": 0.25898,
+       "high": 0.28105
       },
       {
        "n": 6214,
-       "predicted": 0.57946,
-       "observed": 0.60846,
-       "low": 0.59627,
-       "high": 0.62053
+       "predicted": 0.39035,
+       "observed": 0.29949,
+       "low": 0.28822,
+       "high": 0.31099
+      },
+      {
+       "n": 6214,
+       "predicted": 0.58503,
+       "observed": 0.32024,
+       "low": 0.30876,
+       "high": 0.33195
+      },
+      {
+       "n": 6214,
+       "predicted": 0.78858,
+       "observed": 0.36965,
+       "low": 0.35773,
+       "high": 0.38173
+      },
+      {
+       "n": 6214,
+       "predicted": 0.94211,
+       "observed": 0.42469,
+       "low": 0.41245,
+       "high": 0.43702
+      },
+      {
+       "n": 6214,
+       "predicted": 0.99737,
+       "observed": 0.58706,
+       "low": 0.57477,
+       "high": 0.59925
       }
      ]
     }
    },
    "behind_best": {
-    "gain": 0.00261,
-    "se": 0.00037,
-    "z": 7.02
+    "gain": 0.95655,
+    "se": 0.01088,
+    "z": 87.93
    }
   },
   "multinomial_logistic+app_prior": {
@@ -2973,334 +2644,664 @@
     "z": 0.0
    }
   },
-  "xgboost+app_prior": {
+  "mlp_neural_net": {
    "n": 62144,
    "scores": {
-    "log_loss": 1.00403,
-    "brier": 0.60055,
-    "rps": 0.20444,
-    "accuracy": 0.5014,
-    "draws_called": 0.0025,
-    "mean_p_draw": 0.2605
+    "log_loss": 1.00574,
+    "brier": 0.60168,
+    "rps": 0.20494,
+    "accuracy": 0.5003,
+    "draws_called": 0.0,
+    "mean_p_draw": 0.2627
    },
    "hard": {
-    "accuracy": 0.5014,
+    "accuracy": 0.5003,
     "confusion": [
      [
-      22538,
-      42,
-      4581
+      22558,
+      0,
+      4603
      ],
      [
-      11722,
-      57,
+      11779,
+      0,
       4575
      ],
      [
-      10007,
-      55,
-      8567
+      10097,
+      1,
+      8531
      ]
     ],
     "by_result": {
      "home": {
-      "precision": 0.5091,
-      "recall": 0.8298,
-      "false_positive_rate": 0.6211,
-      "f1": 0.6311,
-      "f2": 0.737
+      "precision": 0.5077,
+      "recall": 0.8305,
+      "false_positive_rate": 0.6253,
+      "f1": 0.6302,
+      "f2": 0.7368
      },
      "draw": {
-      "precision": 0.3701,
-      "recall": 0.0035,
-      "false_positive_rate": 0.0021,
-      "f1": 0.0069,
-      "f2": 0.0043
+      "precision": 0.0,
+      "recall": 0.0,
+      "false_positive_rate": 0.0,
+      "f1": 0.0,
+      "f2": 0.0
      },
      "away": {
-      "precision": 0.4834,
-      "recall": 0.4599,
-      "false_positive_rate": 0.2104,
-      "f1": 0.4713,
-      "f2": 0.4644
+      "precision": 0.4817,
+      "recall": 0.4579,
+      "false_positive_rate": 0.2109,
+      "f1": 0.4695,
+      "f2": 0.4625
      }
     },
     "macro": {
-     "precision": 0.4542,
-     "recall": 0.4311,
-     "false_positive_rate": 0.2779,
-     "f1": 0.3698,
-     "f2": 0.4019
+     "precision": 0.3298,
+     "recall": 0.4295,
+     "false_positive_rate": 0.2788,
+     "f1": 0.3666,
+     "f2": 0.3998
     },
     "weighted": {
-     "precision": 0.4648,
-     "recall": 0.5014,
-     "false_positive_rate": 0.3351,
-     "f1": 0.4189,
-     "f2": 0.4625
+     "precision": 0.3663,
+     "recall": 0.5003,
+     "false_positive_rate": 0.3365,
+     "f1": 0.4162,
+     "f2": 0.4607
     }
    },
-   "average_ece": 0.00574,
+   "average_ece": 0.00593,
    "brier_parts": {
     "uncertainty": 0.64986,
-    "resolution": 0.04735,
-    "reliability": 0.00015
+    "resolution": 0.04663,
+    "reliability": 0.0002
    },
    "by_result": {
     "home": {
-     "mean_predicted": 0.44028,
+     "mean_predicted": 0.44107,
      "observed_rate": 0.43707,
-     "ece": 0.00623,
+     "ece": 0.00659,
      "recalibration": {
-      "slope": 1.022,
-      "slope_se": 0.0137,
-      "intercept": -0.0096,
+      "slope": 1.0334,
+      "slope_se": 0.0139,
+      "intercept": -0.0105,
       "intercept_se": 0.0091
      },
      "groups": [
       {
        "n": 6215,
-       "predicted": 0.18255,
-       "observed": 0.17474,
-       "low": 0.1655,
-       "high": 0.18438
+       "predicted": 0.19036,
+       "observed": 0.17442,
+       "low": 0.16518,
+       "high": 0.18405
       },
       {
        "n": 6215,
-       "predicted": 0.28573,
+       "predicted": 0.285,
+       "observed": 0.28109,
+       "low": 0.27006,
+       "high": 0.2924
+      },
+      {
+       "n": 6215,
+       "predicted": 0.33839,
+       "observed": 0.33757,
+       "low": 0.32592,
+       "high": 0.34942
+      },
+      {
+       "n": 6215,
+       "predicted": 0.37831,
+       "observed": 0.36991,
+       "low": 0.35799,
+       "high": 0.38199
+      },
+      {
+       "n": 6214,
+       "predicted": 0.41187,
+       "observed": 0.41648,
+       "low": 0.40428,
+       "high": 0.42878
+      },
+      {
+       "n": 6214,
+       "predicted": 0.44491,
+       "observed": 0.4345,
+       "low": 0.42222,
+       "high": 0.44686
+      },
+      {
+       "n": 6214,
+       "predicted": 0.48211,
+       "observed": 0.48278,
+       "low": 0.47037,
+       "high": 0.49521
+      },
+      {
+       "n": 6214,
+       "predicted": 0.52957,
+       "observed": 0.52285,
+       "low": 0.51042,
+       "high": 0.53525
+      },
+      {
+       "n": 6214,
+       "predicted": 0.60123,
+       "observed": 0.59446,
+       "low": 0.5822,
+       "high": 0.60661
+      },
+      {
+       "n": 6214,
+       "predicted": 0.74901,
+       "observed": 0.75668,
+       "low": 0.74585,
+       "high": 0.76719
+      }
+     ]
+    },
+    "draw": {
+     "mean_predicted": 0.26275,
+     "observed_rate": 0.26316,
+     "ece": 0.00388,
+     "recalibration": {
+      "slope": 1.0769,
+      "slope_se": 0.0425,
+      "intercept": 0.0802,
+      "intercept_se": 0.044
+     },
+     "groups": [
+      {
+       "n": 6215,
+       "predicted": 0.16067,
+       "observed": 0.1527,
+       "low": 0.14397,
+       "high": 0.16185
+      },
+      {
+       "n": 6215,
+       "predicted": 0.22136,
+       "observed": 0.21464,
+       "low": 0.20461,
+       "high": 0.22502
+      },
+      {
+       "n": 6215,
+       "predicted": 0.24737,
+       "observed": 0.24843,
+       "low": 0.23785,
+       "high": 0.25933
+      },
+      {
+       "n": 6215,
+       "predicted": 0.26266,
+       "observed": 0.27112,
+       "low": 0.26021,
+       "high": 0.28231
+      },
+      {
+       "n": 6214,
+       "predicted": 0.27269,
+       "observed": 0.27309,
+       "low": 0.26216,
+       "high": 0.28431
+      },
+      {
+       "n": 6214,
+       "predicted": 0.28008,
+       "observed": 0.27953,
+       "low": 0.26851,
+       "high": 0.29082
+      },
+      {
+       "n": 6214,
+       "predicted": 0.28607,
+       "observed": 0.28951,
+       "low": 0.27836,
+       "high": 0.30091
+      },
+      {
+       "n": 6214,
+       "predicted": 0.29171,
+       "observed": 0.28999,
+       "low": 0.27884,
+       "high": 0.3014
+      },
+      {
+       "n": 6214,
+       "predicted": 0.29776,
+       "observed": 0.29739,
+       "low": 0.28616,
+       "high": 0.30888
+      },
+      {
+       "n": 6214,
+       "predicted": 0.30716,
+       "observed": 0.31526,
+       "low": 0.30382,
+       "high": 0.32692
+      }
+     ]
+    },
+    "away": {
+     "mean_predicted": 0.29618,
+     "observed_rate": 0.29977,
+     "ece": 0.00731,
+     "recalibration": {
+      "slope": 1.0468,
+      "slope_se": 0.0145,
+      "intercept": 0.0554,
+      "intercept_se": 0.0146
+     },
+     "groups": [
+      {
+       "n": 6215,
+       "predicted": 0.08476,
+       "observed": 0.08367,
+       "low": 0.07704,
+       "high": 0.09081
+      },
+      {
+       "n": 6215,
+       "predicted": 0.16,
+       "observed": 0.1646,
+       "low": 0.15559,
+       "high": 0.17403
+      },
+      {
+       "n": 6215,
+       "predicted": 0.20392,
+       "observed": 0.20788,
+       "low": 0.19798,
+       "high": 0.21815
+      },
+      {
+       "n": 6215,
+       "predicted": 0.23717,
+       "observed": 0.22977,
+       "low": 0.21948,
+       "high": 0.24039
+      },
+      {
+       "n": 6214,
+       "predicted": 0.26647,
+       "observed": 0.27261,
+       "low": 0.26168,
+       "high": 0.28382
+      },
+      {
+       "n": 6214,
+       "predicted": 0.29513,
+       "observed": 0.285,
+       "low": 0.27391,
+       "high": 0.29636
+      },
+      {
+       "n": 6214,
+       "predicted": 0.32705,
+       "observed": 0.3291,
+       "low": 0.31752,
+       "high": 0.34088
+      },
+      {
+       "n": 6214,
+       "predicted": 0.37081,
+       "observed": 0.37464,
+       "low": 0.36268,
+       "high": 0.38675
+      },
+      {
+       "n": 6214,
+       "predicted": 0.43715,
+       "observed": 0.44207,
+       "low": 0.42976,
+       "high": 0.45445
+      },
+      {
+       "n": 6214,
+       "predicted": 0.57946,
+       "observed": 0.60846,
+       "low": 0.59627,
+       "high": 0.62053
+      }
+     ]
+    }
+   },
+   "behind_best": {
+    "gain": 0.00261,
+    "se": 0.00037,
+    "z": 7.02
+   }
+  },
+  "random_forest": {
+   "n": 62144,
+   "scores": {
+    "log_loss": 1.00707,
+    "brier": 0.60259,
+    "rps": 0.20541,
+    "accuracy": 0.4993,
+    "draws_called": 0.0013,
+    "mean_p_draw": 0.2639
+   },
+   "hard": {
+    "accuracy": 0.4993,
+    "confusion": [
+     [
+      23065,
+      27,
+      4069
+     ],
+     [
+      12246,
+      24,
+      4084
+     ],
+     [
+      10661,
+      30,
+      7938
+     ]
+    ],
+    "by_result": {
+     "home": {
+      "precision": 0.5017,
+      "recall": 0.8492,
+      "false_positive_rate": 0.6548,
+      "f1": 0.6308,
+      "f2": 0.7459
+     },
+     "draw": {
+      "precision": 0.2963,
+      "recall": 0.0015,
+      "false_positive_rate": 0.0012,
+      "f1": 0.0029,
+      "f2": 0.0018
+     },
+     "away": {
+      "precision": 0.4933,
+      "recall": 0.4261,
+      "false_positive_rate": 0.1874,
+      "f1": 0.4573,
+      "f2": 0.438
+     }
+    },
+    "macro": {
+     "precision": 0.4304,
+     "recall": 0.4256,
+     "false_positive_rate": 0.2811,
+     "f1": 0.3636,
+     "f2": 0.3953
+    },
+    "weighted": {
+     "precision": 0.4451,
+     "recall": 0.4993,
+     "false_positive_rate": 0.3427,
+     "f1": 0.4135,
+     "f2": 0.4578
+    }
+   },
+   "average_ece": 0.00909,
+   "brier_parts": {
+    "uncertainty": 0.64986,
+    "resolution": 0.04575,
+    "reliability": 0.00044
+   },
+   "by_result": {
+    "home": {
+     "mean_predicted": 0.44122,
+     "observed_rate": 0.43707,
+     "ece": 0.01145,
+     "recalibration": {
+      "slope": 1.1161,
+      "slope_se": 0.0152,
+      "intercept": 0.0075,
+      "intercept_se": 0.0092
+     },
+     "groups": [
+      {
+       "n": 6215,
+       "predicted": 0.20159,
+       "observed": 0.17458,
+       "low": 0.16534,
+       "high": 0.18422
+      },
+      {
+       "n": 6215,
+       "predicted": 0.30279,
        "observed": 0.28817,
        "low": 0.27705,
        "high": 0.29956
       },
       {
        "n": 6215,
-       "predicted": 0.33706,
-       "observed": 0.32341,
-       "low": 0.31189,
-       "high": 0.33515
+       "predicted": 0.3495,
+       "observed": 0.33628,
+       "low": 0.32464,
+       "high": 0.34813
       },
       {
        "n": 6215,
-       "predicted": 0.37842,
-       "observed": 0.37184,
-       "low": 0.35991,
-       "high": 0.38393
+       "predicted": 0.38394,
+       "observed": 0.372,
+       "low": 0.36007,
+       "high": 0.3841
       },
       {
        "n": 6214,
-       "predicted": 0.41228,
-       "observed": 0.40618,
-       "low": 0.39403,
-       "high": 0.41844
+       "predicted": 0.41387,
+       "observed": 0.4131,
+       "low": 0.40091,
+       "high": 0.42539
       },
       {
        "n": 6214,
-       "predicted": 0.44356,
-       "observed": 0.45124,
-       "low": 0.4389,
-       "high": 0.46364
+       "predicted": 0.44438,
+       "observed": 0.43482,
+       "low": 0.42254,
+       "high": 0.44719
       },
       {
        "n": 6214,
-       "predicted": 0.48146,
-       "observed": 0.48262,
-       "low": 0.47021,
-       "high": 0.49505
+       "predicted": 0.47997,
+       "observed": 0.48423,
+       "low": 0.47182,
+       "high": 0.49666
       },
       {
        "n": 6214,
-       "predicted": 0.5285,
-       "observed": 0.51979,
-       "low": 0.50736,
-       "high": 0.5322
+       "predicted": 0.5233,
+       "observed": 0.52237,
+       "low": 0.50994,
+       "high": 0.53477
       },
       {
        "n": 6214,
-       "predicted": 0.59775,
-       "observed": 0.59334,
-       "low": 0.58107,
-       "high": 0.60549
+       "predicted": 0.584,
+       "observed": 0.59414,
+       "low": 0.58188,
+       "high": 0.60629
       },
       {
        "n": 6214,
-       "predicted": 0.75563,
-       "observed": 0.75941,
-       "low": 0.74863,
-       "high": 0.76988
+       "predicted": 0.72896,
+       "observed": 0.75105,
+       "low": 0.74014,
+       "high": 0.76164
       }
      ]
     },
     "draw": {
-     "mean_predicted": 0.26051,
+     "mean_predicted": 0.26388,
      "observed_rate": 0.26316,
-     "ece": 0.00592,
+     "ece": 0.00507,
      "recalibration": {
-      "slope": 0.9583,
-      "slope_se": 0.0363,
-      "intercept": -0.0287,
-      "intercept_se": 0.0383
+      "slope": 1.047,
+      "slope_se": 0.0408,
+      "intercept": 0.0437,
+      "intercept_se": 0.0421
      },
      "groups": [
       {
        "n": 6215,
-       "predicted": 0.14718,
-       "observed": 0.15012,
-       "low": 0.14146,
-       "high": 0.15922
+       "predicted": 0.16124,
+       "observed": 0.15205,
+       "low": 0.14334,
+       "high": 0.16119
       },
       {
        "n": 6215,
-       "predicted": 0.21452,
-       "observed": 0.2148,
-       "low": 0.20477,
-       "high": 0.22519
+       "predicted": 0.22166,
+       "observed": 0.21641,
+       "low": 0.20635,
+       "high": 0.22682
       },
       {
        "n": 6215,
-       "predicted": 0.24095,
-       "observed": 0.24714,
-       "low": 0.23658,
-       "high": 0.25802
+       "predicted": 0.24684,
+       "observed": 0.25358,
+       "low": 0.24292,
+       "high": 0.26455
       },
       {
        "n": 6215,
-       "predicted": 0.25521,
-       "observed": 0.26887,
-       "low": 0.25799,
-       "high": 0.28003
+       "predicted": 0.26068,
+       "observed": 0.25712,
+       "low": 0.24641,
+       "high": 0.26813
       },
       {
        "n": 6214,
-       "predicted": 0.26708,
-       "observed": 0.271,
-       "low": 0.26009,
-       "high": 0.28219
+       "predicted": 0.27022,
+       "observed": 0.28098,
+       "low": 0.26994,
+       "high": 0.29229
       },
       {
        "n": 6214,
-       "predicted": 0.27745,
-       "observed": 0.28468,
-       "low": 0.2736,
-       "high": 0.29603
+       "predicted": 0.27805,
+       "observed": 0.27953,
+       "low": 0.26851,
+       "high": 0.29082
       },
       {
        "n": 6214,
-       "predicted": 0.2855,
-       "observed": 0.28178,
-       "low": 0.27074,
-       "high": 0.2931
+       "predicted": 0.28534,
+       "observed": 0.2821,
+       "low": 0.27105,
+       "high": 0.29343
       },
       {
        "n": 6214,
-       "predicted": 0.29314,
-       "observed": 0.30109,
-       "low": 0.28981,
-       "high": 0.31262
+       "predicted": 0.29291,
+       "observed": 0.29079,
+       "low": 0.27964,
+       "high": 0.30221
       },
       {
        "n": 6214,
-       "predicted": 0.30246,
-       "observed": 0.30319,
-       "low": 0.29188,
-       "high": 0.31473
+       "predicted": 0.30201,
+       "observed": 0.3048,
+       "low": 0.29347,
+       "high": 0.31636
       },
       {
        "n": 6214,
-       "predicted": 0.32159,
-       "observed": 0.30898,
-       "low": 0.29761,
-       "high": 0.32058
+       "predicted": 0.3199,
+       "observed": 0.31429,
+       "low": 0.30287,
+       "high": 0.32594
       }
      ]
     },
     "away": {
-     "mean_predicted": 0.29921,
+     "mean_predicted": 0.2949,
      "observed_rate": 0.29977,
-     "ece": 0.00507,
+     "ece": 0.01076,
      "recalibration": {
-      "slope": 1.0278,
-      "slope_se": 0.014,
-      "intercept": 0.0244,
-      "intercept_se": 0.0142
+      "slope": 1.1123,
+      "slope_se": 0.0154,
+      "intercept": 0.1156,
+      "intercept_se": 0.0154
      },
      "groups": [
       {
        "n": 6215,
-       "predicted": 0.08567,
-       "observed": 0.08463,
-       "low": 0.07797,
-       "high": 0.09181
+       "predicted": 0.09929,
+       "observed": 0.0864,
+       "low": 0.07967,
+       "high": 0.09365
       },
       {
        "n": 6215,
-       "predicted": 0.16354,
-       "observed": 0.16348,
-       "low": 0.15449,
-       "high": 0.17288
+       "predicted": 0.17293,
+       "observed": 0.16637,
+       "low": 0.15732,
+       "high": 0.17584
       },
       {
        "n": 6215,
-       "predicted": 0.20413,
-       "observed": 0.20531,
-       "low": 0.19545,
-       "high": 0.21553
+       "predicted": 0.20871,
+       "observed": 0.2029,
+       "low": 0.19308,
+       "high": 0.21308
       },
       {
        "n": 6215,
-       "predicted": 0.23533,
-       "observed": 0.22816,
-       "low": 0.21789,
-       "high": 0.23876
+       "predicted": 0.23773,
+       "observed": 0.23572,
+       "low": 0.22533,
+       "high": 0.24643
       },
       {
        "n": 6214,
-       "predicted": 0.26493,
-       "observed": 0.25571,
-       "low": 0.24502,
-       "high": 0.26671
+       "predicted": 0.26542,
+       "observed": 0.26328,
+       "low": 0.25247,
+       "high": 0.27437
       },
       {
        "n": 6214,
-       "predicted": 0.2938,
-       "observed": 0.29611,
-       "low": 0.28488,
-       "high": 0.30758
+       "predicted": 0.29201,
+       "observed": 0.29401,
+       "low": 0.28282,
+       "high": 0.30547
       },
       {
        "n": 6214,
-       "predicted": 0.32806,
-       "observed": 0.33811,
-       "low": 0.32645,
-       "high": 0.34997
+       "predicted": 0.32082,
+       "observed": 0.32829,
+       "low": 0.31672,
+       "high": 0.34007
       },
       {
        "n": 6214,
-       "predicted": 0.37419,
-       "observed": 0.36917,
-       "low": 0.35725,
-       "high": 0.38124
+       "predicted": 0.35899,
+       "observed": 0.37689,
+       "low": 0.36492,
+       "high": 0.38901
       },
       {
        "n": 6214,
-       "predicted": 0.4432,
-       "observed": 0.44593,
-       "low": 0.43361,
-       "high": 0.45832
+       "predicted": 0.42026,
+       "observed": 0.43724,
+       "low": 0.42495,
+       "high": 0.44961
       },
       {
        "n": 6214,
-       "predicted": 0.59932,
-       "observed": 0.6112,
-       "low": 0.59901,
-       "high": 0.62325
+       "predicted": 0.57289,
+       "observed": 0.60669,
+       "low": 0.59449,
+       "high": 0.61877
       }
      ]
     }
    },
    "behind_best": {
-    "gain": 0.0009,
-    "se": 0.0003,
-    "z": 3.05
+    "gain": 0.00395,
+    "se": 0.00044,
+    "z": 8.94
    }
   },
   "app_prior": {
