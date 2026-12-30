@@ -100,9 +100,11 @@ function moveTo(m: LocalMatch, minute: number): void {
   s.current_minute = minute;
 }
 
-/** A change is made now: the match goes on from here, so later figures never come and the overrides describe it now. */
+/** A goal or red card now: the match goes on from here, so nothing later comes and the overrides describe it now. */
 function goOnFromHere(seed: OfflineMatchSeed): void {
   const now = seed.summary.current_minute;
+  seed.allEvents = activeEvents(seed);
+  seed.shots = activeShots(seed);
   seed.statsEdits = statsEditsOf(seed).filter((e) => e.from <= now + 1e-9);
   seed.statsHistory = seed.statsHistory.filter((p) => p.minute <= now + 1e-9);
   if (!overridesApply(seed)) {
@@ -127,6 +129,18 @@ function withShot(stats: LiveTacticalStats, shot: ShotEvent, countsXg: boolean):
     out.away_xg = pyRound(out.away_xg + xg, 4);
   }
   return out;
+}
+
+/** A feed's figures do not know a shot logged now: it is added to them from now on (without any, shots are counted). */
+function addToFeed(seed: OfflineMatchSeed, shot: ShotEvent, score: MatchStateSnapshot): void {
+  const now = seed.summary.current_minute;
+  const plus = (stats: LiveTacticalStats) => withShot(stats, shot, xgKnown(stats, score));
+  const given = overridesApply(seed) ? seed.manualStatsOverride : statsHistoryAt(seed.statsHistory, now);
+  const past = seed.statsHistory.filter((p) => p.minute <= now + 1e-9).length;
+  if (past && given) seed.statsHistory.splice(past, 0, { minute: now, stats: given });
+  seed.statsHistory = seed.statsHistory.map((p, i) => (i < past ? p : { ...p, stats: plus(p.stats) }));
+  if (seed.manualStatsOverride) seed.manualStatsOverride = plus(seed.manualStatsOverride);
+  if (overridesApply(seed)) delete seed.overrideFrom; // they count this shot, so they describe the match from now on
 }
 
 export class LocalMatches {
@@ -374,8 +388,11 @@ export class LocalMatches {
     });
   }
 
-  /** backend ManagedMatch.push_var_snapshot: what VAR undo restores, taken at the minute the match goes on from. */
-  private checkpoint(m: LocalMatch, labelVi: string, labelEn: string): void {
+  /**
+   * backend ManagedMatch.push_var_snapshot: what VAR undo restores, taken before a change at its minute. `cuts`: the
+   * change drops what came later (goOnFromHere).
+   */
+  private checkpoint(m: LocalMatch, cuts: boolean, labelVi: string, labelEn: string): void {
     const now = m.seed.summary.current_minute;
     const laterStats = m.seed.statsHistory.filter((p) => p.minute > now + 1e-9);
     m.varCheckpoints.push({
@@ -386,7 +403,7 @@ export class LocalMatches {
       manualStateOverride: clone(m.seed.manualStateOverride),
       manualStatsOverride: clone(m.seed.manualStatsOverride),
       overrideFrom: m.seed.overrideFrom,
-      statsEdits: statsEditsOf(m.seed).filter((e) => e.from > now + 1e-9),
+      statsEdits: statsEditsOf(m.seed).filter((e) => cuts && e.from > now + 1e-9),
       laterStats,
       statsKept: m.seed.statsHistory.length - laterStats.length,
     });
@@ -395,7 +412,7 @@ export class LocalMatches {
 
   /**
    * backend LiveMatchManager.add_live_event: a goal or red card at `minute` (now when unset). The match goes on from
-   * there: its events after that minute are dropped.
+   * there: what came after that minute is dropped.
    */
   addEvent(
     id: string,
@@ -410,7 +427,7 @@ export class LocalMatches {
       const at = formatMinuteLabel(evMin, s.total_minutes);
       const on = eventClock(evMin, s.total_minutes);
       s.current_minute = Math.max(s.current_minute, evMin, on.minute + on.added_minute);
-      this.checkpoint(m, `${goal ? "Bàn thắng" : "Thẻ đỏ"} ${label} (${at})`, `${goal ? "Goal" : "Red card"} ${label} (${at})`);
+      this.checkpoint(m, true, `${goal ? "Bàn thắng" : "Thẻ đỏ"} ${label} (${at})`, `${goal ? "Goal" : "Red card"} ${label} (${at})`);
       goOnFromHere(m.seed);
       const ev: MatchEvent = {
         id: `ev-${shortId()}`,
@@ -422,14 +439,14 @@ export class LocalMatches {
         detail_en: "",
       };
       // a logged goal has no shot location: no shot / xG is invented for it (use the shot logger for that)
-      m.seed.allEvents = [...activeEvents(m.seed), ev];
+      m.seed.allEvents.push(ev);
       m.seed.manualStateOverride = withEvent(m.seed.manualStateOverride, ev);
     });
   }
 
   /**
-   * backend LiveMatchManager.add_pitch_shot: a shot tapped on the pitch, its xG from the fitted shot model. The match
-   * goes on from there: its shots (and, for a goal, its events) after that minute are dropped.
+   * backend LiveMatchManager.add_pitch_shot: a shot tapped on the pitch, its xG from the fitted shot model. After a
+   * goal the match goes on from there, as in addEvent; any other shot is one more, and nothing is dropped.
    */
   addShot(id: string, req: ShotLogCreateRequest): MatchFullStateResponse | null {
     return this.change(id, (m) => {
@@ -441,8 +458,8 @@ export class LocalMatches {
       const at = formatMinuteLabel(shMin, s.total_minutes);
       const on = eventClock(shMin, s.total_minutes);
       s.current_minute = Math.max(s.current_minute, shMin, on.minute + on.added_minute);
-      this.checkpoint(m, `${goal ? "Bàn thắng (Sút)" : "Cú sút"} ${label} (${at})`, `${goal ? "Goal (Shot)" : "Shot"} ${label} (${at})`);
-      goOnFromHere(m.seed);
+      this.checkpoint(m, goal, `${goal ? "Bàn thắng (Sút)" : "Cú sút"} ${label} (${at})`, `${goal ? "Goal (Shot)" : "Shot"} ${label} (${at})`);
+      if (goal) goOnFromHere(m.seed);
       const flags = {
         isHeader: req.is_header ?? false,
         isSetPiece: req.is_set_piece ?? false,
@@ -453,7 +470,7 @@ export class LocalMatches {
       const shId = `sh-${shortId()}`;
       const shot: ShotEvent = {
         id: shId,
-        minute: pyRound(shMin, 2),
+        minute: goal ? on.minute + on.added_minute : pyRound(shMin, 2), // a goal and its shot share one minute
         team: req.team,
         player,
         x: pyRound(req.x, 2),
@@ -470,15 +487,8 @@ export class LocalMatches {
         wpa_swing: 0,
         xg_source: "geometric_logistic",
       };
-      m.seed.shots = [...activeShots(m.seed), shot];
-      // a feed's figures do not count this shot: it is added to those of now and to the history a later minute looks
-      // back at (a match without one looks back at its shots)
-      const given = m.seed.manualStatsOverride;
-      if (given) {
-        const stats = withShot(given, shot, xgKnown(given, this.snapshotOf(this.entry(id)!).state));
-        m.seed.manualStatsOverride = stats;
-        if (m.seed.statsHistory.length) m.seed.statsHistory.push({ minute: s.current_minute, stats });
-      }
+      m.seed.shots.push(shot);
+      addToFeed(m.seed, shot, this.snapshotOf(this.entry(id)!).state);
       if (goal) {
         const detail = `xG ${pyFixed(geo.xg, 2)} (${pyFixed(geo.distance_m, 1)}m)`;
         const ev: MatchEvent = {
@@ -490,7 +500,7 @@ export class LocalMatches {
           detail_vi: detail,
           detail_en: detail,
         };
-        m.seed.allEvents = [...activeEvents(m.seed), ev];
+        m.seed.allEvents.push(ev);
         m.seed.manualStateOverride = withEvent(m.seed.manualStateOverride, ev);
       }
     });
