@@ -200,11 +200,13 @@ function seedFromSpec(spec: MatchSpec, clock: MatchClockJson): OfflineMatchSeed 
     shots: [],
     manualStateOverride: spec.manual_state_override,
     manualStatsOverride: spec.live_stats,
+    statsEdits: [],
     minuteTelemetry: {},
     statsHistory: [],
     roster: [],
     substitutions: [],
     shootoutTakers: {},
+    shootoutWinner: null,
     rateMult: { home: 1, away: 1 },
     shootout: false,
   };

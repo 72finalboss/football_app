@@ -208,11 +208,13 @@ export function customMatch(req: CustomMatchCreateRequest, id: string, now: stri
     shots: [],
     manualStateOverride: null,
     manualStatsOverride: null,
+    statsEdits: [],
     minuteTelemetry: {},
     statsHistory: [],
     roster,
     substitutions: [],
     shootoutTakers: {},
+    shootoutWinner: null,
     rateMult: { home: 1, away: 1 },
     shootout: false,
   };

@@ -42,12 +42,14 @@ function seedFromFullState(fs: MatchFullStateResponse): OfflineMatchSeed {
     roster: [],
     substitutions: [],
     shootoutTakers: {},
+    shootoutWinner: null,
     rateMult: { home: 1, away: 1 },
     shootout: false,
     summary,
     allEvents: fs.events,
     manualStateOverride: fs.events.length === 0 ? fs.match.state : null,
     manualStatsOverride: fs.match.live_stats,
+    statsEdits: [],
   };
 }
 
