@@ -25,10 +25,12 @@ import {
   MatchSnapshot,
   activeEvents,
   activeShots,
-  measuredLiveStats,
+  currentLiveStats,
   overridesApply,
   queryAtMinute,
+  statsEditsOf,
   type OfflineMatchSeed,
+  type StatsEdit,
   type TrajectoryQueryParams,
 } from "@/lib/offline/match";
 import { pyFixed, pyRound } from "@/lib/offline/pyformat";
@@ -98,14 +100,15 @@ function moveTo(m: LocalMatch, minute: number): void {
   s.current_minute = minute;
 }
 
-/** A change made before the minute the overrides describe: the match goes on from here, so that minute never comes. */
+/** A change is made now: the match goes on from here, so later figures never come and the overrides describe it now. */
 function goOnFromHere(seed: OfflineMatchSeed): void {
   const now = seed.summary.current_minute;
-  if (seed.statsEdits && seed.statsEdits.from > now + 1e-9) delete seed.statsEdits;
-  if (overridesApply(seed)) return;
+  seed.statsEdits = statsEditsOf(seed).filter((e) => e.from <= now + 1e-9);
   seed.statsHistory = seed.statsHistory.filter((p) => p.minute <= now + 1e-9);
-  seed.manualStatsOverride = statsHistoryAt(seed.statsHistory, now);
-  seed.manualStateOverride = null;
+  if (!overridesApply(seed)) {
+    seed.manualStatsOverride = statsHistoryAt(seed.statsHistory, now);
+    seed.manualStateOverride = null;
+  }
   delete seed.overrideFrom;
 }
 
@@ -371,8 +374,10 @@ export class LocalMatches {
     });
   }
 
-  /** backend ManagedMatch.push_var_snapshot: what VAR undo restores. */
+  /** backend ManagedMatch.push_var_snapshot: what VAR undo restores, taken at the minute the match goes on from. */
   private checkpoint(m: LocalMatch, labelVi: string, labelEn: string): void {
+    const now = m.seed.summary.current_minute;
+    const laterStats = m.seed.statsHistory.filter((p) => p.minute > now + 1e-9);
     m.varCheckpoints.push({
       labelVi,
       labelEn,
@@ -381,7 +386,9 @@ export class LocalMatches {
       manualStateOverride: clone(m.seed.manualStateOverride),
       manualStatsOverride: clone(m.seed.manualStatsOverride),
       overrideFrom: m.seed.overrideFrom,
-      statsEdits: m.seed.statsEdits,
+      statsEdits: statsEditsOf(m.seed).filter((e) => e.from > now + 1e-9),
+      laterStats,
+      statsKept: m.seed.statsHistory.length - laterStats.length,
     });
     if (m.varCheckpoints.length > VAR_CHECKPOINTS_KEPT) m.varCheckpoints = m.varCheckpoints.slice(-VAR_CHECKPOINTS_KEPT);
   }
@@ -401,9 +408,9 @@ export class LocalMatches {
       const player = req.player?.trim() || (req.team === "home" ? s.home_team : s.away_team);
       const goal = req.type === "goal";
       const at = formatMinuteLabel(evMin, s.total_minutes);
-      this.checkpoint(m, `${goal ? "Bàn thắng" : "Thẻ đỏ"} ${label} (${at})`, `${goal ? "Goal" : "Red card"} ${label} (${at})`);
       const on = eventClock(evMin, s.total_minutes);
       s.current_minute = Math.max(s.current_minute, evMin, on.minute + on.added_minute);
+      this.checkpoint(m, `${goal ? "Bàn thắng" : "Thẻ đỏ"} ${label} (${at})`, `${goal ? "Goal" : "Red card"} ${label} (${at})`);
       goOnFromHere(m.seed);
       const ev: MatchEvent = {
         id: `ev-${shortId()}`,
@@ -432,9 +439,9 @@ export class LocalMatches {
       const player = req.player?.trim() || (req.team === "home" ? s.home_team : s.away_team);
       const goal = req.outcome === "goal";
       const at = formatMinuteLabel(shMin, s.total_minutes);
-      this.checkpoint(m, `${goal ? "Bàn thắng (Sút)" : "Cú sút"} ${label} (${at})`, `${goal ? "Goal (Shot)" : "Shot"} ${label} (${at})`);
       const on = eventClock(shMin, s.total_minutes);
       s.current_minute = Math.max(s.current_minute, shMin, on.minute + on.added_minute);
+      this.checkpoint(m, `${goal ? "Bàn thắng (Sút)" : "Cú sút"} ${label} (${at})`, `${goal ? "Goal (Shot)" : "Shot"} ${label} (${at})`);
       goOnFromHere(m.seed);
       const flags = {
         isHeader: req.is_header ?? false,
@@ -464,9 +471,14 @@ export class LocalMatches {
         xg_source: "geometric_logistic",
       };
       m.seed.shots = [...activeShots(m.seed), shot];
-      // a feed's figures do not count this shot
+      // a feed's figures do not count this shot: it is added to those of now and to the history a later minute looks
+      // back at (a match without one looks back at its shots)
       const given = m.seed.manualStatsOverride;
-      if (given) m.seed.manualStatsOverride = withShot(given, shot, xgKnown(given, this.snapshotOf(this.entry(id)!).state));
+      if (given) {
+        const stats = withShot(given, shot, xgKnown(given, this.snapshotOf(this.entry(id)!).state));
+        m.seed.manualStatsOverride = stats;
+        if (m.seed.statsHistory.length) m.seed.statsHistory.push({ minute: s.current_minute, stats });
+      }
       if (goal) {
         const detail = `xG ${pyFixed(geo.xg, 2)} (${pyFixed(geo.distance_m, 1)}m)`;
         const ev: MatchEvent = {
@@ -494,7 +506,10 @@ export class LocalMatches {
       m.seed.manualStateOverride = cp.manualStateOverride;
       m.seed.manualStatsOverride = cp.manualStatsOverride;
       m.seed.overrideFrom = cp.overrideFrom;
-      m.seed.statsEdits ??= cp.statsEdits;
+      if (cp.laterStats) m.seed.statsHistory = [...m.seed.statsHistory.slice(0, cp.statsKept), ...cp.laterStats];
+      // an older version's undo point holds every correction, not only the dropped ones: none is added twice
+      const edits = statsEditsOf(m.seed);
+      m.seed.statsEdits = [...edits, ...statsEditsOf(cp).filter((e) => edits.every((x) => x.from !== e.from))];
       const s = m.seed.summary;
       s.var_rollback_count += 1;
       s.last_var_notice_vi = `VAR hoàn tác: hủy ${cp.labelVi} — đã khôi phục chính xác tỉ số, bộ đếm xG & ma trận xác suất.`;
@@ -505,15 +520,16 @@ export class LocalMatches {
   /** The live statistics corrected by hand: what was changed is added to the running figures from now on. */
   updateStats(id: string, stats: LiveTacticalStats): MatchFullStateResponse | null {
     return this.change(id, (m) => {
-      const running = measuredLiveStats(m.seed);
-      const delta: NonNullable<OfflineMatchSeed["statsEdits"]>["delta"] = {};
+      const now = m.seed.summary.current_minute;
+      const others = statsEditsOf(m.seed).filter((e) => e.from !== now); // one made at this very minute is replaced
+      const running = currentLiveStats({ ...m.seed, statsEdits: others });
+      const delta: StatsEdit["delta"] = {};
       for (const k of Object.keys(running) as (keyof LiveTacticalStats)[]) {
         const d = pyRound((stats[k] ?? 0) - (running[k] ?? 0), 4);
         if (running[k] !== null && stats[k] !== null && d !== 0) delta[k] = d;
       }
-      const now = m.seed.summary.current_minute;
-      if (Object.keys(delta).length) m.seed.statsEdits = { from: Math.min(now, m.seed.statsEdits?.from ?? now), delta };
-      else delete m.seed.statsEdits;
+      const edits = Object.keys(delta).length ? [...others, { from: now, delta }] : others;
+      m.seed.statsEdits = edits.length ? edits : undefined;
     });
   }
 
