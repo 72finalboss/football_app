@@ -447,94 +447,6 @@
         }
       }
     },
-    "/api/v1/statsbomb/import": {
-      "post": {
-        "tags": [
-          "matches"
-        ],
-        "summary": "Import Statsbomb Open Data Match",
-        "description": "Retired: an imported StatsBomb match is played and kept on the device that imported it (410); its data comes\nfrom `GET /statsbomb/seed`.",
-        "operationId": "import_statsbomb_open_data_match_api_v1_statsbomb_import_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/StatsBombImportRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "410": {
-            "description": "Imported on the device"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "deprecated": true
-      }
-    },
-    "/api/v1/matches/custom": {
-      "post": {
-        "tags": [
-          "matches"
-        ],
-        "summary": "Create Custom Match",
-        "description": "Retired: a custom match is created, played and kept on the device, so nobody else sees it (410).",
-        "operationId": "create_custom_match_api_v1_matches_custom_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CustomMatchCreateRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "410": {
-            "description": "Custom matches are created and kept on the device"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        },
-        "deprecated": true
-      }
-    },
     "/api/v1/strength/convert": {
       "post": {
         "tags": [
@@ -807,187 +719,6 @@
         }
       }
     },
-    "/api/v1/matches/{match_id}/events": {
-      "post": {
-        "tags": [
-          "matches"
-        ],
-        "summary": "Log Match Event",
-        "description": "Retired: a goal or red card is added on the device, in its own copy of the match (403 for every server\nmatch).",
-        "operationId": "log_match_event_api_v1_matches__match_id__events_post",
-        "deprecated": true,
-        "parameters": [
-          {
-            "name": "match_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Match Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MatchEventCreateRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "403": {
-            "description": "Every server match is read-only: change a copy of it on the device"
-          },
-          "404": {
-            "description": "No such match"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/matches/{match_id}/var-rollback": {
-      "post": {
-        "tags": [
-          "matches"
-        ],
-        "summary": "Rollback Var Event",
-        "description": "Retired: VAR undo is done on the device, in its own copy of the match (403 for every server match).",
-        "operationId": "rollback_var_event_api_v1_matches__match_id__var_rollback_post",
-        "deprecated": true,
-        "parameters": [
-          {
-            "name": "match_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Match Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "anyOf": [
-                  {
-                    "$ref": "#/components/schemas/VarRollbackRequest"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "title": "Payload"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "403": {
-            "description": "Every server match is read-only: change a copy of it on the device"
-          },
-          "404": {
-            "description": "No such match"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/matches/{match_id}/control": {
-      "post": {
-        "tags": [
-          "matches"
-        ],
-        "summary": "Control Match Playback",
-        "description": "Retired: play, pause, seek, speed and reset run on each viewer's device (403 for every server match).",
-        "operationId": "control_match_playback_api_v1_matches__match_id__control_post",
-        "deprecated": true,
-        "parameters": [
-          {
-            "name": "match_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Match Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MatchControlRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "403": {
-            "description": "Every server match is read-only: change a copy of it on the device"
-          },
-          "404": {
-            "description": "No such match"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/model/calibration": {
       "get": {
         "tags": [
@@ -1132,122 +863,6 @@
         }
       }
     },
-    "/api/v1/matches/{match_id}/shots": {
-      "post": {
-        "tags": [
-          "coach-broadcast"
-        ],
-        "summary": "Log Pitch Shot Event",
-        "description": "Retired: a shot is logged on the device, in its own copy of the match (403 for every server match).",
-        "operationId": "log_pitch_shot_event_api_v1_matches__match_id__shots_post",
-        "deprecated": true,
-        "parameters": [
-          {
-            "name": "match_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Match Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ShotLogCreateRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "403": {
-            "description": "Every server match is read-only: change a copy of it on the device"
-          },
-          "404": {
-            "description": "No such match"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/matches/{match_id}/roster": {
-      "post": {
-        "tags": [
-          "coach-broadcast"
-        ],
-        "summary": "Update Match Squad Roster",
-        "description": "Retired: a line-up is uploaded on the device, in its own copy of the match (403 for every server match).",
-        "operationId": "update_match_squad_roster_api_v1_matches__match_id__roster_post",
-        "deprecated": true,
-        "parameters": [
-          {
-            "name": "match_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Match Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RosterUpdateRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "403": {
-            "description": "Every server match is read-only: change a copy of it on the device"
-          },
-          "404": {
-            "description": "No such match"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/matches/{match_id}/simulate-swap": {
       "post": {
         "tags": [
@@ -1344,275 +959,6 @@
         }
       }
     },
-    "/api/v1/matches/{match_id}/stats": {
-      "post": {
-        "tags": [
-          "coach-broadcast"
-        ],
-        "summary": "Update Match Live Stats",
-        "description": "Retired: live statistics are edited on the device, in its own copy of the match (403 for every server match).",
-        "operationId": "update_match_live_stats_api_v1_matches__match_id__stats_post",
-        "deprecated": true,
-        "parameters": [
-          {
-            "name": "match_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Match Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LiveTacticalStats-Input"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "403": {
-            "description": "Every server match is read-only: change a copy of it on the device"
-          },
-          "404": {
-            "description": "No such match"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/matches/{match_id}/knockout": {
-      "post": {
-        "tags": [
-          "coach-broadcast"
-        ],
-        "summary": "Configure Match Knockout",
-        "description": "Retired: the knockout set-up is edited on the device, in its own copy of the match (403 for every server\nmatch).",
-        "operationId": "configure_match_knockout_api_v1_matches__match_id__knockout_post",
-        "deprecated": true,
-        "parameters": [
-          {
-            "name": "match_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Match Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/KnockoutUpdateRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            }
-          },
-          "403": {
-            "description": "Every server match is read-only: change a copy of it on the device"
-          },
-          "404": {
-            "description": "No such match"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/alerts": {
-      "get": {
-        "tags": [
-          "coach-broadcast"
-        ],
-        "summary": "List Alerts",
-        "description": "Retired: a viewer's alert rules are kept and checked on their device, so nobody else's fire for them (410).",
-        "operationId": "list_alerts_api_v1_alerts_get",
-        "deprecated": true,
-        "parameters": [
-          {
-            "name": "match_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Match Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/AlertRuleResponse"
-                  },
-                  "title": "Response List Alerts Api V1 Alerts Get"
-                }
-              }
-            }
-          },
-          "410": {
-            "description": "Alert rules are kept and checked on the device"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "coach-broadcast"
-        ],
-        "summary": "Create Alert",
-        "description": "Retired: alert rules are kept and checked on the device (410).",
-        "operationId": "create_alert_api_v1_alerts_post",
-        "deprecated": true,
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AlertRuleCreateRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AlertRuleResponse"
-                }
-              }
-            }
-          },
-          "410": {
-            "description": "Alert rules are kept and checked on the device"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/alerts/{alert_id}": {
-      "delete": {
-        "tags": [
-          "coach-broadcast"
-        ],
-        "summary": "Delete Alert",
-        "description": "Retired: alert rules are kept and checked on the device (410).",
-        "operationId": "delete_alert_api_v1_alerts__alert_id__delete",
-        "deprecated": true,
-        "parameters": [
-          {
-            "name": "alert_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "title": "Alert Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "title": "Response Delete Alert Api V1 Alerts  Alert Id  Delete"
-                }
-              }
-            }
-          },
-          "410": {
-            "description": "Alert rules are kept and checked on the device"
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/health": {
       "get": {
         "tags": [
@@ -1639,142 +985,6 @@
   },
   "components": {
     "schemas": {
-      "AlertRuleCreateRequest": {
-        "properties": {
-          "match_id": {
-            "type": "string",
-            "title": "Match Id"
-          },
-          "metric": {
-            "type": "string",
-            "enum": [
-              "home_win_prob",
-              "draw_prob",
-              "away_win_prob",
-              "goal_next_10m",
-              "home_concede_10m",
-              "away_concede_10m",
-              "extra_time_prob"
-            ],
-            "title": "Metric"
-          },
-          "operator": {
-            "type": "string",
-            "enum": [
-              "lt",
-              "gt"
-            ],
-            "title": "Operator"
-          },
-          "threshold": {
-            "type": "number",
-            "exclusiveMaximum": 1.0,
-            "exclusiveMinimum": 0.0,
-            "title": "Threshold"
-          },
-          "note": {
-            "type": "string",
-            "title": "Note",
-            "default": ""
-          }
-        },
-        "type": "object",
-        "required": [
-          "match_id",
-          "metric",
-          "operator",
-          "threshold"
-        ],
-        "title": "AlertRuleCreateRequest",
-        "description": "Create a custom Coach/Caster live tactical threshold alert rule."
-      },
-      "AlertRuleResponse": {
-        "properties": {
-          "id": {
-            "type": "integer",
-            "title": "Id"
-          },
-          "match_id": {
-            "type": "string",
-            "title": "Match Id"
-          },
-          "metric": {
-            "type": "string",
-            "enum": [
-              "home_win_prob",
-              "draw_prob",
-              "away_win_prob",
-              "goal_next_10m",
-              "home_concede_10m",
-              "away_concede_10m",
-              "extra_time_prob"
-            ],
-            "title": "Metric"
-          },
-          "operator": {
-            "type": "string",
-            "enum": [
-              "lt",
-              "gt"
-            ],
-            "title": "Operator"
-          },
-          "threshold": {
-            "type": "number",
-            "title": "Threshold"
-          },
-          "note": {
-            "type": "string",
-            "title": "Note"
-          },
-          "triggered": {
-            "type": "boolean",
-            "title": "Triggered",
-            "default": false
-          },
-          "triggered_minute": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Triggered Minute"
-          },
-          "current_value": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Current Value"
-          },
-          "created_at": {
-            "type": "string",
-            "title": "Created At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "match_id",
-          "metric",
-          "operator",
-          "threshold",
-          "note",
-          "triggered",
-          "triggered_minute",
-          "current_value",
-          "created_at"
-        ],
-        "title": "AlertRuleResponse",
-        "description": "Persisted Coach/Caster alert rule with live trigger status."
-      },
       "BayesianAdjustmentSummary": {
         "properties": {
           "lambda_home_prior": {
@@ -2104,14 +1314,14 @@
           },
           "on_pitch_roster": {
             "items": {
-              "$ref": "#/components/schemas/PlayerProfile-Output"
+              "$ref": "#/components/schemas/PlayerProfile"
             },
             "type": "array",
             "title": "On Pitch Roster"
           },
           "bench_roster": {
             "items": {
-              "$ref": "#/components/schemas/PlayerProfile-Output"
+              "$ref": "#/components/schemas/PlayerProfile"
             },
             "type": "array",
             "title": "Bench Roster"
@@ -2137,166 +1347,6 @@
         ],
         "title": "CoachDecisionLabResponse",
         "description": "Coach's Sideline War Room: Real Starter->Sub Swaps from the feed's line-up, with the coach call they imply."
-      },
-      "CustomMatchCreateRequest": {
-        "properties": {
-          "home_team": {
-            "type": "string",
-            "maxLength": 60,
-            "minLength": 2,
-            "title": "Home Team"
-          },
-          "away_team": {
-            "type": "string",
-            "maxLength": 60,
-            "minLength": 2,
-            "title": "Away Team"
-          },
-          "league_vi": {
-            "type": "string",
-            "title": "League Vi",
-            "default": "Trận Đấu Tự Tạo"
-          },
-          "league_en": {
-            "type": "string",
-            "title": "League En",
-            "default": "Custom Match Tracker"
-          },
-          "lambda_home_pre": {
-            "anyOf": [
-              {
-                "type": "number",
-                "maximum": 6.0,
-                "exclusiveMinimum": 0.05
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Lambda Home Pre"
-          },
-          "lambda_away_pre": {
-            "anyOf": [
-              {
-                "type": "number",
-                "maximum": 6.0,
-                "exclusiveMinimum": 0.05
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Lambda Away Pre"
-          },
-          "home_season_stats": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/TeamSeasonStatsInput"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "away_season_stats": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/TeamSeasonStatsInput"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "initial_minute": {
-            "type": "number",
-            "maximum": 120.0,
-            "minimum": 0.0,
-            "title": "Initial Minute",
-            "default": 0.0
-          },
-          "home_goals": {
-            "type": "integer",
-            "maximum": 15.0,
-            "minimum": 0.0,
-            "title": "Home Goals",
-            "default": 0
-          },
-          "away_goals": {
-            "type": "integer",
-            "maximum": 15.0,
-            "minimum": 0.0,
-            "title": "Away Goals",
-            "default": 0
-          },
-          "home_reds": {
-            "type": "integer",
-            "maximum": 4.0,
-            "minimum": 0.0,
-            "title": "Home Reds",
-            "default": 0
-          },
-          "away_reds": {
-            "type": "integer",
-            "maximum": 4.0,
-            "minimum": 0.0,
-            "title": "Away Reds",
-            "default": 0
-          },
-          "added_time": {
-            "type": "integer",
-            "maximum": 20.0,
-            "minimum": 0.0,
-            "title": "Added Time"
-          },
-          "auto_tick": {
-            "type": "boolean",
-            "title": "Auto Tick",
-            "default": false
-          },
-          "knockout": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/KnockoutConfig-Input"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "roster": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/PlayerProfile-Input"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Roster"
-          },
-          "roster_csv": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Roster Csv"
-          }
-        },
-        "type": "object",
-        "required": [
-          "home_team",
-          "away_team"
-        ],
-        "title": "CustomMatchCreateRequest",
-        "description": "Payload to create a custom match from season records or directly entered pre-match expected goals."
       },
       "DatasetSummary": {
         "properties": {
@@ -2552,45 +1602,7 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
-      "KnockoutConfig-Input": {
-        "properties": {
-          "enabled": {
-            "type": "boolean",
-            "title": "Enabled",
-            "default": false
-          },
-          "is_two_leg": {
-            "type": "boolean",
-            "title": "Is Two Leg",
-            "default": false
-          },
-          "first_leg_home_goals": {
-            "type": "integer",
-            "maximum": 15.0,
-            "minimum": 0.0,
-            "title": "First Leg Home Goals",
-            "default": 0
-          },
-          "first_leg_away_goals": {
-            "type": "integer",
-            "maximum": 15.0,
-            "minimum": 0.0,
-            "title": "First Leg Away Goals",
-            "default": 0
-          },
-          "home_penalty_skill": {
-            "type": "number",
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Home Penalty Skill",
-            "default": 0.5
-          }
-        },
-        "type": "object",
-        "title": "KnockoutConfig",
-        "description": "Single-leg or 2-leg aggregate knockout settings (Extra Time + Penalties)."
-      },
-      "KnockoutConfig-Output": {
+      "KnockoutConfig": {
         "properties": {
           "enabled": {
             "type": "boolean",
@@ -2751,44 +1763,6 @@
         "title": "KnockoutQualificationResult",
         "description": "Qualification probabilities across 90', Extra Time (30'), and 5-Taker Penalty Shootout."
       },
-      "KnockoutUpdateRequest": {
-        "properties": {
-          "enabled": {
-            "type": "boolean",
-            "title": "Enabled",
-            "default": false
-          },
-          "is_two_leg": {
-            "type": "boolean",
-            "title": "Is Two Leg",
-            "default": false
-          },
-          "first_leg_home_goals": {
-            "type": "integer",
-            "maximum": 15.0,
-            "minimum": 0.0,
-            "title": "First Leg Home Goals",
-            "default": 0
-          },
-          "first_leg_away_goals": {
-            "type": "integer",
-            "maximum": 15.0,
-            "minimum": 0.0,
-            "title": "First Leg Away Goals",
-            "default": 0
-          },
-          "home_penalty_skill": {
-            "type": "number",
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Home Penalty Skill",
-            "default": 0.5
-          }
-        },
-        "type": "object",
-        "title": "KnockoutUpdateRequest",
-        "description": "Request to configure knockout / 2-leg settings on an active match."
-      },
       "LiveFeedProviderStatus": {
         "properties": {
           "name": {
@@ -2940,153 +1914,7 @@
         "title": "LiveFeedStatus",
         "description": "Whether any live-score provider works right now, and what to do if none does."
       },
-      "LiveTacticalStats-Input": {
-        "properties": {
-          "home_xg": {
-            "type": "number",
-            "maximum": 15.0,
-            "minimum": 0.0,
-            "title": "Home Xg",
-            "default": 0.0
-          },
-          "away_xg": {
-            "type": "number",
-            "maximum": 15.0,
-            "minimum": 0.0,
-            "title": "Away Xg",
-            "default": 0.0
-          },
-          "home_shots": {
-            "type": "integer",
-            "maximum": 80.0,
-            "minimum": 0.0,
-            "title": "Home Shots",
-            "default": 0
-          },
-          "away_shots": {
-            "type": "integer",
-            "maximum": 80.0,
-            "minimum": 0.0,
-            "title": "Away Shots",
-            "default": 0
-          },
-          "home_sot": {
-            "type": "integer",
-            "maximum": 50.0,
-            "minimum": 0.0,
-            "title": "Home Sot",
-            "default": 0
-          },
-          "away_sot": {
-            "type": "integer",
-            "maximum": 50.0,
-            "minimum": 0.0,
-            "title": "Away Sot",
-            "default": 0
-          },
-          "home_possession": {
-            "type": "number",
-            "maximum": 100.0,
-            "minimum": 0.0,
-            "title": "Home Possession",
-            "default": 50.0
-          },
-          "away_possession": {
-            "type": "number",
-            "maximum": 100.0,
-            "minimum": 0.0,
-            "title": "Away Possession",
-            "default": 50.0
-          },
-          "home_corners": {
-            "type": "integer",
-            "maximum": 40.0,
-            "minimum": 0.0,
-            "title": "Home Corners",
-            "default": 0
-          },
-          "away_corners": {
-            "type": "integer",
-            "maximum": 40.0,
-            "minimum": 0.0,
-            "title": "Away Corners",
-            "default": 0
-          },
-          "home_shots_10m": {
-            "type": "integer",
-            "maximum": 80.0,
-            "minimum": 0.0,
-            "title": "Home Shots 10M",
-            "default": 0
-          },
-          "away_shots_10m": {
-            "type": "integer",
-            "maximum": 80.0,
-            "minimum": 0.0,
-            "title": "Away Shots 10M",
-            "default": 0
-          },
-          "home_xg_5m_decay": {
-            "type": "number",
-            "maximum": 15.0,
-            "minimum": 0.0,
-            "title": "Home Xg 5M Decay",
-            "default": 0.0
-          },
-          "away_xg_5m_decay": {
-            "type": "number",
-            "maximum": 15.0,
-            "minimum": 0.0,
-            "title": "Away Xg 5M Decay",
-            "default": 0.0
-          },
-          "home_xg_15m_decay": {
-            "type": "number",
-            "maximum": 15.0,
-            "minimum": 0.0,
-            "title": "Home Xg 15M Decay",
-            "default": 0.0
-          },
-          "away_xg_15m_decay": {
-            "type": "number",
-            "maximum": 15.0,
-            "minimum": 0.0,
-            "title": "Away Xg 15M Decay",
-            "default": 0.0
-          },
-          "home_box_shots_15m": {
-            "type": "integer",
-            "maximum": 80.0,
-            "minimum": 0.0,
-            "title": "Home Box Shots 15M",
-            "default": 0
-          },
-          "away_box_shots_15m": {
-            "type": "integer",
-            "maximum": 80.0,
-            "minimum": 0.0,
-            "title": "Away Box Shots 15M",
-            "default": 0
-          },
-          "home_field_tilt_15m": {
-            "anyOf": [
-              {
-                "type": "number",
-                "maximum": 1.0,
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Home Field Tilt 15M"
-          }
-        },
-        "type": "object",
-        "title": "LiveTacticalStats",
-        "description": "Live in-play match telemetry powering Empirical-Bayes scoring-rate adaptation."
-      },
-      "LiveTacticalStats-Output": {
+      "LiveTacticalStats": {
         "properties": {
           "home_xg": {
             "type": "number",
@@ -3264,7 +2092,7 @@
             "title": "Minute"
           },
           "live_stats": {
-            "$ref": "#/components/schemas/LiveTacticalStats-Output"
+            "$ref": "#/components/schemas/LiveTacticalStats"
           },
           "bayesian": {
             "$ref": "#/components/schemas/BayesianAdjustmentSummary"
@@ -3321,7 +2149,7 @@
           },
           "roster": {
             "items": {
-              "$ref": "#/components/schemas/PlayerProfile-Output"
+              "$ref": "#/components/schemas/PlayerProfile"
             },
             "type": "array",
             "title": "Roster"
@@ -3346,53 +2174,6 @@
         ],
         "title": "MatchAnalyticsResponse",
         "description": "Complete tactical analytics payload: Momentum, Shot-Map, Pitch Zones, Finishing, Bayesian, WPA & Knockout."
-      },
-      "MatchControlRequest": {
-        "properties": {
-          "action": {
-            "type": "string",
-            "enum": [
-              "play",
-              "pause",
-              "reset",
-              "seek",
-              "speed"
-            ],
-            "title": "Action"
-          },
-          "minute": {
-            "anyOf": [
-              {
-                "type": "number",
-                "maximum": 128.0,
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Minute"
-          },
-          "speed": {
-            "anyOf": [
-              {
-                "type": "number",
-                "maximum": 30.0,
-                "minimum": 0.25
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Speed"
-          }
-        },
-        "type": "object",
-        "required": [
-          "action"
-        ],
-        "title": "MatchControlRequest",
-        "description": "Playback and clock control request for replay and custom matches."
       },
       "MatchEvent": {
         "properties": {
@@ -3458,51 +2239,6 @@
         ],
         "title": "MatchEvent",
         "description": "Single timeline event (Goal or Red Card) during a match."
-      },
-      "MatchEventCreateRequest": {
-        "properties": {
-          "minute": {
-            "anyOf": [
-              {
-                "type": "number",
-                "maximum": 128.0,
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Minute"
-          },
-          "type": {
-            "type": "string",
-            "enum": [
-              "goal",
-              "red_card"
-            ],
-            "title": "Type"
-          },
-          "team": {
-            "type": "string",
-            "enum": [
-              "home",
-              "away"
-            ],
-            "title": "Team"
-          },
-          "player": {
-            "type": "string",
-            "title": "Player",
-            "default": ""
-          }
-        },
-        "type": "object",
-        "required": [
-          "type",
-          "team"
-        ],
-        "title": "MatchEventCreateRequest",
-        "description": "Payload to inject a live Goal or Red Card into a match."
       },
       "MatchFullStateResponse": {
         "properties": {
@@ -3667,7 +2403,7 @@
           "manual_stats_override": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/LiveTacticalStats-Output"
+                "$ref": "#/components/schemas/LiveTacticalStats"
               },
               {
                 "type": "null"
@@ -3690,7 +2426,7 @@
           },
           "roster": {
             "items": {
-              "$ref": "#/components/schemas/PlayerProfile-Output"
+              "$ref": "#/components/schemas/PlayerProfile"
             },
             "type": "array",
             "title": "Roster"
@@ -4004,10 +2740,10 @@
             "default": ""
           },
           "live_stats": {
-            "$ref": "#/components/schemas/LiveTacticalStats-Output"
+            "$ref": "#/components/schemas/LiveTacticalStats"
           },
           "knockout": {
-            "$ref": "#/components/schemas/KnockoutConfig-Output"
+            "$ref": "#/components/schemas/KnockoutConfig"
           },
           "radar": {
             "$ref": "#/components/schemas/MatchRadarSummary"
@@ -4565,119 +3301,7 @@
         "title": "PitchZoneMetric",
         "description": "Shot volume and xG concentration within one tactical pitch zone."
       },
-      "PlayerProfile-Input": {
-        "properties": {
-          "player_id": {
-            "type": "string",
-            "title": "Player Id"
-          },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "team": {
-            "type": "string",
-            "enum": [
-              "home",
-              "away"
-            ],
-            "title": "Team"
-          },
-          "jersey": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Jersey"
-          },
-          "position": {
-            "type": "string",
-            "enum": [
-              "GK",
-              "DF",
-              "MF",
-              "FW"
-            ],
-            "title": "Position",
-            "default": "MF"
-          },
-          "position_known": {
-            "type": "boolean",
-            "title": "Position Known",
-            "default": true
-          },
-          "is_starter": {
-            "type": "boolean",
-            "title": "Is Starter",
-            "default": true
-          },
-          "is_on_pitch": {
-            "type": "boolean",
-            "title": "Is On Pitch",
-            "default": true
-          },
-          "minutes_played": {
-            "type": "number",
-            "maximum": 140.0,
-            "minimum": 0.0,
-            "title": "Minutes Played",
-            "default": 0.0
-          },
-          "fatigue_factor": {
-            "type": "number",
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Fatigue Factor",
-            "default": 1.0
-          },
-          "xg_per90": {
-            "type": "number",
-            "maximum": 3.5,
-            "minimum": 0.0,
-            "title": "Xg Per90"
-          },
-          "xa_per90": {
-            "type": "number",
-            "maximum": 3.5,
-            "minimum": 0.0,
-            "title": "Xa Per90"
-          },
-          "penalty_conversion": {
-            "type": "number",
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Penalty Conversion"
-          },
-          "gk_penalty_save_pct": {
-            "type": "number",
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Gk Penalty Save Pct"
-          },
-          "source": {
-            "type": "string",
-            "title": "Source",
-            "default": "statsbomb"
-          }
-        },
-        "type": "object",
-        "required": [
-          "player_id",
-          "name",
-          "team",
-          "xg_per90",
-          "xa_per90",
-          "penalty_conversion",
-          "gk_penalty_save_pct"
-        ],
-        "title": "PlayerProfile",
-        "description": "Real squad player profile with empirical per-90 rates, active pitch state, and shootout skill."
-      },
-      "PlayerProfile-Output": {
+      "PlayerProfile": {
         "properties": {
           "player_id": {
             "type": "string",
@@ -4804,10 +3428,10 @@
             "title": "Swap Id"
           },
           "starter_out": {
-            "$ref": "#/components/schemas/PlayerProfile-Output"
+            "$ref": "#/components/schemas/PlayerProfile"
           },
           "sub_in": {
-            "$ref": "#/components/schemas/PlayerProfile-Output"
+            "$ref": "#/components/schemas/PlayerProfile"
           },
           "starter_fatigue_pct": {
             "type": "number",
@@ -5504,38 +4128,6 @@
         "title": "RibbonPoint",
         "description": "Single time-series point on the Live Probability Ribbon (0' -> 90'+)."
       },
-      "RosterUpdateRequest": {
-        "properties": {
-          "roster": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/PlayerProfile-Input"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Roster"
-          },
-          "csv_text": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Csv Text"
-          }
-        },
-        "type": "object",
-        "title": "RosterUpdateRequest",
-        "description": "Update squad player profiles via structured JSON or CSV roster lines."
-      },
       "ScorelinePredictionSummary": {
         "properties": {
           "most_likely_score": {
@@ -5717,87 +4309,6 @@
         "title": "ShotEvent",
         "description": "Single pitch shot event with normalized (x, y) pitch coordinates, xG, geometry, and counterfactual WPA."
       },
-      "ShotLogCreateRequest": {
-        "properties": {
-          "minute": {
-            "anyOf": [
-              {
-                "type": "number",
-                "maximum": 128.0,
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Minute"
-          },
-          "team": {
-            "type": "string",
-            "enum": [
-              "home",
-              "away"
-            ],
-            "title": "Team"
-          },
-          "player": {
-            "type": "string",
-            "title": "Player",
-            "default": ""
-          },
-          "x": {
-            "type": "number",
-            "maximum": 100.0,
-            "minimum": 0.0,
-            "title": "X"
-          },
-          "y": {
-            "type": "number",
-            "maximum": 100.0,
-            "minimum": 0.0,
-            "title": "Y"
-          },
-          "outcome": {
-            "type": "string",
-            "enum": [
-              "goal",
-              "saved",
-              "blocked",
-              "off_target"
-            ],
-            "title": "Outcome",
-            "default": "saved"
-          },
-          "is_header": {
-            "type": "boolean",
-            "title": "Is Header",
-            "default": false
-          },
-          "is_set_piece": {
-            "type": "boolean",
-            "title": "Is Set Piece",
-            "default": false
-          },
-          "is_penalty": {
-            "type": "boolean",
-            "title": "Is Penalty",
-            "default": false
-          },
-          "under_pressure": {
-            "type": "boolean",
-            "title": "Under Pressure",
-            "default": false
-          }
-        },
-        "type": "object",
-        "required": [
-          "team",
-          "x",
-          "y"
-        ],
-        "title": "ShotLogCreateRequest",
-        "description": "Tap-on-Pitch Geometric Logistic Shot Logger request."
-      },
       "StatsBombCatalogEntry": {
         "properties": {
           "statsbomb_match_id": {
@@ -5864,43 +4375,6 @@
         "title": "StatsBombCatalogEntry",
         "description": "Entry in the browsable StatsBomb Open Data match catalog."
       },
-      "StatsBombImportRequest": {
-        "properties": {
-          "statsbomb_match_id": {
-            "type": "integer",
-            "title": "Statsbomb Match Id"
-          },
-          "competition_id": {
-            "type": "integer",
-            "title": "Competition Id",
-            "default": 55
-          },
-          "season_id": {
-            "type": "integer",
-            "title": "Season Id",
-            "default": 282
-          },
-          "initial_minute": {
-            "anyOf": [
-              {
-                "type": "number",
-                "maximum": 120.0,
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Initial Minute"
-          }
-        },
-        "type": "object",
-        "required": [
-          "statsbomb_match_id"
-        ],
-        "title": "StatsBombImportRequest",
-        "description": "Import any real StatsBomb Open Data match into the live workspace."
-      },
       "StatsBombSeasonEntry": {
         "properties": {
           "competition_id": {
@@ -5960,7 +4434,7 @@
             "title": "Minute"
           },
           "stats": {
-            "$ref": "#/components/schemas/LiveTacticalStats-Output"
+            "$ref": "#/components/schemas/LiveTacticalStats"
           }
         },
         "type": "object",
@@ -6510,30 +4984,6 @@
           "type"
         ],
         "title": "ValidationError"
-      },
-      "VarRollbackRequest": {
-        "properties": {
-          "reason": {
-            "type": "string",
-            "maxLength": 120,
-            "title": "Reason",
-            "default": "VAR Disallowed / Overturned"
-          },
-          "snapshot_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Snapshot Id"
-          }
-        },
-        "type": "object",
-        "title": "VarRollbackRequest",
-        "description": "Payload to roll back the latest major event (Goal, Red Card, or Shot) after VAR overturn."
       }
     }
   }

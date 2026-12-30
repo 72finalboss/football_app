@@ -58,13 +58,7 @@ def test_strength_conversion_and_a_past_minute_of_a_server_match() -> None:
         assert strength_data["lambda_home_pre"] > strength_data["lambda_away_pre"]
         assert strength_data["most_likely_score"] is not None
 
-        # 2. Custom matches are made on the device now: the server says so (410), and lists none
-        gone = client.post("/api/v1/matches/custom", json={"home_team": "Real Madrid", "away_team": "Bayern Munich"})
-        assert gone.status_code == 410
-        assert gone.json()["detail"].startswith("custom_match_on_device")
-        assert all(m["mode"] != "custom" for m in client.get("/api/v1/matches").json())
-
-        # 3. Scrub historical query endpoint
+        # 2. Scrub historical query endpoint
         q_resp = client.get("/api/v1/matches/sb-3869685/query?minute=30")
         assert q_resp.status_code == 200
         assert q_resp.json()["minute"] == 30.0

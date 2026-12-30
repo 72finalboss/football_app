@@ -108,9 +108,8 @@ new ones are ready, and a failed download is tried again after 10 minutes.
 
 ### What runs where (per-device sandbox)
 Every viewer shares the server's matches, so the server never lets a client change one. Real ESPN matches and the
-StatsBomb replays are read-only there: every change route (`control`, `events`, `var-rollback`, `shots`, `stats`,
-`knockout`, `roster`, an applied `simulate-swap`) answers 403 `read_only_match`, `POST /matches/custom` answers 410,
-and the WebSocket only pushes. What a viewer changes runs on their own device (`frontend/src/lib/local/`), with the
+StatsBomb replays are read-only there: no route changes a match (applying a `simulate-swap` is refused with 403), and
+the WebSocket only pushes. What a viewer changes runs on their own device (`frontend/src/lib/local/`), with the
 same engine the parity tests check against the backend's:
 - **Replays**: `GET /matches/{id}/seed` gives the whole match once; play, pause, seek, speed and every edit then run on
   the device, for that viewer only.
@@ -146,7 +145,7 @@ same engine the parity tests check against the backend's:
   with `POST /matches/sync-external` and `{"leagues": ["ita.1"], "date": "20261220"}`.
 - **Penalty shoot-outs**: once one is over, its winner is through (100%), read from ESPN's shoot-out score or from the
   kicks of a StatsBomb replay. A replay shows it only from the final whistle on: an earlier minute keeps its forecast.
-- **Alert rules**: kept and checked on the device; `/alerts` answers 410.
+- **Alert rules**: kept and checked on the device.
 
 The device keeps these matches in localStorage (one entry per match, at most 30, the least recently changed dropped
 first), so they survive reloads and app restarts, and nobody else sees them; its follows (at most 40, for 3 days)

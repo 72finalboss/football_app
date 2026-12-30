@@ -376,15 +376,13 @@ def test_calibration_shot_logger_swap_simulation_and_catalog_endpoints() -> None
         swap_data = swap_resp.json()
         assert "Bale" in swap_data["sub_in"]["name"]
 
-        # 4. Applying a swap or logging a shot changes a copy on the device: the server's matches are read-only
+        # 4. Applying a swap changes a copy on the device: the server's matches are read-only
         applied = client.post(
             "/api/v1/matches/sb-18245/simulate-swap",
             json={"side": "home", "player_out_id": starter["player_id"], "player_in_id": bale["player_id"],
                   "apply_to_match": True},
         )
         assert applied.status_code == 403
-        shot = client.post("/api/v1/matches/sb-18245/shots", json={"team": "home", "x": 92.0, "y": 51.0})
-        assert shot.status_code == 403
 
 
 def test_team_name_canonicalization_and_cluster_se() -> None:
@@ -531,14 +529,8 @@ def test_v32_time_bucketed_temperature_scaling_invariants() -> None:
     assert float(np.triu(scaled, k=1).sum()) == pytest.approx(probs.away_win, abs=1e-5)
 
 
-def test_v32_var_rollback_is_on_the_device_and_espn_auto_detection() -> None:
-    with TestClient(app) as client:
-        # VAR undo of a goal or red card a viewer added is done on the device, in its own copy
-        rolled = client.post("/api/v1/matches/sb-3943043/var-rollback", json={"reason": "Offside confirmed by VAR"})
-        assert rolled.status_code == 403
-        assert client.get("/api/v1/matches/sb-3943043/state").json()["match"]["var_rollback_depth"] == 0
-
-    # Also verify automatic ESPN VAR overturn detection when score decreases between polls
+def test_espn_var_overturn_is_detected() -> None:
+    # the score decreases between polls
     ext_goal = ExternalFixtureData(
         match_id="espn-var-unit-test",
         espn_event_id="999999",

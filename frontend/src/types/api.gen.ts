@@ -191,49 +191,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/statsbomb/import": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Import Statsbomb Open Data Match
-         * @deprecated
-         * @description Retired: an imported StatsBomb match is played and kept on the device that imported it (410); its data comes
-         *     from `GET /statsbomb/seed`.
-         */
-        post: operations["import_statsbomb_open_data_match_api_v1_statsbomb_import_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/matches/custom": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Create Custom Match
-         * @deprecated
-         * @description Retired: a custom match is created, played and kept on the device, so nobody else sees it (410).
-         */
-        post: operations["create_custom_match_api_v1_matches_custom_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/strength/convert": {
         parameters: {
             query?: never;
@@ -309,70 +266,6 @@ export interface paths {
         get: operations["query_match_trajectory_api_v1_matches__match_id__query_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/matches/{match_id}/events": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Log Match Event
-         * @deprecated
-         * @description Retired: a goal or red card is added on the device, in its own copy of the match (403 for every server
-         *     match).
-         */
-        post: operations["log_match_event_api_v1_matches__match_id__events_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/matches/{match_id}/var-rollback": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Rollback Var Event
-         * @deprecated
-         * @description Retired: VAR undo is done on the device, in its own copy of the match (403 for every server match).
-         */
-        post: operations["rollback_var_event_api_v1_matches__match_id__var_rollback_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/matches/{match_id}/control": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Control Match Playback
-         * @deprecated
-         * @description Retired: play, pause, seek, speed and reset run on each viewer's device (403 for every server match).
-         */
-        post: operations["control_match_playback_api_v1_matches__match_id__control_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -460,48 +353,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/matches/{match_id}/shots": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Log Pitch Shot Event
-         * @deprecated
-         * @description Retired: a shot is logged on the device, in its own copy of the match (403 for every server match).
-         */
-        post: operations["log_pitch_shot_event_api_v1_matches__match_id__shots_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/matches/{match_id}/roster": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Update Match Squad Roster
-         * @deprecated
-         * @description Retired: a line-up is uploaded on the device, in its own copy of the match (403 for every server match).
-         */
-        post: operations["update_match_squad_roster_api_v1_matches__match_id__roster_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/matches/{match_id}/simulate-swap": {
         parameters: {
             query?: never;
@@ -543,96 +394,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/matches/{match_id}/stats": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Update Match Live Stats
-         * @deprecated
-         * @description Retired: live statistics are edited on the device, in its own copy of the match (403 for every server match).
-         */
-        post: operations["update_match_live_stats_api_v1_matches__match_id__stats_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/matches/{match_id}/knockout": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Configure Match Knockout
-         * @deprecated
-         * @description Retired: the knockout set-up is edited on the device, in its own copy of the match (403 for every server
-         *     match).
-         */
-        post: operations["configure_match_knockout_api_v1_matches__match_id__knockout_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/alerts": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Alerts
-         * @deprecated
-         * @description Retired: a viewer's alert rules are kept and checked on their device, so nobody else's fire for them (410).
-         */
-        get: operations["list_alerts_api_v1_alerts_get"];
-        put?: never;
-        /**
-         * Create Alert
-         * @deprecated
-         * @description Retired: alert rules are kept and checked on the device (410).
-         */
-        post: operations["create_alert_api_v1_alerts_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/alerts/{alert_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Delete Alert
-         * @deprecated
-         * @description Retired: alert rules are kept and checked on the device (410).
-         */
-        delete: operations["delete_alert_api_v1_alerts__alert_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -654,66 +415,6 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /**
-         * AlertRuleCreateRequest
-         * @description Create a custom Coach/Caster live tactical threshold alert rule.
-         */
-        AlertRuleCreateRequest: {
-            /** Match Id */
-            match_id: string;
-            /**
-             * Metric
-             * @enum {string}
-             */
-            metric: "home_win_prob" | "draw_prob" | "away_win_prob" | "goal_next_10m" | "home_concede_10m" | "away_concede_10m" | "extra_time_prob";
-            /**
-             * Operator
-             * @enum {string}
-             */
-            operator: "lt" | "gt";
-            /** Threshold */
-            threshold: number;
-            /**
-             * Note
-             * @default
-             */
-            note?: string;
-        };
-        /**
-         * AlertRuleResponse
-         * @description Persisted Coach/Caster alert rule with live trigger status.
-         */
-        AlertRuleResponse: {
-            /** Id */
-            id: number;
-            /** Match Id */
-            match_id: string;
-            /**
-             * Metric
-             * @enum {string}
-             */
-            metric: "home_win_prob" | "draw_prob" | "away_win_prob" | "goal_next_10m" | "home_concede_10m" | "away_concede_10m" | "extra_time_prob";
-            /**
-             * Operator
-             * @enum {string}
-             */
-            operator: "lt" | "gt";
-            /** Threshold */
-            threshold: number;
-            /** Note */
-            note: string;
-            /**
-             * Triggered
-             * @default false
-             */
-            triggered: boolean;
-            /** Triggered Minute */
-            triggered_minute: number | null;
-            /** Current Value */
-            current_value: number | null;
-            /** Created At */
-            created_at: string;
-        };
         /**
          * BayesianAdjustmentSummary
          * @description Prior vs posterior team scoring rates from live in-play Bayesian updating.
@@ -865,72 +566,9 @@ export interface components {
             /** Player Swaps */
             player_swaps: components["schemas"]["PlayerSwapRecommendation"][];
             /** On Pitch Roster */
-            on_pitch_roster: components["schemas"]["PlayerProfile-Output"][];
+            on_pitch_roster: components["schemas"]["PlayerProfile"][];
             /** Bench Roster */
-            bench_roster: components["schemas"]["PlayerProfile-Output"][];
-        };
-        /**
-         * CustomMatchCreateRequest
-         * @description Payload to create a custom match from season records or directly entered pre-match expected goals.
-         */
-        CustomMatchCreateRequest: {
-            /** Home Team */
-            home_team: string;
-            /** Away Team */
-            away_team: string;
-            /**
-             * League Vi
-             * @default Trận Đấu Tự Tạo
-             */
-            league_vi?: string;
-            /**
-             * League En
-             * @default Custom Match Tracker
-             */
-            league_en?: string;
-            /** Lambda Home Pre */
-            lambda_home_pre?: number | null;
-            /** Lambda Away Pre */
-            lambda_away_pre?: number | null;
-            home_season_stats?: components["schemas"]["TeamSeasonStatsInput"] | null;
-            away_season_stats?: components["schemas"]["TeamSeasonStatsInput"] | null;
-            /**
-             * Initial Minute
-             * @default 0
-             */
-            initial_minute?: number;
-            /**
-             * Home Goals
-             * @default 0
-             */
-            home_goals?: number;
-            /**
-             * Away Goals
-             * @default 0
-             */
-            away_goals?: number;
-            /**
-             * Home Reds
-             * @default 0
-             */
-            home_reds?: number;
-            /**
-             * Away Reds
-             * @default 0
-             */
-            away_reds?: number;
-            /** Added Time */
-            added_time?: number;
-            /**
-             * Auto Tick
-             * @default false
-             */
-            auto_tick?: boolean;
-            knockout?: components["schemas"]["KnockoutConfig-Input"] | null;
-            /** Roster */
-            roster?: components["schemas"]["PlayerProfile-Input"][] | null;
-            /** Roster Csv */
-            roster_csv?: string | null;
+            bench_roster: components["schemas"]["PlayerProfile"][];
         };
         /**
          * DatasetSummary
@@ -1043,38 +681,7 @@ export interface components {
          * KnockoutConfig
          * @description Single-leg or 2-leg aggregate knockout settings (Extra Time + Penalties).
          */
-        "KnockoutConfig-Input": {
-            /**
-             * Enabled
-             * @default false
-             */
-            enabled?: boolean;
-            /**
-             * Is Two Leg
-             * @default false
-             */
-            is_two_leg?: boolean;
-            /**
-             * First Leg Home Goals
-             * @default 0
-             */
-            first_leg_home_goals?: number;
-            /**
-             * First Leg Away Goals
-             * @default 0
-             */
-            first_leg_away_goals?: number;
-            /**
-             * Home Penalty Skill
-             * @default 0.5
-             */
-            home_penalty_skill?: number;
-        };
-        /**
-         * KnockoutConfig
-         * @description Single-leg or 2-leg aggregate knockout settings (Extra Time + Penalties).
-         */
-        "KnockoutConfig-Output": {
+        KnockoutConfig: {
             /**
              * Enabled
              * @default false
@@ -1188,37 +795,6 @@ export interface components {
             away_qualify_pens: number;
             shootout_detail: components["schemas"]["PenaltyShootoutDetail"] | null;
         };
-        /**
-         * KnockoutUpdateRequest
-         * @description Request to configure knockout / 2-leg settings on an active match.
-         */
-        KnockoutUpdateRequest: {
-            /**
-             * Enabled
-             * @default false
-             */
-            enabled?: boolean;
-            /**
-             * Is Two Leg
-             * @default false
-             */
-            is_two_leg?: boolean;
-            /**
-             * First Leg Home Goals
-             * @default 0
-             */
-            first_leg_home_goals?: number;
-            /**
-             * First Leg Away Goals
-             * @default 0
-             */
-            first_leg_away_goals?: number;
-            /**
-             * Home Penalty Skill
-             * @default 0.5
-             */
-            home_penalty_skill?: number;
-        };
         /** LiveFeedProviderStatus */
         LiveFeedProviderStatus: {
             /** Name */
@@ -1274,105 +850,7 @@ export interface components {
          * LiveTacticalStats
          * @description Live in-play match telemetry powering Empirical-Bayes scoring-rate adaptation.
          */
-        "LiveTacticalStats-Input": {
-            /**
-             * Home Xg
-             * @default 0
-             */
-            home_xg?: number;
-            /**
-             * Away Xg
-             * @default 0
-             */
-            away_xg?: number;
-            /**
-             * Home Shots
-             * @default 0
-             */
-            home_shots?: number;
-            /**
-             * Away Shots
-             * @default 0
-             */
-            away_shots?: number;
-            /**
-             * Home Sot
-             * @default 0
-             */
-            home_sot?: number;
-            /**
-             * Away Sot
-             * @default 0
-             */
-            away_sot?: number;
-            /**
-             * Home Possession
-             * @default 50
-             */
-            home_possession?: number;
-            /**
-             * Away Possession
-             * @default 50
-             */
-            away_possession?: number;
-            /**
-             * Home Corners
-             * @default 0
-             */
-            home_corners?: number;
-            /**
-             * Away Corners
-             * @default 0
-             */
-            away_corners?: number;
-            /**
-             * Home Shots 10M
-             * @default 0
-             */
-            home_shots_10m?: number;
-            /**
-             * Away Shots 10M
-             * @default 0
-             */
-            away_shots_10m?: number;
-            /**
-             * Home Xg 5M Decay
-             * @default 0
-             */
-            home_xg_5m_decay?: number;
-            /**
-             * Away Xg 5M Decay
-             * @default 0
-             */
-            away_xg_5m_decay?: number;
-            /**
-             * Home Xg 15M Decay
-             * @default 0
-             */
-            home_xg_15m_decay?: number;
-            /**
-             * Away Xg 15M Decay
-             * @default 0
-             */
-            away_xg_15m_decay?: number;
-            /**
-             * Home Box Shots 15M
-             * @default 0
-             */
-            home_box_shots_15m?: number;
-            /**
-             * Away Box Shots 15M
-             * @default 0
-             */
-            away_box_shots_15m?: number;
-            /** Home Field Tilt 15M */
-            home_field_tilt_15m?: number | null;
-        };
-        /**
-         * LiveTacticalStats
-         * @description Live in-play match telemetry powering Empirical-Bayes scoring-rate adaptation.
-         */
-        "LiveTacticalStats-Output": {
+        LiveTacticalStats: {
             /**
              * Home Xg
              * @default 0
@@ -1475,7 +953,7 @@ export interface components {
             match_id: string;
             /** Minute */
             minute: number;
-            live_stats: components["schemas"]["LiveTacticalStats-Output"];
+            live_stats: components["schemas"]["LiveTacticalStats"];
             bayesian: components["schemas"]["BayesianAdjustmentSummary"];
             goal_threat: components["schemas"]["GoalThreatOutlook"];
             /** Momentum Wave */
@@ -1491,22 +969,7 @@ export interface components {
             mvp: components["schemas"]["PlayerWPAEntry"] | null;
             knockout: components["schemas"]["KnockoutQualificationResult"];
             /** Roster */
-            roster: components["schemas"]["PlayerProfile-Output"][];
-        };
-        /**
-         * MatchControlRequest
-         * @description Playback and clock control request for replay and custom matches.
-         */
-        MatchControlRequest: {
-            /**
-             * Action
-             * @enum {string}
-             */
-            action: "play" | "pause" | "reset" | "seek" | "speed";
-            /** Minute */
-            minute?: number | null;
-            /** Speed */
-            speed?: number | null;
+            roster: components["schemas"]["PlayerProfile"][];
         };
         /**
          * MatchEvent
@@ -1547,29 +1010,6 @@ export interface components {
              * @default
              */
             detail_en: string;
-        };
-        /**
-         * MatchEventCreateRequest
-         * @description Payload to inject a live Goal or Red Card into a match.
-         */
-        MatchEventCreateRequest: {
-            /** Minute */
-            minute?: number | null;
-            /**
-             * Type
-             * @enum {string}
-             */
-            type: "goal" | "red_card";
-            /**
-             * Team
-             * @enum {string}
-             */
-            team: "home" | "away";
-            /**
-             * Player
-             * @default
-             */
-            player?: string;
         };
         /**
          * MatchFullStateResponse
@@ -1650,7 +1090,7 @@ export interface components {
             /** Shots */
             shots: components["schemas"]["ShotEvent"][];
             manual_state_override: components["schemas"]["MatchStateSnapshot"] | null;
-            manual_stats_override: components["schemas"]["LiveTacticalStats-Output"] | null;
+            manual_stats_override: components["schemas"]["LiveTacticalStats"] | null;
             /** Minute Telemetry */
             minute_telemetry: {
                 [key: string]: components["schemas"]["MinuteCounts"];
@@ -1658,7 +1098,7 @@ export interface components {
             /** Stats History */
             stats_history: components["schemas"]["StatsHistoryPoint"][];
             /** Roster */
-            roster: components["schemas"]["PlayerProfile-Output"][];
+            roster: components["schemas"]["PlayerProfile"][];
             /** Substitutions */
             substitutions: components["schemas"]["Substitution"][];
             /** Shootout Takers */
@@ -1802,8 +1242,8 @@ export interface components {
              * @default
              */
             headline_en: string;
-            live_stats: components["schemas"]["LiveTacticalStats-Output"];
-            knockout: components["schemas"]["KnockoutConfig-Output"];
+            live_stats: components["schemas"]["LiveTacticalStats"];
+            knockout: components["schemas"]["KnockoutConfig"];
             radar: components["schemas"]["MatchRadarSummary"];
             /**
              * Var Rollback Depth
@@ -2069,68 +1509,7 @@ export interface components {
          * PlayerProfile
          * @description Real squad player profile with empirical per-90 rates, active pitch state, and shootout skill.
          */
-        "PlayerProfile-Input": {
-            /** Player Id */
-            player_id: string;
-            /** Name */
-            name: string;
-            /**
-             * Team
-             * @enum {string}
-             */
-            team: "home" | "away";
-            /** Jersey */
-            jersey?: number | null;
-            /**
-             * Position
-             * @default MF
-             * @enum {string}
-             */
-            position?: "GK" | "DF" | "MF" | "FW";
-            /**
-             * Position Known
-             * @default true
-             */
-            position_known?: boolean;
-            /**
-             * Is Starter
-             * @default true
-             */
-            is_starter?: boolean;
-            /**
-             * Is On Pitch
-             * @default true
-             */
-            is_on_pitch?: boolean;
-            /**
-             * Minutes Played
-             * @default 0
-             */
-            minutes_played?: number;
-            /**
-             * Fatigue Factor
-             * @default 1
-             */
-            fatigue_factor?: number;
-            /** Xg Per90 */
-            xg_per90: number;
-            /** Xa Per90 */
-            xa_per90: number;
-            /** Penalty Conversion */
-            penalty_conversion: number;
-            /** Gk Penalty Save Pct */
-            gk_penalty_save_pct: number;
-            /**
-             * Source
-             * @default statsbomb
-             */
-            source?: string;
-        };
-        /**
-         * PlayerProfile
-         * @description Real squad player profile with empirical per-90 rates, active pitch state, and shootout skill.
-         */
-        "PlayerProfile-Output": {
+        PlayerProfile: {
             /** Player Id */
             player_id: string;
             /** Name */
@@ -2194,8 +1573,8 @@ export interface components {
         PlayerSwapRecommendation: {
             /** Swap Id */
             swap_id: string;
-            starter_out: components["schemas"]["PlayerProfile-Output"];
-            sub_in: components["schemas"]["PlayerProfile-Output"];
+            starter_out: components["schemas"]["PlayerProfile"];
+            sub_in: components["schemas"]["PlayerProfile"];
             /** Starter Fatigue Pct */
             starter_fatigue_pct: number;
             /** Attack Mult */
@@ -2464,16 +1843,6 @@ export interface components {
             is_post_event: boolean;
         };
         /**
-         * RosterUpdateRequest
-         * @description Update squad player profiles via structured JSON or CSV roster lines.
-         */
-        RosterUpdateRequest: {
-            /** Roster */
-            roster?: components["schemas"]["PlayerProfile-Input"][] | null;
-            /** Csv Text */
-            csv_text?: string | null;
-        };
-        /**
          * ScorelinePredictionSummary
          * @description Explicit Exact Scoreline Prediction summary derived from bivariate Dixon-Coles distribution.
          */
@@ -2556,54 +1925,6 @@ export interface components {
             xg_source: string;
         };
         /**
-         * ShotLogCreateRequest
-         * @description Tap-on-Pitch Geometric Logistic Shot Logger request.
-         */
-        ShotLogCreateRequest: {
-            /** Minute */
-            minute?: number | null;
-            /**
-             * Team
-             * @enum {string}
-             */
-            team: "home" | "away";
-            /**
-             * Player
-             * @default
-             */
-            player?: string;
-            /** X */
-            x: number;
-            /** Y */
-            y: number;
-            /**
-             * Outcome
-             * @default saved
-             * @enum {string}
-             */
-            outcome?: "goal" | "saved" | "blocked" | "off_target";
-            /**
-             * Is Header
-             * @default false
-             */
-            is_header?: boolean;
-            /**
-             * Is Set Piece
-             * @default false
-             */
-            is_set_piece?: boolean;
-            /**
-             * Is Penalty
-             * @default false
-             */
-            is_penalty?: boolean;
-            /**
-             * Under Pressure
-             * @default false
-             */
-            under_pressure?: boolean;
-        };
-        /**
          * StatsBombCatalogEntry
          * @description Entry in the browsable StatsBomb Open Data match catalog.
          */
@@ -2636,26 +1957,6 @@ export interface components {
              * @default false
              */
             is_bundled: boolean;
-        };
-        /**
-         * StatsBombImportRequest
-         * @description Import any real StatsBomb Open Data match into the live workspace.
-         */
-        StatsBombImportRequest: {
-            /** Statsbomb Match Id */
-            statsbomb_match_id: number;
-            /**
-             * Competition Id
-             * @default 55
-             */
-            competition_id?: number;
-            /**
-             * Season Id
-             * @default 282
-             */
-            season_id?: number;
-            /** Initial Minute */
-            initial_minute?: number | null;
         };
         /**
          * StatsBombSeasonEntry
@@ -2695,7 +1996,7 @@ export interface components {
         StatsHistoryPoint: {
             /** Minute */
             minute: number;
-            stats: components["schemas"]["LiveTacticalStats-Output"];
+            stats: components["schemas"]["LiveTacticalStats"];
         };
         /**
          * Substitution
@@ -2925,19 +2226,6 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
-        };
-        /**
-         * VarRollbackRequest
-         * @description Payload to roll back the latest major event (Goal, Red Card, or Shot) after VAR overturn.
-         */
-        VarRollbackRequest: {
-            /**
-             * Reason
-             * @default VAR Disallowed / Overturned
-             */
-            reason?: string;
-            /** Snapshot Id */
-            snapshot_id?: string | null;
         };
     };
     responses: never;
@@ -3233,86 +2521,6 @@ export interface operations {
             };
         };
     };
-    import_statsbomb_open_data_match_api_v1_statsbomb_import_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["StatsBombImportRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Imported on the device */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_custom_match_api_v1_matches_custom_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CustomMatchCreateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Custom matches are created and kept on the device */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     convert_team_strength_ratings_api_v1_strength_convert_post: {
         parameters: {
             query?: never;
@@ -3446,153 +2654,6 @@ export interface operations {
             };
         };
     };
-    log_match_event_api_v1_matches__match_id__events_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                match_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MatchEventCreateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Every server match is read-only: change a copy of it on the device */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description No such match */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    rollback_var_event_api_v1_matches__match_id__var_rollback_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                match_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["VarRollbackRequest"] | null;
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Every server match is read-only: change a copy of it on the device */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description No such match */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    control_match_playback_api_v1_matches__match_id__control_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                match_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MatchControlRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Every server match is read-only: change a copy of it on the device */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description No such match */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     get_model_calibration_report_api_v1_model_calibration_get: {
         parameters: {
             query?: never;
@@ -3697,104 +2758,6 @@ export interface operations {
             };
         };
     };
-    log_pitch_shot_event_api_v1_matches__match_id__shots_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                match_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ShotLogCreateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Every server match is read-only: change a copy of it on the device */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description No such match */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_match_squad_roster_api_v1_matches__match_id__roster_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                match_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RosterUpdateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Every server match is read-only: change a copy of it on the device */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description No such match */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     simulate_player_for_player_swap_api_v1_matches__match_id__simulate_swap_post: {
         parameters: {
             query?: never;
@@ -3849,222 +2812,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["BroadcastCasterDeskResponse"];
                 };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_match_live_stats_api_v1_matches__match_id__stats_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                match_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LiveTacticalStats-Input"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Every server match is read-only: change a copy of it on the device */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description No such match */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    configure_match_knockout_api_v1_matches__match_id__knockout_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                match_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["KnockoutUpdateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Every server match is read-only: change a copy of it on the device */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description No such match */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_alerts_api_v1_alerts_get: {
-        parameters: {
-            query?: {
-                match_id?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AlertRuleResponse"][];
-                };
-            };
-            /** @description Alert rules are kept and checked on the device */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_alert_api_v1_alerts_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AlertRuleCreateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AlertRuleResponse"];
-                };
-            };
-            /** @description Alert rules are kept and checked on the device */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_alert_api_v1_alerts__alert_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                alert_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: boolean;
-                    };
-                };
-            };
-            /** @description Alert rules are kept and checked on the device */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description Validation Error */
             422: {

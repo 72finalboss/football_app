@@ -8,6 +8,7 @@ import type {
   MatchSeed,
   MatchStateSnapshot,
   PlayerProfile,
+  PlayerProfileInput,
   TeamSide,
 } from "@/types/match";
 import { DEFAULT_ADDED_TIME, GLOBAL_GOALS, convertSeasonStats } from "@/lib/offline/engine";
@@ -96,8 +97,6 @@ export function shortName(name: string): string {
   const letters = [...name].filter((ch) => /[\p{L}\p{N}]/u.test(ch)).join("");
   return (letters.slice(0, 3) || "FC").toUpperCase();
 }
-
-type PlayerProfileInput = NonNullable<CustomMatchCreateRequest["roster"]>[number];
 
 /** A player profile as sent (defaulted fields optional) with backend PlayerProfile's defaults filled in. */
 export function withProfileDefaults(p: PlayerProfileInput): PlayerProfile {

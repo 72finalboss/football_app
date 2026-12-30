@@ -1,6 +1,5 @@
-"""The server's matches are shared by every viewer, so no client changes them: every change route answers 403, custom
-matches are made on the device (410), the WebSocket only pushes, and `GET /matches/{id}/seed` gives a device the data
-for its own copy."""
+"""The server's matches are shared by every viewer, so no client changes them: no route does it, the WebSocket only
+pushes, and `GET /matches/{id}/seed` gives a device the data for its own copy."""
 
 from __future__ import annotations
 
@@ -17,19 +16,6 @@ from app.services.managed_match import ManagedMatch
 
 REPLAY = "sb-3869685"  # WC 2022 final, from 78' (2-0)
 FEED = "espn-read-only-test"
-
-CHANGES: list[tuple[str, dict[str, Any] | None]] = [
-    ("control", {"action": "play"}),
-    ("control", {"action": "seek", "minute": 85.0}),
-    ("events", {"type": "goal", "team": "home"}),
-    ("var-rollback", {"reason": "Offside"}),
-    ("var-rollback", None),
-    ("shots", {"team": "away", "x": 10.0, "y": 50.0, "outcome": "goal"}),
-    ("stats", LiveTacticalStats(home_xg=3.0).model_dump()),
-    ("knockout", {"enabled": True, "is_two_leg": True, "first_leg_home_goals": 0, "first_leg_away_goals": 3}),
-    ("roster", {"csv_text": "home,A. Vance,FW,true"}),
-]
-
 
 def _feed_match() -> ManagedMatch:
     return ManagedMatch(
@@ -65,22 +51,15 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Any:
         yield c
 
 
-@pytest.mark.parametrize("match_id", [REPLAY, FEED])
-@pytest.mark.parametrize(("path", "body"), CHANGES)
-def test_every_change_route_is_refused(client: TestClient, match_id: str, path: str, body: dict[str, Any] | None) -> None:
-    before = client.get(f"/api/v1/matches/{match_id}/state").json()
-    res = client.post(f"/api/v1/matches/{match_id}/{path}", json=body)
-    assert res.status_code == 403
-    assert res.json()["detail"].startswith("read_only_match")
-    after = client.get(f"/api/v1/matches/{match_id}/state").json()
-    for key in ("current_minute", "status", "state", "live_stats", "knockout", "var_rollback_depth", "playback_speed"):
-        assert after["match"][key] == before["match"][key]
-    assert after["events"] == before["events"]
-
-
-def test_a_change_to_no_match_is_not_found(client: TestClient) -> None:
-    assert client.post("/api/v1/matches/nope/control", json={"action": "play"}).status_code == 404
-    assert client.post("/api/v1/matches/nope/events", json={"type": "goal", "team": "home"}).status_code == 404
+def test_no_route_changes_a_match() -> None:
+    """Every route that is not a GET, by name: a new one that changes a match must not slip in."""
+    routes = {f"{m.upper()} {path}" for path, ops in app.openapi()["paths"].items() for m in ops if m != "get"}
+    assert routes == {
+        "POST /api/v1/matches/sync-external",  # reads ESPN again
+        "POST /api/v1/matches/import-espn",  # follows one ESPN match
+        "POST /api/v1/matches/{match_id}/simulate-swap",  # a preview: applying it is refused, see below
+        "POST /api/v1/strength/convert",  # a calculation
+    }
 
 
 def test_a_swap_is_previewed_but_never_applied(client: TestClient) -> None:
@@ -96,12 +75,6 @@ def test_a_swap_is_previewed_but_never_applied(client: TestClient) -> None:
     assert applied.status_code == 403
     assert len(before.substitutions) == subs
     assert (before.manual_rate_mult_home, before.manual_rate_mult_away) == (1.0, 1.0)
-
-
-def test_custom_matches_are_made_on_the_device(client: TestClient) -> None:
-    res = client.post("/api/v1/matches/custom", json={"home_team": "Rivertown", "away_team": "Hillford"})
-    assert res.status_code == 410
-    assert all(m["mode"] != "custom" for m in client.get("/api/v1/matches").json())
 
 
 def test_a_replay_seed_is_the_whole_match_and_cacheable(client: TestClient) -> None:

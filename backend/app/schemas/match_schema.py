@@ -6,7 +6,6 @@ from typing import Literal
 from pydantic import Field, PrivateAttr
 
 from app.engine.competitions import SyncGroup
-from app.engine.fitted_params import default_added_time
 from app.schemas.base import ApiModel
 
 MatchMode = Literal["live", "replay", "custom", "external"]
@@ -279,53 +278,6 @@ class MatchFullStateResponse(ApiModel):
     current_query: TrajectoryQueryResult
 
 
-class CustomMatchCreateRequest(ApiModel):
-    """Payload to create a custom match from season records or directly entered pre-match expected goals."""
-
-    home_team: str = Field(..., min_length=2, max_length=60)
-    away_team: str = Field(..., min_length=2, max_length=60)
-    league_vi: str = "Trận Đấu Tự Tạo"
-    league_en: str = "Custom Match Tracker"
-    lambda_home_pre: float | None = Field(default=None, gt=0.05, le=6.0)
-    lambda_away_pre: float | None = Field(default=None, gt=0.05, le=6.0)
-    home_season_stats: TeamSeasonStatsInput | None = None
-    away_season_stats: TeamSeasonStatsInput | None = None
-    initial_minute: float = Field(default=0.0, ge=0.0, le=120.0)
-    home_goals: int = Field(default=0, ge=0, le=15)
-    away_goals: int = Field(default=0, ge=0, le=15)
-    home_reds: int = Field(default=0, ge=0, le=4)
-    away_reds: int = Field(default=0, ge=0, le=4)
-    added_time: int = Field(default_factory=default_added_time, ge=0, le=20)
-    auto_tick: bool = False
-    knockout: KnockoutConfig | None = None
-    roster: list[PlayerProfile] | None = None
-    roster_csv: str | None = None
-
-
-class MatchEventCreateRequest(ApiModel):
-    """Payload to inject a live Goal or Red Card into a match."""
-
-    minute: float | None = Field(default=None, ge=0.0, le=128.0)
-    type: EventType
-    team: TeamSide
-    player: str = ""
-
-
-class VarRollbackRequest(ApiModel):
-    """Payload to roll back the latest major event (Goal, Red Card, or Shot) after VAR overturn."""
-
-    reason: str = Field(default="VAR Disallowed / Overturned", max_length=120)
-    snapshot_id: str | None = None
-
-
-class MatchControlRequest(ApiModel):
-    """Playback and clock control request for replay and custom matches."""
-
-    action: Literal["play", "pause", "reset", "seek", "speed"]
-    minute: float | None = Field(default=None, ge=0.0, le=128.0)
-    speed: float | None = Field(default=None, ge=0.25, le=30.0)
-
-
 class TeamStrengthConvertRequest(ApiModel):
     """Convert two season records (MP, GF, GA) into pre-match expected goals."""
 
@@ -420,15 +372,6 @@ class StatsBombCatalogEntry(ApiModel):
     home_score: int
     away_score: int
     is_bundled: bool = False
-
-
-class StatsBombImportRequest(ApiModel):
-    """Import any real StatsBomb Open Data match into the live workspace."""
-
-    statsbomb_match_id: int
-    competition_id: int = 55
-    season_id: int = 282
-    initial_minute: float | None = Field(default=None, ge=0.0, le=120.0)
 
 
 class TeamPresetEntry(ApiModel):

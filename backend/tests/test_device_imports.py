@@ -1,7 +1,6 @@
 """What a device imports stays with that device: a StatsBomb match is built for it (bounded, parsed off the event loop)
 and never joins the server's matches; an ESPN match it imports or finds with its own sync filter is followed privately
-(off the shared list, at most `FOLLOWS_KEPT`), and never joins the prospective ledger.
-Alert rules are kept on the device (410 here)."""
+(off the shared list, at most `FOLLOWS_KEPT`), and never joins the prospective ledger."""
 
 from __future__ import annotations
 
@@ -93,10 +92,6 @@ def test_a_statsbomb_match_is_built_for_the_device_and_never_listed(statsbomb_fi
         # built once: the next device gets the kept copy
         assert client.get(url).content == res.content
         assert statsbomb_files["events"] == 1
-        # the old import route is gone
-        old = client.post("/api/v1/statsbomb/import", json={"statsbomb_match_id": SB_ID})
-        assert old.status_code == 410
-        assert old.json()["detail"].startswith("statsbomb_import_on_device")
 
 
 def test_an_import_tells_teams_apart_by_id_when_the_event_file_spells_one_differently() -> None:
@@ -373,11 +368,3 @@ def test_the_list_goes_back_only_as_far_as_asked(monkeypatch: pytest.MonkeyPatch
         assert client.get("/api/v1/matches?since=2026-12-01").status_code == 422  # whose midnight?
         shown = {m["match_id"]: m["kickoff"] for m in client.get("/api/v1/matches").json()}
         assert datetime.fromisoformat(shown["espn-recent"]) == now - timedelta(days=2) and shown["sb-3943043"] is None
-
-
-def test_alert_rules_are_kept_on_the_device() -> None:
-    with TestClient(app) as client:
-        rule = {"match_id": "sb-3943043", "metric": "goal_next_10m", "operator": "gt", "threshold": 0.1}
-        for res in (client.get("/api/v1/alerts"), client.post("/api/v1/alerts", json=rule), client.delete("/api/v1/alerts/1")):
-            assert res.status_code == 410
-            assert res.json()["detail"].startswith("alerts_on_device")
