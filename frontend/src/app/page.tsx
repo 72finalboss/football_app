@@ -47,7 +47,7 @@ import {
 } from "@/lib/matchDates";
 import { matchHref } from "@/lib/matchHref";
 import { CALIBRATED } from "@/lib/offline/engine";
-import { formatMinuteDisplay } from "@/lib/probabilityFormatters";
+import { matchMinuteText } from "@/lib/probabilityFormatters";
 import { xgKnown } from "@/lib/xg";
 import { useMatchStore } from "@/store/useMatchStore";
 import type { LiveFeedStatus } from "@/types/match";
@@ -96,7 +96,7 @@ export default function LobbyPage() {
       try {
         const res = await fetchMatchList(sinceOf(range));
         if (!active) return;
-        setMatches(res.matches);
+        if (!res.offline) setMatches(res.matches); // out of reach: the list loaded before stays
         setOffline(res.offline);
         setLoaded(true);
       } catch (err) {
@@ -432,9 +432,13 @@ export default function LobbyPage() {
           >
             {offline ? (
               <p>
-                {lang === "vi"
-                  ? "Không kết nối được backend nên chưa có trận trực tiếp hay trận mới. Hãy khởi động backend (cổng 8000); trang sẽ tự kết nối lại. Trong lúc chờ, các trận trên máy này (tự tạo, Sandbox, phát lại đã mở) vẫn chạy ngoại tuyến."
-                  : "The backend is not reachable, so there are no live or new matches. Start the backend (port 8000) and this page reconnects by itself. Meanwhile, the matches on this device (custom, sandboxes, replays opened before) run offline."}
+                {matches.length > 0
+                  ? lang === "vi"
+                    ? "Mất kết nối với máy chủ: danh sách dưới đây là của lần tải trước. Trang sẽ tự kết nối lại."
+                    : "The server is not answering: the list below is from the last update. This page reconnects by itself."
+                  : lang === "vi"
+                  ? "Không kết nối được máy chủ nên chưa có trận trực tiếp hay trận mới. Trang sẽ tự kết nối lại. Trong lúc chờ, các trận trên máy này (tự tạo, Sandbox, phát lại đã mở) vẫn chạy ngoại tuyến."
+                  : "The server cannot be reached, so there are no live or new matches. This page reconnects by itself. Meanwhile, the matches on this device (custom, sandboxes, replays opened before) run offline."}
               </p>
             ) : (
               <>
@@ -621,7 +625,7 @@ export default function LobbyPage() {
                       {m.away_team}
                     </span>
                     <span className="font-mono tabular-nums text-[#9CA3AF] shrink-0">
-                      {formatMinuteDisplay(m.current_minute, m.total_minutes)}
+                      {matchMinuteText(m)}
                     </span>
                     <span className="hidden sm:inline font-mono tabular-nums text-[#646B78] shrink-0">
                       {Math.round(m.probabilities.home_win * 100)}/{Math.round(m.probabilities.draw * 100)}/
@@ -707,7 +711,7 @@ export default function LobbyPage() {
                         {m.status === "live" && (
                           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                         )}
-                        {formatMinuteDisplay(m.current_minute, m.total_minutes)}
+                        {matchMinuteText(m)}
                       </span>
                     </div>
                   </div>

@@ -15,6 +15,8 @@ import {
   fetchTeamPresets,
 } from "@/lib/apiClient";
 import { t } from "@/lib/i18n";
+import { DEFAULT_ADDED_TIME } from "@/lib/offline/engine";
+import { parseRosterCsv } from "@/lib/offline/roster";
 import { formatPct } from "@/lib/probabilityFormatters";
 import { useMatchStore } from "@/store/useMatchStore";
 import type {
@@ -85,12 +87,14 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
   const [awayGoals, setAwayGoals] = useState("0");
   // empty = the calibrated mean second-half stoppage (the backend default)
   const [addedTime, setAddedTime] = useState("");
+  const lastMinute = 90 + (addedTime.trim() !== "" && Number(addedTime) >= 0 ? Number(addedTime) : DEFAULT_ADDED_TIME);
   const [koEnabled, setKoEnabled] = useState(false);
   const [koLeg1H, setKoLeg1H] = useState("1");
   const [koLeg1A, setKoLeg1A] = useState("1");
 
   const [showCsvRoster, setShowCsvRoster] = useState(false);
   const [rosterCsv, setRosterCsv] = useState("");
+  const [rosterCsvError, setRosterCsvError] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -153,6 +157,12 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!homeTeam.trim() || !awayTeam.trim() || submitting) return;
+    const noPlayers = rosterCsv.trim() !== "" && parseRosterCsv(rosterCsv, homeTeam.trim(), awayTeam.trim()).length === 0;
+    setRosterCsvError(noPlayers);
+    if (noPlayers) {
+      setShowCsvRoster(true);
+      return;
+    }
     setSubmitting(true);
     try {
       // made and kept on this device: nobody else sees it
@@ -171,7 +181,7 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
               lambda_home_pre: Number(lambdaH) > 0 ? Number(lambdaH) : undefined,
               lambda_away_pre: Number(lambdaA) > 0 ? Number(lambdaA) : undefined,
             }),
-        initial_minute: Math.min(115, Math.max(0, Number(initialMinute) || 0)),
+        initial_minute: Math.min(lastMinute, Math.max(0, Number(initialMinute) || 0)),
         home_goals: Math.max(0, Number(homeGoals) || 0),
         away_goals: Math.max(0, Number(awayGoals) || 0),
         home_reds: 0,
@@ -263,7 +273,7 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
             />
           </label>
 
-          <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-white/[0.03] border border-white/[0.07]">
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-white/[0.03] border border-white/[0.07]">
             {modeTabs.map((item) => {
               const active = mode === item.id;
               return (
@@ -458,7 +468,7 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
 
           <div className="grid grid-cols-4 gap-2">
             {[
-              { lbl: copy.currentMinuteLabel, val: initialMinute, set: setInitialMinute, max: 115, tone: "text-[#9CA3AF]" },
+              { lbl: copy.currentMinuteLabel, val: initialMinute, set: setInitialMinute, max: lastMinute, tone: "text-[#9CA3AF]" },
               { lbl: lang === "vi" ? "Bàn Chủ" : "Home G", val: homeGoals, set: setHomeGoals, max: 12, tone: "text-emerald-400" },
               { lbl: lang === "vi" ? "Bàn Khách" : "Away G", val: awayGoals, set: setAwayGoals, max: 12, tone: "text-amber-400" },
               { lbl: lang === "vi" ? "Bù giờ" : "Added", val: addedTime, set: setAddedTime, max: 15, tone: "text-[#9CA3AF]" },
@@ -503,6 +513,13 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
                 </button>
               )}
             </div>
+            {rosterCsvError && (
+              <p className="text-rose-300">
+                {lang === "vi"
+                  ? "Không đọc được cầu thủ nào: mỗi dòng cần ít nhất đội và tên, cách nhau bằng dấu phẩy."
+                  : "No player could be read: each line needs at least a team and a name, separated by a comma."}
+              </p>
+            )}
             <AnimatePresence initial={false}>
               {showCsvRoster && (
                 <motion.div

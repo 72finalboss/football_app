@@ -28,16 +28,17 @@ import {
   fetchMatchList,
   fetchTrajectoryQuery,
 } from "@/lib/apiClient";
+import { copyText } from "@/lib/clipboard";
 import { loadMatchDates, sinceOf } from "@/lib/matchDates";
-import { formatMinuteDisplay, formatPct } from "@/lib/probabilityFormatters";
+import { formatPct, formatSignedDelta, matchMinuteText } from "@/lib/probabilityFormatters";
 import { xgKnown } from "@/lib/xg";
 import { useMatchStore } from "@/store/useMatchStore";
 import type {
   BroadcastCasterDeskResponse,
   MatchAnalyticsResponse,
   MatchFullStateResponse,
-  MatchProbabilities,
   MatchSummary,
+  TrajectoryQueryResult,
 } from "@/types/match";
 
 type OverlayTheme = "dark" | "chroma" | "transparent";
@@ -67,13 +68,21 @@ function BroadcastStudioContent() {
   const [desk, setDesk] = useState<BroadcastCasterDeskResponse | null>(null);
 
   const [theme, setTheme] = useState<OverlayTheme>(initialTheme);
-  const [showNextGoal, setShowNextGoal] = useState(true);
-  const [showMvp, setShowMvp] = useState(true);
-  const [showTicker, setShowTicker] = useState(true);
+  const [showNextGoal, setShowNextGoal] = useState(searchParams.get("next") !== "0");
+  const [showMvp, setShowMvp] = useState(searchParams.get("mvp") !== "0");
+  const [showTicker, setShowTicker] = useState(searchParams.get("ticker") !== "0");
+  const [missing, setMissing] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [demoBoost, setDemoBoost] = useState<DemoBoost>("none");
 
-  const loadAll = useCallback(async (matchId: string) => {
+  const urlLang = searchParams.get("lang");
+  useEffect(() => {
+    // for this overlay only: not saved as the viewer's choice
+    if (urlLang === "vi" || urlLang === "en") useMatchStore.setState({ lang: urlLang });
+  }, [urlLang]);
+
+  // `isOnAir`: the match is still the selected one (an answer for the one before it is dropped)
+  const loadAll = useCallback(async (matchId: string, isOnAir: () => boolean) => {
     // a panel whose request fails keeps showing its previous data
     let state: MatchFullStateResponse | null;
     try {
@@ -82,12 +91,15 @@ function BroadcastStudioContent() {
       console.warn("Match state refresh failed.", err);
       return;
     }
+    if (!isOnAir()) return;
+    setMissing(!state);
     if (state) {
       setFullState(state);
       const [an, bd] = await Promise.allSettled([
         fetchMatchAnalytics(state),
         fetchBroadcastCasterDesk(state),
       ]);
+      if (!isOnAir()) return;
       if (an.status === "fulfilled") setAnalytics(an.value);
       else console.warn("Analytics refresh failed.", an.reason);
       if (bd.status === "fulfilled") setDesk(bd.value);
@@ -104,7 +116,7 @@ function BroadcastStudioContent() {
   const demoHomeReds = fullState?.match.state.home_reds ?? 0;
   const demoAwayReds = fullState?.match.state.away_reds ?? 0;
   const demoKey = `${demoMatchId}|${demoMinute}|${demoHomeGoals}-${demoAwayGoals}|${demoHomeReds}-${demoAwayReds}`;
-  const [demoPreview, setDemoPreview] = useState<{ key: string; probabilities: MatchProbabilities } | null>(null);
+  const [demoPreview, setDemoPreview] = useState<{ key: string; query: TrajectoryQueryResult } | null>(null);
 
   useEffect(() => {
     if (activeDemo === "none" || !fullState || demoMinute === undefined) return;
@@ -120,7 +132,7 @@ function BroadcastStudioContent() {
       },
       ctrl.signal
     )
-      .then((q) => setDemoPreview({ key: demoKey, probabilities: q.probabilities }))
+      .then((q) => setDemoPreview({ key: demoKey, query: q }))
       .catch((err: unknown) => {
         if (!ctrl.signal.aborted) console.warn("Demo goal preview failed.", err);
       });
@@ -129,10 +141,15 @@ function BroadcastStudioContent() {
   }, [activeDemo, demoKey]);
 
   useEffect(() => {
+    let onAir = true;
+    const load = () => void loadAll(selectedId, () => onAir);
     setDemoBoost("none");
-    void loadAll(selectedId);
-    const timer = setInterval(() => void loadAll(selectedId), 5000);
-    return () => clearInterval(timer);
+    load();
+    const timer = setInterval(load, 5000);
+    return () => {
+      onAir = false;
+      clearInterval(timer);
+    };
   }, [selectedId, loadAll]);
 
   // The match picker: as far back as this viewer's lobby goes. The overlay itself (clean mode) has none
@@ -168,12 +185,8 @@ function BroadcastStudioContent() {
     return undefined;
   }, [cleanMode, theme]);
 
-  const copyText = async (key: string, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      // ignore clipboard errors in headless environments
-    }
+  const copyAs = async (key: string, text: string) => {
+    if (!(await copyText(text))) return;
     setCopiedKey(key);
     setTimeout(() => setCopiedKey((p) => (p === key ? null : p)), 1800);
   };
@@ -182,7 +195,7 @@ function BroadcastStudioContent() {
   const onAir = fullState?.match;
   const pickable = onAir && !matches.some((m) => m.match_id === onAir.match_id) ? [onAir, ...matches] : matches;
 
-  const obsPath = `/broadcast?match=${encodeURIComponent(selectedId)}&theme=${theme}&pro=${effectiveShowPro ? "1" : "0"}&clean=1`;
+  const obsPath = `/broadcast?match=${encodeURIComponent(selectedId)}&theme=${theme}&pro=${effectiveShowPro ? "1" : "0"}&lang=${lang}&next=${showNextGoal ? "1" : "0"}&mvp=${showMvp ? "1" : "0"}&ticker=${showTicker ? "1" : "0"}&clean=1`;
   const obsUrl = typeof window !== "undefined" ? `${window.location.origin}${obsPath}` : obsPath;
 
   const stageBgClass =
@@ -193,29 +206,49 @@ function BroadcastStudioContent() {
       : "bg-[radial-gradient(ellipse_at_top,_#141821_0%,_#090A0C_75%)]";
 
   const renderLowerThird = () => {
-    if (!fullState || !analytics || !desk) {
+    // every part must be of the selected match: they arrive one after the other when it changes
+    const loaded = [fullState?.match.match_id, analytics?.match_id, desk?.match_id].every((id) => id === selectedId);
+    if (!loaded || !fullState || !analytics || !desk) {
       return (
         <div className="rounded-2xl p-6 bg-[#0B0D11]/95 border border-white/[0.08] font-mono text-xs text-[#9CA3AF]">
-          {lang === "vi" ? "Đang tải đồ họa phát sóng..." : "Loading broadcast overlay telemetry..."}
+          {missing
+            ? lang === "vi"
+              ? "Không tải được trận này. Đang thử lại; hoặc hãy chọn trận khác."
+              : "This match could not be loaded. Trying again; or pick another match."
+            : lang === "vi"
+            ? "Đang tải đồ họa phát sóng..."
+            : "Loading broadcast overlay telemetry..."}
         </div>
       );
     }
 
     const m = fullState.match;
-    const baseP = fullState.current_query.probabilities;
-    const sp = fullState.current_query.scoreline_prediction;
+    // a demo goal's own forecast; until its query answers, the live one
+    const demoReady = activeDemo !== "none" && demoPreview?.key === demoKey;
+    const shown = demoReady ? demoPreview.query : fullState.current_query;
+    const sp = shown.scoreline_prediction;
     const ko = analytics.knockout;
     const topPoint = desk.talking_points[0];
-    const nextGoalShown = showNextGoal && m.status !== "ft";
+    // the next-goal figures and the ticker speak of the real score: not shown beside a demo goal
+    const nextGoalShown = showNextGoal && m.status !== "ft" && activeDemo === "none";
 
     const dispHomeGoals = demoHomeGoals;
     const dispAwayGoals = demoAwayGoals;
 
-    // until the preview query answers, the bar keeps the live probabilities
-    const preview = activeDemo !== "none" && demoPreview?.key === demoKey ? demoPreview.probabilities : baseP;
-    const dispHomeWin = preview.home_win;
-    const dispDraw = preview.draw;
-    const dispAwayWin = preview.away_win;
+    const dispHomeWin = shown.probabilities.home_win;
+    const dispDraw = shown.probabilities.draw;
+    const dispAwayWin = shown.probabilities.away_win;
+    // the tie with the demo goal in it, as the desk already works it out for the next goal
+    const swing = desk.next_goal_swing;
+    const homeQualify =
+      (activeDemo === "home_goal"
+        ? swing.home_qualify_if_home_scores
+        : activeDemo === "away_goal"
+        ? swing.home_qualify_if_away_scores
+        : null) ?? ko.home_qualify_prob;
+    const awayQualify = activeDemo === "none" ? ko.away_qualify_prob : 1 - homeQualify;
+    const aggHome = ko.aggregate_home + dispHomeGoals - m.state.home_goals;
+    const aggAway = ko.aggregate_away + dispAwayGoals - m.state.away_goals;
 
     const pulseTone: "emerald" | "amber" | "rose" =
       activeDemo === "away_goal"
@@ -223,11 +256,6 @@ function BroadcastStudioContent() {
         : m.state.home_reds + m.state.away_reds > 0 && activeDemo === "none"
         ? "rose"
         : "emerald";
-
-    const previewMostLikelyScore =
-      activeDemo === "none" && sp
-        ? sp.most_likely_score.score.replace("-", "–")
-        : `${dispHomeGoals}–${dispAwayGoals}`;
 
     return (
       <motion.div
@@ -254,15 +282,15 @@ function BroadcastStudioContent() {
           </div>
           <div className="flex items-center gap-2.5 font-mono text-[#D1D5DB]">
             <span className="text-[#F5F6F8] font-semibold">
-              {formatMinuteDisplay(m.current_minute, m.total_minutes)}
+              {matchMinuteText(m)}
             </span>
             {sp && (
               <span className="text-emerald-400">
-                · #1 FT {previewMostLikelyScore} (
+                · #1 FT {sp.most_likely_score.score.replace("-", "–")} (
                 {formatPct(sp.most_likely_score.probability, 0)})
               </span>
             )}
-            {effectiveShowPro && (
+            {effectiveShowPro && activeDemo === "none" && (
               <span className="text-amber-400">
                 · 10&apos; Goal {formatPct(analytics.goal_threat.next_10m, 0)}
               </span>
@@ -274,14 +302,13 @@ function BroadcastStudioContent() {
         <div className="px-5 py-4 sm:px-6 sm:py-5 space-y-4">
           <div className="grid grid-cols-12 items-center gap-3">
             <div className="col-span-4 flex items-center gap-3 min-w-0">
-              <span className="px-2.5 py-1.5 rounded-xl bg-white/[0.04] border border-white/[0.10] font-mono font-semibold text-xs text-emerald-400 shrink-0">
+              <span className="hidden sm:inline px-2.5 py-1.5 rounded-xl bg-white/[0.04] border border-white/[0.10] font-mono font-semibold text-xs text-emerald-400 shrink-0">
                 {m.home_short}
               </span>
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
-                  <span className="font-semibold text-sm sm:text-base text-[#F5F6F8] truncate">
-                    {m.home_team}
-                  </span>
+                  <span className="sm:hidden font-mono font-semibold text-sm text-emerald-400">{m.home_short}</span>
+                  <span className="hidden sm:inline font-semibold text-base text-[#F5F6F8] truncate">{m.home_team}</span>
                   {m.state.home_reds > 0 && (
                     <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-400 font-mono text-[10px] shrink-0">
                       <span className="w-1.5 h-2 rounded-[1px] bg-rose-500" />
@@ -315,13 +342,13 @@ function BroadcastStudioContent() {
               </div>
               {ko.enabled && (
                 <div className="text-[11px] font-mono text-[#9CA3AF] mt-0.5">
-                  Agg {ko.aggregate_home}–{ko.aggregate_away} ·{" "}
+                  Agg {aggHome}–{aggAway} ·{" "}
                   <span className="text-emerald-400">
-                    {formatPct(ko.home_qualify_prob, 0)}
+                    {formatPct(homeQualify, 0)}
                   </span>{" "}
                   /{" "}
                   <span className="text-amber-400">
-                    {formatPct(ko.away_qualify_prob, 0)}
+                    {formatPct(awayQualify, 0)}
                   </span>
                 </div>
               )}
@@ -336,9 +363,8 @@ function BroadcastStudioContent() {
                       {m.state.away_reds}
                     </span>
                   )}
-                  <span className="font-semibold text-sm sm:text-base text-[#F5F6F8] truncate">
-                    {m.away_team}
-                  </span>
+                  <span className="sm:hidden font-mono font-semibold text-sm text-amber-400">{m.away_short}</span>
+                  <span className="hidden sm:inline font-semibold text-base text-[#F5F6F8] truncate">{m.away_team}</span>
                 </div>
                 {effectiveShowPro && (
                   <div className="text-[11px] font-mono text-[#9CA3AF] mt-0.5">
@@ -349,7 +375,7 @@ function BroadcastStudioContent() {
                   </div>
                 )}
               </div>
-              <span className="px-2.5 py-1.5 rounded-xl bg-white/[0.04] border border-white/[0.10] font-mono font-semibold text-xs text-amber-400 shrink-0">
+              <span className="hidden sm:inline px-2.5 py-1.5 rounded-xl bg-white/[0.04] border border-white/[0.10] font-mono font-semibold text-xs text-amber-400 shrink-0">
                 {m.away_short}
               </span>
             </div>
@@ -415,7 +441,7 @@ function BroadcastStudioContent() {
                   ★ MVP: {analytics.mvp.player}
                   {effectiveShowPro && (
                     <span className="text-[#9CA3AF] ml-1.5">
-                      (+{(analytics.mvp.total_wpa * 100).toFixed(1)}% WPA)
+                      ({formatSignedDelta(analytics.mvp.total_wpa)} WPA)
                     </span>
                   )}
                 </div>
@@ -426,7 +452,7 @@ function BroadcastStudioContent() {
 
         {/* Talking point ticker */}
         <AnimatePresence mode="wait">
-          {showTicker && topPoint && (
+          {showTicker && topPoint && activeDemo === "none" && (
             <motion.div
               key={topPoint.badge_en + topPoint.script_en}
               initial={{ opacity: 0, y: 6 }}
@@ -557,9 +583,12 @@ function BroadcastStudioContent() {
               onChange={(e) => setSelectedId(e.target.value)}
               className="w-full rounded-xl px-3 py-2 bg-[#090A0C] border border-white/[0.1] text-[#F5F6F8] font-medium focus:outline-none focus:border-white/25"
             >
+              {!pickable.some((m) => m.match_id === selectedId) && (
+                <option value={selectedId}>{lang === "vi" ? "— Chọn trận —" : "— Pick a match —"}</option>
+              )}
               {pickable.map((m) => (
                 <option key={m.match_id} value={m.match_id}>
-                  {m.home_team} vs {m.away_team} ({Math.round(m.current_minute)}&apos;)
+                  {m.home_team} vs {m.away_team} ({matchMinuteText(m)})
                 </option>
               ))}
             </select>
@@ -605,7 +634,7 @@ function BroadcastStudioContent() {
             <button
               type="button"
               id="copy-obs-url-btn"
-              onClick={() => void copyText("obs", obsUrl)}
+              onClick={() => void copyAs("obs", obsUrl)}
               className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl btn-editorial-primary text-xs font-medium"
             >
               {copiedKey === "obs" ? (
@@ -727,7 +756,7 @@ function BroadcastStudioContent() {
               type="button"
               id="studio-copy-briefing-btn"
               onClick={() =>
-                void copyText(
+                void copyAs(
                   "dossier",
                   lang === "vi" ? desk.briefing_markdown_vi : desk.briefing_markdown_en
                 )

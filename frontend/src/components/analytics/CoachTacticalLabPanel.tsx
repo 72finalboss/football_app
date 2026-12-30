@@ -9,6 +9,7 @@ import {
   SPRING_SNAPPY,
 } from "@/components/motion/MotionPrimitives";
 import { isLocalMatchId, simulateSwap, updateMatchRoster } from "@/lib/apiClient";
+import { positionText } from "@/lib/offline/coach";
 import { formatPct, formatSignedDelta } from "@/lib/probabilityFormatters";
 import { xgKnown } from "@/lib/xg";
 import { useMatchStore } from "@/store/useMatchStore";
@@ -47,7 +48,10 @@ export function CoachTacticalLabPanel({
   const onPitch = coachLab.on_pitch_roster;
   const bench = coachLab.bench_roster;
   const outfieldOnPitch = onPitch.filter((p) => p.position !== "GK");
-  const outfieldBench = bench.filter((p) => p.position !== "GK");
+  // those whose position the source gives first; the others ("?") can still be picked by hand
+  const outfieldBench = bench
+    .filter((p) => p.position !== "GK")
+    .sort((a, b) => Number(b.position_known !== false) - Number(a.position_known !== false));
   const isKo =
     coachLab.baseline_qualify_prob !== null &&
     coachLab.baseline_qualify_prob !== undefined;
@@ -60,6 +64,8 @@ export function CoachTacticalLabPanel({
 
   const [rosterDrawerOpen, setRosterDrawerOpen] = useState(false);
   const [rosterCsvText, setRosterCsvText] = useState("");
+  const [rosterCsvError, setRosterCsvError] = useState(false);
+  const setScrubbedMinute = useMatchStore((s) => s.setScrubbedMinute);
 
   useEffect(() => {
     setSelectedOutId(outfieldOnPitch[0]?.player_id ?? "");
@@ -70,6 +76,7 @@ export function CoachTacticalLabPanel({
   const handleSimulatePair = async (applyToMatch: boolean) => {
     if (!selectedOutId || !selectedInId || swapBusy) return;
     setSwapBusy(true);
+    if (applyToMatch) setScrubbedMinute(null);
     try {
       const res = await simulateSwap(match.match_id, {
         side: focusSide,
@@ -87,6 +94,7 @@ export function CoachTacticalLabPanel({
   const handleApplyRecommendedSwap = async (sw: PlayerSwapRecommendation) => {
     if (swapBusy) return;
     setSwapBusy(true);
+    setScrubbedMinute(null);
     try {
       await simulateSwap(match.match_id, {
         side: focusSide,
@@ -107,6 +115,7 @@ export function CoachTacticalLabPanel({
       const updated = updateMatchRoster(match.match_id, {
         csv_text: rosterCsvText.trim(),
       });
+      setRosterCsvError(!updated);
       if (updated) {
         setCoachLab(updated);
         setRosterDrawerOpen(false);
@@ -229,6 +238,13 @@ export function CoachTacticalLabPanel({
                   placeholder="home,Lamine Yamal,FW,true"
                   className="w-full rounded-xl p-2.5 bg-[#090A0C] border border-white/[0.09] text-[#E5E7EB] font-mono text-[11px] focus:outline-none focus:border-white/30"
                 />
+                {rosterCsvError && (
+                  <p className="text-rose-300">
+                    {lang === "vi"
+                      ? "Không đọc được cầu thủ nào: mỗi dòng cần ít nhất đội và tên, cách nhau bằng dấu phẩy."
+                      : "No player could be read: each line needs at least a team and a name, separated by a comma."}
+                  </p>
+                )}
                 <button
                   type="button"
                   disabled={swapBusy || !rosterCsvText.trim()}
@@ -265,7 +281,7 @@ export function CoachTacticalLabPanel({
                 >
                   {outfieldOnPitch.map((p) => (
                     <option key={p.player_id} value={p.player_id}>
-                      {p.name} ({p.position} · {Math.round(p.minutes_played)}&apos;)
+                      {p.name} ({positionText(p)} · {Math.round(p.minutes_played)}&apos;)
                     </option>
                   ))}
                 </select>
@@ -283,7 +299,7 @@ export function CoachTacticalLabPanel({
                 >
                   {outfieldBench.map((p) => (
                     <option key={p.player_id} value={p.player_id}>
-                      {p.name} ({p.position} · {p.xg_per90.toFixed(2)} xG/90)
+                      {p.name} ({positionText(p)} · {p.xg_per90.toFixed(2)} xG/90)
                     </option>
                   ))}
                 </select>
@@ -358,7 +374,7 @@ export function CoachTacticalLabPanel({
                         </span>
                         <span className="font-medium text-[#E5E7EB]">{sw.starter_out.name}</span>
                         <span className="font-mono text-[10px] text-[#646B78]">
-                          {sw.starter_out.position}→{sw.sub_in.position} · ATT{" "}
+                          {positionText(sw.starter_out)}→{sw.sub_in.position} · ATT{" "}
                           {sw.attack_delta_pct >= 0 ? "+" : ""}
                           {sw.attack_delta_pct.toFixed(0)}% · OPP{" "}
                           {sw.defense_delta_pct >= 0 ? "+" : ""}
@@ -399,7 +415,11 @@ export function CoachTacticalLabPanel({
             : coachLab.substitutions.length === 0
             ? (
                 <p className="py-3 text-xs text-[#9CA3AF]">
-                  {lang === "vi"
+                  {onPitch.length > 0
+                    ? lang === "vi"
+                      ? coachLab.headline_call_vi
+                      : coachLab.headline_call_en
+                    : lang === "vi"
                     ? editable
                       ? "Nguồn dữ liệu không có đội hình cho trận này — dán CSV đội hình ở trên để mô phỏng thay người."
                       : "Nguồn dữ liệu không có đội hình cho trận này — mở trận trong Sandbox để dán CSV đội hình."

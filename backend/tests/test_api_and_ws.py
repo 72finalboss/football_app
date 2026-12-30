@@ -85,7 +85,7 @@ def test_strength_conversion_and_what_if_on_a_server_match() -> None:
 def test_a_what_if_question_is_short_and_not_saved() -> None:
     with TestClient(app) as client:
         url = "/api/v1/matches/sb-3869685/what-if"
-        assert client.post(url, json={"question": "x" * 500}).status_code == 200
+        assert client.post(url, json={"question": "What if France score? ".ljust(500, "x")}).status_code == 200
         assert client.post(url, json={"question": "x" * 501}).status_code == 422
     # nobody read the saved questions, and anyone could fill the database with them
     assert "what_if_logs" not in Base.metadata.tables

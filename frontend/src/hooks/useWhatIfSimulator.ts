@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from "react";
 import { runWhatIf } from "@/lib/apiClient";
+import { WhatIfNotUnderstood } from "@/lib/offline/whatIf";
 import { useMatchStore } from "@/store/useMatchStore";
 import type { WhatIfQueryRequest } from "@/types/match";
 
@@ -14,11 +15,14 @@ export function useWhatIfSimulator() {
   const pinWhatIfToCharts = useMatchStore((s) => s.pinWhatIfToCharts);
 
   const [loading, setLoading] = useState(false);
+  /** why the last question got no answer */
+  const [notUnderstood, setNotUnderstood] = useState<WhatIfNotUnderstood | null>(null);
 
   const simulateQuestion = useCallback(
     async (question: string) => {
       if (!fullState || !question.trim()) return null;
       setLoading(true);
+      setNotUnderstood(null);
       try {
         const res = await runWhatIf(fullState.match, {
           question: question.trim(),
@@ -28,7 +32,8 @@ export function useWhatIfSimulator() {
         pushWhatIfResult(res);
         return res;
       } catch (err) {
-        console.warn("What-If simulation failed.", err);
+        if (err instanceof WhatIfNotUnderstood) setNotUnderstood(err);
+        else console.warn("What-If simulation failed.", err);
         return null;
       } finally {
         setLoading(false);
@@ -63,6 +68,7 @@ export function useWhatIfSimulator() {
     loading,
     activeWhatIf,
     whatIfHistory,
+    notUnderstood,
     simulateQuestion,
     simulateSliders,
     pinWhatIfToCharts,

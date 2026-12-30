@@ -3,10 +3,11 @@
 import numpy as np
 import pytest
 
+from app.chatbot.intent_parser import ScenarioNotUnderstoodError
 from app.chatbot.scenario_simulator import run_what_if_simulation
 from app.engine.trajectory import TrajectoryEngine
 from app.schemas.match_schema import MatchStateSnapshot
-from app.schemas.whatif_schema import WhatIfQueryRequest
+from app.schemas.whatif_schema import WhatIfQueryRequest, WhatIfSimulationResponse
 
 
 @pytest.mark.asyncio
@@ -159,6 +160,55 @@ async def test_inverse_goals_and_inverse_minute_solvers() -> None:
     assert res_min.inverse_solution.achievable is True
     assert (res_min.inverse_solution.required_minute or 0) > 55.0
     assert res_min.counterfactual.probabilities.home_win >= 0.85
+
+
+async def _ask(question: str, home: int = 0, away: int = 0) -> WhatIfSimulationResponse:
+    return await run_what_if_simulation(
+        engine=TrajectoryEngine(lambda_home_pre=1.55, lambda_away_pre=1.20),
+        request=WhatIfQueryRequest(question=question),
+        current_minute=60.0,
+        current_state=MatchStateSnapshot(home_goals=home, away_goals=away, home_reds=0, away_reds=0),
+        home_team="Argentina",
+        away_team="France",
+        home_short="ARG",
+        away_short="FRA",
+        added_time=4,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("question", "why"),
+    [
+        ("asdf qwerty", "I didn't understand that"),
+        ("Who will win?", "I didn't understand that"),
+        ("What if France score at minute 200?", "expected to end at 90+4', so there is no minute 200"),
+        ("What if it is 1-0 at 80'?", "It is 2–0, so the score cannot become 1–0"),
+        ("What if France win 1-0?", "It is 2–0, so the score cannot become 0–1"),
+        ("What if France score 20 goals?", "I didn't understand that"),
+    ],
+)
+async def test_a_question_that_is_not_understood_is_not_answered_with_something_else(question: str, why: str) -> None:
+    with pytest.raises(ScenarioNotUnderstoodError) as err:
+        await _ask(question, home=2)
+    assert why in err.value.message_en and err.value.message_vi
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("question", "score"),
+    [
+        ("What if France win 5-0?", (0, 5)),
+        ("What if France beat Argentina 3-2?", (2, 3)),
+        ("Nếu Argentina thua 2-3 thì sao?", (2, 3)),
+        ("What is France's win probability if it is 3-2 at 80'?", (3, 2)),  # a score is read home first
+        ("What if the 0-0 score holds until minute 75?", (0, 0)),
+        ("Giữ nguyên tỉ số thêm 10-15 phút nữa thì sao?", (0, 0)),
+    ],
+)
+async def test_the_score_goes_to_the_team_named(question: str, score: tuple[int, int]) -> None:
+    spec = (await _ask(question)).scenario
+    assert (spec.target_home_goals, spec.target_away_goals) == score
 
 
 @pytest.mark.asyncio

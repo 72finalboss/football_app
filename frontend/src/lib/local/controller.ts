@@ -10,6 +10,7 @@ import type {
   MatchAnalyticsResponse,
   MatchEvent,
   MatchFullStateResponse,
+  MatchStateSnapshot,
   MatchSummary,
   PlayerSwapRecommendation,
   RosterUpdateRequest,
@@ -19,10 +20,21 @@ import type {
   TeamSide,
   TrajectoryQueryResult,
 } from "@/types/match";
-import { shotGeometryXg } from "@/lib/offline/engine";
-import { MatchSnapshot, activeEvents, activeShots, queryAtMinute, type TrajectoryQueryParams } from "@/lib/offline/match";
+import { formatMinuteLabel, shotGeometryXg } from "@/lib/offline/engine";
+import {
+  MatchSnapshot,
+  activeEvents,
+  activeShots,
+  measuredLiveStats,
+  overridesApply,
+  queryAtMinute,
+  type OfflineMatchSeed,
+  type TrajectoryQueryParams,
+} from "@/lib/offline/match";
 import { pyFixed, pyRound } from "@/lib/offline/pyformat";
 import { parseRosterCsv } from "@/lib/offline/roster";
+import { statsHistoryAt } from "@/lib/offline/timeline";
+import { xgKnown } from "@/lib/xg";
 import { shortId, withProfileDefaults } from "./seeds";
 import { browserStorage, createLocalStore, type LocalStore } from "./store";
 import { VAR_CHECKPOINTS_KEPT, type LocalMatch } from "./types";
@@ -64,12 +76,54 @@ function onDevice(summary: MatchSummary): MatchSummary {
   return { ...summary, auto_polling_seconds: null, feed_stale_seconds: null };
 }
 
+/** `state` with `ev` in it: a score given by a feed may be ahead of the events it listed, so it is kept and added to. */
+function withEvent(state: MatchStateSnapshot | null, ev: MatchEvent): MatchStateSnapshot | null {
+  if (!state || (ev.type !== "goal" && ev.type !== "red_card")) return state;
+  const key = ev.type === "goal" ? (ev.team === "home" ? "home_goals" : "away_goals") : ev.team === "home" ? "home_reds" : "away_reds";
+  return { ...state, [key]: state[key] + 1 };
+}
+
 /** An event's minute and stoppage minute for a moment `minute` of a match of `total` minutes (the backend's). */
 function eventClock(minute: number, total: number): Pick<MatchEvent, "minute" | "added_minute"> {
   return {
     minute: pyRound(Math.min(total, minute), 1),
     added_minute: minute > total ? Math.max(0, pyRound(minute - total, 0)) : 0,
   };
+}
+
+/** Move the match to `minute`: sent back, its overrides wait until the minute they describe comes again. */
+function moveTo(m: LocalMatch, minute: number): void {
+  const s = m.seed.summary;
+  if (minute < s.current_minute) for (const v of [m.seed, ...m.varCheckpoints]) v.overrideFrom ??= s.current_minute;
+  s.current_minute = minute;
+}
+
+/** A change made before the minute the overrides describe: the match goes on from here, so that minute never comes. */
+function goOnFromHere(seed: OfflineMatchSeed): void {
+  const now = seed.summary.current_minute;
+  if (seed.statsEdits && seed.statsEdits.from > now + 1e-9) delete seed.statsEdits;
+  if (overridesApply(seed)) return;
+  seed.statsHistory = seed.statsHistory.filter((p) => p.minute <= now + 1e-9);
+  seed.manualStatsOverride = statsHistoryAt(seed.statsHistory, now);
+  seed.manualStateOverride = null;
+  delete seed.overrideFrom;
+}
+
+/** Statistics given by a feed with one more shot in them (its xG only when the feed counts xG). */
+function withShot(stats: LiveTacticalStats, shot: ShotEvent, countsXg: boolean): LiveTacticalStats {
+  const out = { ...stats };
+  const xg = countsXg ? shot.xg : 0;
+  const onTarget = shot.outcome === "goal" || shot.outcome === "saved" ? 1 : 0;
+  if (shot.team === "home") {
+    out.home_shots += 1;
+    out.home_sot += onTarget;
+    out.home_xg = pyRound(out.home_xg + xg, 4);
+  } else {
+    out.away_shots += 1;
+    out.away_sot += onTarget;
+    out.away_xg = pyRound(out.away_xg + xg, 4);
+  }
+  return out;
 }
 
 export class LocalMatches {
@@ -150,7 +204,11 @@ export class LocalMatches {
 
   query(id: string, params: TrajectoryQueryParams): TrajectoryQueryResult | null {
     const e = this.entry(id);
-    return e ? queryAtMinute(e.match.seed, params) : null;
+    if (!e) return null;
+    const { seed } = e.match;
+    // a minute still to come (the slider dragged forward) is shown with the goals the match has by then
+    const ahead = params.minute > seed.summary.current_minute;
+    return queryAtMinute(ahead ? { ...seed, summary: { ...seed.summary, current_minute: params.minute } } : seed, params);
   }
 
   analytics(id: string): MatchAnalyticsResponse | null {
@@ -280,7 +338,9 @@ export class LocalMatches {
       const fullEnd = s.total_minutes + s.added_time;
       switch (action) {
         case "play":
-          if (s.current_minute >= fullEnd) s.current_minute = 0;
+          if (s.current_minute >= fullEnd) {
+            moveTo(m, 0); // played again from kick-off
+          }
           s.status = "live";
           if (opts.speed != null) s.playback_speed = opts.speed;
           return;
@@ -293,13 +353,13 @@ export class LocalMatches {
           m.varCheckpoints = [];
           const r = m.seed.summary;
           if (opts.minute != null) r.current_minute = opts.minute;
-          r.status = "paused";
+          r.status = r.current_minute >= r.total_minutes + r.added_time && m.original.summary.status === "ft" ? "ft" : "paused";
           r.playback_speed = speed;
           return;
         }
         case "seek":
           if (opts.minute == null) return false;
-          s.current_minute = Math.max(0, Math.min(fullEnd, opts.minute));
+          moveTo(m, Math.max(0, Math.min(fullEnd, opts.minute)));
           if (s.current_minute >= fullEnd) s.status = "ft";
           else if (s.status === "ft") s.status = "paused";
           return;
@@ -320,6 +380,8 @@ export class LocalMatches {
       shots: clone(m.seed.shots),
       manualStateOverride: clone(m.seed.manualStateOverride),
       manualStatsOverride: clone(m.seed.manualStatsOverride),
+      overrideFrom: m.seed.overrideFrom,
+      statsEdits: m.seed.statsEdits,
     });
     if (m.varCheckpoints.length > VAR_CHECKPOINTS_KEPT) m.varCheckpoints = m.varCheckpoints.slice(-VAR_CHECKPOINTS_KEPT);
   }
@@ -338,21 +400,23 @@ export class LocalMatches {
       const label = req.team === "home" ? s.home_short : s.away_short;
       const player = req.player?.trim() || (req.team === "home" ? s.home_team : s.away_team);
       const goal = req.type === "goal";
-      const at = pyFixed(evMin, 0);
-      this.checkpoint(m, `${goal ? "Bàn thắng" : "Thẻ đỏ"} ${label} (${at}')`, `${goal ? "Goal" : "Red card"} ${label} (${at}')`);
-      if (evMin > s.current_minute) s.current_minute = evMin;
+      const at = formatMinuteLabel(evMin, s.total_minutes);
+      this.checkpoint(m, `${goal ? "Bàn thắng" : "Thẻ đỏ"} ${label} (${at})`, `${goal ? "Goal" : "Red card"} ${label} (${at})`);
+      const on = eventClock(evMin, s.total_minutes);
+      s.current_minute = Math.max(s.current_minute, evMin, on.minute + on.added_minute);
+      goOnFromHere(m.seed);
       const ev: MatchEvent = {
         id: `ev-${shortId()}`,
-        ...eventClock(evMin, s.total_minutes),
+        ...on,
         type: req.type,
         team: req.team,
         player,
         detail_vi: "",
         detail_en: "",
       };
-      m.seed.allEvents = [...activeEvents(m.seed), ev];
       // a logged goal has no shot location: no shot / xG is invented for it (use the shot logger for that)
-      m.seed.manualStateOverride = null;
+      m.seed.allEvents = [...activeEvents(m.seed), ev];
+      m.seed.manualStateOverride = withEvent(m.seed.manualStateOverride, ev);
     });
   }
 
@@ -367,9 +431,11 @@ export class LocalMatches {
       const label = req.team === "home" ? s.home_short : s.away_short;
       const player = req.player?.trim() || (req.team === "home" ? s.home_team : s.away_team);
       const goal = req.outcome === "goal";
-      const at = pyFixed(shMin, 0);
-      this.checkpoint(m, `${goal ? "Bàn thắng (Sút)" : "Cú sút"} ${label} (${at}')`, `${goal ? "Goal (Shot)" : "Shot"} ${label} (${at}')`);
-      if (shMin > s.current_minute) s.current_minute = shMin;
+      const at = formatMinuteLabel(shMin, s.total_minutes);
+      this.checkpoint(m, `${goal ? "Bàn thắng (Sút)" : "Cú sút"} ${label} (${at})`, `${goal ? "Goal (Shot)" : "Shot"} ${label} (${at})`);
+      const on = eventClock(shMin, s.total_minutes);
+      s.current_minute = Math.max(s.current_minute, shMin, on.minute + on.added_minute);
+      goOnFromHere(m.seed);
       const flags = {
         isHeader: req.is_header ?? false,
         isSetPiece: req.is_set_piece ?? false,
@@ -398,12 +464,14 @@ export class LocalMatches {
         xg_source: "geometric_logistic",
       };
       m.seed.shots = [...activeShots(m.seed), shot];
-      m.seed.manualStatsOverride = null;
+      // a feed's figures do not count this shot
+      const given = m.seed.manualStatsOverride;
+      if (given) m.seed.manualStatsOverride = withShot(given, shot, xgKnown(given, this.snapshotOf(this.entry(id)!).state));
       if (goal) {
         const detail = `xG ${pyFixed(geo.xg, 2)} (${pyFixed(geo.distance_m, 1)}m)`;
         const ev: MatchEvent = {
           id: `ev-${shId}`,
-          ...eventClock(shMin, s.total_minutes),
+          ...on,
           type: "goal",
           team: req.team,
           player,
@@ -411,7 +479,7 @@ export class LocalMatches {
           detail_en: detail,
         };
         m.seed.allEvents = [...activeEvents(m.seed), ev];
-        m.seed.manualStateOverride = null;
+        m.seed.manualStateOverride = withEvent(m.seed.manualStateOverride, ev);
       }
     });
   }
@@ -425,6 +493,8 @@ export class LocalMatches {
       m.seed.shots = cp.shots;
       m.seed.manualStateOverride = cp.manualStateOverride;
       m.seed.manualStatsOverride = cp.manualStatsOverride;
+      m.seed.overrideFrom = cp.overrideFrom;
+      m.seed.statsEdits ??= cp.statsEdits;
       const s = m.seed.summary;
       s.var_rollback_count += 1;
       s.last_var_notice_vi = `VAR hoàn tác: hủy ${cp.labelVi} — đã khôi phục chính xác tỉ số, bộ đếm xG & ma trận xác suất.`;
@@ -432,10 +502,18 @@ export class LocalMatches {
     });
   }
 
-  /** backend LiveMatchManager.update_live_stats: the live statistics entered by hand. */
+  /** The live statistics corrected by hand: what was changed is added to the running figures from now on. */
   updateStats(id: string, stats: LiveTacticalStats): MatchFullStateResponse | null {
     return this.change(id, (m) => {
-      m.seed.manualStatsOverride = clone(stats);
+      const running = measuredLiveStats(m.seed);
+      const delta: NonNullable<OfflineMatchSeed["statsEdits"]>["delta"] = {};
+      for (const k of Object.keys(running) as (keyof LiveTacticalStats)[]) {
+        const d = pyRound((stats[k] ?? 0) - (running[k] ?? 0), 4);
+        if (running[k] !== null && stats[k] !== null && d !== 0) delta[k] = d;
+      }
+      const now = m.seed.summary.current_minute;
+      if (Object.keys(delta).length) m.seed.statsEdits = { from: Math.min(now, m.seed.statsEdits?.from ?? now), delta };
+      else delete m.seed.statsEdits;
     });
   }
 
@@ -446,14 +524,18 @@ export class LocalMatches {
     });
   }
 
-  /** backend LiveMatchManager.update_match_roster: a line-up as JSON or CSV; the home side's coach lab after it. */
+  /**
+   * backend LiveMatchManager.update_match_roster: a line-up as JSON or CSV; the home side's coach lab after it, null
+   * when no player could be read from it (the line-up stays as it was).
+   */
   updateRoster(id: string, req: RosterUpdateRequest): CoachDecisionLabResponse | null {
     const done = this.change(id, (m) => {
       if (req.roster?.length) {
         m.seed.roster = req.roster.map(withProfileDefaults);
       } else if (req.csv_text) {
         const parsed = parseRosterCsv(req.csv_text, m.seed.summary.home_team, m.seed.summary.away_team);
-        if (parsed.length) m.seed.roster = parsed;
+        if (!parsed.length) return false;
+        m.seed.roster = parsed;
       }
     });
     return done ? this.coachLab(id, "home") : null;

@@ -6,7 +6,7 @@ from collections.abc import Callable
 from typing import Any
 
 from app.engine.fitted_params import default_added_time
-from app.engine.momentum import format_minute_label
+from app.engine.momentum import event_minute_label
 from app.engine.trajectory import TrajectoryEngine
 from app.schemas.analytics_schema import PlayerWPAEntry, ShotEvent
 from app.schemas.match_schema import EventTimelineMarker, TeamSide
@@ -112,7 +112,7 @@ def compute_player_wpa_leaderboard(
 
         if abs(team_swing) > float(rec["peak_abs"]):
             ev_t = ev.minute + ev.added_minute
-            lbl = format_minute_label(ev_t, regular_minutes)
+            lbl = event_minute_label(ev.id, ev_t, regular_minutes)
             icon = "⚽" if ev.type == "goal" else "🟥"
             rec["peak_abs"] = abs(team_swing)
             rec["peak_min"] = ev_t
@@ -138,7 +138,7 @@ def compute_player_wpa_leaderboard(
                 # for missed/saved/blocked shots, attribute exact counterfactual execution WPA (-q * delta_p_goal).
                 rec["total_wpa"] = float(rec["total_wpa"]) + exec_wpa
                 if abs(exec_wpa) > float(rec["peak_abs"]):
-                    lbl = format_minute_label(sh.minute, regular_minutes)
+                    lbl = event_minute_label(sh.id, sh.minute, regular_minutes)
                     rec["peak_abs"] = abs(exec_wpa)
                     rec["peak_min"] = sh.minute
                     rec["peak_vi"] = f"{lbl} bỏ lỡ xG {sh.xg:.2f} ({exec_wpa * 100:+.1f}% WPA)"

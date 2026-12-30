@@ -29,7 +29,7 @@ import { addMatchEvent, openSandbox, rollbackVar, type PlaybackAction } from "@/
 import { t } from "@/lib/i18n";
 import { matchHref } from "@/lib/matchHref";
 import { isWeakPrior, priorTagText, priorTagTitle } from "@/lib/priorProvenance";
-import { formatMinuteDisplay, formatPct } from "@/lib/probabilityFormatters";
+import { formatMinuteDisplay, formatPct, matchMinuteText } from "@/lib/probabilityFormatters";
 import { xgKnown } from "@/lib/xg";
 import { useMatchStore } from "@/store/useMatchStore";
 import type {
@@ -68,6 +68,7 @@ export function MatchHeader({
   const setShowProMetrics = useMatchStore((s) => s.setShowProMetrics);
   const scrubbedMinute = useMatchStore((s) => s.scrubbedMinute);
   const scrubbedQuery = useMatchStore((s) => s.scrubbedQuery);
+  const setScrubbedMinute = useMatchStore((s) => s.setScrubbedMinute);
   const setFullState = useMatchStore((s) => s.setFullState);
 
   const [calibrationOpen, setCalibrationOpen] = useState(false);
@@ -91,6 +92,8 @@ export function MatchHeader({
 
   const isPlaying = match.status === "live";
   const triggeredAlertsCount = alerts.filter((a) => a.triggered).length;
+  // the threat, qualification and xG figures are the match's now: not shown beside an earlier minute's score
+  const atNow = scrubbedMinute === null;
   const tension10m = analytics?.goal_threat.next_10m ?? match.radar.late_goal_tension_10m;
   const ko = analytics?.knockout;
 
@@ -121,12 +124,15 @@ export function MatchHeader({
     return () => document.removeEventListener("mousedown", onDocClick);
   }, [menuOpen]);
 
-  const handleInjectEvent = (type: EventType, team: TeamSide) => {
-    const updated = addMatchEvent(match.match_id, { minute: match.current_minute, type, team });
+  const handleInjectEvent = async (type: EventType, team: TeamSide) => {
+    // at the minute shown: the match goes there first when an earlier one is previewed
+    if (scrubbedMinute !== null) await onControl?.("seek", { minute: scrubbedMinute });
+    const updated = addMatchEvent(match.match_id, { minute: displayMin, type, team });
     if (updated) setFullState(updated);
   };
 
   const handleVarRollback = () => {
+    setScrubbedMinute(null);
     const updated = rollbackVar(match.match_id, lang === "vi" ? "VAR hủy quyết định" : "VAR Disallowed / Overturned");
     if (updated) setFullState(updated);
   };
@@ -181,6 +187,10 @@ export function MatchHeader({
                     ? "CHƯA CẬP NHẬT"
                     : "NOT UPDATED"
                   : `AUTO ${match.auto_polling_seconds}s`
+                : match.status === "ft"
+                ? lang === "vi"
+                  ? "KẾT THÚC"
+                  : "FINISHED"
                 : connected
                 ? "LIVE SYNC"
                 : "SYNC"}
@@ -345,9 +355,11 @@ export function MatchHeader({
               <div className="mt-1 flex flex-wrap items-center sm:justify-end gap-2 text-xs font-mono tabular-nums text-[#9CA3AF]">
                 {showProMetrics && (
                   <>
+                    {atNow && (
                     <span>
                       xG {xgKnown(match.live_stats, match.state) ? <AnimatedNumber value={match.live_stats.home_xg} decimals={2} /> : "—"}
                     </span>
+                    )}
                     {Math.abs(activeQuery.bayesian_multiplier_home - 1) >= 0.03 && (
                       <span className="text-emerald-400 text-[11px]">
                         ×{activeQuery.bayesian_multiplier_home.toFixed(2)}
@@ -366,12 +378,12 @@ export function MatchHeader({
             <div className="flex items-center gap-2 font-mono text-xs tabular-nums text-[#9CA3AF] mb-1">
               <span className="inline-flex items-center gap-1.5 text-[#F5F6F8]">
                 {isPlaying && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />}
-                {formatMinuteDisplay(displayMin, match.total_minutes)}
+                {atNow ? matchMinuteText(match) : formatMinuteDisplay(displayMin, match.total_minutes)}
               </span>
               {scrubbedMinute !== null && (
                 <span className="text-amber-400 font-sans text-[11px]">Scrub</span>
               )}
-              {tension10m > 0.08 && (
+              {atNow && tension10m > 0.08 && (
                 <span className="hidden sm:inline text-[#646B78]">
                   · 10&apos; <span className="text-amber-400">{formatPct(tension10m, 0)}</span>
                 </span>
@@ -402,7 +414,7 @@ export function MatchHeader({
                 </span>
               )}
 
-              {ko?.enabled ? (
+              {atNow && ko?.enabled ? (
                 <span className="text-[#9CA3AF]">
                   {ko.is_two_leg ? `Agg ${ko.aggregate_home}–${ko.aggregate_away} · ` : ""}
                   Qual {match.home_short}{" "}
@@ -430,9 +442,11 @@ export function MatchHeader({
               <div className="mt-1 flex flex-wrap items-center justify-end sm:justify-start gap-2 text-xs font-mono tabular-nums text-[#9CA3AF]">
                 {showProMetrics && (
                   <>
+                    {atNow && (
                     <span>
                       xG {xgKnown(match.live_stats, match.state) ? <AnimatedNumber value={match.live_stats.away_xg} decimals={2} /> : "—"}
                     </span>
+                    )}
                     {Math.abs(activeQuery.bayesian_multiplier_away - 1) >= 0.03 && (
                       <span className="text-amber-400 text-[11px]">
                         ×{activeQuery.bayesian_multiplier_away.toFixed(2)}
@@ -592,7 +606,7 @@ export function MatchHeader({
             <button
               type="button"
               id="inject-home-goal-btn"
-              onClick={() => handleInjectEvent("goal", "home")}
+              onClick={() => void handleInjectEvent("goal", "home")}
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full btn-editorial-ghost hover:text-emerald-400"
             >
               <Plus className="w-3 h-3 text-emerald-400" />
@@ -601,7 +615,7 @@ export function MatchHeader({
             <button
               type="button"
               id="inject-away-goal-btn"
-              onClick={() => handleInjectEvent("goal", "away")}
+              onClick={() => void handleInjectEvent("goal", "away")}
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full btn-editorial-ghost hover:text-amber-400"
             >
               <Plus className="w-3 h-3 text-amber-400" />
@@ -610,7 +624,7 @@ export function MatchHeader({
             <button
               type="button"
               id="inject-home-red-btn"
-              onClick={() => handleInjectEvent("red_card", "home")}
+              onClick={() => void handleInjectEvent("red_card", "home")}
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full btn-editorial-ghost hover:text-rose-400"
             >
               <span className="w-1.5 h-2 rounded-[1px] bg-rose-500 inline-block" />
@@ -619,7 +633,7 @@ export function MatchHeader({
             <button
               type="button"
               id="inject-away-red-btn"
-              onClick={() => handleInjectEvent("red_card", "away")}
+              onClick={() => void handleInjectEvent("red_card", "away")}
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full btn-editorial-ghost hover:text-rose-400"
             >
               <span className="w-1.5 h-2 rounded-[1px] bg-rose-500 inline-block" />

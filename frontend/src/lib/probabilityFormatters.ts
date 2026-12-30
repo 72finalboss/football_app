@@ -16,6 +16,11 @@ export function formatMinuteDisplay(minute: number, regularMinutes = 90): string
   return `${regularMinutes}+${m - regularMinutes}'`;
 }
 
+/** A match's minute now, "FT" once it is over. */
+export function matchMinuteText(match: { status: string; current_minute: number; total_minutes: number }): string {
+  return match.status === "ft" ? "FT" : formatMinuteDisplay(match.current_minute, match.total_minutes);
+}
+
 /**
  * Compute background and foreground styling for a cell (i, j) in the 11x11 Score Matrix:
  * - Lower triangle (i > j): Home Win (Emerald #10B981)

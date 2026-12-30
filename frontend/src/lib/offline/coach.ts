@@ -283,22 +283,48 @@ export function simulateSwap(
     qualify_delta: qp !== null && baseQual !== null ? pyRound(qp - baseQual, 4) : null,
     projected_goals_delta: pyRound(remOwn * (attM - 1) - remOpp * (defM - 1), 3),
     rationale_vi:
-      `Rút ${starterOut.name} (${starterOut.position}, ${mins}'${fatVi}) → ` +
-      `Tung ${subIn.name} (${subIn.position}, ${subStats}): ` +
+      `Rút ${starterOut.name} (${positionText(starterOut)}, ${mins}'${fatVi}) → ` +
+      `Tung ${subIn.name} (${positionText(subIn)}, ${subStats}): ` +
       `Công ${pySigned(attPct, 1)}%, Thủ đối phương ${pySigned(defPct, 1)}%.`,
     rationale_en:
-      `Off ${starterOut.name} (${starterOut.position}, ${mins}'${fatEn}) → ` +
-      `On ${subIn.name} (${subIn.position}, ${subStats}): ` +
+      `Off ${starterOut.name} (${positionText(starterOut)}, ${mins}'${fatEn}) → ` +
+      `On ${subIn.name} (${positionText(subIn)}, ${subStats}): ` +
       `Attack ${pySigned(attPct, 1)}%, Opp Threat ${pySigned(defPct, 1)}%.`,
   };
+}
+
+/** A player's position, "?" when the source does not give it. */
+export function positionText(p: PlayerProfile): string {
+  return p.position_known === false ? "?" : p.position;
 }
 
 function coachCall(
   focusTeam: string,
   top: readonly PlayerSwapRecommendation[],
   ko: KnockoutConfig,
-  baseQual: number | null
+  baseQual: number | null,
+  hasLineUp: boolean,
+  bench: readonly PlayerProfile[],
+  limitReached: number | null
 ): [string, string] {
+  if (hasLineUp && limitReached !== null) {
+    return [
+      `${focusTeam} đã dùng hết ${limitReached} quyền thay người.`,
+      `${focusTeam} have used all ${limitReached} substitutions.`,
+    ];
+  }
+  if (hasLineUp && bench.length === 0) {
+    return [
+      `Danh sách đội hình không còn dự bị nào chưa vào sân của ${focusTeam}: không có phương án thay người để so sánh.`,
+      `The line-up lists no unused substitute for ${focusTeam}: no substitution to weigh.`,
+    ];
+  }
+  if (hasLineUp && top.length === 0) {
+    return [
+      `Nguồn dữ liệu không cho biết vị trí của các cầu thủ dự bị ${focusTeam}: không gợi ý được phương án thay người.`,
+      `The line-up does not say where ${focusTeam}'s substitutes play: no substitution to suggest.`,
+    ];
+  }
   if (top.length === 0) {
     return [
       `Chưa có đội hình từ nguồn dữ liệu cho ${focusTeam}: không có phương án thay người để so sánh.`,
@@ -345,6 +371,11 @@ export interface CoachLabInput {
   shootoutWinner: TeamSide | null;
 }
 
+/** backend max_substitutions: five in 90 minutes, one more in extra time. */
+function maxSubstitutions(minute: number, totalMinutes: number): number {
+  return 5 + (totalMinutes > 90 && minute > 90 ? 1 : 0);
+}
+
 /** backend evaluate_coach_decision_lab: the line-up's real starter -> bench swaps for `focusSide`. */
 export function coachLab(input: CoachLabInput, focusSide: TeamSide = "home"): CoachDecisionLabResponse {
   const { engine: eng, query: q, knockout: ko, shootoutWinner } = input;
@@ -355,11 +386,17 @@ export function coachLab(input: CoachLabInput, focusSide: TeamSide = "home"): Co
   const [baseWin, baseDraw, baseLoss, , , baseQual] = evaluateModifiedRates(eng, q, focusSide, 1, 1, ko, roster, shootoutWinner);
 
   const onPitch = roster.filter((p) => p.team === focusSide && p.is_on_pitch);
-  const bench = roster.filter((p) => p.team === focusSide && !p.is_on_pitch);
+  // only players who can still come on (Law 3): nobody who has gone off, and nobody once the substitutions are used
+  const cameOn = roster.filter((p) => p.team === focusSide && !p.is_starter && (p.is_on_pitch || p.minutes_played > 0)).length;
+  const limit = maxSubstitutions(q.minute, eng.totalMinutes);
+  const bench =
+    cameOn < limit
+      ? roster.filter((p) => p.team === focusSide && !p.is_on_pitch && !p.is_starter && p.minutes_played <= 0)
+      : [];
   const outStarters = onPitch.filter((p) => p.position !== "GK");
-  const outBench = bench.filter((p) => p.position !== "GK");
   const starters = outStarters.length > 0 ? outStarters : onPitch;
-  const subs = outBench.length > 0 ? outBench : bench;
+  // suggested: outfield players only, so nobody whose position the source does not give (they may be a goalkeeper)
+  const subs = bench.filter((p) => p.position_known !== false && p.position !== "GK");
 
   const candidates: PlayerSwapRecommendation[] = [];
   for (const out of starters) for (const inn of subs) candidates.push(simulateSwap(eng, q, focusSide, out, inn, ko, roster, shootoutWinner));
@@ -389,7 +426,7 @@ export function coachLab(input: CoachLabInput, focusSide: TeamSide = "home"): Co
     sub_key: sw.swap_id,
     label_vi: `${sw.sub_in.name} thay ${sw.starter_out.name}`,
     label_en: `${sw.sub_in.name} for ${sw.starter_out.name}`,
-    role_tag: `${sw.starter_out.position}→${sw.sub_in.position} · ATT ${pySigned(sw.attack_delta_pct, 0)}% · OPP ${pySigned(sw.defense_delta_pct, 0)}%`,
+    role_tag: `${positionText(sw.starter_out)}→${sw.sub_in.position} · ATT ${pySigned(sw.attack_delta_pct, 0)}% · OPP ${pySigned(sw.defense_delta_pct, 0)}%`,
     attack_delta_pct: pyRound(sw.attack_delta_pct),
     defense_delta_pct: pyRound(sw.defense_delta_pct),
     win_prob: sw.win_prob,
@@ -399,7 +436,7 @@ export function coachLab(input: CoachLabInput, focusSide: TeamSide = "home"): Co
     summary_vi: sw.rationale_vi,
     summary_en: sw.rationale_en,
   }));
-  const [callVi, callEn] = coachCall(focusTeam, top, ko, baseQual);
+  const [callVi, callEn] = coachCall(focusTeam, top, ko, baseQual, onPitch.length > 0, bench, cameOn >= limit ? limit : null);
   return {
     match_id: input.matchId,
     minute: pyRound(q.minute, 1),

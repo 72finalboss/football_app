@@ -180,9 +180,26 @@ interface MotionSlideDrawerProps {
   children: React.ReactNode;
 }
 
-/** Slide-over drawer: right edge on desktop, bottom sheet on mobile. */
+/** Tailwind's `lg` breakpoint; false until mounted. */
+function useIsDesktop(): boolean {
+  const [desktop, setDesktop] = useState(false);
+  useEffect(() => {
+    const query = window.matchMedia("(min-width: 1024px)");
+    const update = () => setDesktop(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+  return desktop;
+}
+
+/**
+ * Slide-over drawer: right edge on desktop, bottom sheet on mobile. Only the one shown is mounted: two copies of the
+ * content would share its element ids and its animated tab highlight.
+ */
 export function MotionSlideDrawer({ open, onClose, children }: MotionSlideDrawerProps) {
   useEscapeToClose(open, onClose);
+  const desktop = useIsDesktop();
 
   return (
     <AnimatePresence>
@@ -198,26 +215,30 @@ export function MotionSlideDrawer({ open, onClose, children }: MotionSlideDrawer
           }}
           className="fixed inset-0 z-50 flex flex-col justify-end lg:flex-row lg:justify-end bg-black/65 backdrop-blur-sm"
         >
+          {desktop ? (
           <motion.div
+            key="side"
             initial={{ x: "100%", opacity: 0.6 }}
             animate={{ x: 0, opacity: 1 }}
             exit={{ x: "100%", opacity: 0.4 }}
             transition={SPRING_SMOOTH}
-            className="hidden lg:flex w-full max-w-[440px] h-full border-l border-white/[0.08] bg-[#0B0D11]/95 backdrop-blur-xl shadow-2xl overflow-y-auto"
+            className="flex w-full max-w-[440px] h-full border-l border-white/[0.08] bg-[#0B0D11]/95 backdrop-blur-xl shadow-2xl overflow-y-auto"
           >
             <div className="w-full p-5">{children}</div>
           </motion.div>
-
+          ) : (
           <motion.div
+            key="sheet"
             initial={{ y: "100%" }}
             animate={{ y: 0 }}
             exit={{ y: "100%" }}
             transition={SPRING_SMOOTH}
-            className="lg:hidden w-full max-h-[86vh] overflow-y-auto rounded-t-3xl border-t border-white/[0.1] bg-[#0B0D11]/98 backdrop-blur-xl shadow-2xl p-4 pb-6"
+            className="w-full max-h-[86vh] overflow-y-auto rounded-t-3xl border-t border-white/[0.1] bg-[#0B0D11]/98 backdrop-blur-xl shadow-2xl p-4 pb-6"
           >
             <div className="w-10 h-1 rounded-full bg-white/15 mx-auto mb-3" />
             {children}
           </motion.div>
+          )}
         </motion.div>
       )}
     </AnimatePresence>

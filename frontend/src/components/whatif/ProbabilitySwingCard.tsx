@@ -17,6 +17,7 @@ interface ProbabilitySwingCardProps {
   result: WhatIfSimulationResponse;
   homeTeam: string;
   awayTeam: string;
+  regularMinutes: number;
   isPinned: boolean;
   onPin: () => void;
 }
@@ -39,6 +40,7 @@ export function ProbabilitySwingCard({
   result,
   homeTeam,
   awayTeam,
+  regularMinutes,
   isPinned,
   onPin,
 }: ProbabilitySwingCardProps) {
@@ -86,7 +88,7 @@ export function ProbabilitySwingCard({
           “{result.question}”
         </span>
         <span className="shrink-0 font-mono tabular-nums text-[11px] text-[#9CA3AF]">
-          {formatMinuteDisplay(result.scenario.target_minute)} ·{" "}
+          {formatMinuteDisplay(result.scenario.target_minute, regularMinutes)} ·{" "}
           {result.counterfactual.state.home_goals}–
           {result.counterfactual.state.away_goals}
         </span>

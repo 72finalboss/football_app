@@ -28,6 +28,7 @@ import {
   MOMENTUM_SCALES,
   XG_FAST_DECAY_MIN,
   bayesianMultipliers,
+  eventMinuteLabel,
   formatMinuteLabel,
   knockoutQualification,
   trQuery,
@@ -221,7 +222,7 @@ export function wpaLeaderboard(
     else if (ev.type === "red_card") r.red_cards += 1;
     if (Math.abs(sw) > r.peakAbs) {
       const t = ev.minute + ev.added_minute;
-      const lbl = formatMinuteLabel(t, regularMinutes);
+      const lbl = eventMinuteLabel(ev.id, t, regularMinutes);
       const icon = ev.type === "goal" ? "⚽" : "🟥";
       r.peakAbs = Math.abs(sw);
       r.peakMin = t;
@@ -241,7 +242,7 @@ export function wpaLeaderboard(
         // a goal's whole swing is already counted through its marker; a miss costs -xG x the goal swing
         r.total_wpa += exec;
         if (Math.abs(exec) > r.peakAbs) {
-          const lbl = formatMinuteLabel(sh.minute, regularMinutes);
+          const lbl = eventMinuteLabel(sh.id, sh.minute, regularMinutes);
           r.peakAbs = Math.abs(exec);
           r.peakMin = sh.minute;
           r.peakVi = `${lbl} bỏ lỡ xG ${pyFixed(sh.xg, 2)} (${pySigned(exec * 100, 1)}% WPA)`;
@@ -360,7 +361,7 @@ export function casterDesk(d: CasterDeskInput): BroadcastCasterDeskResponse {
   const q = d.query;
   const st = q.state;
   const scoreText = `${st.home_goals}–${st.away_goals}`;
-  const minuteInt = pyRound(q.minute);
+  const now = formatMinuteLabel(q.minute, d.engine.totalMinutes);
   const next = nextGoalSwing(d.engine, q, d.homeTeam, d.awayTeam, d.knockoutConfig);
   const ls = d.liveStats;
   const hf = d.homeFinishing;
@@ -389,8 +390,8 @@ export function casterDesk(d: CasterDeskInput): BroadcastCasterDeskResponse {
       badge_en: "EXACT SCORELINE",
       headline_vi: `Tỉ số chung cuộc khả dĩ #1: ${ml.score} (${pct(ml.probability, 1)}%) · Bàn thắng kỳ vọng cuối trận ${pyFixed(pf.home, 2)}–${pyFixed(pf.away, 2)}`,
       headline_en: `#1 Most Likely Final Score: ${ml.score} (${pct(ml.probability, 1)}%) · Projected Final Goals ${pyFixed(pf.home, 2)}–${pyFixed(pf.away, 2)}`,
-      script_vi: `Theo ma trận Dixon-Coles trực tiếp ở phút ${minuteInt}', 3 tỉ số chung cuộc có xác suất cao nhất hiện là ${top3}, với tổng bàn thắng kỳ vọng cả trận ${pyFixed(pf.home, 2)} – ${pyFixed(pf.away, 2)}.`,
-      script_en: `At minute ${minuteInt}', our live bivariate Dixon-Coles distribution projects the top 3 final scorelines as ${top3}, with expected full-time goals of ${pyFixed(pf.home, 2)} – ${pyFixed(pf.away, 2)}.`,
+      script_vi: `Theo ma trận Dixon-Coles trực tiếp ở phút ${now}, 3 tỉ số chung cuộc có xác suất cao nhất hiện là ${top3}, với tổng bàn thắng kỳ vọng cả trận ${pyFixed(pf.home, 2)} – ${pyFixed(pf.away, 2)}.`,
+      script_en: `At minute ${now}, our live bivariate Dixon-Coles distribution projects the top 3 final scorelines as ${top3}, with expected full-time goals of ${pyFixed(pf.home, 2)} – ${pyFixed(pf.away, 2)}.`,
       metric_highlight: `${ml.score} (${pct(ml.probability, 0)}%)`,
     });
   }
@@ -402,19 +403,21 @@ export function casterDesk(d: CasterDeskInput): BroadcastCasterDeskResponse {
       priority: 1,
       badge_vi: "BÀN KẾ TIẾP",
       badge_en: "NEXT GOAL CUE",
-      headline_vi: `Đòn bẩy bàn tiếp theo ở phút ${minuteInt}': ${d.homeShort} +${pyFixed(next.home_goal_swing_pct, 0)}% / ${d.awayShort} +${pyFixed(next.away_goal_swing_pct, 0)}%`,
-      headline_en: `Next-goal leverage at ${minuteInt}': ${d.homeShort} +${pyFixed(next.home_goal_swing_pct, 0)}% / ${d.awayShort} +${pyFixed(next.away_goal_swing_pct, 0)}%`,
+      headline_vi: `Đòn bẩy bàn tiếp theo ở phút ${now}: ${d.homeShort} +${pyFixed(next.home_goal_swing_pct, 0)}% / ${d.awayShort} +${pyFixed(next.away_goal_swing_pct, 0)}%`,
+      headline_en: `Next-goal leverage at ${now}: ${d.homeShort} +${pyFixed(next.home_goal_swing_pct, 0)}% / ${d.awayShort} +${pyFixed(next.away_goal_swing_pct, 0)}%`,
       script_vi: next.summary_vi,
       script_en: next.summary_en,
       metric_highlight: `10' Goal ${pct(gt.next_10m, 0)}%`,
     });
   }
 
-  const biggest = firstMax(d.markers, (m) => Math.abs(m.home_win_swing));
+  // the larger of the two sides' changes: a late equaliser may leave the home side's chance almost as it was
+  const swing = (m: EventTimelineMarker) => Math.max(Math.abs(m.home_win_swing), Math.abs(m.away_win_swing));
+  const biggest = firstMax(d.markers, swing);
   if (biggest !== undefined) {
-    const evM = pyRound(biggest.event.minute);
+    const evM = eventMinuteLabel(biggest.event.id, biggest.event.minute + biggest.event.added_minute, d.engine.totalMinutes);
     const actor = biggest.event.player || (biggest.event.team === "home" ? d.homeTeam : d.awayTeam);
-    const swingAbs = Math.abs(biggest.home_win_swing) * 100;
+    const swingAbs = swing(biggest) * 100;
     const red = biggest.event.type === "red_card";
     const evVi = red ? "thẻ đỏ" : "bàn thắng";
     const evEn = red ? "red card" : "goal";
@@ -424,10 +427,10 @@ export function casterDesk(d: CasterDeskInput): BroadcastCasterDeskResponse {
       priority: 1,
       badge_vi: "BƯỚC NGOẶT",
       badge_en: "TURNING POINT",
-      headline_vi: `Phút ${evM}' (${actor}): Bước ngoặt làm xoay chuyển ${pyFixed(swingAbs, 1)}% cán cân trận đấu`,
-      headline_en: `${evM}' (${actor}): The ${evEn} that swung the match by ${pyFixed(swingAbs, 1)}%`,
-      script_vi: `Tình huống ${evVi} của ${actor} ở phút ${evM}' là khoảnh khắc lớn nhất tính đến lúc này, tạo cú đảo chiều ${pyFixed(swingAbs, 1)}% xác suất chiến thắng.`,
-      script_en: `${actor}'s ${evM}' ${evEn} remains the defining moment of the match, triggering a massive ${pyFixed(swingAbs, 1)}% swing in live win probability.`,
+      headline_vi: `Phút ${evM} (${actor}): Bước ngoặt làm xoay chuyển ${pyFixed(swingAbs, 1)}% cán cân trận đấu`,
+      headline_en: `${evM} (${actor}): The ${evEn} that swung the match by ${pyFixed(swingAbs, 1)}%`,
+      script_vi: `Tình huống ${evVi} của ${actor} ở phút ${evM} là khoảnh khắc lớn nhất tính đến lúc này, tạo cú đảo chiều ${pyFixed(swingAbs, 1)}% xác suất chiến thắng.`,
+      script_en: `${actor}'s ${evM} ${evEn} remains the defining moment of the match, triggering a massive ${pyFixed(swingAbs, 1)}% swing in live win probability.`,
       metric_highlight: `Δ ${pyFixed(swingAbs, 1)}%`,
     });
   }
@@ -450,11 +453,11 @@ export function casterDesk(d: CasterDeskInput): BroadcastCasterDeskResponse {
       headline_vi: `Tổng tỉ số ${agg}: ${pct(ko.extra_time_prob, 0)}% đá Hiệp phụ · ${pct(ko.penalties_prob, 0)}% Luân lưu`,
       headline_en: `Aggregate ${agg}: ${pct(ko.extra_time_prob, 0)}% Extra Time · ${pct(ko.penalties_prob, 0)}% Penalties`,
       script_vi:
-        `Với tổng tỉ số ${agg} ở phút ${minuteInt}', mô hình định lượng tính toán ${d.homeTeam} có ` +
+        `Với tổng tỉ số ${agg} ở phút ${now}, mô hình định lượng tính toán ${d.homeTeam} có ` +
         `${pct(ko.home_qualify_prob, 1)}% đi tiếp so với ${pct(ko.away_qualify_prob, 1)}% của ${d.awayTeam}, ` +
         `trong đó khả năng kéo vào hiệp phụ là ${pct(ko.extra_time_prob, 0)}%.${penVi}`,
       script_en:
-        `Locked at ${agg} in the ${minuteInt}th minute, ${d.homeTeam} hold a ` +
+        `At ${now}, with the tie at ${agg}, ${d.homeTeam} hold a ` +
         `${pct(ko.home_qualify_prob, 1)}% chance to advance vs ${pct(ko.away_qualify_prob, 1)}% for ${d.awayTeam}, ` +
         `with a ${pct(ko.extra_time_prob, 0)}% chance of Extra Time.${penEn}`,
       metric_highlight: `ET ${pct(ko.extra_time_prob, 0)}%`,
@@ -553,7 +556,7 @@ export function casterDesk(d: CasterDeskInput): BroadcastCasterDeskResponse {
   const xgLine = `${d.homeTeam} \`${xgH} xG\` (${pySigned(hf.finishing_delta, 2)}) vs ${d.awayTeam} \`${xgA} xG\` (${pySigned(af.finishing_delta, 2)})`;
 
   const briefingVi = [
-    `# Báo Cáo Chiến Thuật & Bình Luận Trực Tiếp — ${d.homeTeam} ${scoreText} ${d.awayTeam} (${minuteInt}')`,
+    `# Báo Cáo Chiến Thuật & Bình Luận Trực Tiếp — ${d.homeTeam} ${scoreText} ${d.awayTeam} (${now})`,
     "",
     "## 1. Dự Báo Tỉ Số & Áp Lực Xác Suất",
     `- **Xác suất kết quả**: ${d.homeTeam} **${pct(p.home_win, 1)}%** · Hòa **${pct(p.draw, 1)}%** · ${d.awayTeam} **${pct(p.away_win, 1)}%**`,
@@ -572,7 +575,7 @@ export function casterDesk(d: CasterDeskInput): BroadcastCasterDeskResponse {
     mvp ? `- **Cầu thủ MVP (WPA)**: ${mvp.player} (${mvpWpa}% WPA)` : "- Chưa có MVP nổi bật.",
   ].join("\n");
   const briefingEn = [
-    `# Live Coaching & Broadcast Tactical Briefing — ${d.homeTeam} ${scoreText} ${d.awayTeam} (${minuteInt}')`,
+    `# Live Coaching & Broadcast Tactical Briefing — ${d.homeTeam} ${scoreText} ${d.awayTeam} (${now})`,
     "",
     "## 1. Exact Scoreline & Probability Snapshot",
     `- **Match Outlook**: ${d.homeTeam} **${pct(p.home_win, 1)}%** · Draw **${pct(p.draw, 1)}%** · ${d.awayTeam} **${pct(p.away_win, 1)}%**`,

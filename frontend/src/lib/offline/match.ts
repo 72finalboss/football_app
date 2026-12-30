@@ -21,7 +21,7 @@ import type {
   TrajectoryQueryResult,
 } from "@/types/match";
 import { coachLab, goalThreat, simulateSwap, zonesAndFinishing } from "./coach";
-import { expectedStoppage, formatMinuteLabel, knockoutQualification, trQuery, type EngineInputs } from "./engine";
+import { eventMinuteLabel, expectedStoppage, formatMinuteLabel, knockoutQualification, trQuery, type EngineInputs } from "./engine";
 import { bayesianSummary, casterDesk, computeRadar, momentumWave, wpaLeaderboard } from "./panels";
 import { pyFixed, pyRound } from "./pyformat";
 import { activeRosterAt, type Substitution } from "./roster";
@@ -44,6 +44,13 @@ export interface OfflineMatchSeed {
   manualStateOverride: MatchStateSnapshot | null;
   /** Live statistics entered by hand or given by a feed: the statistics now (backend manual_stats_override). */
   manualStatsOverride: LiveTacticalStats | null;
+  /**
+   * The minute the two overrides describe, kept when the match is sent back before it: until that minute is reached
+   * again the match is its events and earlier statistics. Missing: they describe the match now.
+   */
+  overrideFrom?: number;
+  /** Statistics corrected by hand: added to the running figures from minute `from` on. */
+  statsEdits?: { from: number; delta: Partial<Record<keyof LiveTacticalStats, number>> };
   /** Per-minute passes, final-third entries and corners (backend minute_telemetry). */
   minuteTelemetry: Record<string, MinuteCounts>;
   /** A feed's statistics at each poll, in clock order (backend stats_history). */
@@ -135,18 +142,42 @@ function timelineOf(seed: OfflineMatchSeed): MatchTimeline {
   return new MatchTimeline(seed.allEvents, seed.shots, seed.minuteTelemetry, seed.summary.total_minutes);
 }
 
+/** Whether the match is at (or past) the minute its overrides describe. */
+export function overridesApply(seed: OfflineMatchSeed): boolean {
+  return seed.overrideFrom == null || seed.summary.current_minute >= seed.overrideFrom - 1e-9;
+}
+
+/** `stats` (at `minute`) with the hand corrections made by then. */
+function withEdits<T extends LiveTacticalStats | null>(seed: OfflineMatchSeed, stats: T, minute: number): T {
+  const edits = seed.statsEdits;
+  if (!stats || !edits || minute < edits.from - 1e-9) return stats;
+  const out: LiveTacticalStats = { ...stats };
+  for (const [k, d] of Object.entries(edits.delta) as [keyof LiveTacticalStats, number][]) {
+    const max = k.endsWith("possession") ? 100 : Infinity;
+    out[k] = pyRound(Math.min(max, Math.max(0, (stats[k] ?? 0) + d)), 4);
+  }
+  return out as T;
+}
+
+/** The statistics now without the hand corrections. */
+export function measuredLiveStats(seed: OfflineMatchSeed, timeline?: MatchTimeline): LiveTacticalStats {
+  const now = seed.summary.current_minute;
+  const given = overridesApply(seed) ? seed.manualStatsOverride : statsHistoryAt(seed.statsHistory, now);
+  return given ?? (timeline ?? timelineOf(seed)).liveStatsAt(now);
+}
+
 /** backend ManagedMatch.current_live_stats. */
 export function currentLiveStats(seed: OfflineMatchSeed, timeline?: MatchTimeline): LiveTacticalStats {
-  return seed.manualStatsOverride ?? (timeline ?? timelineOf(seed)).liveStatsAt(seed.summary.current_minute);
+  return withEdits(seed, measuredLiveStats(seed, timeline), seed.summary.current_minute);
 }
 
 /** backend ManagedMatch.live_stats_at: the statistics known at `minute` (null: no live update there). */
 export function liveStatsAt(seed: OfflineMatchSeed, minute: number, timeline?: MatchTimeline): LiveTacticalStats | null {
   if (minute >= seed.summary.current_minute - 1e-9) return currentLiveStats(seed, timeline);
+  if (seed.statsHistory.length > 0) return withEdits(seed, statsHistoryAt(seed.statsHistory, minute), minute);
   if (seed.shots.length > 0 || Object.keys(seed.minuteTelemetry).length > 0) {
-    return (timeline ?? timelineOf(seed)).liveStatsAt(minute);
+    return withEdits(seed, (timeline ?? timelineOf(seed)).liveStatsAt(minute), minute);
   }
-  if (seed.statsHistory.length > 0) return statsHistoryAt(seed.statsHistory, minute);
   return null;
 }
 
@@ -212,7 +243,7 @@ function inferState(events: readonly MatchEvent[], minute: number, inclusive = t
 /** backend ManagedMatch.state_at: the logged events up to `minute`; a manual / feed state is the state now, so
  * from the current minute on it wins wherever it is ahead of the events (and is all there is without events). */
 function stateAt(seed: OfflineMatchSeed, minute: number, eng: MatchEngine): MatchStateSnapshot {
-  const ov = seed.manualStateOverride;
+  const ov = overridesApply(seed) ? seed.manualStateOverride : null;
   if (ov && seed.allEvents.length === 0) return ov;
   const inferred = inferState(eng.events, minute);
   if (!ov || minute < seed.summary.current_minute) return inferred;
@@ -334,7 +365,7 @@ function ribbonAndMarkers(
       const hSwing = pyRound(after.probabilities.home_win - before.probabilities.home_win, 6);
       const aSwing = pyRound(after.probabilities.away_win - before.probabilities.away_win, 6);
       const score = `${st.home_goals}-${st.away_goals}`;
-      const lbl = labelAt(t);
+      const lbl = eventMinuteLabel(ev.id, t, viewOf(t).total || eng.totalMinutes);
       const teamName = ev.team === "home" ? homeTeam : awayTeam;
       const player = ev.player ? ` ${ev.player}` : ` (${teamName})`;
       const icon = ev.type === "goal" ? "⚽" : "🟥";

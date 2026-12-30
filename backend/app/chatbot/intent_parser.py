@@ -7,6 +7,7 @@ import re
 
 from app.chatbot.prompts import WHAT_IF_SYSTEM_PROMPT
 from app.config import get_settings
+from app.engine.momentum import format_minute_label
 from app.schemas.match_schema import MatchStateSnapshot, TeamSide
 from app.schemas.whatif_schema import ScenarioIntentType, ScenarioSpec, WhatIfQueryRequest
 
@@ -25,6 +26,47 @@ _NUMBER_WORDS_VI: dict[str, int] = {
 }
 
 
+# "France win 5-0" / "Pháp thua 0-2" give the larger number to the winner; "win probability if it is 2-1" does not
+_LOSES = r"\bthua\b|bị\s*dẫn|\blos(?:e|es|ing)\b|\blost\b|\bbeaten\b|\btrail(?:s|ing)?\b"
+_WINS = r"\bthắng\b|\bdẫn\b|\bwins?\b|\bwon\b|\bwinning\b|\bbeats?\b|\bleads?\b|\bleading\b"
+_UP_TO_SCORE = r"(?:(?!nếu|khi\s|if\s|when\s|prob|chance|odds|tỉ\s*số|tỷ\s*số)[^\d,;])*$"
+# not the "10-15" of "10-15 phút nữa"
+_SCORE = r"\b(\d{1,2})\s*[-–:]\s*(\d{1,2})(?!\d|\s*(?:phút|minutes?|mins?|'|%))"
+
+
+class ScenarioNotUnderstoodError(ValueError):
+    """The question names no scenario this match can still reach: better said than answered with something else."""
+
+    def __init__(self, message_vi: str, message_en: str) -> None:
+        super().__init__(message_en)
+        self.message_vi = message_vi
+        self.message_en = message_en
+
+
+def _target_score(text: str, subject: TeamSide | None, state: MatchStateSnapshot) -> tuple[int, int] | None:
+    """The (home, away) score `text` names for `subject`'s team, None when it names none."""
+    m = re.search(_SCORE, text)
+    if m is None:
+        return None
+    s1, s2 = int(m.group(1)), int(m.group(2))
+    before = text[: m.start()]
+    loses = re.search(rf"(?:{_LOSES}){_UP_TO_SCORE}", before) is not None
+    wins = not loses and re.search(rf"(?:{_WINS}){_UP_TO_SCORE}", before) is not None
+    if subject is not None and (wins or loses):
+        home_wins = (subject == "home") == wins
+        options = [(max(s1, s2), min(s1, s2)) if home_wins else (min(s1, s2), max(s1, s2))]
+    else:
+        options = [(s1, s2), (s2, s1)]
+    for h, a in options:
+        if h >= state.home_goals and a >= state.away_goals:
+            return h, a
+    now, asked = f"{state.home_goals}–{state.away_goals}", f"{options[0][0]}–{options[0][1]}"
+    raise ScenarioNotUnderstoodError(
+        f"Đang là {now} nên tỉ số không thể thành {asked}.",
+        f"It is {now}, so the score cannot become {asked}.",
+    )
+
+
 def _detect_team_in_text(
     text: str,
     home_team: str,
@@ -32,18 +74,17 @@ def _detect_team_in_text(
     home_short: str = "",
     away_short: str = "",
 ) -> TeamSide | None:
-    """Detect whether a text snippet refers to the Home or Away team."""
+    """The team a text snippet is about: the one it names first ("France beat Argentina")."""
     low = text.lower()
 
-    # Check explicit team names first
-    if home_team and home_team.lower() in low:
-        return "home"
-    if away_team and away_team.lower() in low:
-        return "away"
-    if home_short and re.search(rf"\b{re.escape(home_short.lower())}\b", low):
-        return "home"
-    if away_short and re.search(rf"\b{re.escape(away_short.lower())}\b", low):
-        return "away"
+    def name_pos(name: str, short: str) -> int:
+        at = low.find(name.lower()) if name else -1
+        m = re.search(rf"\b{re.escape(short.lower())}\b", low) if short else None
+        return min([p for p in (at, m.start() if m else -1) if p >= 0], default=10_000)
+
+    h_name, a_name = name_pos(home_team, home_short), name_pos(away_team, away_short)
+    if min(h_name, a_name) < 10_000:
+        return "home" if h_name <= a_name else "away"
 
     home_patterns = (
         r"đội\s*chủ\s*nhà",
@@ -106,9 +147,10 @@ def _extract_target_minute(
     if stop_m:
         return min(max_min, 90.0 + float(stop_m.group(1))), True
 
-    # Explicit minute: "phút 65", "phút thứ 65", "minute 65", "at 65'", "65'"
+    # Explicit minute: "phút 65", "phút thứ 65", "minute 65", "65th minute", "at 65'", "65'"
     abs_patterns = [
         r"(?:phút(?:\s*thứ)?|minute|min)\s*(\d{1,3})",
+        r"\b(\d{1,3})(?:st|nd|rd|th)\s*min",
         r"(?:đến|tới|trước|ở|tại|at|until|till|before|by)\s*(\d{1,3})\s*'",
         r"\b(\d{1,3})\s*'",
     ]
@@ -116,8 +158,13 @@ def _extract_target_minute(
         m = re.search(pat, low)
         if m:
             val = float(m.group(1))
-            if 0.0 <= val <= 125.0:
-                return min(max_min, val), True
+            if val > max(max_min, current_minute):
+                end = format_minute_label(max_min, total_minutes)
+                raise ScenarioNotUnderstoodError(
+                    f"Trận này dự kiến kết thúc ở phút {end}, nên không có phút {m.group(1)}.",
+                    f"This match is expected to end at {end}, so there is no minute {m.group(1)}.",
+                )
+            return val, True
 
     if "hết hiệp 1" in low or "half time" in low or "halftime" in low:
         return 45.0, True
@@ -219,7 +266,8 @@ async def parse_what_if_intent(
 ) -> ScenarioSpec:
     """
     Parse natural-language Vietnamese/English What-If questions or direct UI slider overrides
-    into a validated `ScenarioSpec`.
+    into a validated `ScenarioSpec`. Raises `ScenarioNotUnderstoodError` for a question that names no scenario, or one this
+    match cannot reach.
     """
     # 1. Direct Interactive Scenario Sliders override
     if any(
@@ -349,12 +397,15 @@ async def parse_what_if_intent(
         r"giữ\s*tỷ\s*số",
         r"hold\s*(?:the\s*|this\s*)?(?:score|lead)",
         r"keep\s*(?:the\s*|this\s*)?(?:score|lead|clean\s*sheet)",
-        r"stays?\s*(\d+\s*[-–]\s*\d+)?",
+        r"score(?:line)?\s*(?:holds?|stays?)",
         r"park\s*the\s*bus",
     )
-    is_hold = any(re.search(pat, low) for pat in hold_keywords if "stays" not in pat) or bool(
+    is_hold = any(re.search(pat, low) for pat in hold_keywords) or bool(
         re.search(r"\bstays?\s+(?:at\s+|the\s+same|\d+\s*[-–]\s*\d+)", low)
     )
+    held = _target_score(low, mentioned_team, current_state) if is_hold else None
+    if held not in (None, (current_state.home_goals, current_state.away_goals)):
+        is_hold = False  # "it stays 2-0" at 1-0: a goal comes first
     if is_hold and not re.search(r"thẻ\s*đỏ|red\s*card|sent\s*off|gỡ\s*hòa|equaliz", low):
         eff_min = (
             target_min
@@ -433,28 +484,10 @@ async def parse_what_if_intent(
             matched_intents.append("equalizer")
             continue
 
-        # Check Explicit Scoreline (e.g., "lên 2-0", "tỉ số 2-1", "make it 2-1")
-        score_m = re.search(
-            r"(?:tỉ\s*số|tỷ\s*số|lên|xuống|thành|hòa|make\s*it|score(?:\s*is|\s*becomes)?|to)\s*(\d{1,2})\s*[-–:]\s*(\d{1,2})",
-            clause,
-        )
-        if score_m:
-            s1, s2 = int(score_m.group(1)), int(score_m.group(2))
-            # If away team is subject of "nâng tỉ số lên 2-0" while leading 0-1, orient if needed
-            if (
-                active_team == "away"
-                and s1 > s2
-                and current_state.away_goals >= current_state.home_goals
-                and s2 >= current_state.home_goals
-                and s1 >= current_state.away_goals
-                and s1 < current_state.home_goals
-            ):
-                t_hg, t_ag = max(t_hg, s2), max(t_ag, s1)
-            else:
-                if s1 >= current_state.home_goals and s2 >= current_state.away_goals:
-                    t_hg, t_ag = s1, s2
-                elif s2 >= current_state.home_goals and s1 >= current_state.away_goals:
-                    t_hg, t_ag = s2, s1
+        # Check Explicit Scoreline (e.g., "lên 2-0", "tỉ số 2-1", "France win 3-2", "2-1 ở phút 70")
+        score = _target_score(clause, active_team, current_state)
+        if score is not None:
+            t_hg, t_ag = score
             matched_intents.append("score_change")
             continue
 
@@ -495,6 +528,12 @@ async def parse_what_if_intent(
                 t_ag += g_delta
             matched_intents.append("score_change")
 
+    not_understood = ScenarioNotUnderstoodError(
+        f"Tôi chưa hiểu câu hỏi này. Hãy nêu một biến cố, một tỉ số hoặc một phút, ví dụ: “{away_team} ghi bàn thì sao?”",
+        f"I didn't understand that. Name an event, a score or a minute, for example “What if {away_team} score?”",
+    )
+    if max(t_hg, t_ag) > 15 or max(t_hr, t_ar) > 5:
+        raise not_understood
     if matched_intents:
         return ScenarioSpec(
             intent_type="compound" if len(matched_intents) > 1 else matched_intents[0],
@@ -509,25 +548,7 @@ async def parse_what_if_intent(
             parser_source="rule_engine",
         )
 
-    # 5. Standalone bare scoreline anywhere in prompt (e.g. "2-1 ở phút 70")
-    bare_score = re.search(r"\b(\d{1,2})\s*[-–:]\s*(\d{1,2})\b", low)
-    if bare_score:
-        s1 = max(current_state.home_goals, int(bare_score.group(1)))
-        s2 = max(current_state.away_goals, int(bare_score.group(2)))
-        return ScenarioSpec(
-            intent_type="score_change",
-            target_minute=target_min,
-            baseline_minute=target_min,
-            compare_against_current=False,
-            target_home_goals=s1,
-            target_away_goals=s2,
-            target_home_reds=current_state.home_reds,
-            target_away_reds=current_state.away_reds,
-            target_team=mentioned_team,
-            parser_source="rule_engine",
-        )
-
-    # 6. Optional Tier-2 LLM Fallback for unconstrained natural language
+    # 5. Optional Tier-2 LLM Fallback for unconstrained natural language
     llm_spec = await _try_llm_fallback(
         question=question,
         current_minute=current_minute,
@@ -538,11 +559,12 @@ async def parse_what_if_intent(
     if llm_spec is not None:
         return llm_spec
 
-    # 7. Graceful time-projection fallback if user only asked about a future minute ("Còn phút 80 thì sao?")
-    eff_min = target_min if explicit_min else min(float(total_minutes + added_time), current_minute + 15.0)
+    # 6. Only a minute asked about ("Còn phút 80 thì sao?"): the score as it is until then
+    if not explicit_min:
+        raise not_understood
     return ScenarioSpec(
         intent_type="hold_score",
-        target_minute=eff_min,
+        target_minute=target_min,
         baseline_minute=current_minute,
         compare_against_current=True,
         target_home_goals=current_state.home_goals,

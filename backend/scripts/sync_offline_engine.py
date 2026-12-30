@@ -29,6 +29,7 @@ REPO = BACKEND.parent
 if str(BACKEND) not in sys.path:
     sys.path.insert(0, str(BACKEND))
 
+from app.chatbot.intent_parser import ScenarioNotUnderstoodError, parse_what_if_intent  # noqa: E402
 from app.chatbot.scenario_simulator import run_chained_what_if  # noqa: E402
 from app.engine.knockout_engine import evaluate_knockout_qualification  # noqa: E402
 from app.engine.shot_xg_model import compute_shot_geometry_and_xg  # noqa: E402
@@ -42,7 +43,7 @@ from app.schemas.match_schema import (  # noqa: E402
     MatchStateSnapshot,
     TeamSeasonStatsInput,
 )
-from app.schemas.whatif_schema import ChainedScenarioStep, ChainedWhatIfRequest  # noqa: E402
+from app.schemas.whatif_schema import ChainedScenarioStep, ChainedWhatIfRequest, WhatIfQueryRequest  # noqa: E402
 from app.services.live_feed_ingestor import LiveMatchManager  # noqa: E402
 from app.services.managed_match import (  # noqa: E402
     ManagedMatch,
@@ -129,6 +130,45 @@ def _query_cases() -> list[dict[str, Any]]:
         for g_h, g_a in ((1, 1), (2, 1)):
             cases.append(_query_case(engine_in, minute, (g_h, g_a, 1, 0), QUERY_ADDED_TIME_120))
     return cases
+
+
+# What-If questions, each asked at 60' of every score: the scenario understood, or why there is none
+WHAT_IF_STATES = {"0-0": (0, 0, 0, 0), "2-0": (2, 0, 0, 0), "1-2": (1, 2, 0, 1)}
+WHAT_IF_QUESTIONS = [
+    "asdf qwerty", "Who will win?", "What if France score at minute 200?", "Nếu Pháp ghi bàn ở phút 97 thì sao?",
+    "What if France win 5-0?", "What if France beat Argentina 3-2?", "What if Argentina lose to France 2-3?",
+    "What if it is 1-0 at 80'?", "2-1 ở phút 80", "Nếu tỉ số lên 3-2 thì sao?", "Nếu France thua 2-4 thì sao?",
+    "Còn phút 80 thì sao?", "What about the 85th minute?", "What if France score in the 80th minute?",
+    "What if the 2-0 score holds until minute 85?", "Nếu giữ nguyên tỉ số 2-0 này đến phút 75 thì sao?",
+    "What if it stays 3-0 until 80'?", "Giữ nguyên tỉ số thêm 10-15 phút nữa thì sao?",
+    "What is France's win probability if it is 3-2 at 80'?", "What if France score 20 goals?",
+    "Nếu đội khách bị thẻ đỏ và đội chủ nhà ghi 2 bàn ở phút 70 thì sao?", "What if FRA equalize at minute 75?",
+    "Cần ghi thêm mấy bàn trước phút 80 để chắc chắn thắng trên 95%?", "How many more goals needed before minute 80 to exceed 95% win probability?",
+    "Until what minute must the home team hold on to exceed 85% win probability?", "Hold the lead for another 40 minutes",
+]
+
+
+def _what_if_parse_cases() -> list[dict[str, Any]]:
+    teams = {"home_team": "Argentina", "away_team": "France", "home_short": "ARG", "away_short": "FRA"}
+    out: list[dict[str, Any]] = []
+    for state in WHAT_IF_STATES.values():
+        snap = MatchStateSnapshot(**dict(zip(("home_goals", "away_goals", "home_reds", "away_reds"), state, strict=True)))
+        for question in WHAT_IF_QUESTIONS:
+            case: dict[str, Any] = {
+                "input": {"question": question, "minute": 60.0, "state": snap.model_dump(mode="json"), "total_minutes": 90,
+                          "added_time": 4, **teams},
+                "scenario": None,
+                "not_understood": None,
+            }
+            try:
+                spec = asyncio.run(
+                    parse_what_if_intent(WhatIfQueryRequest(question=question), 60.0, snap, **teams, total_minutes=90, added_time=4)
+                )
+                case["scenario"] = spec.model_dump(mode="json")
+            except ScenarioNotUnderstoodError as err:
+                case["not_understood"] = [err.message_vi, err.message_en]
+            out.append(case)
+    return out
 
 
 def _shot_xg_cases() -> list[dict[str, Any]]:
@@ -571,6 +611,7 @@ def build_fixtures() -> dict[str, list[dict[str, Any]]]:
     return {
         "query": _query_cases(),
         "shot_xg": _shot_xg_cases(),
+        "what_if_parse": _what_if_parse_cases(),
         "strength": _strength_cases(),
         "knockout": _knockout_cases(),
         "chain": _chain_cases(),

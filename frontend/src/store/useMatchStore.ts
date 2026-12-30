@@ -13,6 +13,7 @@ import type {
   WhatIfSimulationResponse,
 } from "@/types/match";
 import { fetchTrajectoryQuery } from "@/lib/apiClient";
+import { savePreferences } from "@/lib/preferences";
 
 const SCRUB_DEBOUNCE_MS = 80;
 
@@ -39,7 +40,6 @@ interface MatchStoreState {
 
   showProMetrics: boolean;
   setShowProMetrics: (show: boolean) => void;
-  toggleProMetrics: () => void;
 
   matches: MatchSummary[];
   setMatches: (matches: MatchSummary[]) => void;
@@ -86,11 +86,16 @@ interface MatchStoreState {
 
 export const useMatchStore = create<MatchStoreState>((set, get) => ({
   lang: "vi",
-  setLang: (lang) => set({ lang }),
+  setLang: (lang) => {
+    set({ lang });
+    savePreferences({ lang });
+  },
 
   showProMetrics: true,
-  setShowProMetrics: (showProMetrics) => set({ showProMetrics }),
-  toggleProMetrics: () => set((s) => ({ showProMetrics: !s.showProMetrics })),
+  setShowProMetrics: (showProMetrics) => {
+    set({ showProMetrics });
+    savePreferences({ showProMetrics });
+  },
 
   matches: [],
   setMatches: (matches) => set({ matches }),

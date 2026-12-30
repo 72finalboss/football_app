@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
 
+from app.chatbot.intent_parser import ScenarioNotUnderstoodError
 from app.chatbot.scenario_simulator import run_chained_what_if, run_what_if_simulation
 from app.schemas.whatif_schema import (
     ChainedWhatIfRequest,
@@ -29,19 +30,20 @@ async def simulate_what_if(
     snap = match.snapshot()
     engine, current_state = snap.engine, snap.state
 
-    sim_response = await run_what_if_simulation(
-        engine=engine,
-        request=payload,
-        current_minute=match.current_minute,
-        current_state=current_state,
-        home_team=match.home_team,
-        away_team=match.away_team,
-        home_short=match.home_short,
-        away_short=match.away_short,
-        added_time=snap.added_time,  # the stoppage known now (`ManagedMatch.clock_at`)
-    )
-
-    return sim_response
+    try:
+        return await run_what_if_simulation(
+            engine=engine,
+            request=payload,
+            current_minute=match.current_minute,
+            current_state=current_state,
+            home_team=match.home_team,
+            away_team=match.away_team,
+            home_short=match.home_short,
+            away_short=match.away_short,
+            added_time=snap.added_time,  # the stoppage known now (`ManagedMatch.clock_at`)
+        )
+    except ScenarioNotUnderstoodError as err:
+        raise HTTPException(status_code=422, detail=err.message_vi if payload.lang == "vi" else err.message_en) from err
 
 
 @router.post("/matches/{match_id}/what-if/chain", response_model=ChainedWhatIfResponse)

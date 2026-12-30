@@ -344,11 +344,11 @@ class ManagedMatch:
         these, as a manual match's stats are the stats NOW and say nothing about an earlier minute."""
         if minute >= self.current_minute - 1e-9:
             return self.current_live_stats()
-        if self.all_scripted_shots or self.minute_telemetry:
-            return (timeline or self.timeline()).live_stats_at(minute)
         if self.stats_history:
             i = bisect_right([t for t, _ in self.stats_history], float(minute) + 1e-9) - 1
             return self.stats_history[i][1] if i >= 0 else None
+        if self.all_scripted_shots or self.minute_telemetry:
+            return (timeline or self.timeline()).live_stats_at(minute)
         return None
 
     def current_live_stats(self) -> LiveTacticalStats:

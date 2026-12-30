@@ -228,7 +228,8 @@ def test_espn_id_extractor_summary_parser_and_20s_live_poller() -> None:
                 "roster": [
                     {"starter": True, "jersey": "1", "position": {"abbreviation": "G"}, "athlete": {"id": "1", "displayName": "Thibaut Courtois"}},
                     {"starter": True, "jersey": "7", "position": {"abbreviation": "F"}, "athlete": {"id": "7", "displayName": "Vinícius Júnior"}},
-                    {"starter": False, "jersey": "10", "position": {"abbreviation": "M"}, "athlete": {"id": "10", "displayName": "Luka Modrić"}},
+                    {"starter": True, "jersey": "22", "position": {"abbreviation": "CD-L"}, "athlete": {"id": "22", "displayName": "Antonio Rüdiger"}},
+                    {"starter": False, "jersey": "10", "position": {"abbreviation": "SUB"}, "athlete": {"id": "10", "displayName": "Luka Modrić"}},
                 ],
             },
             {
@@ -250,7 +251,10 @@ def test_espn_id_extractor_summary_parser_and_20s_live_poller() -> None:
     assert ext_initial.current_minute == 67.0
     assert ext_initial.state.home_goals == 1 and ext_initial.state.away_goals == 1
     assert ext_initial.lambda_home_pre > ext_initial.lambda_away_pre
-    assert len(ext_initial.roster) == 5
+    assert len(ext_initial.roster) == 6
+    placed = {p.name: (p.position, p.position_known) for p in ext_initial.roster}
+    assert placed["Antonio Rüdiger"] == ("DF", True)
+    assert placed["Luka Modrić"][1] is False  # ESPN gives a substitute "SUB", not where they play
 
     # Verify LiveMatchManager 20-second live poller updates score, minute, and #1 predicted final scoreline!
     mgr = LiveMatchManager()

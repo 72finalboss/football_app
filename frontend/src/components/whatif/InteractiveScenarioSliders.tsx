@@ -24,9 +24,12 @@ export function InteractiveScenarioSliders({
   const copy = t(lang);
 
   const maxMin = match.total_minutes + match.added_time;
-  const [targetMin, setTargetMin] = useState<number>(
+  const nowMin = Math.round(match.current_minute);
+  const [pickedMin, setTargetMin] = useState<number>(
     Math.min(maxMin, Math.round(match.current_minute + 10))
   );
+  // the match may have played past the minute picked
+  const targetMin = Math.max(pickedMin, nowMin);
   const [homeGoals, setHomeGoals] = useState<number>(match.state.home_goals);
   const [awayGoals, setAwayGoals] = useState<number>(match.state.away_goals);
   const [homeReds, setHomeReds] = useState<number>(match.state.home_reds);
@@ -77,7 +80,7 @@ export function InteractiveScenarioSliders({
         <input
           type="range"
           id={`${idPrefix}-whatif-slider-minute`}
-          min={Math.round(match.current_minute)}
+          min={nowMin}
           max={maxMin}
           step={1}
           value={targetMin}

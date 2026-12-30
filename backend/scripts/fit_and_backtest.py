@@ -3716,6 +3716,12 @@ def main() -> None:
                     for pl in e.get("tactics", {}).get("lineup", []):
                         starters_set[tn].add(pl["player"]["name"])
 
+            # StatsBomb gives an unused substitute no position: the bundle being replaced holds it (from the starting
+            # elevens of all its matches, `position_known` false where they never started one)
+            out_path = BUNDLED_DIR / f"sb-{sb_id}.json"
+            bundled = json.loads(out_path.read_text(encoding="utf-8"))["roster"] if out_path.exists() else []
+            bundled_pos = {p["player_id"]: p for p in bundled}
+
             roster_list: list[dict[str, Any]] = []
             for lu_team in lus:
                 tname = lu_team["team_name"]
@@ -3724,7 +3730,9 @@ def main() -> None:
                     pname = pl["player_name"]
                     jersey = pl.get("jersey_number")
                     pos_list = pl.get("positions") or []
-                    raw_pos = pos_list[0].get("position", "") if pos_list else p_stats[pname]["pos"]
+                    was = bundled_pos.get(f"sb-p-{pl['player_id']}")
+                    raw_pos = pos_list[0].get("position", "") if pos_list else (was or p_stats[pname])["position" if was else "pos"]
+                    pos_known = bool(pos_list) or bool(was and was.get("position_known", True))
                     pos = normalize_pos(raw_pos) if len(raw_pos) > 2 else (raw_pos or "MF")
                     is_st = pname in starters_set[tname]
                     ps = p_stats[pname]
@@ -3741,6 +3749,7 @@ def main() -> None:
                             "team": side,
                             "jersey": jersey,
                             "position": pos,
+                            **({} if pos_known else {"position_known": False}),
                             "is_starter": is_st,
                             "is_on_pitch": is_st,
                             "minutes_played": 0.0,
@@ -3771,7 +3780,6 @@ def main() -> None:
                 "roster": roster_list,
                 **feed.bundle_fields(),
             }
-            out_path = BUNDLED_DIR / f"sb-{sb_id}.json"
             out_path.write_text(json.dumps(out_bundle, ensure_ascii=False, indent=2), encoding="utf-8")
             print(f"   Bundled {out_path.name}: {h_name} vs {a_name} ({len(feed.shots)} shots, {len(roster_list)} players)")
 

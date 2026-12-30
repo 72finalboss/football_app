@@ -4977,6 +4977,11 @@
             "title": "Position",
             "default": "MF"
           },
+          "position_known": {
+            "type": "boolean",
+            "title": "Position Known",
+            "default": true
+          },
           "is_starter": {
             "type": "boolean",
             "title": "Is Starter",
@@ -5084,6 +5089,11 @@
             "title": "Position",
             "default": "MF"
           },
+          "position_known": {
+            "type": "boolean",
+            "title": "Position Known",
+            "default": true
+          },
           "is_starter": {
             "type": "boolean",
             "title": "Is Starter",
@@ -5145,6 +5155,7 @@
           "team",
           "jersey",
           "position",
+          "position_known",
           "is_starter",
           "is_on_pitch",
           "minutes_played",
