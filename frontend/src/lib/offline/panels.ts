@@ -107,10 +107,12 @@ export function bayesianSummary(
   if (liveWeight === 0) {
     vi = "Chưa có số liệu trực tiếp — mô hình giữ nguyên cường độ trước trận.";
     en = "No live statistics yet — the pre-match scoring rates are unchanged.";
-  } else if (dh > da) {
-    vi = `${homeTeam} đang ép sân vượt kỳ vọng (${pySigned(dh, 1)}% tốc độ ghi bàn hậu nghiệm) dựa trên xG & áp lực dứt điểm thực tế.`;
-    en = `${homeTeam} are outperforming pre-match priors (${pySigned(dh, 1)}% posterior scoring rate) driven by live xG & shot pressure.`;
-  } else if (da > dh) {
+  } else if (dh > Math.max(da, 0)) {
+    // a feed without xG: the rates come from its shot counts
+    const hasXg = stats !== null && (stats.home_xg > 0 || stats.away_xg > 0);
+    vi = `${homeTeam} đang ép sân vượt kỳ vọng (${pySigned(dh, 1)}% tốc độ ghi bàn hậu nghiệm) dựa trên ${hasXg ? "xG & áp lực dứt điểm" : "số cú sút"} thực tế.`;
+    en = `${homeTeam} are outperforming pre-match priors (${pySigned(dh, 1)}% posterior scoring rate) driven by ${hasXg ? "live xG & shot pressure" : "the live shot counts"}.`;
+  } else if (da > Math.max(dh, 0)) {
     vi = `${awayTeam} đang tạo áp lực vượt trội so với kỳ vọng đầu trận (${pySigned(da, 1)}% tốc độ ghi bàn hậu nghiệm).`;
     en = `${awayTeam} are generating superior live threat vs pre-match priors (${pySigned(da, 1)}% posterior rate).`;
   } else {

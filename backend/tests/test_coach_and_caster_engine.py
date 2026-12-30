@@ -3,7 +3,11 @@
 import numpy as np
 import pytest
 
-from app.engine.bayesian_live_stats import compute_bayesian_lambda_multipliers, xg_known
+from app.engine.bayesian_live_stats import (
+    compute_bayesian_lambda_multipliers,
+    summarize_bayesian_adjustment,
+    xg_known,
+)
 from app.engine.broadcast_caster import build_caster_desk, compute_next_goal_swing
 from app.engine.knockout_engine import evaluate_knockout_qualification
 from app.engine.momentum import build_ribbon_and_markers
@@ -158,8 +162,6 @@ def test_knockout_two_leg_and_broadcast_caster_desk() -> None:
     zones, h_fin, a_fin = compute_zone_and_finishing_diagnostics(shots, stats, q.state)
     threat = compute_goal_timing_threat(tr, q)
     lab = evaluate_coach_decision_lab("ko", tr, q, "Man City", "Real Madrid", "home", ko_cfg)
-    from app.engine.bayesian_live_stats import summarize_bayesian_adjustment
-
     bayes = summarize_bayesian_adjustment(1.74, 1.28, 72.0, stats, "Man City", "Real Madrid", 90, 5)
     desk_input = dict(
         match_id="ko",
@@ -196,6 +198,22 @@ def test_knockout_two_leg_and_broadcast_caster_desk() -> None:
     assert "tp-finishing" in {p.id for p in desk.talking_points} - {p.id for p in no_xg.talking_points}
     assert " xG`" not in no_xg.model_dump_json() and "0.00 xG" not in no_xg.model_dump_json()
     assert "this feed has no xG" in no_xg.briefing_markdown_en
+
+
+def test_tempo_line_only_claims_what_the_feed_and_the_numbers_show() -> None:
+    """No "live xG" when the feed only counts shots, and nobody "outperforms" with a rate below the pre-match one."""
+
+    def line(minute: float = 60.0, **stats: float) -> str:
+        s = summarize_bayesian_adjustment(1.5, 1.2, minute, LiveTacticalStats(**stats), "Home", "Away")
+        assert ("xG" in s.signal_summary_vi) == ("xG" in s.signal_summary_en)
+        return s.signal_summary_en
+
+    assert "outperforming" in line(home_xg=2.0, away_xg=0.1) and "live xG" in line(home_xg=2.0, away_xg=0.1)
+    shots_only = line(home_shots=20, home_sot=9, away_shots=1)
+    assert "outperforming" in shots_only and "xG" not in shots_only
+    for quiet in (line(85.0, home_xg=0.1, away_xg=0.02), line(85.0, home_xg=0.02, away_xg=0.1)):
+        assert "Home -" in quiet and "Away -" in quiet
+        assert "outperforming" not in quiet and "superior" not in quiet
 
 
 @pytest.mark.parametrize(
