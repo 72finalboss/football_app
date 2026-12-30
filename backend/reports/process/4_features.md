@@ -87,15 +87,27 @@ In 356 matches (166 in the test seasons) one team had not played for more than 2
 a division that is not in the data: they did play, but the data does not show it. They are in 11 of the 18 divisions. **So:** the values are kept.
 The column is a logarithm, which already holds them in (2,655 days becomes 7.9, a normal week 2.1).
 
+## How the values are spread
+
+![Histograms](img/4_histograms.png)
+
+Eight of the 39 columns: six of the home team, two of the match. Form, points and the Elo gap have one hump and hardly move from training to test. Shots on target do move:
+5.09 per match in training, 4.27 in the test seasons ("Change from training to test" below). Rest days keep a second hump around
+90 days, the summer break. **So:** no value is cut off or transformed further, and the models that need one scale get standardised columns.
+
+## Which columns say the same
+
+![Correlation](img/4_correlation.png)
+
+6 pairs of columns say nearly the same (|r| > 0.8, outlined): `home_season_matches` and `away_season_matches` (1.00); `home_log_rest_days` and `away_log_rest_days` (0.90); `home_gf20` and `home_venue_gf10` (0.85); `home_pts20` and `home_venue_pts10` (0.82); `away_ga20` and `away_venue_ga10` (0.82); `away_pts20` and `away_venue_pts10` (0.81).
+**So:** the linear models use L2 regularisation. In step 6, dropping one of each pair changes the scores by no more than chance.
+
 ## What the columns say about the result
 
 ![Elo and results](img/4_elo.png)
 
 The Elo gap orders matches well: from 22% home wins in the lowest tenth to 74% in the highest. `elo_diff` has the strongest link with
 winning (r = +0.31). No single column says much about draws (strongest: `home_gf20`, r = -0.06), one reason why no model predicts them well.
-
-6 pairs of columns say nearly the same (|r| > 0.8): `home_season_matches` and `away_season_matches` (1.00); `home_log_rest_days` and `away_log_rest_days` (0.90); `home_gf20` and `home_venue_gf10` (0.85); `home_pts20` and `home_venue_pts10` (0.82); `away_ga20` and `away_venue_ga10` (0.82); `away_pts20` and `away_venue_pts10` (0.81).
-**So:** the linear models use L2 regularisation. In step 6, dropping one of each pair changes the scores by no more than chance.
 
 ## Change from training to test
 
