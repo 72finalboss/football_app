@@ -18,6 +18,12 @@ interface ChainedWhatIfBuilderProps {
   idPrefix?: string;
 }
 
+/** A step while it is edited: its minute as typed. */
+interface DraftStep {
+  minute: string;
+  event_type: ChainStepEventType;
+}
+
 export function ChainedWhatIfBuilder({
   match,
   idPrefix = "drawer",
@@ -29,22 +35,28 @@ export function ChainedWhatIfBuilder({
   const maxMin = match.total_minutes + match.added_time;
   const baseMin = Math.round(match.current_minute);
 
-  const [steps, setSteps] = useState<ChainedScenarioStep[]>([
-    { minute: Math.min(maxMin, baseMin + 5), event_type: "away_goal" },
-    { minute: Math.min(maxMin, baseMin + 12), event_type: "home_red" },
+  const [steps, setSteps] = useState<DraftStep[]>([
+    { minute: String(Math.min(maxMin, baseMin + 5)), event_type: "away_goal" },
+    { minute: String(Math.min(maxMin, baseMin + 12)), event_type: "home_red" },
   ]);
+
+  /** The minute a typed text stands for: within what is left of the match, now when it is not a number. */
+  const minuteOf = (text: string) => {
+    const n = Math.round(Number(text));
+    return text.trim() && Number.isFinite(n) ? Math.min(maxMin, Math.max(baseMin, n)) : baseMin;
+  };
   const [loading, setLoading] = useState(false);
 
   const addStep = () => {
     if (steps.length >= 4) return;
-    const lastMin = steps[steps.length - 1].minute;
+    const lastMin = minuteOf(steps[steps.length - 1].minute);
     setSteps([
       ...steps,
-      { minute: Math.min(maxMin, lastMin + 6), event_type: "hold" },
+      { minute: String(Math.min(maxMin, lastMin + 6)), event_type: "hold" },
     ]);
   };
 
-  const updateStep = (idx: number, patch: Partial<ChainedScenarioStep>) => {
+  const updateStep = (idx: number, patch: Partial<DraftStep>) => {
     setSteps((prev) => prev.map((s, i) => (i === idx ? { ...s, ...patch } : s)));
   };
 
@@ -54,9 +66,11 @@ export function ChainedWhatIfBuilder({
   };
 
   const handleRunChain = async () => {
+    const settled: ChainedScenarioStep[] = steps.map((s) => ({ ...s, minute: minuteOf(s.minute) }));
+    setSteps(settled.map((s) => ({ ...s, minute: String(s.minute) })));
     setLoading(true);
     try {
-      const res = await runChainedWhatIf(match, steps, lang);
+      const res = await runChainedWhatIf(match, settled, lang);
       applyChainedWhatIfToCharts(res);
     } catch (err) {
       console.warn("Chained What-If simulation failed.", err);
@@ -93,11 +107,8 @@ export function ChainedWhatIfBuilder({
                 min={baseMin}
                 max={maxMin}
                 value={st.minute}
-                onChange={(e) =>
-                  updateStep(idx, {
-                    minute: Math.min(maxMin, Math.max(baseMin, Number(e.target.value) || baseMin)),
-                  })
-                }
+                onChange={(e) => updateStep(idx, { minute: e.target.value })}
+                onBlur={() => updateStep(idx, { minute: String(minuteOf(st.minute)) })}
                 className="w-14 rounded-xl px-2 py-1.5 bg-[#090A0C] border border-white/[0.1] font-mono text-[#F5F6F8] text-center"
               />
               <select
@@ -167,7 +178,7 @@ export function ChainedWhatIfBuilder({
               <div key={st.step_index} className="py-2.5 space-y-1">
                 <div className="flex items-center justify-between">
                   <span className="font-medium text-[#F5F6F8]">
-                    {formatMinuteDisplay(st.minute)} · {lang === "vi" ? st.label_vi : st.label_en}
+                    {formatMinuteDisplay(st.minute, match.total_minutes)} · {lang === "vi" ? st.label_vi : st.label_en}
                   </span>
                   <span className="font-mono text-[#9CA3AF]">{st.score_after}</span>
                 </div>

@@ -476,12 +476,12 @@ def _event_clock(display_clock: str) -> tuple[float, int]:
 
 
 def _normalize_espn_pos(pos_abbr: str) -> str:
-    p = (pos_abbr or "").upper()
+    p = (pos_abbr or "").upper().split("-")[0]  # "CD-L": the left one of two centre-backs
     if p in ("G", "GK"):
         return "GK"
-    if p in ("D", "DF", "CB", "LB", "RB", "CD", "LWB", "RWB"):
+    if p in ("D", "DF", "CB", "LB", "RB", "CD", "SW", "LWB", "RWB"):
         return "DF"
-    if p in ("F", "FW", "ST", "CF", "LW", "RW"):
+    if p in ("F", "FW", "ST", "CF", "LF", "RF", "LW", "RW"):
         return "FW"
     return "MF"
 
@@ -716,7 +716,10 @@ async def parse_espn_summary_payload(
             if not pname:
                 continue
             pid = str(ath.get("id") or f"{side_r}-{p_idx}")
-            pos = _normalize_espn_pos((item.get("position") or {}).get("abbreviation") or "MF")
+            # a substitute's position is "SUB": where they play is not given
+            pos_abbr = str((item.get("position") or {}).get("abbreviation") or "")
+            pos_known = pos_abbr.upper() not in ("", "SUB")
+            pos = _normalize_espn_pos(pos_abbr)
             is_st = bool(item.get("starter", False))
             subbed_out = bool(item.get("subbedOut", False))
             subbed_in = bool(item.get("subbedIn", False))
@@ -725,7 +728,7 @@ async def parse_espn_summary_payload(
             jersey = int(jersey_raw) if jersey_raw.isdigit() else None
 
             # ESPN gives no per-90 history: calibrated position baselines and penalty / keeper rates
-            base = default_profile_fields(pos)
+            base = default_profile_fields(pos if pos_known else None)
             sub_on_min = next(
                 (float(sb["minute"]) for sb in subs if sb.get("team") == side_r and sb.get("player_in") == pname), None
             )
@@ -743,6 +746,7 @@ async def parse_espn_summary_payload(
                     team=side_r,
                     jersey=jersey,
                     position=pos,  # type: ignore[arg-type]
+                    position_known=pos_known,
                     is_starter=is_st,
                     is_on_pitch=on_pitch,
                     minutes_played=mins_played,

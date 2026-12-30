@@ -52,6 +52,7 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
   const [sbSeasonSearch, setSbSeasonSearch] = useState("");
   const [sbCatalog, setSbCatalog] = useState<StatsBombCatalogEntry[]>([]);
   const [sbSearch, setSbSearch] = useState("");
+  const [sbLoading, setSbLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
 
@@ -80,26 +81,37 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
         )
       : sbSeasons;
   }, [sbSeasons, sbSeasonSearch]);
+  // the season shown: the one picked, or the filter's first match when it leaves that one out
+  const seasonKey = (s: StatsBombSeasonEntry) => `${s.competition_id}:${s.season_id}`;
+  const activeSeason = filteredSeasons.find((s) => seasonKey(s) === sbSeasonKey) ?? filteredSeasons[0];
+  const activeSeasonKey = activeSeason ? seasonKey(activeSeason) : "";
+
+  // an error belongs to what was tried: another tab, or the window opened again, starts clean
+  useEffect(() => setErrorMsg(""), [open, tab]);
 
   useEffect(() => {
     if (!open || tab !== "statsbomb") return;
-    const activeSeason =
-      sbSeasons.find((s) => `${s.competition_id}:${s.season_id}` === sbSeasonKey) ?? sbSeasons[0];
-    if (!activeSeason) return;
+    setSbCatalog([]);
+    if (!activeSeasonKey) return;
+    const [competitionId, seasonId] = activeSeasonKey.split(":").map(Number);
     let active = true;
-    setBusy(true);
-    void fetchStatsBombCatalog(activeSeason.competition_id, activeSeason.season_id)
-      .then((items) => {
-        if (active) setSbCatalog(items);
-      })
-      .catch((err: unknown) => console.warn("StatsBomb match catalog failed to load.", err))
-      .finally(() => {
-        if (active) setBusy(false);
-      });
+    setSbLoading(true);
+    // the filter picks a season at each key pressed: only the one it settles on is fetched
+    const timer = setTimeout(() => {
+      void fetchStatsBombCatalog(competitionId, seasonId)
+        .then((items) => {
+          if (active) setSbCatalog(items);
+        })
+        .catch((err: unknown) => console.warn("StatsBomb match catalog failed to load.", err))
+        .finally(() => {
+          if (active) setSbLoading(false);
+        });
+    }, 250);
     return () => {
       active = false;
+      clearTimeout(timer);
     };
-  }, [open, tab, sbSeasonKey, sbSeasons]);
+  }, [open, tab, activeSeasonKey]);
 
   useEffect(() => {
     if (!open || competitions) return;
@@ -513,7 +525,7 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
                 </div>
                 <select
                   id="statsbomb-season-select"
-                  value={sbSeasonKey}
+                  value={activeSeasonKey}
                   onChange={(e) => setSbSeasonKey(e.target.value)}
                   className="sm:col-span-4 rounded-xl px-3 py-2 bg-[#090A0C] border border-white/[0.1] text-[#F5F6F8] font-medium focus:outline-none focus:border-white/30"
                 >
@@ -542,6 +554,17 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
               </div>
 
               <div className="max-h-72 overflow-y-auto divide-y divide-white/[0.06] pr-1">
+                {filteredSb.length === 0 && (
+                  <p className="py-2.5 text-[#646B78]">
+                    {sbLoading
+                      ? lang === "vi"
+                        ? "Đang tải danh sách trận..."
+                        : "Loading matches..."
+                      : lang === "vi"
+                      ? "Không có trận nào."
+                      : "No matches."}
+                  </p>
+                )}
                 {filteredSb.map((item) => (
                   <div
                     key={item.statsbomb_match_id}

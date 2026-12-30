@@ -189,6 +189,8 @@ class PlayerProfile(ApiModel):
     team: TeamSide
     jersey: int | None = None
     position: PlayerPosition = "MF"
+    # false: the source does not say where this player plays (most unused substitutes), `position` is a stand-in
+    position_known: bool = True
     is_starter: bool = True
     is_on_pitch: bool = True
     minutes_played: float = Field(default=0.0, ge=0.0, le=140.0)

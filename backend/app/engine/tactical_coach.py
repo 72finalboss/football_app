@@ -311,6 +311,10 @@ def compute_player_swap_multipliers(
     return round(att_mult, 4), 1.0, fatigue_loss_pct
 
 
+def _position(p: PlayerProfile) -> str:
+    return p.position if p.position_known else "?"
+
+
 def simulate_single_player_swap(
     engine: TrajectoryEngine,
     base_q: TrajectoryQueryResult,
@@ -372,13 +376,13 @@ def simulate_single_player_swap(
     fat_note_en = f", -{fat_pct:.0f}% fatigue" if fat_pct >= 2.0 else ""
 
     r_vi = (
-        f"Rút {starter_out.name} ({starter_out.position}, {int(round(starter_out.minutes_played))}'{fat_note_vi}) → "
-        f"Tung {sub_in.name} ({sub_in.position}, {sub_in.xg_per90:.2f} xG/90 · {sub_in.xa_per90:.2f} xA/90): "
+        f"Rút {starter_out.name} ({_position(starter_out)}, {int(round(starter_out.minutes_played))}'{fat_note_vi}) → "
+        f"Tung {sub_in.name} ({_position(sub_in)}, {sub_in.xg_per90:.2f} xG/90 · {sub_in.xa_per90:.2f} xA/90): "
         f"Công {att_pct:+.1f}%, Thủ đối phương {def_pct:+.1f}%."
     )
     r_en = (
-        f"Off {starter_out.name} ({starter_out.position}, {int(round(starter_out.minutes_played))}'{fat_note_en}) → "
-        f"On {sub_in.name} ({sub_in.position}, {sub_in.xg_per90:.2f} xG/90 · {sub_in.xa_per90:.2f} xA/90): "
+        f"Off {starter_out.name} ({_position(starter_out)}, {int(round(starter_out.minutes_played))}'{fat_note_en}) → "
+        f"On {sub_in.name} ({_position(sub_in)}, {sub_in.xg_per90:.2f} xG/90 · {sub_in.xa_per90:.2f} xA/90): "
         f"Attack {att_pct:+.1f}%, Opp Threat {def_pct:+.1f}%."
     )
 
@@ -399,6 +403,15 @@ def simulate_single_player_swap(
         rationale_vi=r_vi,
         rationale_en=r_en,
     )
+
+
+# Law 3: five substitutions in 90 minutes, one more in extra time (competitions since 2020; older matches allowed fewer)
+_SUBSTITUTIONS = 5
+
+
+def max_substitutions(minute: float, total_minutes: int) -> int:
+    """How many substitutes a side may have used by `minute`."""
+    return _SUBSTITUTIONS + (1 if total_minutes > 90 and minute > 90.0 else 0)
 
 
 def evaluate_coach_decision_lab(
@@ -434,10 +447,20 @@ def evaluate_coach_decision_lab(
 
     # Evaluate Real Starter Out -> Bench Player In Swaps
     on_pitch_side = [p for p in effective_roster if p.team == focus_side and p.is_on_pitch]
-    bench_side = [p for p in effective_roster if p.team == focus_side and not p.is_on_pitch]
+    # only players who can still come on (Law 3): nobody who has gone off, and nobody once the substitutions are used
+    came_on = sum(
+        p.team == focus_side and not p.is_starter and (p.is_on_pitch or p.minutes_played > 0.0) for p in effective_roster
+    )
+    sub_limit = max_substitutions(query_result.minute, engine.total_minutes)
+    bench_side = [
+        p for p in effective_roster
+        if came_on < sub_limit
+        and p.team == focus_side and not p.is_on_pitch and not p.is_starter and p.minutes_played <= 0.0
+    ]
 
     outfield_starters = [p for p in on_pitch_side if p.position != "GK"] or on_pitch_side
-    outfield_bench = [p for p in bench_side if p.position != "GK"] or bench_side
+    # suggested: outfield players only, so nobody whose position the source does not give (they may be a goalkeeper)
+    outfield_bench = [p for p in bench_side if p.position_known and p.position != "GK"]
 
     candidate_swaps: list[PlayerSwapRecommendation] = []
     for st_out in outfield_starters:
@@ -484,7 +507,7 @@ def evaluate_coach_decision_lab(
             sub_key=sw.swap_id,
             label_vi=f"{sw.sub_in.name} thay {sw.starter_out.name}",
             label_en=f"{sw.sub_in.name} for {sw.starter_out.name}",
-            role_tag=f"{sw.starter_out.position}→{sw.sub_in.position} · ATT {sw.attack_delta_pct:+.0f}% · OPP {sw.defense_delta_pct:+.0f}%",
+            role_tag=f"{_position(sw.starter_out)}→{sw.sub_in.position} · ATT {sw.attack_delta_pct:+.0f}% · OPP {sw.defense_delta_pct:+.0f}%",
             attack_delta_pct=int(round(sw.attack_delta_pct)),
             defense_delta_pct=int(round(sw.defense_delta_pct)),
             win_prob=sw.win_prob,
@@ -497,7 +520,10 @@ def evaluate_coach_decision_lab(
         for sw in top_swaps
     ]
 
-    call_vi, call_en = _coach_call(focus_team, top_swaps, ko_cfg, base_qual)
+    call_vi, call_en = _coach_call(
+        focus_team, top_swaps, ko_cfg, base_qual,
+        has_line_up=bool(on_pitch_side), bench=bench_side, limit_reached=sub_limit if came_on >= sub_limit else None,
+    )
 
     return CoachDecisionLabResponse(
         match_id=match_id,
@@ -523,9 +549,27 @@ def _coach_call(
     top_swaps: list[PlayerSwapRecommendation],
     ko_cfg: KnockoutConfig,
     base_qual: float | None,
+    has_line_up: bool,
+    bench: list[PlayerProfile],
+    limit_reached: int | None,
 ) -> tuple[str, str]:
     """(vi, en) headline: the best substitution and what it does to the win chance (the chance to qualify in a
-    knockout tie), or why there is none to suggest."""
+    knockout tie), or why there is none to suggest (no line-up, nobody left who can come on, positions not given)."""
+    if has_line_up and limit_reached is not None:
+        return (
+            f"{focus_team} đã dùng hết {limit_reached} quyền thay người.",
+            f"{focus_team} have used all {limit_reached} substitutions.",
+        )
+    if has_line_up and not bench:
+        return (
+            f"Danh sách đội hình không còn dự bị nào chưa vào sân của {focus_team}: không có phương án thay người để so sánh.",
+            f"The line-up lists no unused substitute for {focus_team}: no substitution to weigh.",
+        )
+    if has_line_up and not top_swaps:
+        return (
+            f"Nguồn dữ liệu không cho biết vị trí của các cầu thủ dự bị {focus_team}: không gợi ý được phương án thay người.",
+            f"The line-up does not say where {focus_team}'s substitutes play: no substitution to suggest.",
+        )
     if not top_swaps:
         return (
             f"Chưa có đội hình từ nguồn dữ liệu cho {focus_team}: không có phương án thay người để so sánh.",

@@ -104,6 +104,7 @@ export function withProfileDefaults(p: PlayerProfileInput): PlayerProfile {
   return {
     jersey: null,
     position: "MF",
+    position_known: true,
     is_starter: true,
     is_on_pitch: true,
     minutes_played: 0,
@@ -121,7 +122,8 @@ export function customMatch(req: CustomMatchCreateRequest, id: string, now: stri
   const lamH = solved ? solved.lambda_home_pre : req.lambda_home_pre || GLOBAL_GOALS[0];
   const lamA = solved ? solved.lambda_away_pre : req.lambda_away_pre || GLOBAL_GOALS[1];
   // the request schema's defaults
-  const initialMinute = req.initial_minute ?? 0;
+  const addedTime = req.added_time ?? DEFAULT_ADDED_TIME;
+  const initialMinute = Math.min(90 + addedTime, req.initial_minute ?? 0);
   const start: MatchStateSnapshot = {
     home_goals: req.home_goals ?? 0,
     away_goals: req.away_goals ?? 0,
@@ -129,7 +131,8 @@ export function customMatch(req: CustomMatchCreateRequest, id: string, now: stri
     away_reds: req.away_reds ?? 0,
   };
 
-  // the score / red cards at the start minute become events (their exact minutes are unknown: spread evenly)
+  // the score / red cards at the start minute become events (their exact minutes are unknown: spread evenly up to the
+  // start minute, all at 0' for a match that starts there), so goals logged later add to them
   const seedEvents: MatchEvent[] = [];
   const counts: [number, MatchEvent["type"], TeamSide, string][] = [
     [start.home_goals, "goal", "home", "hg"],
@@ -138,7 +141,7 @@ export function customMatch(req: CustomMatchCreateRequest, id: string, now: stri
     [start.away_reds, "red_card", "away", "ar"],
   ];
   const totalItems = counts.reduce((acc, [n]) => acc + n, 0);
-  if (initialMinute > 0 && totalItems > 0) {
+  if (totalItems > 0) {
     const spacing = Math.max(1, initialMinute / (totalItems + 1));
     let cursor = spacing;
     for (const [n, type, team, tag] of counts) {
@@ -180,7 +183,7 @@ export function customMatch(req: CustomMatchCreateRequest, id: string, now: stri
       lambda_away_pre: lamA,
       current_minute: initialMinute,
       total_minutes: 90,
-      added_time: req.added_time ?? DEFAULT_ADDED_TIME,
+      added_time: addedTime,
       status: req.auto_tick ? "live" : "paused",
       playback_speed: 1,
       telemetry_source: solved ? "season_stats" : "custom_xg",
@@ -203,7 +206,7 @@ export function customMatch(req: CustomMatchCreateRequest, id: string, now: stri
     },
     allEvents: seedEvents,
     shots: [],
-    manualStateOverride: start,
+    manualStateOverride: null,
     manualStatsOverride: null,
     minuteTelemetry: {},
     statsHistory: [],

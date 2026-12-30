@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from app.engine.bayesian_live_stats import xg_known
 from app.engine.knockout_engine import evaluate_knockout_qualification
+from app.engine.momentum import event_minute_label, format_minute_label
 from app.engine.trajectory import TrajectoryEngine
 from app.schemas.analytics_schema import (
     BayesianAdjustmentSummary,
@@ -145,7 +146,7 @@ def build_caster_desk(
     `finished`: the final whistle has gone, so nothing is said about the next goal or the pressure right now."""
     st = query_result.state
     score_text = f"{st.home_goals}–{st.away_goals}"
-    minute_int = int(round(query_result.minute))
+    now = format_minute_label(query_result.minute, engine.total_minutes)
     has_xg = xg_known(live_stats, st)
     zone_h, zone_a = _threat_zone(pitch_zones, "home"), _threat_zone(pitch_zones, "away")
     next_swing = compute_next_goal_swing(engine, query_result, home_team, away_team, knockout_config)
@@ -172,11 +173,11 @@ def build_caster_desk(
                     f"Projected Final Goals {sp.projected_final_goals.home:.2f}–{sp.projected_final_goals.away:.2f}"
                 ),
                 script_vi=(
-                    f"Theo ma trận Dixon-Coles trực tiếp ở phút {minute_int}', 3 tỉ số chung cuộc có xác suất cao nhất hiện là "
+                    f"Theo ma trận Dixon-Coles trực tiếp ở phút {now}, 3 tỉ số chung cuộc có xác suất cao nhất hiện là "
                     f"{top3_str}, với tổng bàn thắng kỳ vọng cả trận {sp.projected_final_goals.home:.2f} – {sp.projected_final_goals.away:.2f}."
                 ),
                 script_en=(
-                    f"At minute {minute_int}', our live bivariate Dixon-Coles distribution projects the top 3 final scorelines as "
+                    f"At minute {now}, our live bivariate Dixon-Coles distribution projects the top 3 final scorelines as "
                     f"{top3_str}, with expected full-time goals of {sp.projected_final_goals.home:.2f} – {sp.projected_final_goals.away:.2f}."
                 ),
                 metric_highlight=f"{sp.most_likely_score.score} ({sp.most_likely_score.probability * 100:.0f}%)",
@@ -192,8 +193,8 @@ def build_caster_desk(
                 priority=1,
                 badge_vi="BÀN KẾ TIẾP",
                 badge_en="NEXT GOAL CUE",
-                headline_vi=f"Đòn bẩy bàn tiếp theo ở phút {minute_int}': {home_short} +{next_swing.home_goal_swing_pct:.0f}% / {away_short} +{next_swing.away_goal_swing_pct:.0f}%",
-                headline_en=f"Next-goal leverage at {minute_int}': {home_short} +{next_swing.home_goal_swing_pct:.0f}% / {away_short} +{next_swing.away_goal_swing_pct:.0f}%",
+                headline_vi=f"Đòn bẩy bàn tiếp theo ở phút {now}: {home_short} +{next_swing.home_goal_swing_pct:.0f}% / {away_short} +{next_swing.away_goal_swing_pct:.0f}%",
+                headline_en=f"Next-goal leverage at {now}: {home_short} +{next_swing.home_goal_swing_pct:.0f}% / {away_short} +{next_swing.away_goal_swing_pct:.0f}%",
                 script_vi=next_swing.summary_vi,
                 script_en=next_swing.summary_en,
                 metric_highlight=f"10' Goal {goal_threat.next_10m * 100:.0f}%",
@@ -202,10 +203,16 @@ def build_caster_desk(
 
     # 3. Biggest Turning Point / Breaking Moment (if any event occurred)
     if markers:
-        biggest = max(markers, key=lambda m: abs(m.home_win_swing))
-        ev_m = int(round(biggest.event.minute))
+        # the larger of the two sides' changes: a late equaliser may leave the home side's chance almost as it was
+        def swing(m: EventTimelineMarker) -> float:
+            return max(abs(m.home_win_swing), abs(m.away_win_swing))
+
+        biggest = max(markers, key=swing)
+        ev_m = event_minute_label(
+            biggest.event.id, biggest.event.minute + biggest.event.added_minute, engine.total_minutes
+        )
         actor = biggest.event.player or (home_team if biggest.event.team == "home" else away_team)
-        swing_abs = abs(biggest.home_win_swing) * 100.0
+        swing_abs = swing(biggest) * 100.0
         ev_vi = "thẻ đỏ" if biggest.event.type == "red_card" else "bàn thắng"
         ev_en = "red card" if biggest.event.type == "red_card" else "goal"
         points.append(
@@ -215,14 +222,14 @@ def build_caster_desk(
                 priority=1,
                 badge_vi="BƯỚC NGOẶT",
                 badge_en="TURNING POINT",
-                headline_vi=f"Phút {ev_m}' ({actor}): Bước ngoặt làm xoay chuyển {swing_abs:.1f}% cán cân trận đấu",
-                headline_en=f"{ev_m}' ({actor}): The {ev_en} that swung the match by {swing_abs:.1f}%",
+                headline_vi=f"Phút {ev_m} ({actor}): Bước ngoặt làm xoay chuyển {swing_abs:.1f}% cán cân trận đấu",
+                headline_en=f"{ev_m} ({actor}): The {ev_en} that swung the match by {swing_abs:.1f}%",
                 script_vi=(
-                    f"Tình huống {ev_vi} của {actor} ở phút {ev_m}' là khoảnh khắc lớn nhất tính đến lúc này, "
+                    f"Tình huống {ev_vi} của {actor} ở phút {ev_m} là khoảnh khắc lớn nhất tính đến lúc này, "
                     f"tạo cú đảo chiều {swing_abs:.1f}% xác suất chiến thắng."
                 ),
                 script_en=(
-                    f"{actor}'s {ev_m}' {ev_en} remains the defining moment of the match, triggering a massive "
+                    f"{actor}'s {ev_m} {ev_en} remains the defining moment of the match, triggering a massive "
                     f"{swing_abs:.1f}% swing in live win probability."
                 ),
                 metric_highlight=f"Δ {swing_abs:.1f}%",
@@ -248,12 +255,12 @@ def build_caster_desk(
                 headline_vi=f"Tổng tỉ số {agg_str}: {knockout.extra_time_prob * 100:.0f}% đá Hiệp phụ · {knockout.penalties_prob * 100:.0f}% Luân lưu",
                 headline_en=f"Aggregate {agg_str}: {knockout.extra_time_prob * 100:.0f}% Extra Time · {knockout.penalties_prob * 100:.0f}% Penalties",
                 script_vi=(
-                    f"Với tổng tỉ số {agg_str} ở phút {minute_int}', mô hình định lượng tính toán {home_team} có "
+                    f"Với tổng tỉ số {agg_str} ở phút {now}, mô hình định lượng tính toán {home_team} có "
                     f"{knockout.home_qualify_prob * 100:.1f}% đi tiếp so với {knockout.away_qualify_prob * 100:.1f}% của {away_team}, "
                     f"trong đó khả năng kéo vào hiệp phụ là {knockout.extra_time_prob * 100:.0f}%.{pen_note_vi}"
                 ),
                 script_en=(
-                    f"Locked at {agg_str} in the {minute_int}th minute, {home_team} hold a "
+                    f"At {now}, with the tie at {agg_str}, {home_team} hold a "
                     f"{knockout.home_qualify_prob * 100:.1f}% chance to advance vs {knockout.away_qualify_prob * 100:.1f}% for {away_team}, "
                     f"with a {knockout.extra_time_prob * 100:.0f}% chance of Extra Time.{pen_note_en}"
                 ),
@@ -365,7 +372,7 @@ def build_caster_desk(
 
     briefing_vi = "\n".join(
         [
-            f"# Báo Cáo Chiến Thuật & Bình Luận Trực Tiếp — {home_team} {score_text} {away_team} ({minute_int}')",
+            f"# Báo Cáo Chiến Thuật & Bình Luận Trực Tiếp — {home_team} {score_text} {away_team} ({now})",
             "",
             "## 1. Dự Báo Tỉ Số & Áp Lực Xác Suất",
             f"- **Xác suất kết quả**: {home_team} **{query_result.probabilities.home_win * 100:.1f}%** · Hòa **{query_result.probabilities.draw * 100:.1f}%** · {away_team} **{query_result.probabilities.away_win * 100:.1f}%**",
@@ -387,7 +394,7 @@ def build_caster_desk(
 
     briefing_en = "\n".join(
         [
-            f"# Live Coaching & Broadcast Tactical Briefing — {home_team} {score_text} {away_team} ({minute_int}')",
+            f"# Live Coaching & Broadcast Tactical Briefing — {home_team} {score_text} {away_team} ({now})",
             "",
             "## 1. Exact Scoreline & Probability Snapshot",
             f"- **Match Outlook**: {home_team} **{query_result.probabilities.home_win * 100:.1f}%** · Draw **{query_result.probabilities.draw * 100:.1f}%** · {away_team} **{query_result.probabilities.away_win * 100:.1f}%**",

@@ -6,6 +6,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { ArrowUpRight, Check, Copy, FileText } from "lucide-react";
 import { TacticalShotMapPanel } from "@/components/analytics/TacticalShotMapPanel";
 import { AnimatedNumber, EASE_EDITORIAL } from "@/components/motion/MotionPrimitives";
+import { copyText } from "@/lib/clipboard";
 import { formatPct } from "@/lib/probabilityFormatters";
 import { useMatchStore } from "@/store/useMatchStore";
 import type {
@@ -43,11 +44,7 @@ export function BroadcastCasterDeskPanel({
   const [briefingOpen, setBriefingOpen] = useState(false);
 
   const handleCopy = async (id: string, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      // Fallback ignored in headless environments
-    }
+    if (!(await copyText(text))) return;
     setCopiedId(id);
     setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1800);
   };

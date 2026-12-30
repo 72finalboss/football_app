@@ -151,10 +151,15 @@ export function MatchDashboardClient({
                   ? "Trận tự tạo và Sandbox chỉ lưu trên thiết bị đã tạo ra chúng (hoặc đã bị xóa)."
                   : "Custom matches and sandboxes stay on the device that made them (or this one was deleted)."
                 : lang === "vi"
-                ? "Trận nhập từ ESPN / StatsBomb chỉ lưu trong bộ nhớ máy chủ; hãy nhập lại sau khi khởi động lại backend."
-                : "Imported ESPN / StatsBomb matches live in backend memory only; import it again after a backend restart."
-              : loadError.message}
+                ? "Máy chủ không giữ trận này, hoặc mã trận sai. Hãy nhập lại trận từ trang chủ."
+                : "The server does not keep this match, or its id is wrong. Import it again from the home page."
+              : lang === "vi"
+              ? "Máy chủ chưa trả lời. Trang sẽ tự thử lại."
+              : "The server did not answer. This page keeps trying."}
           </p>
+          {!loadError.notFound && (
+            <p className="text-[11px] font-mono text-[#646B78]">{loadError.message}</p>
+          )}
           <a href="/" className="inline-block text-xs text-emerald-300 underline underline-offset-4">
             {lang === "vi" ? "Về trang chủ" : "Back to all matches"}
           </a>
@@ -271,6 +276,7 @@ export function MatchDashboardClient({
                   <LiveProbabilityRibbon
                     data={fullState}
                     momentumWave={analytics?.momentum_wave ?? []}
+                    onControl={control}
                   />
                   <ScoreMatrixHeatmap11x11 data={fullState} />
                 </motion.div>

@@ -109,6 +109,11 @@ export function formatMinuteLabel(minute: number, regularMinutes = 90): string {
   return m <= regularMinutes ? `${m}'` : `${regularMinutes}+${m - regularMinutes}'`;
 }
 
+/** backend momentum.event_minute_label: a StatsBomb goal timed at 22:24 (22.4) is reported in the 23rd minute. */
+export function eventMinuteLabel(eventId: string, minute: number, regularMinutes = 90): string {
+  return formatMinuteLabel(eventId.startsWith("sb-") ? Math.ceil(minute) : minute, regularMinutes);
+}
+
 export interface EngineInputs {
   lambdaHomePre: number;
   lambdaAwayPre: number;

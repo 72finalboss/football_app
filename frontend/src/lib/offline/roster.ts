@@ -103,6 +103,7 @@ export function parseRosterCsv(csvText: string, homeTeam = "Home", awayTeam = "A
       team: side,
       jersey: idx,
       position: pos,
+      position_known: true,
       is_starter: isStarter,
       is_on_pitch: isStarter,
       minutes_played: 0,

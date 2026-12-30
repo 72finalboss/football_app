@@ -23,6 +23,9 @@ export interface VarCheckpoint {
   shots: ShotEvent[];
   manualStateOverride: MatchStateSnapshot | null;
   manualStatsOverride: LiveTacticalStats | null;
+  /** as in the seed (missing in matches saved by an older version) */
+  overrideFrom?: number;
+  statsEdits?: OfflineMatchSeed["statsEdits"];
 }
 
 /**

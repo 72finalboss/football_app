@@ -2232,6 +2232,11 @@ export interface components {
              */
             position?: "GK" | "DF" | "MF" | "FW";
             /**
+             * Position Known
+             * @default true
+             */
+            position_known?: boolean;
+            /**
              * Is Starter
              * @default true
              */
@@ -2287,6 +2292,11 @@ export interface components {
              * @enum {string}
              */
             position: "GK" | "DF" | "MF" | "FW";
+            /**
+             * Position Known
+             * @default true
+             */
+            position_known: boolean;
             /**
              * Is Starter
              * @default true

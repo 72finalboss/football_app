@@ -209,7 +209,12 @@ def test_a_replay_tells_who_won_on_penalties_at_the_final_whistle_and_not_before
     for side in ("home", "away"):
         lab = replay.to_coach_lab(side)
         assert lab.baseline_qualify_prob == (1.0 if winner == side else 0.0)
-        assert lab.player_swaps and {s.qualify_delta for s in lab.player_swaps} == {0.0}
+        # 2022: every substitution used; the 2005 line-ups list only players who took part. Nobody is left who can come on
+        assert lab.player_swaps == lab.bench_roster == []
+        assert ("have used all 6 substitutions" in lab.headline_call_en) == (match_id == "sb-3869685")
+        fresh = managed_from_statsbomb_bundle({**bundle, "substitutions": []})
+        fresh.current_minute = end
+        assert {s.qualify_delta for s in fresh.to_coach_lab(side).player_swaps} == {0.0}
     assert replay.to_seed().shootout_winner == winner
 
 

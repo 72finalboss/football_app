@@ -3,18 +3,22 @@
 import React, { useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { EASE_EDITORIAL } from "@/components/motion/MotionPrimitives";
-import { formatMinuteDisplay, formatPct, formatSignedDelta } from "@/lib/probabilityFormatters";
+import { eventMinuteLabel } from "@/lib/offline/engine";
+import { formatPct, formatSignedDelta } from "@/lib/probabilityFormatters";
 import { useMatchStore } from "@/store/useMatchStore";
 import type { EventTimelineMarker } from "@/types/match";
 
 interface EventTimelineMarkersProps {
   markers: EventTimelineMarker[];
   regularMinutes?: number;
+  /** an event was picked: its minute is now previewed */
+  onPick?: () => void;
 }
 
 export function EventTimelineMarkers({
   markers,
   regularMinutes = 90,
+  onPick,
 }: EventTimelineMarkersProps) {
   const lang = useMatchStore((s) => s.lang);
   const setScrubbedMinute = useMatchStore((s) => s.setScrubbedMinute);
@@ -40,7 +44,9 @@ export function EventTimelineMarkers({
               onClick={() => {
                 const next = isActive ? null : m.event.id;
                 setSelectedId(next);
-                if (next) setScrubbedMinute(evMin);
+                if (!next) return;
+                setScrubbedMinute(evMin);
+                onPick?.();
               }}
               className={`shrink-0 inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-[11px] border transition ${
                 isActive
@@ -54,7 +60,7 @@ export function EventTimelineMarkers({
                 }`}
               />
               <span className="font-mono tabular-nums text-[#F5F6F8]">
-                {formatMinuteDisplay(evMin, regularMinutes)}
+                {eventMinuteLabel(m.event.id, evMin, regularMinutes)}
               </span>
               <span className="truncate max-w-[110px]">{m.event.player}</span>
               <span

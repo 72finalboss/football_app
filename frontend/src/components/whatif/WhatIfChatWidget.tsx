@@ -76,6 +76,7 @@ export function WhatIfChatWidget({
     loading,
     activeWhatIf,
     whatIfHistory,
+    notUnderstood,
     simulateQuestion,
     simulateSliders,
     pinWhatIfToCharts,
@@ -167,7 +168,8 @@ export function WhatIfChatWidget({
     if (!inputText.trim() || loading) return;
     const q = inputText;
     setInputText("");
-    await simulateQuestion(q);
+    const answered = await simulateQuestion(q);
+    if (!answered) setInputText((typed) => typed || q); // to correct
   };
 
   const modes: { id: "chat" | "sliders" | "chain"; label: string; icon: React.ReactNode }[] = [
@@ -323,6 +325,11 @@ export function WhatIfChatWidget({
             {voiceHint && (
               <p className="text-[11px] text-amber-400 leading-snug">{voiceHint}</p>
             )}
+            {notUnderstood && (
+              <p id={`${idPrefix}-whatif-not-understood`} role="status" className="text-xs text-amber-400 leading-snug">
+                {lang === "vi" ? notUnderstood.messageVi : notUnderstood.messageEn}
+              </p>
+            )}
           </motion.div>
         )}
 
@@ -383,6 +390,7 @@ export function WhatIfChatWidget({
                 result={item}
                 homeTeam={match.home_team}
                 awayTeam={match.away_team}
+                regularMinutes={match.total_minutes}
                 isPinned={activeWhatIf === item}
                 onPin={() =>
                   pinWhatIfToCharts(activeWhatIf === item ? null : item)

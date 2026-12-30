@@ -9,8 +9,8 @@ import {
   SPRING_SNAPPY,
 } from "@/components/motion/MotionPrimitives";
 import { isLocalMatchId, logPitchShot, previewShotXg, updateLiveStats } from "@/lib/apiClient";
-import { CALIBRATED } from "@/lib/offline/engine";
-import { formatMinuteDisplay, formatSignedDelta } from "@/lib/probabilityFormatters";
+import { CALIBRATED, eventMinuteLabel } from "@/lib/offline/engine";
+import { formatSignedDelta } from "@/lib/probabilityFormatters";
 import { xgKnown } from "@/lib/xg";
 import { useMatchStore } from "@/store/useMatchStore";
 import type {
@@ -36,10 +36,11 @@ export function TacticalShotMapPanel({
   const lang = useMatchStore((s) => s.lang);
   const showProMetrics = useMatchStore((s) => s.showProMetrics);
   const setFullState = useMatchStore((s) => s.setFullState);
+  const setScrubbedMinute = useMatchStore((s) => s.setScrubbedMinute);
   // shots and statistics are changed only on a match played on this device (a server match is read-only)
   const editable = isLocalMatchId(match.match_id);
 
-  const [selectedShot, setSelectedShot] = useState<ShotEvent | null>(null);
+  const [selectedShotId, setSelectedShotId] = useState<string | null>(null);
   const [draftStats, setDraftStats] = useState<LiveTacticalStats>(analytics.live_stats);
   const [saving, setSaving] = useState(false);
 
@@ -89,6 +90,7 @@ export function TacticalShotMapPanel({
   const handleCommitTappedShot = async () => {
     if (saving) return;
     setSaving(true);
+    setScrubbedMinute(null);
     try {
       const updated = logPitchShot(match.match_id, {
         minute: match.current_minute,
@@ -137,6 +139,8 @@ export function TacticalShotMapPanel({
   };
 
   const { bayesian, shots, wpa_leaderboard, mvp } = analytics;
+  // gone from the match (VAR undo, Reset): no longer shown
+  const selectedShot: ShotEvent | undefined = shots.find((sh) => sh.id === selectedShotId);
 
   return (
     <div className="space-y-7">
@@ -225,7 +229,7 @@ export function TacticalShotMapPanel({
                   key={sh.id}
                   onClick={(ev) => {
                     ev.stopPropagation();
-                    setSelectedShot(sh);
+                    setSelectedShotId(sh.id);
                   }}
                   className="cursor-pointer"
                 >
@@ -384,7 +388,7 @@ export function TacticalShotMapPanel({
               className="pt-3 hairline-t flex flex-wrap items-center justify-between gap-2 text-xs"
             >
               <div className="font-medium text-[#F5F6F8]">
-                {formatMinuteDisplay(selectedShot.minute)} · {selectedShot.player}{" "}
+                {eventMinuteLabel(selectedShot.id, selectedShot.minute, match.total_minutes)} · {selectedShot.player}{" "}
                 <span className="text-[#646B78]">
                   ({selectedShot.team === "home" ? match.home_short : match.away_short})
                 </span>

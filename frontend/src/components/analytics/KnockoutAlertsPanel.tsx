@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Bell, BellRing, Plus, Trash2 } from "lucide-react";
 import {
@@ -9,7 +9,7 @@ import {
   SPRING_SNAPPY,
 } from "@/components/motion/MotionPrimitives";
 import { deleteAlertRule, isLocalMatchId, postAlertRule, updateKnockoutConfig } from "@/lib/apiClient";
-import { formatPct } from "@/lib/probabilityFormatters";
+import { formatMinuteDisplay, formatPct } from "@/lib/probabilityFormatters";
 import { useMatchStore } from "@/store/useMatchStore";
 import type {
   AlertMetric,
@@ -50,6 +50,15 @@ export function KnockoutAlertsPanel({
   const [isTwoLeg, setIsTwoLeg] = useState(match.knockout.is_two_leg);
   const [leg1H, setLeg1H] = useState(match.knockout.first_leg_home_goals);
   const [leg1A, setLeg1A] = useState(match.knockout.first_leg_away_goals);
+
+  // the match's own set-up changed (Reset): the form shows it again
+  const { enabled, is_two_leg, first_leg_home_goals, first_leg_away_goals } = match.knockout;
+  useEffect(() => {
+    setKoEnabled(enabled);
+    setIsTwoLeg(is_two_leg);
+    setLeg1H(first_leg_home_goals);
+    setLeg1A(first_leg_away_goals);
+  }, [enabled, is_two_leg, first_leg_home_goals, first_leg_away_goals]);
 
   const [metric, setMetric] = useState<AlertMetric>("home_win_prob");
   const [operator, setOperator] = useState<"lt" | "gt">("gt");
@@ -368,6 +377,7 @@ export function KnockoutAlertsPanel({
           <input
             type="number"
             id="alert-threshold-input"
+            required
             min={1}
             max={99}
             value={thresholdPct}
@@ -434,7 +444,7 @@ export function KnockoutAlertsPanel({
                         </strong>
                         {al.triggered && al.triggered_minute != null && (
                           <span className="ml-2 text-amber-400">
-                            · TRIGGERED @ {Math.round(al.triggered_minute)}&apos;
+                            · TRIGGERED @ {formatMinuteDisplay(al.triggered_minute, match.total_minutes)}
                           </span>
                         )}
                       </div>

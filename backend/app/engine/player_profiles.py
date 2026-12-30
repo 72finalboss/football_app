@@ -6,10 +6,10 @@ from __future__ import annotations
 from app.engine.fitted_params import get_fitted_params
 
 
-def position_xg_xa_per90(position: str) -> tuple[float, float]:
+def position_xg_xa_per90(position: str | None) -> tuple[float, float]:
     """Mean xG / xA per 90 of players at this position in the training matches."""
     baselines = get_fitted_params().player_position_baselines
-    blk = baselines.get(position)
+    blk = baselines.get(position) if position else None
     if blk is not None:
         return round(blk.xg_per90, 4), round(blk.xa_per90, 4)
     # Unknown position: minutes-weighted mean over all positions
@@ -29,7 +29,7 @@ def default_keeper_save_share() -> float:
     return get_fitted_params().shootout.keeper_save_share
 
 
-def default_profile_fields(position: str) -> dict[str, float]:
+def default_profile_fields(position: str | None) -> dict[str, float]:
     xg90, xa90 = position_xg_xa_per90(position)
     return {
         "xg_per90": xg90,

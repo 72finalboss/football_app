@@ -16,6 +16,8 @@ import type { MatchFullStateResponse } from "@/types/match";
 
 /** How often a server match is fetched when no WebSocket reaches the backend. */
 const POLL_MS = 1500;
+/** How long after a failed first load (no answer from the server) it is tried again. */
+const RETRY_MS = 3000;
 
 export interface DeviceMatchInfo {
   kind: LocalMatch["kind"];
@@ -31,6 +33,7 @@ export interface DeviceMatchInfo {
  */
 export function useMatchSource(matchId: string) {
   const setFullState = useMatchStore((s) => s.setFullState);
+  const setScrubbedMinute = useMatchStore((s) => s.setScrubbedMinute);
   const fullState = useMatchStore((s) => s.fullState);
   const [connected, setConnected] = useState(false);
   const [loadError, setLoadError] = useState<{ notFound: boolean; message: string } | null>(null);
@@ -41,6 +44,8 @@ export function useMatchSource(matchId: string) {
     let active = true;
     let unsubscribe: (() => void) | null = null;
     let pollInterval: ReturnType<typeof setInterval> | null = null;
+    let polling = false;
+    let retry: ReturnType<typeof setTimeout> | null = null;
     let ws: WebSocket | null = null;
     setLoadError(null);
     setDevice(null);
@@ -54,16 +59,23 @@ export function useMatchSource(matchId: string) {
 
     const poll = () => {
       pollInterval ??= setInterval(async () => {
-        const latest = await fetchMatchFullState(matchId);
-        if (active && latest) setFullState(latest);
+        if (polling) return; // a slow answer: one request at a time, so an older one never lands last
+        polling = true;
+        try {
+          const latest = await fetchMatchFullState(matchId);
+          if (active && latest) setFullState(latest);
+        } finally {
+          polling = false;
+        }
       }, POLL_MS);
     };
 
-    void (async () => {
+    const load = async () => {
       const initial = await fetchMatchFullStateResult(matchId);
       if (!active) return;
       if (!initial.data) {
         setLoadError({ notFound: Boolean(initial.notFound), message: initial.error ?? "" });
+        if (!initial.notFound) retry = setTimeout(() => void load(), RETRY_MS);
         return;
       }
       show(initial.data);
@@ -99,12 +111,14 @@ export function useMatchSource(matchId: string) {
         setConnected(false);
         poll();
       }
-    })();
+    };
+    void load();
 
     return () => {
       active = false;
       unsubscribe?.();
       if (pollInterval) clearInterval(pollInterval);
+      if (retry) clearTimeout(retry);
       ws?.close();
       setConnected(false);
     };
@@ -113,9 +127,13 @@ export function useMatchSource(matchId: string) {
   /** Play, pause, seek, speed or reset a match played on this device (null for a server match: it is read-only). */
   const control = useCallback(
     async (action: PlaybackAction, opts?: { minute?: number; speed?: number }) => {
+      // a minute previewed on the timeline (an event's chip): playing goes on from there
+      const previewed = useMatchStore.getState().scrubbedMinute;
+      if (action === "play" && previewed !== null) controlMatch(matchId, "seek", { minute: previewed });
       controlMatch(matchId, action, opts);
+      if (action !== "pause" && action !== "speed") setScrubbedMinute(null);
     },
-    [matchId]
+    [matchId, setScrubbedMinute]
   );
 
   // The store may still hold the previously opened match: never show it under this match's URL

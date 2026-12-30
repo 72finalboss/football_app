@@ -24,7 +24,7 @@ import {
   type TrajectoryQueryParams,
 } from "./match";
 import { parseRosterCsv } from "./roster";
-import { runChainedWhatIf } from "./whatIf";
+import { WhatIfNotUnderstood, parseWhatIfIntent, runChainedWhatIf } from "./whatIf";
 
 const TOLERANCE = 1e-6;
 
@@ -75,6 +75,21 @@ interface Fixtures {
     is_penalty: boolean;
     under_pressure: boolean;
   }>[];
+  what_if_parse: {
+    input: {
+      question: string;
+      minute: number;
+      state: MatchStateSnapshot;
+      total_minutes: number;
+      added_time: number;
+      home_team: string;
+      away_team: string;
+      home_short: string;
+      away_short: string;
+    };
+    scenario: unknown;
+    not_understood: [string, string] | null;
+  }[];
   strength: Case<{ home: TeamSeasonStatsInput; away: TeamSeasonStatsInput }>[];
   knockout: Case<{
     engine: EngineJson;
@@ -232,6 +247,26 @@ describe("offline engine parity with the Python engine", () => {
     const { engine, minute, state, added_time } = c.input;
     expectParity(trQuery(engineInputs(engine), minute, state, added_time), c.output);
   });
+
+  it.each(fixtures.what_if_parse.map((c) => [c.input.question, `${c.input.state.home_goals}-${c.input.state.away_goals}`, c] as const))(
+    "What-If question %j at %s",
+    (_q, _s, c) => {
+      const { question, minute, state, total_minutes, added_time, home_team, away_team, home_short, away_short } = c.input;
+      const teams = { homeTeam: home_team, awayTeam: away_team, homeShort: home_short, awayShort: away_short };
+      const parse = () => parseWhatIfIntent({ question, lang: "vi" }, minute, state, teams, total_minutes, added_time);
+      if (c.not_understood === null) {
+        expectParity(parse(), c.scenario);
+        return;
+      }
+      try {
+        parse();
+        expect.unreachable("the backend does not understand this question");
+      } catch (err) {
+        if (!(err instanceof WhatIfNotUnderstood)) throw err;
+        expect([err.messageVi, err.messageEn]).toEqual(c.not_understood);
+      }
+    }
+  );
 
   it.each(fixtures.shot_xg.map((c, i) => [i, c] as const))("shot xG case %i", (_i, c) => {
     const { x, y, team, is_header, is_set_piece, is_penalty, under_pressure } = c.input;

@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { Check, Share2 } from "lucide-react";
 import { t } from "@/lib/i18n";
-import { formatMinuteDisplay, formatPct, formatSignedDelta } from "@/lib/probabilityFormatters";
+import { formatPct, formatSignedDelta, matchMinuteText } from "@/lib/probabilityFormatters";
 import { useMatchStore } from "@/store/useMatchStore";
 import type { MatchAnalyticsResponse, MatchFullStateResponse } from "@/types/match";
 
@@ -32,6 +32,16 @@ export function MatchCardExporter({
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
+    // at most `width` pixels: a smaller font first, then an ellipsis
+    const fillFitted = (text: string, x: number, y: number, width: number, size: number) => {
+      const font = (px: number) => `700 ${px}px 'Plus Jakarta Sans', system-ui, sans-serif`;
+      let px = size;
+      for (ctx.font = font(px); px > 24 && ctx.measureText(text).width > width; ctx.font = font(px)) px -= 2;
+      let shown = text;
+      while (shown.length > 1 && ctx.measureText(shown).width > width) shown = `${shown.slice(0, -2).trimEnd()}…`;
+      ctx.fillText(shown, x, y);
+    };
+
     // 1. Background gradient
     const bg = ctx.createLinearGradient(0, 0, W, H);
     bg.addColorStop(0, "#090A0C");
@@ -52,7 +62,7 @@ export function MatchCardExporter({
     ctx.font = "500 18px 'Plus Jakarta Sans', system-ui, sans-serif";
     ctx.textAlign = "right";
     ctx.fillText(
-      `${lang === "vi" ? match.league_vi : match.league_en}  ·  ${formatMinuteDisplay(match.current_minute, match.total_minutes)}`,
+      `${lang === "vi" ? match.league_vi : match.league_en}  ·  ${matchMinuteText(match)}`,
       W - 54,
       70
     );
@@ -60,16 +70,14 @@ export function MatchCardExporter({
 
     // 3. Scoreboard
     ctx.fillStyle = "#F5F6F8";
-    ctx.font = "700 42px 'Plus Jakarta Sans', system-ui, sans-serif";
-    ctx.fillText(match.home_team, 54, 140);
+    fillFitted(match.home_team, 54, 140, W / 2 - 54 - 130, 42);
 
     ctx.textAlign = "center";
     ctx.font = "700 56px 'JetBrains Mono', ui-monospace, monospace";
     ctx.fillText(`${match.state.home_goals} – ${match.state.away_goals}`, W / 2, 144);
 
     ctx.textAlign = "right";
-    ctx.font = "700 42px 'Plus Jakarta Sans', system-ui, sans-serif";
-    ctx.fillText(match.away_team, W - 54, 140);
+    fillFitted(match.away_team, W - 54, 140, W / 2 - 54 - 130, 42);
     ctx.textAlign = "left";
 
     // 4. Stacked Probability Bar

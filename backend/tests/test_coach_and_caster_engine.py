@@ -10,12 +10,13 @@ from app.engine.bayesian_live_stats import (
 )
 from app.engine.broadcast_caster import build_caster_desk, compute_next_goal_swing
 from app.engine.knockout_engine import evaluate_knockout_qualification
-from app.engine.momentum import build_ribbon_and_markers
+from app.engine.momentum import build_ribbon_and_markers, event_minute_label
 from app.engine.player_profiles import default_profile_fields
 from app.engine.tactical_coach import (
     compute_goal_timing_threat,
     compute_zone_and_finishing_diagnostics,
     evaluate_coach_decision_lab,
+    simulate_single_player_swap,
 )
 from app.engine.trajectory import TrajectoryEngine
 from app.engine.wpa_analytics import compute_player_wpa_leaderboard
@@ -53,6 +54,59 @@ def test_coach_decision_lab_offers_real_swaps_only() -> None:
     assert top.win_delta > 0 and top.win_delta == max(s.win_delta for s in lab_trail.player_swaps)
     assert lab_trail.headline_call_en.startswith(f"Coach call for Arsenal: {top.sub_in.name} for {top.starter_out.name} → ")
     assert lab_trail.headline_call_en.endswith(f"% win ({top.win_delta * 100:+.1f}%).")
+
+
+def test_players_who_have_gone_off_are_not_offered_again() -> None:
+    tr = TrajectoryEngine(lambda_home_pre=1.55, lambda_away_pre=1.40)
+    q = tr.query(minute=78.0, home_goals=0, away_goals=1, added_time=4)
+    gone_starter = _player("st11", "FW", True, 0.90).model_copy(update={"is_on_pitch": False, "minutes_played": 64.0})
+    gone_sub = _player("sub20", "FW", False, 0.80).model_copy(update={"minutes_played": 10.0})
+    roster = [_player("st9", "FW", True, 0.30), gone_starter, gone_sub, _player("sub19", "FW", False, 0.45)]
+    lab = evaluate_coach_decision_lab("m1", tr, q, "Arsenal", "Liverpool", focus_side="home", roster=roster)
+    assert [p.player_id for p in lab.bench_roster] == ["sub19"]
+    assert {s.sub_in.player_id for s in lab.player_swaps} == {"sub19"}
+
+    used_up = evaluate_coach_decision_lab("m1", tr, q, "Arsenal", "Liverpool", focus_side="home", roster=roster[:3])
+    assert used_up.player_swaps == [] and used_up.bench_roster == []
+    assert used_up.headline_call_en == "The line-up lists no unused substitute for Arsenal: no substitution to weigh."
+
+
+@pytest.mark.parametrize(("minute", "total", "limit"), [(78.0, 90, 5), (93.0, 90, 5), (89.0, 120, 5), (100.0, 120, 6)])
+def test_no_swap_is_offered_once_the_substitutions_are_used(minute: float, total: int, limit: int) -> None:
+    tr = TrajectoryEngine(lambda_home_pre=1.55, lambda_away_pre=1.40, total_minutes=total)
+    q = tr.query(minute=minute, home_goals=0, away_goals=1, added_time=4)
+    came_on = [_player(f"on{i}", "MF", False, 0.1).model_copy(update={"is_on_pitch": True}) for i in range(limit)]
+    roster = [_player("st9", "FW", True, 0.30), *came_on[1:], _player("sub19", "FW", False, 0.45)]
+    before = evaluate_coach_decision_lab("m1", tr, q, "Arsenal", "Liverpool", focus_side="home", roster=roster)
+    assert [p.player_id for p in before.bench_roster] == ["sub19"] and before.player_swaps
+    after = evaluate_coach_decision_lab("m1", tr, q, "Arsenal", "Liverpool", focus_side="home", roster=[came_on[0], *roster])
+    assert after.bench_roster == [] and after.player_swaps == []
+    assert after.headline_call_en == f"Arsenal have used all {limit} substitutions."
+
+
+def test_a_substitute_whose_position_is_not_known_is_never_suggested() -> None:
+    tr = TrajectoryEngine(lambda_home_pre=1.55, lambda_away_pre=1.40)
+    q = tr.query(minute=78.0, home_goals=0, away_goals=1, added_time=4)
+    unknown = _player("keeper?", "MF", False, 0.90).model_copy(update={"position_known": False})
+    roster = [_player("st9", "FW", True, 0.30), unknown, _player("sub19", "FW", False, 0.45)]
+    lab = evaluate_coach_decision_lab("m1", tr, q, "Arsenal", "Liverpool", focus_side="home", roster=roster)
+    assert {s.sub_in.player_id for s in lab.player_swaps} == {"sub19"}
+    assert unknown in lab.bench_roster  # still there to be picked by hand, without a claimed position
+    by_hand = simulate_single_player_swap(tr, q, "home", roster[0], unknown, KnockoutConfig(), full_roster=roster)
+    assert "On keeper? (?, " in by_hand.rationale_en
+
+    alone = evaluate_coach_decision_lab("m1", tr, q, "Arsenal", "Liverpool", focus_side="home", roster=roster[:2])
+    assert alone.player_swaps == [] and alone.bench_roster == [unknown]
+    assert "does not say where Arsenal's substitutes play" in alone.headline_call_en
+
+
+@pytest.mark.parametrize(
+    ("event_id", "minute", "label"),
+    [("sb-3869685-g-771", 22.4, "23'"), ("sb-3942226-g-1868", 51.0, "51'"), ("sb-1-g-1", 90.2, "90+1'"), ("espn-1", 23.0, "23'"),
+     ("ev-ab12cd", 22.4, "22'")],
+)
+def test_a_statsbomb_goal_is_labelled_with_the_minute_being_played(event_id: str, minute: float, label: str) -> None:
+    assert event_minute_label(event_id, minute) == label
 
 
 def test_the_coach_call_says_when_no_swap_helps() -> None:
@@ -214,6 +268,23 @@ def test_knockout_two_leg_and_broadcast_caster_desk() -> None:
     assert "threat" not in point(unlisted, "tp-coach-call") and "no shots yet" not in unlisted.model_dump_json().lower()
     assert "G)" in point(unlisted, "tp-mvp") and "shots" not in point(unlisted, "tp-mvp")
     assert "Man City → no shot positions | Real Madrid → no shot positions" in unlisted.briefing_markdown_en
+
+    # Minutes read as on the scoreboard: 61' (never "61th"), and 90+3' in stoppage time
+    assert "At 72', with the tie at 4–4, Man City hold a " in point(desk, "tp-knockout")
+    late_events = [*events, MatchEvent(id="e3", minute=90, added_minute=2, type="goal", team="home", player="Phil Foden")]
+    late_tr = TrajectoryEngine(lambda_home_pre=1.74, lambda_away_pre=1.28, events=late_events, live_stats=stats)
+    late_q = late_tr.query(minute=93.0, home_goals=2, away_goals=1, added_time=5)
+    _, late_markers = build_ribbon_and_markers(late_tr, 93.0, "Man City", "Real Madrid", added_time=5)
+    late = build_caster_desk(**{**desk_input, "engine": late_tr, "query_result": late_q, "markers": late_markers[-1:]})
+    assert "93'" not in late.model_dump_json() and "(90+3')" in late.briefing_markdown_en
+    assert "Phil Foden's 90+2' goal" in point(late, "tp-turning-point")
+
+    # The turning point is the larger change of either side's chance, not of the home side's only
+    small = markers[0].model_copy(update={"home_win_swing": 0.10, "away_win_swing": -0.05})
+    large = markers[-1].model_copy(update={"home_win_swing": -0.02, "away_win_swing": 0.30})
+    swung = build_caster_desk(**{**desk_input, "markers": [small, large]})
+    turning = next(p for p in swung.talking_points if p.id == "tp-turning-point")
+    assert turning.metric_highlight == "Δ 30.0%" and large.event.player in turning.headline_en
 
     # After the final whistle: nothing about a next goal or the pressure right now
     over = build_caster_desk(**desk_input, finished=True)

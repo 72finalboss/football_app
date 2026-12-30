@@ -329,13 +329,14 @@ def _parse_match_files(
         for pl in lu_team.get("lineup", []):
             pname = pl["player_name"]
             pos_list = pl.get("positions") or []
-            raw_pos = pos_list[0].get("position", "") if pos_list else "MF"
-            pos = _normalize_pos(raw_pos) if len(raw_pos) > 2 else (raw_pos or "MF")
+            # an unused substitute has no position in StatsBomb's line-ups
+            raw_pos = pos_list[0].get("position", "") if pos_list else ""
+            pos = _normalize_pos(raw_pos)
             is_st = pname in starters_set.get(tname, set())
 
             # Calibrated position baselines and penalty / keeper rates (fitted on training matches): this match's own
             # events never inform its pre-match player profiles.
-            base = default_profile_fields(pos)
+            base = default_profile_fields(pos if raw_pos else None)
 
             roster_list.append(
                 {
@@ -344,6 +345,7 @@ def _parse_match_files(
                     "team": side,
                     "jersey": pl.get("jersey_number"),
                     "position": pos,
+                    "position_known": bool(raw_pos),
                     "is_starter": is_st,
                     "is_on_pitch": is_st,
                     "minutes_played": 0.0,

@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
+import { PreferencesLoader } from "@/components/PreferencesLoader";
 import { MotionProvider } from "@/components/motion/MotionPrimitives";
 import "./globals.css";
 
@@ -55,6 +56,7 @@ export default function RootLayout({
   return (
     <html lang="vi" className={`${plusJakartaSans.variable} ${jetbrainsMono.variable}`}>
       <body className="font-sans min-h-screen bg-[#090A0C] text-[#F5F6F8] selection:bg-emerald-500/25 selection:text-white">
+        <PreferencesLoader />
         <MotionProvider>{children}</MotionProvider>
       </body>
     </html>

@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef } from "react";
+import React, { useCallback, useEffect, useMemo, useRef } from "react";
 import * as echarts from "echarts";
 import { AttackMomentumWave } from "@/components/charts/AttackMomentumWave";
 import { EventTimelineMarkers } from "@/components/match/EventTimelineMarkers";
+import type { PlaybackAction } from "@/lib/apiClient";
 import { t } from "@/lib/i18n";
 import { formatMinuteDisplay } from "@/lib/probabilityFormatters";
 import { useMatchStore } from "@/store/useMatchStore";
@@ -12,11 +13,15 @@ import type { MatchFullStateResponse, MomentumBarPoint } from "@/types/match";
 interface LiveProbabilityRibbonProps {
   data: MatchFullStateResponse;
   momentumWave?: MomentumBarPoint[];
+  /** playback of a match played on this device: letting go of the slider moves the match there. null for a server
+   * match (read-only): the slider only previews an earlier minute */
+  onControl?: ((action: PlaybackAction, opts?: { minute?: number; speed?: number }) => Promise<void>) | null;
 }
 
 export function LiveProbabilityRibbon({
   data,
   momentumWave = [],
+  onControl = null,
 }: LiveProbabilityRibbonProps) {
   const chartContainerRef = useRef<HTMLDivElement | null>(null);
   const chartInstanceRef = useRef<echarts.ECharts | null>(null);
@@ -86,6 +91,7 @@ export function LiveProbabilityRibbon({
 
     const series: echarts.SeriesOption[] = [
       {
+        id: "home",
         name: match.home_team,
         type: "line",
         smooth: false,
@@ -106,6 +112,7 @@ export function LiveProbabilityRibbon({
         },
       },
       {
+        id: "draw",
         name: copy.draw,
         type: "line",
         smooth: false,
@@ -115,6 +122,7 @@ export function LiveProbabilityRibbon({
         data: drawSeries,
       },
       {
+        id: "away",
         name: match.away_team,
         type: "line",
         smooth: false,
@@ -134,6 +142,7 @@ export function LiveProbabilityRibbon({
     if (ghostPts.length > 0) {
       series.push(
         {
+          id: "whatif-home",
           name: `${match.home_short} What-If`,
           type: "line",
           showSymbol: false,
@@ -142,6 +151,7 @@ export function LiveProbabilityRibbon({
           data: ghostHome,
         },
         {
+          id: "whatif-draw",
           name: `${copy.draw} What-If`,
           type: "line",
           showSymbol: false,
@@ -150,6 +160,7 @@ export function LiveProbabilityRibbon({
           data: ghostDraw,
         },
         {
+          id: "whatif-away",
           name: `${match.away_short} What-If`,
           type: "line",
           showSymbol: false,
@@ -219,10 +230,27 @@ export function LiveProbabilityRibbon({
 
   const showProMetrics = useMatchStore((s) => s.showProMetrics);
   const isScrubbingRef = useRef(false);
+  const scrubberRef = useRef<HTMLInputElement | null>(null);
   const scrubMaxMinute =
-    match.mode === "replay" || match.status === "ft"
+    onControl || match.status === "ft"
       ? maxAxisMinute
       : Math.max(1, Math.round(match.current_minute));
+
+  const seekTo = useCallback(
+    (minute: number) => {
+      if (onControl && useMatchStore.getState().scrubbedMinute !== null) void onControl("seek", { minute });
+    },
+    [onControl]
+  );
+
+  // the browser's own "change" (React's onChange is its "input"): the slider was let go of, or moved by a key
+  useEffect(() => {
+    const el = scrubberRef.current;
+    if (!el) return;
+    const onRelease = () => seekTo(Number(el.value));
+    el.addEventListener("change", onRelease);
+    return () => el.removeEventListener("change", onRelease);
+  }, [seekTo]);
 
   useEffect(() => {
     const el = chartContainerRef.current;
@@ -246,7 +274,8 @@ export function LiveProbabilityRibbon({
           animation: !isScrubbingRef.current,
           animationDurationUpdate: isScrubbingRef.current ? 0 : 220,
         },
-        { notMerge: false, lazyUpdate: true }
+        // series not in the new option leave the chart (a cleared What-If)
+        { replaceMerge: ["series"], lazyUpdate: true }
       );
     }
   }, [option]);
@@ -298,7 +327,14 @@ export function LiveProbabilityRibbon({
         />
       )}
 
-      <EventTimelineMarkers markers={markers} regularMinutes={match.total_minutes} />
+      <EventTimelineMarkers
+        markers={markers}
+        regularMinutes={match.total_minutes}
+        onPick={() => {
+          // a playing match would run on behind the minute shown
+          if (match.status === "live") void onControl?.("pause");
+        }}
+      />
 
       <div className="pt-3.5 hairline-t flex flex-wrap items-center justify-between gap-3 text-xs">
         <label className="flex items-center gap-3 flex-1 min-w-[220px]">
@@ -308,6 +344,7 @@ export function LiveProbabilityRibbon({
           <input
             type="range"
             id="historical-minute-scrubber"
+            ref={scrubberRef}
             min={0}
             max={scrubMaxMinute}
             step={0.5}
@@ -315,13 +352,14 @@ export function LiveProbabilityRibbon({
             onPointerDown={() => {
               isScrubbingRef.current = true;
             }}
-            onPointerUp={() => {
+            onPointerUp={(e) => {
               isScrubbingRef.current = false;
+              seekTo(Number(e.currentTarget.value)); // dragged and brought back: the browser reports no change
             }}
             onChange={(e) => {
               const val = Number(e.target.value);
               if (
-                match.mode !== "replay" &&
+                !onControl &&
                 match.status !== "ft" &&
                 Math.abs(val - match.current_minute) < 0.5
               ) {
@@ -337,16 +375,17 @@ export function LiveProbabilityRibbon({
           </span>
         </label>
 
-        {scrubbedMinute !== null && (
-          <button
-            type="button"
-            id="reset-scrubber-btn"
-            onClick={() => setScrubbedMinute(null)}
-            className="px-3 py-1 rounded-full btn-editorial-ghost text-[11px] text-amber-400"
-          >
-            {copy.returnToLive}
-          </button>
-        )}
+        {/* beside the slider its place is kept: appearing mid-drag, it would narrow the slider under the pointer */}
+        <button
+          type="button"
+          id="reset-scrubber-btn"
+          onClick={() => setScrubbedMinute(null)}
+          className={`px-3 py-1 rounded-full btn-editorial-ghost text-[11px] text-amber-400 ${
+            scrubbedMinute === null ? "hidden sm:block sm:invisible" : ""
+          }`}
+        >
+          {copy.returnToLive}
+        </button>
       </div>
     </section>
   );

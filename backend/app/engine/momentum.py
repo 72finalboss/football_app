@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from typing import Any
 
@@ -20,6 +21,12 @@ def format_minute_label(minute: float, regular_minutes: int = 90) -> str:
     if m <= regular_minutes:
         return f"{m}'"
     return f"{regular_minutes}+{m - regular_minutes}'"
+
+
+def event_minute_label(event_id: str, minute: float, regular_minutes: int = 90) -> str:
+    """A goal, card or shot's minute as match reports give it. StatsBomb times it on the clock (22:24 is 22.4) while
+    reports name the minute being played (23'); feeds already send the report's minute."""
+    return format_minute_label(math.ceil(minute) if event_id.startswith("sb-") else minute, regular_minutes)
 
 
 def build_ribbon_and_markers(
@@ -171,7 +178,7 @@ def build_ribbon_and_markers(
                 6,
             )
             score_str = f"{running_h_goals}-{running_a_goals}"
-            min_lbl = label(t)
+            min_lbl = event_minute_label(ev.id, t, int(view(t).get("total_minutes") or engine.total_minutes))
             team_name = home_team if ev.team == "home" else away_team
             player_str = f" {ev.player}" if ev.player else f" ({team_name})"
             icon = "⚽" if ev.type == "goal" else "🟥"
