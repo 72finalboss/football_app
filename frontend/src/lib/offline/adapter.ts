@@ -156,10 +156,6 @@ export const offlineAdapter = {
     return STATSBOMB_SEASONS;
   },
 
-  statsBombCatalog(): [] {
-    return [];
-  },
-
   teamPresets(): TeamPresetEntry[] {
     // Season records come only from the backend's OpenFootball feed: none are invented offline
     return [];
