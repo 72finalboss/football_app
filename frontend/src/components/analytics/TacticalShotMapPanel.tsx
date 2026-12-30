@@ -473,8 +473,10 @@ export function TacticalShotMapPanel({
           ].map((row) => {
             const hVal = Number(draftStats[row.hKey]);
             const aVal = Number(draftStats[row.aKey]);
-            const sum = Math.max(0.01, hVal + aVal);
-            const hPct = (hVal / sum) * 100;
+            // nothing on either side (or no xG from the feed): an empty bar
+            const sum = hVal + aVal;
+            const hPct = sum > 0 ? (hVal / sum) * 100 : 0;
+            const aPct = sum > 0 ? 100 - hPct : 0;
             return (
               <div key={row.hKey} className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
@@ -546,7 +548,7 @@ export function TacticalShotMapPanel({
                 </div>
                 <div className="w-full h-[3px] rounded-full bg-white/[0.06] overflow-hidden flex gap-[2px]">
                   <motion.div className="h-full bg-emerald-400" animate={{ width: `${hPct}%` }} transition={SPRING_SNAPPY} />
-                  <motion.div className="h-full bg-amber-400" animate={{ width: `${100 - hPct}%` }} transition={SPRING_SNAPPY} />
+                  <motion.div className="h-full bg-amber-400" animate={{ width: `${aPct}%` }} transition={SPRING_SNAPPY} />
                 </div>
               </div>
             );
@@ -600,9 +602,14 @@ export function TacticalShotMapPanel({
                 </div>
                 <div className="flex items-center gap-4 font-mono tabular-nums shrink-0">
                   <span className="text-[#9CA3AF] text-[11px]">
-                    {p.goals > 0 ? `${p.goals}G · ` : ""}
-                    {p.red_cards > 0 ? `${p.red_cards}RC · ` : ""}
-                    {p.shots}sh{xgKnown(match.live_stats, match.state) ? ` · ${p.xg.toFixed(2)} xG` : ""}
+                    {[
+                      p.goals > 0 && `${p.goals}G`,
+                      p.red_cards > 0 && `${p.red_cards}RC`,
+                      // a player's shots are only known when the feed lists single shots
+                      analytics.shots.length > 0 && `${p.shots}sh · ${p.xg.toFixed(2)} xG`,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </span>
                   <span
                     className={`font-medium ${

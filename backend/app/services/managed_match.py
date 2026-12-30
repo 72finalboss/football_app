@@ -620,6 +620,7 @@ class ManagedMatch:
             knockout_config=self.knockout_config,
             goal_threat=analytics.goal_threat,
             coach_lab=snap.coach_lab("home"),
+            finished=self.status == "ft",
         )
 
 

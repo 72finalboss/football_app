@@ -48,7 +48,8 @@ export function AttackMomentumWave({
           const item = arr[0] as { value?: [number, number] };
           if (!item?.value) return "";
           const [min, val] = item.value;
-          const side = val >= 0 ? homeTeam : awayTeam;
+          // the hint is HTML, and a custom match's team names are whatever its user typed
+          const side = echarts.format.encodeHTML(val >= 0 ? homeTeam : awayTeam);
           return `${min}' · <strong>${side}</strong>: ${Math.abs(val).toFixed(0)} pressure`;
         },
       },

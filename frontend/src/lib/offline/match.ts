@@ -566,6 +566,7 @@ export class MatchSnapshot {
       knockoutConfig: s.knockout,
       goalThreat: a.goal_threat,
       coachLab: this.coachLab("home"),
+      finished: s.status === "ft",
     });
   }
 }

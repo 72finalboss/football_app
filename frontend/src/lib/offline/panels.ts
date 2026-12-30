@@ -344,6 +344,15 @@ export interface CasterDeskInput {
   knockoutConfig: KnockoutConfig;
   goalThreat: GoalThreatOutlook;
   coachLab: CoachDecisionLabResponse;
+  /** The final whistle has gone: nothing is said about the next goal or the pressure right now. */
+  finished: boolean;
+}
+
+/** backend _threat_zone: where a side's shots add up to the most xG; null when no shot of theirs has a position. */
+function threatZone(zones: readonly PitchZoneMetric[], side: TeamSide): PitchZoneMetric | null {
+  const xg = (z: PitchZoneMetric) => (side === "home" ? z.home_xg : z.away_xg);
+  const top = firstMax(zones, xg);
+  return top !== undefined && xg(top) > 0 ? top : null;
 }
 
 /** backend build_caster_desk. */
@@ -360,6 +369,8 @@ export function casterDesk(d: CasterDeskInput): BroadcastCasterDeskResponse {
   const bay = d.bayesian;
   const ko = d.knockout;
   const pct = (x: number, digits: number) => pyFixed(x * 100, digits);
+  const zoneH = threatZone(d.pitchZones, "home");
+  const zoneA = threatZone(d.pitchZones, "away");
   const points: CasterTalkingPoint[] = [];
 
   const sp = q.scoreline_prediction ?? null;
@@ -384,18 +395,20 @@ export function casterDesk(d: CasterDeskInput): BroadcastCasterDeskResponse {
     });
   }
 
-  points.push({
-    id: "tp-next-goal",
-    category: "next_goal",
-    priority: 1,
-    badge_vi: "BÀN KẾ TIẾP",
-    badge_en: "NEXT GOAL CUE",
-    headline_vi: `Đòn bẩy bàn tiếp theo ở phút ${minuteInt}': ${d.homeShort} +${pyFixed(next.home_goal_swing_pct, 0)}% / ${d.awayShort} +${pyFixed(next.away_goal_swing_pct, 0)}%`,
-    headline_en: `Next-goal leverage at ${minuteInt}': ${d.homeShort} +${pyFixed(next.home_goal_swing_pct, 0)}% / ${d.awayShort} +${pyFixed(next.away_goal_swing_pct, 0)}%`,
-    script_vi: next.summary_vi,
-    script_en: next.summary_en,
-    metric_highlight: `10' Goal ${pct(gt.next_10m, 0)}%`,
-  });
+  if (!d.finished) {
+    points.push({
+      id: "tp-next-goal",
+      category: "next_goal",
+      priority: 1,
+      badge_vi: "BÀN KẾ TIẾP",
+      badge_en: "NEXT GOAL CUE",
+      headline_vi: `Đòn bẩy bàn tiếp theo ở phút ${minuteInt}': ${d.homeShort} +${pyFixed(next.home_goal_swing_pct, 0)}% / ${d.awayShort} +${pyFixed(next.away_goal_swing_pct, 0)}%`,
+      headline_en: `Next-goal leverage at ${minuteInt}': ${d.homeShort} +${pyFixed(next.home_goal_swing_pct, 0)}% / ${d.awayShort} +${pyFixed(next.away_goal_swing_pct, 0)}%`,
+      script_vi: next.summary_vi,
+      script_en: next.summary_en,
+      metric_highlight: `10' Goal ${pct(gt.next_10m, 0)}%`,
+    });
+  }
 
   const biggest = firstMax(d.markers, (m) => Math.abs(m.home_win_swing));
   if (biggest !== undefined) {
@@ -473,20 +486,25 @@ export function casterDesk(d: CasterDeskInput): BroadcastCasterDeskResponse {
     });
   }
 
-  points.push({
-    id: "tp-momentum",
-    category: "momentum",
-    priority: 2,
-    badge_vi: "ÁP LỰC SÂN",
-    badge_en: "LIVE PRESSURE",
-    headline_vi: `Cường độ thực tế: ${d.homeShort} ×${pyFixed(bay.multiplier_home, 2)} vs ${d.awayShort} ×${pyFixed(bay.multiplier_away, 2)} · Nguy cơ bàn 10' tới ${pct(gt.next_10m, 0)}%`,
-    headline_en: `Live Attack Pace: ${d.homeShort} ×${pyFixed(bay.multiplier_home, 2)} vs ${d.awayShort} ×${pyFixed(bay.multiplier_away, 2)} · 10' Goal Threat ${pct(gt.next_10m, 0)}%`,
-    script_vi: `${bay.signal_summary_vi} Xác suất có ít nhất 1 bàn trong 10 phút tới đang là ${pct(gt.next_10m, 1)}%.`,
-    script_en: `${bay.signal_summary_en} There is a ${pct(gt.next_10m, 1)}% chance of a goal inside the next 10 minutes.`,
-    metric_highlight: `×${pyFixed(Math.max(bay.multiplier_home, bay.multiplier_away), 2)}`,
-  });
+  if (!d.finished) {
+    points.push({
+      id: "tp-momentum",
+      category: "momentum",
+      priority: 2,
+      badge_vi: "ÁP LỰC SÂN",
+      badge_en: "LIVE PRESSURE",
+      headline_vi: `Cường độ thực tế: ${d.homeShort} ×${pyFixed(bay.multiplier_home, 2)} vs ${d.awayShort} ×${pyFixed(bay.multiplier_away, 2)} · Nguy cơ bàn 10' tới ${pct(gt.next_10m, 0)}%`,
+      headline_en: `Live Attack Pace: ${d.homeShort} ×${pyFixed(bay.multiplier_home, 2)} vs ${d.awayShort} ×${pyFixed(bay.multiplier_away, 2)} · 10' Goal Threat ${pct(gt.next_10m, 0)}%`,
+      script_vi: `${bay.signal_summary_vi} Xác suất có ít nhất 1 bàn trong 10 phút tới đang là ${pct(gt.next_10m, 1)}%.`,
+      script_en: `${bay.signal_summary_en} There is a ${pct(gt.next_10m, 1)}% chance of a goal inside the next 10 minutes.`,
+      metric_highlight: `×${pyFixed(Math.max(bay.multiplier_home, bay.multiplier_away), 2)}`,
+    });
+  }
 
   const lab = d.coachLab;
+  // the danger zone only when the feed gives shot positions
+  const zoneVi = zoneH ? ` Điểm tấn công nguy hiểm nhất của ${d.homeTeam} đang nằm ở ${zoneH.label_vi.toLowerCase()}.` : "";
+  const zoneEn = zoneH ? ` ${d.homeTeam}'s primary shot threat is concentrated in the ${zoneH.label_en.toLowerCase()}.` : "";
   points.push({
     id: "tp-coach-call",
     category: "coach_call",
@@ -495,8 +513,8 @@ export function casterDesk(d: CasterDeskInput): BroadcastCasterDeskResponse {
     badge_en: "COACH CALL",
     headline_vi: lab.headline_call_vi,
     headline_en: lab.headline_call_en,
-    script_vi: `Từ góc độ băng ghế chỉ đạo, ${lab.headline_call_vi} Điểm tấn công nguy hiểm nhất của ${d.homeTeam} đang nằm ở ${hf.primary_zone_vi.toLowerCase()}.`,
-    script_en: `From the touchline, ${lab.headline_call_en} ${d.homeTeam}'s primary shot threat is concentrated in the ${hf.primary_zone_en.toLowerCase()}.`,
+    script_vi: `Từ góc độ băng ghế chỉ đạo, ${lab.headline_call_vi}${zoneVi}`,
+    script_en: `From the touchline, ${lab.headline_call_en}${zoneEn}`,
     metric_highlight: bestSwapGain(lab),
   });
 
@@ -504,7 +522,10 @@ export function casterDesk(d: CasterDeskInput): BroadcastCasterDeskResponse {
   if (mvp !== null) {
     const mvpTeam = mvp.team === "home" ? d.homeTeam : d.awayTeam;
     const wpa = pySigned(mvp.total_wpa * 100, 1);
-    const mvpXg = hasXg ? `, ${pyFixed(mvp.xg, 2)} xG` : "";
+    // a player's shots are only known when the feed lists single shots
+    const listed = zoneH !== null || zoneA !== null;
+    const shotsVi = listed ? `, ${mvp.shots} cú sút, ${pyFixed(mvp.xg, 2)} xG` : "";
+    const shotsEn = listed ? `, ${mvp.shots} shots, ${pyFixed(mvp.xg, 2)} xG` : "";
     points.push({
       id: "tp-mvp",
       category: "mvp",
@@ -513,14 +534,12 @@ export function casterDesk(d: CasterDeskInput): BroadcastCasterDeskResponse {
       badge_en: "BROADCAST MVP",
       headline_vi: `MVP tác động xác suất: ${mvp.player} (${mvpTeam}) — ${wpa}% WPA`,
       headline_en: `Probability MVP: ${mvp.player} (${mvpTeam}) — ${wpa}% WPA`,
-      script_vi: `${mvp.player} đang dẫn đầu chỉ số Win-Probability Added với ${wpa}% (${mvp.goals} bàn, ${mvp.shots} cú sút${mvpXg}).`,
-      script_en: `${mvp.player} leads the match in Win-Probability Added at ${wpa}% (${mvp.goals}G, ${mvp.shots} shots${mvpXg}).`,
+      script_vi: `${mvp.player} đang dẫn đầu chỉ số Win-Probability Added với ${wpa}% (${mvp.goals} bàn${shotsVi}).`,
+      script_en: `${mvp.player} leads the match in Win-Probability Added at ${wpa}% (${mvp.goals}G${shotsEn}).`,
       metric_highlight: `${wpa}% WPA`,
     });
   }
 
-  const zoneH = firstMax(d.pitchZones, (z) => z.home_xg);
-  const zoneA = firstMax(d.pitchZones, (z) => z.away_xg);
   const topSub = lab.substitutions[0];
   const p = q.probabilities;
   const scVi = sp
@@ -540,16 +559,16 @@ export function casterDesk(d: CasterDeskInput): BroadcastCasterDeskResponse {
     `- **Xác suất kết quả**: ${d.homeTeam} **${pct(p.home_win, 1)}%** · Hòa **${pct(p.draw, 1)}%** · ${d.awayTeam} **${pct(p.away_win, 1)}%**`,
     scVi,
     `- **xG & Dứt điểm**: ${hasXg ? xgLine : "nguồn dữ liệu này không có xG"}`,
-    `- **Nguy cơ có bàn trong 10' tới**: **${pct(gt.next_10m, 1)}%** (${d.homeShort} thủng lưới: ${pct(gt.home_concede_10m, 1)}% · ${d.awayShort} thủng lưới: ${pct(gt.away_concede_10m, 1)}%)`,
-    `- **Cập nhật Bayesian**: ${bay.signal_summary_vi}`,
+    ...(d.finished ? [] : [`- **Nguy cơ có bàn trong 10' tới**: **${pct(gt.next_10m, 1)}%** (${d.homeShort} thủng lưới: ${pct(gt.home_concede_10m, 1)}% · ${d.awayShort} thủng lưới: ${pct(gt.away_concede_10m, 1)}%)`]),
+    ...(d.finished ? [] : [`- **Cập nhật Bayesian**: ${bay.signal_summary_vi}`]),
     "",
     "## 2. Khuyến Nghị Cho Huấn Luyện Viên",
     `- **Khuyến nghị HLV**: ${lab.headline_call_vi}`,
     topSub ? `- **Thay người thực tế tốt nhất**: ${topSub.label_vi} (${topSub.summary_vi})` : "- Chưa có đề xuất thay người.",
-    `- **Vùng nguy hiểm chủ lực**: ${d.homeTeam} → ${zoneH ? zoneH.label_vi : "N/A"} | ${d.awayTeam} → ${zoneA ? zoneA.label_vi : "N/A"}`,
+    `- **Vùng nguy hiểm chủ lực**: ${d.homeTeam} → ${zoneH ? zoneH.label_vi : "không có vị trí cú sút"} | ${d.awayTeam} → ${zoneA ? zoneA.label_vi : "không có vị trí cú sút"}`,
     "",
     "## 3. Điểm Nhấn Cho Bình Luận Viên",
-    `- **Bàn thắng kế tiếp**: ${next.summary_vi}`,
+    ...(d.finished ? [] : [`- **Bàn thắng kế tiếp**: ${next.summary_vi}`]),
     mvp ? `- **Cầu thủ MVP (WPA)**: ${mvp.player} (${mvpWpa}% WPA)` : "- Chưa có MVP nổi bật.",
   ].join("\n");
   const briefingEn = [
@@ -559,16 +578,16 @@ export function casterDesk(d: CasterDeskInput): BroadcastCasterDeskResponse {
     `- **Match Outlook**: ${d.homeTeam} **${pct(p.home_win, 1)}%** · Draw **${pct(p.draw, 1)}%** · ${d.awayTeam} **${pct(p.away_win, 1)}%**`,
     scEn,
     `- **xG & Finishing**: ${hasXg ? xgLine : "this feed has no xG"}`,
-    `- **Next-10' Goal Threat**: **${pct(gt.next_10m, 1)}%** (${d.homeShort} concede risk: ${pct(gt.home_concede_10m, 1)}% · ${d.awayShort} concede risk: ${pct(gt.away_concede_10m, 1)}%)`,
-    `- **Bayesian Tempo Read**: ${bay.signal_summary_en}`,
+    ...(d.finished ? [] : [`- **Next-10' Goal Threat**: **${pct(gt.next_10m, 1)}%** (${d.homeShort} concede risk: ${pct(gt.home_concede_10m, 1)}% · ${d.awayShort} concede risk: ${pct(gt.away_concede_10m, 1)}%)`]),
+    ...(d.finished ? [] : [`- **Bayesian Tempo Read**: ${bay.signal_summary_en}`]),
     "",
     "## 2. Sideline Coaching Recommendations",
     `- **Coach Call**: ${lab.headline_call_en}`,
     topSub ? `- **Top Roster Sub Swap**: ${topSub.label_en} (${topSub.summary_en})` : "- No substitution lift.",
-    `- **Primary Threat Zones**: ${d.homeTeam} → ${zoneH ? zoneH.label_en : "N/A"} | ${d.awayTeam} → ${zoneA ? zoneA.label_en : "N/A"}`,
+    `- **Primary Threat Zones**: ${d.homeTeam} → ${zoneH ? zoneH.label_en : "no shot positions"} | ${d.awayTeam} → ${zoneA ? zoneA.label_en : "no shot positions"}`,
     "",
     "## 3. Live Commentary Talking Points",
-    `- **Next-Goal Leverage**: ${next.summary_en}`,
+    ...(d.finished ? [] : [`- **Next-Goal Leverage**: ${next.summary_en}`]),
     mvp ? `- **Broadcast MVP (WPA)**: ${mvp.player} (${mvpWpa}% WPA)` : "- No clear MVP yet.",
   ].join("\n");
 
