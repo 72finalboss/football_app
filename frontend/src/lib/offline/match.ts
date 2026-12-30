@@ -31,6 +31,12 @@ import { MatchTimeline, effectiveMinute, onClock, statsHistoryAt, type MinuteCou
 /** The summary fields a seed carries: everything but what is computed at the current minute. */
 export type SeedSummary = Omit<MatchSummary, "state" | "probabilities" | "most_likely_score" | "projected_final_goals">;
 
+/** Statistics corrected by hand: `delta` is added to the running figures from minute `from` on. */
+export interface StatsEdit {
+  from: number;
+  delta: Partial<Record<keyof LiveTacticalStats, number>>;
+}
+
 /**
  * The fields of a backend ManagedMatch that decide what it shows. `summary.total_minutes` / `added_time` are the
  * match's own figures, as ManagedMatch keeps them (a replay's real length and stoppage, a feed's latest); what is
@@ -49,8 +55,8 @@ export interface OfflineMatchSeed {
    * again the match is its events and earlier statistics. Missing: they describe the match now.
    */
   overrideFrom?: number;
-  /** Statistics corrected by hand: added to the running figures from minute `from` on. */
-  statsEdits?: { from: number; delta: Partial<Record<keyof LiveTacticalStats, number>> };
+  /** The corrections made by hand (one, not a list, in matches saved by an older version): read with `statsEditsOf`. */
+  statsEdits?: StatsEdit | StatsEdit[];
   /** Per-minute passes, final-third entries and corners (backend minute_telemetry). */
   minuteTelemetry: Record<string, MinuteCounts>;
   /** A feed's statistics at each poll, in clock order (backend stats_history). */
@@ -147,20 +153,25 @@ export function overridesApply(seed: OfflineMatchSeed): boolean {
   return seed.overrideFrom == null || seed.summary.current_minute >= seed.overrideFrom - 1e-9;
 }
 
+/** The hand corrections of a match or of an undo point. */
+export function statsEditsOf(of: Pick<OfflineMatchSeed, "statsEdits">): StatsEdit[] {
+  return [of.statsEdits ?? []].flat();
+}
+
 /** `stats` (at `minute`) with the hand corrections made by then. */
 function withEdits<T extends LiveTacticalStats | null>(seed: OfflineMatchSeed, stats: T, minute: number): T {
-  const edits = seed.statsEdits;
-  if (!stats || !edits || minute < edits.from - 1e-9) return stats;
+  const deltas = statsEditsOf(seed).filter((e) => e.from <= minute + 1e-9).map((e) => e.delta);
+  if (!stats || !deltas.length) return stats;
   const out: LiveTacticalStats = { ...stats };
-  for (const [k, d] of Object.entries(edits.delta) as [keyof LiveTacticalStats, number][]) {
+  for (const [k, d] of deltas.flatMap((delta) => Object.entries(delta) as [keyof LiveTacticalStats, number][])) {
     const max = k.endsWith("possession") ? 100 : Infinity;
-    out[k] = pyRound(Math.min(max, Math.max(0, (stats[k] ?? 0) + d)), 4);
+    out[k] = pyRound(Math.min(max, Math.max(0, (out[k] ?? 0) + d)), 4);
   }
   return out as T;
 }
 
 /** The statistics now without the hand corrections. */
-export function measuredLiveStats(seed: OfflineMatchSeed, timeline?: MatchTimeline): LiveTacticalStats {
+function measuredLiveStats(seed: OfflineMatchSeed, timeline?: MatchTimeline): LiveTacticalStats {
   const now = seed.summary.current_minute;
   const given = overridesApply(seed) ? seed.manualStatsOverride : statsHistoryAt(seed.statsHistory, now);
   return given ?? (timeline ?? timelineOf(seed)).liveStatsAt(now);

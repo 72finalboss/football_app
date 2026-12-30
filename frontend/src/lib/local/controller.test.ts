@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import type { MatchFullStateResponse, MatchSeed } from "@/types/match";
 import { shotGeometryXg } from "@/lib/offline/engine";
+import { MatchSnapshot } from "@/lib/offline/match";
 import { LocalMatches, TICK_MS, type Clock } from "./controller";
 import { customMatch, replayOf, sandboxOf } from "./seeds";
 import { MAX_LOCAL_MATCHES, createLocalStore, type KeyValueStorage } from "./store";
@@ -197,6 +198,25 @@ describe("statistics corrected by hand", () => {
     expect(plain(100)).toEqual(later);
   });
 
+  it("each count from their own minute, whatever the order they were made in", () => {
+    const { matches } = setup();
+    const m = custom();
+    matches.add(m);
+    const at = (minute: number) => matches.control(m.id, "seek", { minute })!.match.live_stats;
+    const seen = (minute: number) => [at(minute).home_shots, at(minute).home_corners, at(minute).home_xg];
+    matches.updateStats(m.id, { ...at(40), home_shots: 3 });
+    matches.updateStats(m.id, { ...at(60), home_xg: 1.5 });
+    matches.updateStats(m.id, { ...at(50), home_corners: 2 });
+    expect([39, 45, 55, 65].map(seen)).toEqual([[0, 0, 0], [3, 0, 0], [3, 2, 0], [3, 2, 1.5]]);
+
+    // a goal at 50' drops the one made at 60', as the match goes on from there; undoing the goal brings it back
+    at(50);
+    matches.addEvent(m.id, { type: "goal", team: "away" });
+    expect(seen(65)).toEqual([3, 2, 0]);
+    matches.varRollback(m.id);
+    expect([39, 45, 55, 65].map(seen)).toEqual([[0, 0, 0], [3, 0, 0], [3, 2, 0], [3, 2, 1.5]]);
+  });
+
   it("a shot logged in a sandbox is added to the feed's figures", () => {
     const { matches } = setup();
     const sb = sandboxOf(sent("fixture-feed-live"), "local-abababababab", NOW);
@@ -210,6 +230,12 @@ describe("statistics corrected by hand", () => {
       home_corners: feed.home_corners,
       home_possession: feed.home_possession,
     });
+
+    // at every minute from its own on, until it is undone (the feed counted 8 shots at 60', 10 at 67')
+    const homeShots = (minute: number) => matches.control(sb.id, "seek", { minute })!.match.live_stats.home_shots;
+    expect([80, 75, 66].map(homeShots)).toEqual([11, 11, 8]);
+    matches.varRollback(sb.id);
+    expect([80, 75, 66].map(homeShots)).toEqual([10, 10, 8]);
   });
 });
 
@@ -293,12 +319,26 @@ describe("playback on the device", () => {
     expect(again.probabilities).toEqual(copied.probabilities);
   });
 
+  it("shows a goal from its minute on, also in a sandbox that had been sent back before it", () => {
+    const { matches } = setup();
+    const sb = sandboxOf(sent("fixture-feed-live"), "local-121212121212", NOW);
+    matches.add(sb);
+    const copied = matches.fullState(sb.id)!.match.state;
+    const at = (minute: number) => matches.control(sb.id, "seek", { minute })!.match.state;
+    at(60);
+    at(75);
+    matches.addEvent(sb.id, { type: "goal", team: "home" });
+    expect(at(70)).toEqual(copied);
+    expect(at(80)).toEqual({ ...copied, home_goals: copied.home_goals + 1 });
+  });
+
   it("goes on from an earlier minute when something is logged there: the feed's later figures never come", () => {
     const live = sent("fixture-feed-live");
     const { matches } = setup();
     const sb = sandboxOf(live, "local-ffffffffffff", NOW);
     matches.add(sb);
     const copied = matches.fullState(sb.id)!.match;
+    const at60 = matches.control(sb.id, "seek", { minute: 60 })!.match;
     matches.control(sb.id, "seek", { minute: 1 });
     const scored = matches.addEvent(sb.id, { type: "goal", team: "away" })!.match;
     expect(scored.state).toEqual({ home_goals: 0, away_goals: 1, home_reds: 0, away_reds: 0 });
@@ -309,6 +349,7 @@ describe("playback on the device", () => {
     expect(matches.varRollback(sb.id)!.match.state).toEqual({ home_goals: 0, away_goals: 0, home_reds: 0, away_reds: 0 });
     const again = matches.control(sb.id, "seek", { minute: copied.current_minute })!.match;
     expect(again).toMatchObject({ state: copied.state, live_stats: copied.live_stats });
+    expect(matches.control(sb.id, "seek", { minute: 60 })!.match).toMatchObject({ state: at60.state, live_stats: at60.live_stats });
   });
 
   it("previews a later minute with the goals the match has by then", () => {
@@ -415,6 +456,33 @@ describe("keeping matches on the device", () => {
     const reloaded = new LocalMatches(createLocalStore(storage), new FakeClock());
     expect(reloaded.fullState(m.id)!.match.state.away_goals).toBe(1);
     expect(reloaded.varRollback(m.id)!.match.state.away_goals).toBe(0);
+  });
+
+  it("goes on with a match an older version saved: one correction, not a list, in it and in its undo points", () => {
+    const { matches } = setup();
+    const m = custom();
+    const { shots, manualStateOverride, manualStatsOverride } = m.seed;
+    const statsEdits = { from: 30, delta: { home_shots: 2 } };
+    const undoPoint = { labelVi: "", labelEn: "", events: [], shots, manualStateOverride, manualStatsOverride, statsEdits };
+    matches.add({ ...m, seed: { ...m.seed, statsEdits }, varCheckpoints: [undoPoint] });
+    const at = (minute: number) => matches.control(m.id, "seek", { minute })!.match.live_stats;
+    matches.updateStats(m.id, { ...at(60), home_corners: 1 });
+    expect(at(40)).toMatchObject({ home_shots: 2, home_corners: 0 });
+    expect(at(65)).toMatchObject({ home_shots: 2, home_corners: 1 });
+    const undone = matches.varRollback(m.id)!.match;
+    expect(undone.state.home_goals).toBe(0);
+    expect(undone.live_stats).toMatchObject({ home_shots: 2, home_corners: 1 });
+  });
+
+  it("keeps the past of a replay whose statistics an older version replaced, when a shot is logged in it", () => {
+    const { matches } = setup();
+    const r = replayOf(sent("sb-3869685"), NOW);
+    const manualStatsOverride = new MatchSnapshot(r.seed).liveStats;
+    matches.add({ ...r, seed: { ...r.seed, manualStatsOverride } });
+    const before = matches.query(r.id, { minute: 40 });
+    const shot = matches.addShot(r.id, { team: "home", x: 92, y: 51, outcome: "saved" })!.match.live_stats;
+    expect(shot.home_shots).toBe(manualStatsOverride.home_shots + 1);
+    expect(matches.query(r.id, { minute: 40 })).toEqual(before);
   });
 
   it(`keeps at most ${MAX_LOCAL_MATCHES} matches, dropping the one changed least recently`, () => {
