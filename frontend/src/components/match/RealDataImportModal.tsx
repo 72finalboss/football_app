@@ -50,9 +50,10 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
   );
   const [sbSeasonKey, setSbSeasonKey] = useState("55:282");
   const [sbSeasonSearch, setSbSeasonSearch] = useState("");
-  const [sbCatalog, setSbCatalog] = useState<StatsBombCatalogEntry[]>([]);
+  // one value, so "loading" always ends, and a failed load is not taken for a season without matches
+  const [sbCatalog, setSbCatalog] = useState<StatsBombCatalogEntry[] | "loading" | "failed">([]);
+  const [sbRetries, setSbRetries] = useState(0);
   const [sbSearch, setSbSearch] = useState("");
-  const [sbLoading, setSbLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
 
@@ -91,27 +92,26 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
 
   useEffect(() => {
     if (!open || tab !== "statsbomb") return;
-    setSbCatalog([]);
+    setSbCatalog(activeSeasonKey ? "loading" : []);
     if (!activeSeasonKey) return;
     const [competitionId, seasonId] = activeSeasonKey.split(":").map(Number);
     let active = true;
-    setSbLoading(true);
     // the filter picks a season at each key pressed: only the one it settles on is fetched
     const timer = setTimeout(() => {
       void fetchStatsBombCatalog(competitionId, seasonId)
         .then((items) => {
           if (active) setSbCatalog(items);
         })
-        .catch((err: unknown) => console.warn("StatsBomb match catalog failed to load.", err))
-        .finally(() => {
-          if (active) setSbLoading(false);
+        .catch((err: unknown) => {
+          console.warn("StatsBomb match catalog failed to load.", err);
+          if (active) setSbCatalog("failed");
         });
     }, 250);
     return () => {
       active = false;
       clearTimeout(timer);
     };
-  }, [open, tab, activeSeasonKey]);
+  }, [open, tab, activeSeasonKey, sbRetries]);
 
   useEffect(() => {
     if (!open || competitions) return;
@@ -236,7 +236,7 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
     }
   };
 
-  const filteredSb = sbCatalog.filter((c) => {
+  const filteredSb = (typeof sbCatalog === "string" ? [] : sbCatalog).filter((c) => {
     const q = sbSearch.trim().toLowerCase();
     if (!q) return true;
     return `${c.home_team} ${c.away_team} ${c.stage} ${c.match_date}`.toLowerCase().includes(q);
@@ -555,15 +555,31 @@ export function RealDataImportModal({ open, onClose }: RealDataImportModalProps)
 
               <div className="max-h-72 overflow-y-auto divide-y divide-white/[0.06] pr-1">
                 {filteredSb.length === 0 && (
-                  <p className="py-2.5 text-[#646B78]">
-                    {sbLoading
-                      ? lang === "vi"
-                        ? "Đang tải danh sách trận..."
-                        : "Loading matches..."
-                      : lang === "vi"
-                      ? "Không có trận nào."
-                      : "No matches."}
-                  </p>
+                  <div className="py-2.5 flex items-center justify-between gap-3 text-[#646B78]">
+                    <p role="status">
+                      {sbCatalog === "loading"
+                        ? lang === "vi"
+                          ? "Đang tải danh sách trận..."
+                          : "Loading matches..."
+                        : sbCatalog === "failed"
+                        ? lang === "vi"
+                          ? "Không tải được danh sách trận."
+                          : "The match list could not be loaded."
+                        : lang === "vi"
+                        ? "Không có trận nào."
+                        : "No matches."}
+                    </p>
+                    {sbCatalog === "failed" && (
+                      <button
+                        type="button"
+                        id="statsbomb-retry-btn"
+                        onClick={() => setSbRetries(sbRetries + 1)}
+                        className="px-3 py-1.5 rounded-full btn-editorial-ghost text-[11px] font-medium shrink-0"
+                      >
+                        {lang === "vi" ? "Thử lại" : "Try again"}
+                      </button>
+                    )}
+                  </div>
                 )}
                 {filteredSb.map((item) => (
                   <div

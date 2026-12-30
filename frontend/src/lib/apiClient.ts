@@ -269,18 +269,15 @@ export async function fetchStatsBombCompetitions(): Promise<StatsBombSeasonEntry
   );
 }
 
+/** Rejects when the backend cannot be reached: an empty list would say that the season has no matches. */
 export async function fetchStatsBombCatalog(
   competitionId = 55,
   seasonId = 282
 ): Promise<StatsBombCatalogEntry[]> {
-  return withOffline<StatsBombCatalogEntry[]>(
-    () =>
-      fetchJsonWithTimeout<StatsBombCatalogEntry[]>(
-        `${API_BASE}/statsbomb/catalog?competition_id=${competitionId}&season_id=${seasonId}`,
-        undefined,
-        8000
-      ),
-    offlineAdapter.statsBombCatalog
+  return fetchJsonWithTimeout<StatsBombCatalogEntry[]>(
+    `${API_BASE}/statsbomb/catalog?competition_id=${competitionId}&season_id=${seasonId}`,
+    undefined,
+    8000
   );
 }
 

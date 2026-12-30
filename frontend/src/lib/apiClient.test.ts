@@ -11,6 +11,7 @@ import {
   fetchMatchFullStateResult,
   fetchMatchList,
   fetchModelCalibration,
+  fetchStatsBombCatalog,
   fetchTrajectoryQuery,
   importEspnMatch,
   importStatsBombMatch,
@@ -94,6 +95,11 @@ describe("backend / offline seam", () => {
     await expect(fetchModelCalibration()).rejects.toBeInstanceOf(ApiError);
     fetchMock.mockResolvedValueOnce(jsonResponse(500, { detail: "Internal Server Error" }));
     await expect(fetchMatchList()).rejects.toMatchObject({ status: 500 });
+  });
+
+  it("rejects when a season's matches cannot be loaded instead of calling the season empty", async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await expect(fetchStatsBombCatalog(55, 282)).rejects.toMatchObject({ status: 0 });
   });
 
   it("treats an answer without JSON as no backend", async () => {
