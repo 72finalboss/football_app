@@ -19,7 +19,7 @@ from app.engine.tactical_coach import (
 )
 from app.engine.trajectory import TrajectoryEngine
 from app.engine.wpa_analytics import compute_player_wpa_leaderboard
-from app.schemas.analytics_schema import ShotEvent
+from app.schemas.analytics_schema import BroadcastCasterDeskResponse, ShotEvent
 from app.schemas.match_schema import KnockoutConfig, LiveTacticalStats, MatchEvent, MatchStateSnapshot, PlayerProfile
 
 
@@ -198,6 +198,29 @@ def test_knockout_two_leg_and_broadcast_caster_desk() -> None:
     assert "tp-finishing" in {p.id for p in desk.talking_points} - {p.id for p in no_xg.talking_points}
     assert " xG`" not in no_xg.model_dump_json() and "0.00 xG" not in no_xg.model_dump_json()
     assert "this feed has no xG" in no_xg.briefing_markdown_en
+
+    def point(d: BroadcastCasterDeskResponse, point_id: str) -> str:
+        return " ".join(p.script_vi + p.script_en for p in d.talking_points if p.id == point_id)
+
+    assert "primary shot threat" in point(desk, "tp-coach-call") and "shots" in point(desk, "tp-mvp")
+    assert "tp-next-goal" in {p.id for p in desk.talking_points} and "Next-Goal Leverage" in desk.briefing_markdown_en
+
+    # A feed that lists no single shots (ESPN): no threat zone and no "0 shots" for a scorer
+    no_zones, h_none, a_none = compute_zone_and_finishing_diagnostics([], stats, q.state)
+    _, scorer = compute_player_wpa_leaderboard(markers, [])
+    unlisted = build_caster_desk(
+        **{**desk_input, "pitch_zones": no_zones, "home_finishing": h_none, "away_finishing": a_none, "mvp": scorer}
+    )
+    assert "threat" not in point(unlisted, "tp-coach-call") and "no shots yet" not in unlisted.model_dump_json().lower()
+    assert "G)" in point(unlisted, "tp-mvp") and "shots" not in point(unlisted, "tp-mvp")
+    assert "Man City → no shot positions | Real Madrid → no shot positions" in unlisted.briefing_markdown_en
+
+    # After the final whistle: nothing about a next goal or the pressure right now
+    over = build_caster_desk(**desk_input, finished=True)
+    assert {p.id for p in desk.talking_points} - {p.id for p in over.talking_points} == {"tp-next-goal", "tp-momentum"}
+    for gone in ("Next-Goal Leverage", "Next-10' Goal Threat", "Bayesian Tempo Read"):
+        assert gone in desk.briefing_markdown_en and gone not in over.briefing_markdown_en
+    assert len(over.briefing_markdown_vi.splitlines()) == len(over.briefing_markdown_en.splitlines())
 
 
 def test_tempo_line_only_claims_what_the_feed_and_the_numbers_show() -> None:

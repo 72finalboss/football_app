@@ -92,64 +92,66 @@ export function BroadcastCasterDeskPanel({
           </div>
         </div>
 
-        {/* Next-goal leverage: home vs away split */}
-        <div className="py-4 hairline-t hairline-b space-y-3">
-          <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#646B78]">
-            {lang === "vi"
-              ? "Đòn bẩy bàn thắng kế tiếp (Trước phạt góc / đá phạt)"
-              : "Instant Next-Goal Leverage (Set-Piece Cue)"}
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 text-xs">
-            <div className="space-y-1">
-              <div className="text-[11px] text-[#9CA3AF]">
-                {lang === "vi"
-                  ? `Nếu ${match.home_team} ghi bàn tới`
-                  : `If ${match.home_team} score next`}
-              </div>
-              <div className="flex items-baseline gap-3 font-mono tabular-nums">
-                <span className="text-2xl font-light text-[#F5F6F8]">
-                  <AnimatedNumber value={sw.if_home_scores.home_win * 100} decimals={1} suffix="%" />
-                </span>
-                <span className="text-xs font-medium text-emerald-400">
-                  +{sw.home_goal_swing_pct.toFixed(1)}% {match.home_short}
-                </span>
-              </div>
-              {hasKoSwing && (
-                <div className="text-[11px] font-mono text-[#646B78]">
-                  {lang === "vi" ? "Đi tiếp Knockout:" : "Knockout Qualify:"}{" "}
-                  <span className="text-[#D1D5DB]">{formatPct(sw.home_qualify_if_home_scores!)}</span>
-                </div>
-              )}
+        {/* Next-goal leverage: home vs away split (none after the final whistle) */}
+        {match.status !== "ft" && (
+          <div className="py-4 hairline-t hairline-b space-y-3">
+            <div className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#646B78]">
+              {lang === "vi"
+                ? "Đòn bẩy bàn thắng kế tiếp (Trước phạt góc / đá phạt)"
+                : "Instant Next-Goal Leverage (Set-Piece Cue)"}
             </div>
 
-            <div className="sm:pl-5 sm:border-l sm:border-white/[0.075] space-y-1">
-              <div className="text-[11px] text-[#9CA3AF]">
-                {lang === "vi"
-                  ? `Nếu ${match.away_team} ghi bàn tới`
-                  : `If ${match.away_team} score next`}
-              </div>
-              <div className="flex items-baseline gap-3 font-mono tabular-nums">
-                <span className="text-2xl font-light text-[#F5F6F8]">
-                  <AnimatedNumber value={sw.if_away_scores.away_win * 100} decimals={1} suffix="%" />
-                </span>
-                <span className="text-xs font-medium text-amber-400">
-                  +{sw.away_goal_swing_pct.toFixed(1)}% {match.away_short}
-                </span>
-              </div>
-              {hasKoSwing && (
-                <div className="text-[11px] font-mono text-[#646B78]">
-                  {lang === "vi" ? `Đi tiếp ${match.home_short} còn:` : `${match.home_short} Qualify:`}{" "}
-                  <span className="text-[#D1D5DB]">{formatPct(sw.home_qualify_if_away_scores!)}</span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 text-xs">
+              <div className="space-y-1">
+                <div className="text-[11px] text-[#9CA3AF]">
+                  {lang === "vi"
+                    ? `Nếu ${match.home_team} ghi bàn tới`
+                    : `If ${match.home_team} score next`}
                 </div>
-              )}
-            </div>
-          </div>
+                <div className="flex items-baseline gap-3 font-mono tabular-nums">
+                  <span className="text-2xl font-light text-[#F5F6F8]">
+                    <AnimatedNumber value={sw.if_home_scores.home_win * 100} decimals={1} suffix="%" />
+                  </span>
+                  <span className="text-xs font-medium text-emerald-400">
+                    +{sw.home_goal_swing_pct.toFixed(1)}% {match.home_short}
+                  </span>
+                </div>
+                {hasKoSwing && (
+                  <div className="text-[11px] font-mono text-[#646B78]">
+                    {lang === "vi" ? "Đi tiếp Knockout:" : "Knockout Qualify:"}{" "}
+                    <span className="text-[#D1D5DB]">{formatPct(sw.home_qualify_if_home_scores!)}</span>
+                  </div>
+                )}
+              </div>
 
-          <p className="text-xs text-[#9CA3AF] leading-relaxed">
-            {lang === "vi" ? sw.summary_vi : sw.summary_en}
-          </p>
-        </div>
+              <div className="sm:pl-5 sm:border-l sm:border-white/[0.075] space-y-1">
+                <div className="text-[11px] text-[#9CA3AF]">
+                  {lang === "vi"
+                    ? `Nếu ${match.away_team} ghi bàn tới`
+                    : `If ${match.away_team} score next`}
+                </div>
+                <div className="flex items-baseline gap-3 font-mono tabular-nums">
+                  <span className="text-2xl font-light text-[#F5F6F8]">
+                    <AnimatedNumber value={sw.if_away_scores.away_win * 100} decimals={1} suffix="%" />
+                  </span>
+                  <span className="text-xs font-medium text-amber-400">
+                    +{sw.away_goal_swing_pct.toFixed(1)}% {match.away_short}
+                  </span>
+                </div>
+                {hasKoSwing && (
+                  <div className="text-[11px] font-mono text-[#646B78]">
+                    {lang === "vi" ? `Đi tiếp ${match.home_short} còn:` : `${match.home_short} Qualify:`}{" "}
+                    <span className="text-[#D1D5DB]">{formatPct(sw.home_qualify_if_away_scores!)}</span>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <p className="text-xs text-[#9CA3AF] leading-relaxed">
+              {lang === "vi" ? sw.summary_vi : sw.summary_en}
+            </p>
+          </div>
+        )}
 
         {/* Collapsible briefing */}
         <AnimatePresence initial={false}>

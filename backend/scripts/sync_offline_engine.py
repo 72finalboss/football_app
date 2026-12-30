@@ -517,6 +517,7 @@ def _feed_matches() -> list[tuple[ManagedMatch, float]]:
         ("fixture-feed-live", 67.0, 0, 90, "live", False, False),
         ("fixture-feed-stoppage", 92.5, 4, 90, "live", False, False),
         ("fixture-feed-shootout", 122.0, 2, 120, "live", True, True),
+        ("fixture-feed-finished", 94.0, 4, 90, "ft", False, False),
     ):
         history = [(t, _feed_stats(t, 1.0 + 0.002 * t)) for t in (15.0, 30.0, 45.0, 60.0, 67.0, 80.0, 92.5, 110.0, 122.0) if t <= minute]
         m = ManagedMatch(

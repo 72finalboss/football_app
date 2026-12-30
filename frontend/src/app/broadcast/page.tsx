@@ -206,6 +206,7 @@ function BroadcastStudioContent() {
     const sp = fullState.current_query.scoreline_prediction;
     const ko = analytics.knockout;
     const topPoint = desk.talking_points[0];
+    const nextGoalShown = showNextGoal && m.status !== "ft";
 
     const dispHomeGoals = demoHomeGoals;
     const dispAwayGoals = demoAwayGoals;
@@ -390,9 +391,9 @@ function BroadcastStudioContent() {
           </div>
 
           {/* Optional caster row */}
-          {(showNextGoal || showMvp) && (
+          {(nextGoalShown || showMvp) && (
             <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-white/[0.07] text-[11px] font-mono">
-              {showNextGoal && (
+              {nextGoalShown && (
                 <div className="flex items-center gap-1.5 text-[#D1D5DB]">
                   <Zap className="w-3.5 h-3.5 text-amber-400" />
                   <span>
