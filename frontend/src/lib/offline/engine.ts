@@ -500,7 +500,7 @@ export function trQuery(eng: EngineInputs, minute: number, state: MatchStateSnap
   return result;
 }
 
-/** backend TrajectoryEngine.hold_score_survival_probability: P(no goal by either side in [start, end]). */
+/** P(no goal by either side in [start, end]): the live factor at the start, the game-state factor at the middle. */
 export function holdScoreSurvival(
   eng: EngineInputs,
   minuteStart: number,

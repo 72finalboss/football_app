@@ -3,7 +3,6 @@
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.services.db_service import Base
 
 
 def test_health_and_real_statsbomb_matches_endpoints() -> None:
@@ -44,7 +43,7 @@ def test_health_and_real_statsbomb_matches_endpoints() -> None:
         assert len(st_data["markers"]) >= 1
 
 
-def test_strength_conversion_and_what_if_on_a_server_match() -> None:
+def test_strength_conversion_and_a_past_minute_of_a_server_match() -> None:
     with TestClient(app) as client:
         # 1. Convert Empirical Season Stats (MP, GF, GA) into pre-match xG & #1 Scoreline
         strength_resp = client.post(
@@ -65,30 +64,10 @@ def test_strength_conversion_and_what_if_on_a_server_match() -> None:
         assert gone.json()["detail"].startswith("custom_match_on_device")
         assert all(m["mode"] != "custom" for m in client.get("/api/v1/matches").json())
 
-        # 3. What-If in Vietnamese on a replay (the route stays for other clients; the app runs it on the device)
-        wi_vi = client.post(
-            "/api/v1/matches/sb-3869685/what-if",
-            json={"question": "Nếu Argentina nâng tỉ số lên 3-0 ở phút 79 thì sao?", "lang": "vi"},
-        )
-        assert wi_vi.status_code == 200
-        wi_data = wi_vi.json()
-        assert wi_data["counterfactual"]["state"]["home_goals"] == 3
-        assert wi_data["deltas"]["home_win"] > 0
-        assert "Argentina" in wi_data["answer_vi"]
-
-        # 4. Scrub historical query endpoint
+        # 3. Scrub historical query endpoint
         q_resp = client.get("/api/v1/matches/sb-3869685/query?minute=30")
         assert q_resp.status_code == 200
         assert q_resp.json()["minute"] == 30.0
-
-
-def test_a_what_if_question_is_short_and_not_saved() -> None:
-    with TestClient(app) as client:
-        url = "/api/v1/matches/sb-3869685/what-if"
-        assert client.post(url, json={"question": "What if France score? ".ljust(500, "x")}).status_code == 200
-        assert client.post(url, json={"question": "x" * 501}).status_code == 422
-    # nobody read the saved questions, and anyone could fill the database with them
-    assert "what_if_logs" not in Base.metadata.tables
 
 
 def test_websocket_streams_a_match_and_ignores_playback_commands() -> None:

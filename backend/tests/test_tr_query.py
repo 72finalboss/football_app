@@ -6,10 +6,10 @@ import pytest
 
 from app.engine.inplay_model import remaining_share
 from app.engine.markov_red_card import ctmc_red_card_transition_matrix
-from app.engine.momentum import build_ghost_ribbon, build_ribbon_and_markers
+from app.engine.momentum import build_ribbon_and_markers
 from app.engine.strength_model import compute_lambdas_from_season_stats
 from app.engine.trajectory import TrajectoryEngine
-from app.schemas.match_schema import MatchEvent, MatchStateSnapshot, TeamSeasonStatsInput
+from app.schemas.match_schema import MatchEvent, TeamSeasonStatsInput
 
 
 def test_phi_time_empirical_curve_landmarks() -> None:
@@ -84,17 +84,6 @@ def test_event_inference_and_ribbon_generation() -> None:
     assert markers[1].home_win_swing < -0.05
     assert markers[2].away_win_swing > 0.10
     assert len(ribbon) > 80
-
-    ghost = build_ghost_ribbon(
-        engine=tr,
-        current_minute=60.0,
-        current_state=MatchStateSnapshot(home_goals=1, away_goals=0, home_reds=1, away_reds=0),
-        target_minute=75.0,
-        target_state=MatchStateSnapshot(home_goals=1, away_goals=1, home_reds=1, away_reds=0),
-        added_time=4,
-    )
-    assert len(ghost) >= 15
-    assert ghost[-1].minute == 94.0
 
 
 def test_season_stats_model_matches_fitted_fallback_and_query_speed() -> None:

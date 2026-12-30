@@ -1,4 +1,4 @@
-"""Integration tests for Coach Lab, Real Roster Swaps, Broadcast Desk, Chained What-If, Alerts & Zero-Betting Verification."""
+"""Integration tests for Coach Lab, Real Roster Swaps, Broadcast Desk & Zero-Betting Verification."""
 
 from fastapi.testclient import TestClient
 
@@ -43,28 +43,6 @@ def test_coach_lab_broadcast_desk_and_analytics_endpoints() -> None:
         assert d_data["next_goal_swing"]["home_goal_swing_pct"] > 0.0
         assert "Báo Cáo" in d_data["briefing_markdown_vi"]
         assert "Briefing" in d_data["briefing_markdown_en"]
-
-
-def test_chained_what_if_and_coach_alerts_lifecycle() -> None:
-    with TestClient(app) as client:
-        # 1. 2-step Chained What-If on Spain vs England (1-0 at 70')
-        chain_resp = client.post(
-            "/api/v1/matches/sb-3943043/what-if/chain",
-            json={
-                "lang": "vi",
-                "steps": [
-                    {"minute": 75, "event_type": "away_goal"},
-                    {"minute": 83, "event_type": "home_red"},
-                ],
-            },
-        )
-        assert chain_resp.status_code == 200
-        chain = chain_resp.json()
-        assert len(chain["steps"]) == 2
-        assert chain["cumulative_deltas"]["away_win"] > 0.10
-        assert chain["cumulative_deltas"]["home_win"] < -0.50
-        assert 0.0 < chain["joint_hold_likelihood"] <= 1.0
-        assert len(chain["ghost_ribbon"]) >= 10
 
 
 def test_no_betting_endpoints_exist() -> None:

@@ -29,8 +29,6 @@ REPO = BACKEND.parent
 if str(BACKEND) not in sys.path:
     sys.path.insert(0, str(BACKEND))
 
-from app.chatbot.intent_parser import ScenarioNotUnderstoodError, parse_what_if_intent  # noqa: E402
-from app.chatbot.scenario_simulator import run_chained_what_if  # noqa: E402
 from app.engine.knockout_engine import evaluate_knockout_qualification  # noqa: E402
 from app.engine.shot_xg_model import compute_shot_geometry_and_xg  # noqa: E402
 from app.engine.strength_model import compute_lambdas_from_season_stats  # noqa: E402
@@ -43,7 +41,6 @@ from app.schemas.match_schema import (  # noqa: E402
     MatchStateSnapshot,
     TeamSeasonStatsInput,
 )
-from app.schemas.whatif_schema import ChainedScenarioStep, ChainedWhatIfRequest, WhatIfQueryRequest  # noqa: E402
 from app.services.live_feed_ingestor import LiveMatchManager  # noqa: E402
 from app.services.managed_match import (  # noqa: E402
     ManagedMatch,
@@ -132,70 +129,6 @@ def _query_cases() -> list[dict[str, Any]]:
     return cases
 
 
-# What-If questions, each asked at 60' of every score: the scenario understood, or why there is none
-WHAT_IF_STATES = {"0-0": (0, 0, 0, 0), "2-0": (2, 0, 0, 0), "1-2": (1, 2, 0, 1)}
-WHAT_IF_QUESTIONS = [
-    "asdf qwerty", "Who will win?", "What if France score at minute 200?", "Nếu Pháp ghi bàn ở phút 97 thì sao?",
-    "What if France win 5-0?", "What if France beat Argentina 3-2?", "What if Argentina lose to France 2-3?",
-    "What if it is 1-0 at 80'?", "2-1 ở phút 80", "Nếu tỉ số lên 3-2 thì sao?", "Nếu France thua 2-4 thì sao?",
-    "Còn phút 80 thì sao?", "What about the 85th minute?", "What if France score in the 80th minute?",
-    "What if the 2-0 score holds until minute 85?", "Nếu giữ nguyên tỉ số 2-0 này đến phút 75 thì sao?",
-    "What if it stays 3-0 until 80'?", "Giữ nguyên tỉ số thêm 10-15 phút nữa thì sao?",
-    "What is France's win probability if it is 3-2 at 80'?", "What if France score 20 goals?",
-    "Nếu đội khách bị thẻ đỏ và đội chủ nhà ghi 2 bàn ở phút 70 thì sao?", "What if FRA equalize at minute 75?",
-    "Cần ghi thêm mấy bàn trước phút 80 để chắc chắn thắng trên 95%?", "How many more goals needed before minute 80 to exceed 95% win probability?",
-    "Until what minute must the home team hold on to exceed 85% win probability?", "Hold the lead for another 40 minutes",
-    # a formation is no score, and what does not happen is no event
-    "What if France switch to 4-3-3 at minute 70?", "What if France go 4 - 2 - 3 - 1 and score?", "What if nobody scores until minute 80?",
-    "Nếu không ai ghi bàn thì sao?", "What if France score and nobody else scores?", "What if France don’t score?", "Nếu France không ghi được bàn nào đến phút 80?",
-    "Nếu đội khách không bị thủng lưới thì sao?", "What if there is no red card?", "What if France score but Argentina don't?",
-    # whose goal or card it is, and how many
-    "Nếu Pháp ghi bàn thì sao?", "What if they win 5-0?", "What are France's chances if Argentina score?", "Nếu Argentina ghi bàn thì France có gỡ hòa được không?",
-    "Nếu Argentina bị France ghi bàn thì sao?", "What if France score 2 more goals?", "Nếu đội khách bị hai thẻ đỏ thì sao?", "Nếu Argentina chỉ còn 10 người thì sao?",
-    "What if France score an own goal?", "What if France take the lead?", "Nếu Argentina bị dẫn trước thì sao?", "What if France go 4-2 up?", "What if it is 4-2 to France?",
-    "What if the hosts beat France 4-2?", "What are France's chances if they score?", "If they score, can France equalize?", "If Mbappé scores, can Argentina still win?",
-    "What if both teams score?", "What if Messi scores against France?", "What if France score and then get a red card?", "What if France score and equalize?",
-    "What if France score a hat-trick?", "What if France score a few goals?", "What if France lose a man at 70'?", "Nếu tỉ số là 3-2 phút 85 thì sao?", "What if fra score?",
-    # something the model does not know, and the minute
-    "Nếu đội khách thay người ở phút 70 thì sao?", "What if there is a goal at 80'?", "Nếu đến phút 80 thì tỉ số là 3-2?", "What if France score at 80’?",
-    "What if France score in 5 minutes?", "Nếu France ghi bàn trong 10 phút cuối thì sao?", "What if France score in stoppage time?",
-    "What if France score 2 at 80?", "What if France score at 70' and Argentina equalize at 80'?", "What if France score with 5 minutes left?",
-    "Nếu hết trận tỉ số là 3-3 thì sao?", "What if France score and hold the lead until 80'?", "What if the score doesn't change until 80'?",
-    "What if Argentina double their lead at 70'?", "Nếu France lật ngược tỉ số 4-3 thì sao?", "Nếu France thắng đậm với tỉ số 4-2 thì sao?",
-]
-# (home, away, their codes, question), at 0-0: one name inside the other, a part of a name, a code that is a word too
-WHAT_IF_NAMES = [
-    ("Niger", "Nigeria", "NIG", "NGA", "What if Nigeria score?"), ("Guinea", "Guinea-Bissau", "GUI", "GNB", "What if Guinea score?"),
-    ("Borussia Dortmund", "Bayern Munich", "BVB", "BAY", "What if Bayern score?"), ("Real Madrid", "Real Sociedad", "RMA", "RSO", "What if Real score?"),
-    ("Manchester United", "Manchester City", "MAN", "MNC", "What if Man City have a man sent off?"), ("Brazil", "Haiti", "BRA", "HAI", "Nếu Brazil bị hai thẻ đỏ thì sao?"),
-    ("Bosnia and Herzegovina", "France", "BIH", "FRA", "What if France beat Bosnia and Herzegovina 2-0?"),
-]
-
-
-def _what_if_parse_cases() -> list[dict[str, Any]]:
-    asked = [(state, ("Argentina", "France", "ARG", "FRA"), q) for state in WHAT_IF_STATES.values() for q in WHAT_IF_QUESTIONS]
-    asked += [(WHAT_IF_STATES["0-0"], tuple(names), q) for *names, q in WHAT_IF_NAMES]
-    out: list[dict[str, Any]] = []
-    for state, names, question in asked:
-        teams = dict(zip(("home_team", "away_team", "home_short", "away_short"), names, strict=True))
-        snap = MatchStateSnapshot(**dict(zip(("home_goals", "away_goals", "home_reds", "away_reds"), state, strict=True)))
-        case: dict[str, Any] = {
-            "input": {"question": question, "minute": 60.0, "state": snap.model_dump(mode="json"), "total_minutes": 90,
-                      "added_time": 4, **teams},
-            "scenario": None,
-            "not_understood": None,
-        }
-        try:
-            spec = asyncio.run(
-                parse_what_if_intent(WhatIfQueryRequest(question=question), 60.0, snap, **teams, total_minutes=90, added_time=4)
-            )
-            case["scenario"] = spec.model_dump(mode="json")
-        except ScenarioNotUnderstoodError as err:
-            case["not_understood"] = [err.message_vi, err.message_en]
-        out.append(case)
-    return out
-
-
 def _shot_xg_cases() -> list[dict[str, Any]]:
     cases: list[dict[str, Any]] = []
     flag_sets = [
@@ -270,43 +203,6 @@ def _knockout_cases() -> list[dict[str, Any]]:
                     "state": {"home_goals": g_h, "away_goals": g_a, "home_reds": r_h, "away_reds": r_a},
                     "added_time": added,
                     "knockout": cfg.model_dump(mode="json"),
-                },
-                "output": res.model_dump(mode="json"),
-            }
-        )
-    return out
-
-
-def _chain_cases() -> list[dict[str, Any]]:
-    specs: list[tuple[dict[str, Any], float, tuple[int, int, int, int], int, list[tuple[float, str]]]] = [
-        (_engine_input(1.45, 1.12, 90, "xg_feed"), 60.0, (1, 0, 0, 0), 4,
-         [(70.0, "away_goal"), (80.0, "hold"), (88.0, "home_red")]),
-        (_engine_input(2.1, 0.75, 90, "none"), 30.0, (0, 0, 0, 0), 3,
-         [(45.0, "home_goal"), (65.0, "away_goal"), (75.0, "hold"), (92.0, "home_goal")]),
-        (_engine_input(0.9, 1.6, 90, "shot_counts"), 30.0, (0, 1, 1, 0), 4, [(20.0, "hold"), (99.0, "away_red")]),
-    ]
-    out: list[dict[str, Any]] = []
-    for engine_in, minute, state, added, steps in specs:
-        g_h, g_a, r_h, r_a = state
-        cur = MatchStateSnapshot(home_goals=g_h, away_goals=g_a, home_reds=r_h, away_reds=r_a)
-        req = ChainedWhatIfRequest(
-            steps=[ChainedScenarioStep(minute=m, event_type=et) for m, et in steps],  # type: ignore[arg-type]
-            lang="en",
-            added_time=added,
-        )
-        res = run_chained_what_if(
-            _engine(engine_in), req, minute, cur, home_team="Rivertown", away_team="Hillford", added_time=added
-        )
-        out.append(
-            {
-                "input": {
-                    "engine": engine_in,
-                    "current_minute": minute,
-                    "state": cur.model_dump(mode="json"),
-                    "added_time": added,
-                    "home_team": "Rivertown",
-                    "away_team": "Hillford",
-                    "steps": [{"minute": m, "event_type": et} for m, et in steps],
                 },
                 "output": res.model_dump(mode="json"),
             }
@@ -636,10 +532,8 @@ def build_fixtures() -> dict[str, list[dict[str, Any]]]:
     return {
         "query": _query_cases(),
         "shot_xg": _shot_xg_cases(),
-        "what_if_parse": _what_if_parse_cases(),
         "strength": _strength_cases(),
         "knockout": _knockout_cases(),
-        "chain": _chain_cases(),
         "match": _match_cases(),
     }
 

@@ -75,24 +75,6 @@ class TrajectoryEngine:
             added_time=added_time, live=live_evidence(stats),
         )
 
-    def hold_score_survival_probability(
-        self,
-        minute_start: float,
-        minute_end: float,
-        home_goals: int,
-        away_goals: int,
-        home_reds: int = 0,
-        away_reds: int = 0,
-        added_time: int = 0,
-    ) -> float:
-        """P(no goal by either side in [minute_start, minute_end]) = exp(-(expected goals in the interval))."""
-        lam_h, lam_a = inplay_model.expected_goals_between(
-            self.params, self.lambda_home_pre, self.lambda_away_pre, minute_start, minute_end, home_goals,
-            away_goals, home_reds, away_reds, total_minutes=self.total_minutes, added_time=added_time,
-            live=live_evidence(self.live_stats),
-        )
-        return round(math.exp(-(lam_h + lam_a)), 6)
-
     def query(
         self,
         minute: float,

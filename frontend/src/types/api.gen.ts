@@ -633,46 +633,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/matches/{match_id}/what-if": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Simulate What If
-         * @description Evaluate a natural-language or slider-driven counterfactual What-If scenario.
-         */
-        post: operations["simulate_what_if_api_v1_matches__match_id__what_if_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/matches/{match_id}/what-if/chain": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Simulate Chained What If
-         * @description Execute a 1-4 step causal What-If chain returning step-by-step waterfall & multi-kink Ghost Ribbon.
-         */
-        post: operations["simulate_chained_what_if_api_v1_matches__match_id__what_if_chain_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -853,89 +813,6 @@ export interface components {
              * @default
              */
             metric_highlight: string;
-        };
-        /**
-         * ChainedScenarioStep
-         * @description Single causal step inside a multi-step What-If chain.
-         */
-        ChainedScenarioStep: {
-            /** Minute */
-            minute: number;
-            /**
-             * Event Type
-             * @enum {string}
-             */
-            event_type: "home_goal" | "away_goal" | "home_red" | "away_red" | "hold";
-        };
-        /**
-         * ChainedStepResult
-         * @description Waterfall snapshot at one step of a Chained What-If sequence.
-         */
-        ChainedStepResult: {
-            /** Step Index */
-            step_index: number;
-            /** Minute */
-            minute: number;
-            /**
-             * Event Type
-             * @enum {string}
-             */
-            event_type: "home_goal" | "away_goal" | "home_red" | "away_red" | "hold";
-            /** Label Vi */
-            label_vi: string;
-            /** Label En */
-            label_en: string;
-            /** Score After */
-            score_after: string;
-            /** Reds After */
-            reds_after: string;
-            probabilities_before: components["schemas"]["MatchProbabilities"];
-            probabilities_after: components["schemas"]["MatchProbabilities"];
-            step_deltas: components["schemas"]["MatchProbabilities"];
-            /** Interval Survival Prob */
-            interval_survival_prob: number;
-        };
-        /**
-         * ChainedWhatIfRequest
-         * @description Execute 1-4 sequential counterfactual events to compute a cascading waterfall.
-         */
-        ChainedWhatIfRequest: {
-            /** Steps */
-            steps: components["schemas"]["ChainedScenarioStep"][];
-            /**
-             * Lang
-             * @default vi
-             * @enum {string}
-             */
-            lang?: "vi" | "en";
-            /** Added Time */
-            added_time?: number | null;
-        };
-        /**
-         * ChainedWhatIfResponse
-         * @description Complete cascading waterfall, multi-kink Ghost Ribbon, and final 11x11 matrix delta.
-         */
-        ChainedWhatIfResponse: {
-            /**
-             * Lang
-             * @enum {string}
-             */
-            lang: "vi" | "en";
-            baseline: components["schemas"]["TrajectoryQueryResult"];
-            final_result: components["schemas"]["TrajectoryQueryResult"];
-            cumulative_deltas: components["schemas"]["MatchProbabilities"];
-            /** Delta Matrix 11X11 */
-            delta_matrix_11x11: number[][];
-            /** Steps */
-            steps: components["schemas"]["ChainedStepResult"][];
-            /** Joint Hold Likelihood */
-            joint_hold_likelihood: number;
-            /** Ghost Ribbon */
-            ghost_ribbon: components["schemas"]["RibbonPoint"][];
-            /** Summary Vi */
-            summary_vi: string;
-            /** Summary En */
-            summary_en: string;
         };
         /**
          * CheckpointAccuracyItem
@@ -1161,27 +1038,6 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
-        };
-        /**
-         * InverseThresholdSolution
-         * @description Solution for inverse queries (e.g., goals or minute required to reach X% win prob).
-         */
-        InverseThresholdSolution: {
-            /** Achievable */
-            achievable: boolean;
-            /** Threshold */
-            threshold: number;
-            /**
-             * Team
-             * @enum {string}
-             */
-            team: "home" | "away";
-            /** Required Additional Goals */
-            required_additional_goals: number | null;
-            /** Required Minute */
-            required_minute: number | null;
-            /** Achieved Probability */
-            achieved_probability: number;
         };
         /**
          * KnockoutConfig
@@ -2618,54 +2474,6 @@ export interface components {
             csv_text?: string | null;
         };
         /**
-         * ScenarioSpec
-         * @description Structured counterfactual parameters parsed from natural language or UI sliders.
-         */
-        ScenarioSpec: {
-            /**
-             * Intent Type
-             * @enum {string}
-             */
-            intent_type: "equalizer" | "hold_score" | "score_change" | "red_card" | "compound" | "inverse_goals" | "inverse_minute" | "custom_slider";
-            /** Target Minute */
-            target_minute: number;
-            /** Baseline Minute */
-            baseline_minute: number;
-            /**
-             * Compare Against Current
-             * @default false
-             */
-            compare_against_current: boolean;
-            /** Target Home Goals */
-            target_home_goals: number;
-            /** Target Away Goals */
-            target_away_goals: number;
-            /** Target Home Reds */
-            target_home_reds: number;
-            /** Target Away Reds */
-            target_away_reds: number;
-            /** Target Team */
-            target_team: ("home" | "away") | null;
-            /** Target Win Prob Threshold */
-            target_win_prob_threshold: number | null;
-            /**
-             * Parser Source
-             * @default rule_engine
-             * @enum {string}
-             */
-            parser_source: "rule_engine" | "llm_fallback" | "slider";
-            /**
-             * Description Vi
-             * @default
-             */
-            description_vi: string;
-            /**
-             * Description En
-             * @default
-             */
-            description_en: string;
-        };
-        /**
          * ScorelinePredictionSummary
          * @description Explicit Exact Scoreline Prediction summary derived from bivariate Dixon-Coles distribution.
          */
@@ -3130,65 +2938,6 @@ export interface components {
             reason?: string;
             /** Snapshot Id */
             snapshot_id?: string | null;
-        };
-        /**
-         * WhatIfQueryRequest
-         * @description User request to simulate a counterfactual What-If scenario via NLP or sliders.
-         */
-        WhatIfQueryRequest: {
-            /**
-             * Question
-             * @default
-             */
-            question?: string;
-            /**
-             * Lang
-             * @default vi
-             * @enum {string}
-             */
-            lang?: "vi" | "en";
-            /** Added Time */
-            added_time?: number | null;
-            /** Override Minute */
-            override_minute?: number | null;
-            /** Override Home Goals */
-            override_home_goals?: number | null;
-            /** Override Away Goals */
-            override_away_goals?: number | null;
-            /** Override Home Reds */
-            override_home_reds?: number | null;
-            /** Override Away Reds */
-            override_away_reds?: number | null;
-        };
-        /**
-         * WhatIfSimulationResponse
-         * @description Complete analytical comparison returned by the What-If Simulator.
-         */
-        WhatIfSimulationResponse: {
-            /** Question */
-            question: string;
-            /**
-             * Lang
-             * @enum {string}
-             */
-            lang: "vi" | "en";
-            scenario: components["schemas"]["ScenarioSpec"];
-            baseline: components["schemas"]["TrajectoryQueryResult"];
-            counterfactual: components["schemas"]["TrajectoryQueryResult"];
-            deltas: components["schemas"]["MatchProbabilities"];
-            /** Delta Matrix 11X11 */
-            delta_matrix_11x11: number[][];
-            /** Ghost Ribbon */
-            ghost_ribbon: components["schemas"]["RibbonPoint"][];
-            /** Survival Probability */
-            survival_probability: number | null;
-            inverse_solution: components["schemas"]["InverseThresholdSolution"] | null;
-            /** Answer Vi */
-            answer_vi: string;
-            /** Answer En */
-            answer_en: string;
-            /** Answer */
-            answer: string;
         };
     };
     responses: never;
@@ -4316,76 +4065,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    simulate_what_if_api_v1_matches__match_id__what_if_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                match_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WhatIfQueryRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WhatIfSimulationResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    simulate_chained_what_if_api_v1_matches__match_id__what_if_chain_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                match_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ChainedWhatIfRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChainedWhatIfResponse"];
-                };
             };
             /** @description Validation Error */
             422: {

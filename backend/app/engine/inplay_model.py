@@ -21,8 +21,8 @@ structural choice of this model (like choosing a basis), not a fitted number.
 
 Entry points: `rates` / `batch` (vectorised over rows, used by the fit), `query` (one state, used by
 `TrajectoryEngine`), `scenario_matrix` (the score grid for rates someone else modified: Coach Lab substitutions, season
-records), `extra_time_matrix` (knockout extra time), `expected_goals_between` (an interval, for hold-the-score
-survival) and `kickoff_outcome_probs` (the pre-match prior fits' likelihood, before temperature scaling exists).
+records), `extra_time_matrix` (knockout extra time) and `kickoff_outcome_probs` (the pre-match prior fits' likelihood,
+before temperature scaling exists).
 """
 
 from __future__ import annotations
@@ -409,40 +409,6 @@ def extra_time_matrix(
         extra_time_share,
         float(regulation_minutes),
         regulation_minutes,
-    )
-
-
-def expected_goals_between(
-    p: InPlayParams,
-    lam_pre_home: float,
-    lam_pre_away: float,
-    minute_start: float,
-    minute_end: float,
-    home_goals: int,
-    away_goals: int,
-    home_reds: int,
-    away_reds: int,
-    *,
-    total_minutes: int = 90,
-    added_time: float = 0,
-    live: LiveEvidence | None = None,
-) -> tuple[float, float]:
-    """Expected goals per side over [minute_start, minute_end] with the score held: the intensity share of the
-    interval, the live factor at its start and the game-state factor at its mid-point."""
-    if minute_end <= minute_start:
-        return 0.0, 0.0
-    phi_start = remaining_share(minute_start, total_minutes, added_time, p)
-    d_phi = max(0.0, phi_start - remaining_share(minute_end, total_minutes, added_time, p))
-    if live is None:
-        mult_h = mult_a = 1.0
-    else:
-        mh, ma = _live_factors(p, lam_pre_home, lam_pre_away, 1.0 - phi_start, live)
-        mult_h, mult_a = float(mh), float(ma)
-    gam_h, gam_a = _red_card_factors(p, home_reds, away_reds)
-    psi_h, psi_a = _game_state_factors(p, home_goals - away_goals, 0.5 * (minute_start + minute_end))
-    return (
-        float(lam_pre_home * mult_h * d_phi * gam_h * psi_h),
-        float(lam_pre_away * mult_a * d_phi * gam_a * psi_a),
     )
 
 

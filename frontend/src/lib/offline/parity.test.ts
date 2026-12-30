@@ -4,7 +4,6 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import type {
-  ChainedScenarioStep,
   KnockoutConfig,
   LiveTacticalStats,
   MatchEvent,
@@ -24,7 +23,6 @@ import {
   type TrajectoryQueryParams,
 } from "./match";
 import { parseRosterCsv } from "./roster";
-import { WhatIfNotUnderstood, parseWhatIfIntent, runChainedWhatIf } from "./whatIf";
 
 const TOLERANCE = 1e-6;
 
@@ -75,21 +73,6 @@ interface Fixtures {
     is_penalty: boolean;
     under_pressure: boolean;
   }>[];
-  what_if_parse: {
-    input: {
-      question: string;
-      minute: number;
-      state: MatchStateSnapshot;
-      total_minutes: number;
-      added_time: number;
-      home_team: string;
-      away_team: string;
-      home_short: string;
-      away_short: string;
-    };
-    scenario: unknown;
-    not_understood: [string, string] | null;
-  }[];
   strength: Case<{ home: TeamSeasonStatsInput; away: TeamSeasonStatsInput }>[];
   knockout: Case<{
     engine: EngineJson;
@@ -97,15 +80,6 @@ interface Fixtures {
     state: MatchStateSnapshot;
     added_time: number;
     knockout: KnockoutConfig;
-  }>[];
-  chain: Case<{
-    engine: EngineJson;
-    current_minute: number;
-    state: MatchStateSnapshot;
-    added_time: number;
-    home_team: string;
-    away_team: string;
-    steps: ChainedScenarioStep[];
   }>[];
   match: Case<MatchSpec>[];
 }
@@ -238,7 +212,7 @@ function seedFromSpec(spec: MatchSpec, clock: MatchClockJson): OfflineMatchSeed 
 
 describe("offline engine parity with the Python engine", () => {
   it("has fixtures for every section", () => {
-    for (const section of ["query", "shot_xg", "strength", "knockout", "chain", "match"] as const) {
+    for (const section of ["query", "shot_xg", "strength", "knockout", "match"] as const) {
       expect(fixtures[section].length).toBeGreaterThan(0);
     }
   });
@@ -247,26 +221,6 @@ describe("offline engine parity with the Python engine", () => {
     const { engine, minute, state, added_time } = c.input;
     expectParity(trQuery(engineInputs(engine), minute, state, added_time), c.output);
   });
-
-  it.each(fixtures.what_if_parse.map((c) => [c.input.question, `${c.input.state.home_goals}-${c.input.state.away_goals}`, c] as const))(
-    "What-If question %j at %s",
-    (_q, _s, c) => {
-      const { question, minute, state, total_minutes, added_time, home_team, away_team, home_short, away_short } = c.input;
-      const teams = { homeTeam: home_team, awayTeam: away_team, homeShort: home_short, awayShort: away_short };
-      const parse = () => parseWhatIfIntent({ question, lang: "vi" }, minute, state, teams, total_minutes, added_time);
-      if (c.not_understood === null) {
-        expectParity(parse(), c.scenario);
-        return;
-      }
-      try {
-        parse();
-        expect.unreachable("the backend does not understand this question");
-      } catch (err) {
-        if (!(err instanceof WhatIfNotUnderstood)) throw err;
-        expect([err.messageVi, err.messageEn]).toEqual(c.not_understood);
-      }
-    }
-  );
 
   it.each(fixtures.shot_xg.map((c, i) => [i, c] as const))("shot xG case %i", (_i, c) => {
     const { x, y, team, is_header, is_set_piece, is_penalty, under_pressure } = c.input;
@@ -292,23 +246,6 @@ describe("offline engine parity with the Python engine", () => {
       knockoutQualification(q, engine.lambda_home_pre, engine.lambda_away_pre, knockout, engine.total_minutes),
       c.output
     );
-  });
-
-  it.each(fixtures.chain.map((c, i) => [i, c] as const))("chained What-If case %i", (_i, c) => {
-    const { engine, current_minute, state, added_time, home_team, away_team, steps } = c.input;
-    const res = runChainedWhatIf(
-      {
-        engine: engineInputs(engine),
-        currentMinute: current_minute,
-        state,
-        homeTeam: home_team,
-        awayTeam: away_team,
-        addedTime: added_time,
-      },
-      steps,
-      "en"
-    );
-    expectParity(res, c.output);
   });
 
   it.each(fixtures.match.map((c, i) => [c.input.match_id, c] as const))("match %s", (_id, c) => {

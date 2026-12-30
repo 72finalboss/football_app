@@ -1,6 +1,5 @@
-// Offline mirror of the backend What-If simulator: rule-based question parser (backend/app/chatbot/intent_parser.py,
-// without the optional LLM tier), single scenarios and chains (backend/app/chatbot/scenario_simulator.py) and the
-// ghost ribbon (backend/app/engine/momentum.build_ghost_ribbon).
+// The What-If simulator: a rule-based parser of Vietnamese and English questions, single scenarios, chains of events
+// and the dashed "ghost" ribbon. It runs only here, on the device.
 import type {
   ChainedScenarioStep,
   ChainedStepResult,
@@ -49,12 +48,12 @@ function escapeRegExp(s: string): string {
 const pySub = (source: string, by: string, text: string, flags = "gu") =>
   text.replace(pyRe(source, flags), (m) => (LEADING_NOT_WORD.test(m) ? m[0] : "") + by);
 
-// The rules of backend/app/chatbot/intent_parser.py, name for name; what each is for is said there.
 const NUMBER_WORDS: Record<string, number> = Object.fromEntries(
   ["một hai ba bốn năm sáu bảy tám chín mười", "one two three four five six seven eight nine ten"].flatMap((words) =>
     words.split(" ").map((word, i) => [word, i + 1])
   )
 );
+// What can happen in a clause
 const RED_CARD =
   String.raw`thẻ\s*đỏ|bị\s*đuổi|(?:mất|thiếu)\s*(?:\w+\s+)?người|10\s*người|red\s*card|sent\s*off|dismissed|(?:10|ten)\s*men` +
   String.raw`|los(?:e|es|ing|t)\s+(?:\w+\s+)?(?:man|men|players?)\b|(?:a|one)\s+(?:man|player)\s+(?:down|less|short|light)\b`;
@@ -75,10 +74,13 @@ const HOLDS =
   String.raw`|hold\s*(?:the\s*|this\s*)?(?:score|lead)|keep\s*(?:the\s*|this\s*|a\s*)?(?:score|lead|clean\s*sheet)|park\s*the\s*bus` +
   String.raw`|(?:score(?:line)?\s*)?(?:is\s+(?:the\s+same|unchanged)|(?:doesn't|does\s+not|won't)\s+change)|score(?:line)?\s*(?:holds?|stays?|remains?)` +
   String.raw`|nothing\s+(?:changes|happens)|(?:stays?|remains?)\s+(?:the\s+same(?:\s+score)?|at\s+|(?=\d+\s*[-–]\s*\d))`;
+// What a question asks about ("what are France's chances if ...", "... thì France có gỡ hòa được không"), not what it supposes
 const ASKED_FIRST = String.raw`^.*?\b(?:if|nếu)\b`;
 const ASKED_ABOUT =
   String.raw`${ASKED_FIRST}|\bthì(?!\w)(?:(?!(?:nếu|khi)\b).)*` +
   String.raw`|,\s*(?:then\s+)?(?:can|could|will|would|what|who|how|is|are|do|does)(?!\w).*`;
+// Taken out before the rest is read: a formation ("4-3-3") is no score, and what does not happen ("France don't score",
+// "không bị thẻ đỏ") is no event. Up to four words may stand between the "not" and what it is about.
 const NOT =
   String.raw`\b(?:no|not|never|nobody|no-one|neither|nor|without|cannot|\w+n't|(?:do|does|did|wo|ca)nt|miss(?:es|ed)?` +
   String.raw`|(?:fail(?:s|ed)?|unable)\s+to|không|chưa|chẳng|bỏ\s*lỡ)` +
@@ -87,6 +89,7 @@ const FORMATION = String.raw`\d+(?:\s*[-–:]\s*\d+){2,}`;
 const NO_EVENT =
   String.raw`${FORMATION}|(?:goal|score)less|\bscores?\s+(?:no|nothing)\b` +
   String.raw`|${NOT}(?:${HOLDS}|${EVENT})`;
+// ... but nobody scoring, or a team not conceding, leaves the score as it is
 const NOBODY_SCORES =
   String.raw`\b(?:nobody|no[\s-]*one|neither|no\s+(?:team|side))\s+(?:\w+\s+){0,3}score` +
   String.raw`|(?:\bno|\bwithout|(?:is|are)n't)\s+(?:\w+\s+){0,2}goals?\b` +
@@ -94,16 +97,21 @@ const NOBODY_SCORES =
   String.raw`|hai\s*đội\s+(?:đều\s+|cùng\s+)?(?:không|chưa|chẳng)\s+ghi|không\s*bàn\s*thắng` +
   String.raw`|(?:không|chưa|chẳng)\s*(?:(?:có|còn|thêm)\s*)+bàn`;
 const CLEAN_SHEET = String.raw`(?:không|chưa|chẳng)\s*(?:bị\s*|để\s*)?thủng\s*lưới|(?:n't|not|never)\s+concede`;
+// A question with one of these is about more than its minute, even when the rules above could not read it
 const MORE_THAN_A_MINUTE =
   String.raw`${FORMATION}|${EVENT}|\blos\w*\s+(?:\w+\s+)?lead\b|\bleads?\s+by\b|\bgoals?\b|\bcards?\b|\bmen\b` +
   String.raw`|penalt|injur(?!y\s*time)|substitut|\bsubs?\b|\bbrings?\s+on\b|vào\s*sân|formation|tactic|attack|\bvar\b|\bbàn\b|gỡ|thẻ|phạt` +
   String.raw`|chấn\s*thương|thay\s*(?:\w+\s+)?người|sơ\s*đồ|đội\s*hình|chiến\s*thuật|tấn\s*công`;
 
+// What a side is called besides its name, and the words that only count when there is nothing better
 const SIDES: Record<TeamSide, [string, string]> = {
   home: [String.raw`đội\s*(?:chủ\s*)?nhà|chủ\s*nhà|\bhome\s*(?:team|side)\b|\bhosts?\b`, String.raw`\bchủ\b|\bhome\b`],
   away: [String.raw`đội\s*khách|\baway\s*(?:team|side)\b|\bvisit(?:ors?|ing)\b`, String.raw`\bkhách\b|\baway\b`],
 };
+// Team codes that are also words of a question count only in capitals: "can" is no Canada, "a man sent off" no Man United
 const CODES_AND_WORDS = "and ban can con den for hai la man may min mot new nor per was".split(" ");
+// What stands before an event in a clause that names no team, when the event is still about the team named earlier: "(France
+// score and) then get a red card", "they score"; not "Mbappé scores", "someone scores", "there is a red card"
 const SAME_TEAM =
   String.raw`(?:.*\b(?:they|he|she|we|họ)(?!\w).*` +
   String.raw`|(?:(?:then|also|again|even|still|just|later|to|sau\s*đó|lại|còn|cũng|rồi|vẫn|chỉ)(?!\w)\s*)*` +
@@ -118,7 +126,7 @@ interface Teams {
   awayShort: string;
 }
 
-/** The question names no scenario this match can still reach (backend ScenarioNotUnderstoodError). */
+/** The question names no scenario this match can still reach: better said than answered with something else. */
 export class WhatIfNotUnderstood extends Error {
   constructor(
     readonly messageVi: string,
@@ -135,17 +143,21 @@ const notUnderstoodFor = (t: Teams) =>
     `I didn't understand that. Name an event and its team (${t.homeTeam} or ${t.awayTeam}), a score or a minute, for example “What if ${t.awayTeam} score?”`
   );
 
+// "France win 5-0" / "Pháp thua 0-2" give the larger number to the winner; "win probability if it is 2-1" does not
 const LOSES = String.raw`\bthua\b|bị\s*dẫn|\blos(?:e|es|ing)\b|\blost\b|\bbeaten\b|\btrail(?:s|ing)?\b|${FALLS_BEHIND}`;
 const WINS = String.raw`\bthắng\b|\bdẫn\b|\blật\s*ngược\b|\bwins?\b|\bwon\b|\bwinning\b|\bbeats?\b|\bleads?\b|\bleading\b|\bahead\b`;
+// from there to the score: "thắng (đậm) với tỉ số 2-1"
 const UP_TO_SCORE = String.raw`(?:(?:\s+(?!khi\b|nếu\b|ở\b)\w+)?(?:\s+với)?\s+t[ỉỷ]\s*số)?(?:(?!nếu|khi\s|if\s|when\s|prob|chance|odds|t[ỉỷ]\s*số)[^\d,;])*$`;
+// not the "10-15" of "10-15 phút nữa"
 const SCORE = pyRe(String.raw`\b(\d{1,2})\s*[-–:]\s*(\d{1,2})(?!\d|\s*(?:(?:phút|minutes?|mins?)(?!\s*\d)|'|%))`);
 const LOSES_TO = pyRe(`(?:${LOSES})${UP_TO_SCORE}`);
 const WINS_TO = pyRe(`(?:${WINS})${UP_TO_SCORE}`);
+// "France go 2-0 up", "2-0 to France"
 const UP_AFTER_SCORE = pyRe(String.raw`^\s*(?:up(?!\w|\s+(?:to|until|till)\b)|ahead\b)`);
 const DOWN_AFTER_SCORE = pyRe(String.raw`^\s*(?:down|behind)\b`);
 const SCORE_FOR = pyRe(String.raw`^\s*(?:to|for|cho|nghiêng\s*về)\s+(\S+(?:\s+\S+){0,2})`);
 
-// intent_parser._how_many
+/** How many goals or cards: "2 more goals", "hai thẻ đỏ", "scores twice"; 1 when the clause does not say. */
 function howMany(clause: string, what: string): number {
   const number = `(\\d+|${Object.keys(NUMBER_WORDS).join("|")})`;
   const kind = String.raw`(?:(?:more|own|late|quick|early|extra|further|straight|unanswered)\s*)?`;
@@ -157,7 +169,7 @@ function howMany(clause: string, what: string): number {
   return pyRe(String.raw`\b(?:twice|brace|couple)\b`).test(clause) ? 2 : 1;
 }
 
-// intent_parser._clauses
+/** `text` cut at its connectors ("vừa ... vừa ...", "và", "đồng thời", "and", "while", "if", "khi"). */
 function clausesOf(text: string): string[] {
   const cut = String.raw`\bvừa\b|\bvà\b|\bđồng thời\b|\bcùng lúc\b|\bnếu\b|\bkhi\b|\band\b|\bwhile\b|\bif\b|\bwhen\b|,|;`;
   return text
@@ -166,7 +178,7 @@ function clausesOf(text: string): string[] {
     .filter(Boolean);
 }
 
-// intent_parser._target_score
+/** The [home, away] score `text` names for `subject`'s team, null when it names none. */
 function targetScore(text: string, subject: TeamSide | null, cur: MatchStateSnapshot, t: Teams): [number, number] | null {
   const m = SCORE.exec(text);
   if (!m) return null;
@@ -188,7 +200,7 @@ function targetScore(text: string, subject: TeamSide | null, cur: MatchStateSnap
       const homeWins = (team === "home") === wins;
       options = [homeWins ? [Math.max(s1, s2), Math.min(s1, s2)] : [Math.min(s1, s2), Math.max(s1, s2)]];
     } else if (!options.some(([h, a]) => h === cur.home_goals && a === cur.away_goals)) {
-      throw notUnderstoodFor(t);
+      throw notUnderstoodFor(t); // someone wins 2-0, but the question does not say who
     }
   }
   const reachable = options.find(([h, a]) => h >= cur.home_goals && a >= cur.away_goals);
@@ -201,7 +213,7 @@ function targetScore(text: string, subject: TeamSide | null, cur: MatchStateSnap
   );
 }
 
-// intent_parser._detect_team_in_text
+/** The team a text is about: the one it names first ("France beat Argentina", "the hosts beat France"). */
 function detectTeam(text: string, t: Teams): TeamSide | null {
   const low = text.toLowerCase().replace(pyRe(String.raw`(?:\bagainst\b|vào\s*lưới).*`), "");
   const wordsOf = (name: string): string[] => name.match(/[\p{L}\p{N}_]{4,}/gu) ?? [];
@@ -222,10 +234,11 @@ function detectTeam(text: string, t: Teams): TeamSide | null {
   return found[0]?.[2] ?? null;
 }
 
-// intent_parser._extract_target_minute
+/** The minute a question names, and whether it names one (the current minute when not). */
 function extractTargetMinute(text: string, current: number, totalMinutes: number, addedTime: number): [number, boolean] {
   const low = text.toLowerCase();
   const maxMin = totalMinutes + Math.max(0, addedTime);
+  // "thêm 15 phút", "another 15 minutes", "15 phút nữa"
   const relative = [
     String.raw`thêm\s*(\d{1,2})\s*(?:phút|'|p\b)`,
     String.raw`(\d{1,2})\s*phút\s*(?:nữa|tới)`,
@@ -239,6 +252,7 @@ function extractTargetMinute(text: string, current: number, totalMinutes: number
   }
   const stoppage = pyRe(String.raw`\b90\s*\+\s*(\d{1,2})\b`).exec(low);
   if (stoppage) return [Math.min(maxMin, 90 + Number(stoppage[1])), true];
+  // "phút 65", "65th minute", "at 65'", "until 65"
   const absolute = [
     String.raw`(?:phút(?:\s*thứ)?|minute|min)\s*(\d{1,3})`,
     String.raw`\b(\d{1,3})(?:st|nd|rd|th)\s*min`,
@@ -260,6 +274,7 @@ function extractTargetMinute(text: string, current: number, totalMinutes: number
   }
   if (pyRe(String.raw`(?:hết|kết\s*thúc)\s*hiệp\s*(?:1|một|đầu)|half[\s-]*time`).test(low)) return [45, true];
   const now = Math.min(maxMin, pyRound(current, 1));
+  // "trong 10 phút cuối" (from their first minute), "with 10 minutes to go", "còn 10 phút"
   const lastMinutes = String.raw`(\d{1,2})\s*phút\s*cuối|\blast\s+(\d{1,2})\s*min|(\d{1,2})\s*min\w*\s*(?:left|to\s*(?:go|play)|remain)|còn\s*(\d{1,2})\s*phút`;
   const last = pyRe(lastMinutes).exec(low)?.slice(1).find(Boolean);
   if (last) return [Math.max(now, totalMinutes - Number(last)), true];
@@ -277,7 +292,7 @@ function extractThreshold(text: string): number | null {
 
 const anyMatch = (patterns: string[], text: string) => patterns.some((p) => pyRe(p).test(text));
 
-/** intent_parser.parse_what_if_intent (rule engine; offline there is no LLM tier). Throws `WhatIfNotUnderstood`. */
+/** The scenario a question or the sliders ask for. Throws `WhatIfNotUnderstood` when there is none this match can reach. */
 export function parseWhatIfIntent(
   req: WhatIfQueryRequest,
   current: number,
@@ -407,8 +422,9 @@ export function parseWhatIfIntent(
   let tHr = cur.home_reds;
   let tAr = cur.away_reds;
   const matched: ScenarioIntentType[] = [];
+  // "What are France's chances if they score?": France; "If they score, can France equalize?": it does not say
   let active: TeamSide | null = detectTeam(pyRe(ASKED_FIRST).exec(low)?.[0] ?? "", t);
-  // intent_parser.whose: the team named right before an event ("Argentina bị France ghi bàn"), or else the clause's
+  // the team named right before an event ("Argentina bị France ghi bàn"), or else the one the clause is about
   const whose = (event: string, clause: string): TeamSide => {
     const before = clause.split(pyRe(event))[0].trim();
     const team = detectTeam(before.split(/\s+/).slice(-2).join(" "), t) ?? active;
@@ -448,6 +464,7 @@ export function parseWhatIfIntent(
       continue;
     }
 
+    // goals for the team named ("ghi thêm 1 bàn", "scores a goal") or against it ("thủng lưới", "concedes")
     const conceded = pyRe(CONCEDES).test(clause);
     if (conceded || pyRe(SCORES).test(clause)) {
       const toHome = (whose(conceded ? CONCEDES : SCORES, clause) === "home") !== conceded;
@@ -511,7 +528,7 @@ function ribbonPoint(
 const sameState = (a: MatchStateSnapshot, b: MatchStateSnapshot) =>
   a.home_goals === b.home_goals && a.away_goals === b.away_goals && a.home_reds === b.home_reds && a.away_reds === b.away_reds;
 
-// backend momentum.build_ghost_ribbon
+/** The dashed line: the score as it is until the target minute, then the scenario to the end of the match. */
 function ghostRibbon(
   eng: EngineInputs,
   current: number,
@@ -556,7 +573,7 @@ const deltaMatrix = (after: number[][], before: number[][]) =>
 const winProb = (q: TrajectoryQueryResult, team: TeamSide) =>
   team === "home" ? q.probabilities.home_win : q.probabilities.away_win;
 
-// scenario_simulator._solve_inverse_goals / _solve_inverse_minute
+/** The fewest extra goals by the target minute, or the earliest minute with the score held, that reach the win probability. */
 function solveInverse(
   eng: EngineInputs,
   scenario: ScenarioSpec,
@@ -610,7 +627,7 @@ function solveInverse(
   ];
 }
 
-/** scenario_simulator.run_what_if_simulation (the answer text is the offline summary, not the backend's prose). */
+/** One scenario, from a question or the sliders, compared with the match as it is. */
 export function runWhatIf(match: MatchSummary, req: WhatIfQueryRequest): WhatIfSimulationResponse {
   const eng = engineOf(match);
   const current = match.current_minute;
@@ -679,7 +696,7 @@ export interface ChainContext {
   addedTime: number;
 }
 
-/** scenario_simulator.run_chained_what_if */
+/** Events one after another, each from where the last one left the match. */
 export function runChainedWhatIf(ctx: ChainContext, steps: ChainedScenarioStep[], lang: Language): ChainedWhatIfResponse {
   const { engine: eng, homeTeam, awayTeam, addedTime } = ctx;
   const total = eng.totalMinutes;
