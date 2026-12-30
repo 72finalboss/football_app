@@ -124,16 +124,18 @@ def summarize_bayesian_adjustment(
     if w_live == 0.0:
         sig_vi = "Chưa có số liệu trực tiếp — mô hình giữ nguyên cường độ trước trận."
         sig_en = "No live statistics yet — the pre-match scoring rates are unchanged."
-    elif dh_pct > da_pct:
+    elif dh_pct > max(da_pct, 0.0):
+        # a feed without xG: the rates come from its shot counts (`live_xg_signal`)
+        has_xg = live_stats is not None and (live_stats.home_xg > 0.0 or live_stats.away_xg > 0.0)
         sig_vi = (
             f"{home_team} đang ép sân vượt kỳ vọng ({dh_pct:+.1f}% tốc độ ghi bàn hậu nghiệm) "
-            f"dựa trên xG & áp lực dứt điểm thực tế."
+            f"dựa trên {'xG & áp lực dứt điểm' if has_xg else 'số cú sút'} thực tế."
         )
         sig_en = (
             f"{home_team} are outperforming pre-match priors ({dh_pct:+.1f}% posterior scoring rate) "
-            f"driven by live xG & shot pressure."
+            f"driven by {'live xG & shot pressure' if has_xg else 'the live shot counts'}."
         )
-    elif da_pct > dh_pct:
+    elif da_pct > max(dh_pct, 0.0):
         sig_vi = (
             f"{away_team} đang tạo áp lực vượt trội so với kỳ vọng đầu trận ({da_pct:+.1f}% tốc độ ghi bàn hậu nghiệm)."
         )
