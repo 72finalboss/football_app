@@ -47,12 +47,6 @@ class Settings(BaseSettings):
     live_auto_sync_interval_seconds: float = 60.0
     enable_demo_replay: bool = True
 
-    # Optional LLM fallback for open-ended What-If questions
-    gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
-    openai_api_key: str = ""
-    openai_model: str = "gpt-4o-mini"
-
     # Prospective ledger: log 0' predictions before kick-off, score them after full time (see prospective_ledger.py)
     enable_prospective_ledger: bool = True
     prospective_ledger_interval_seconds: float = 1800.0

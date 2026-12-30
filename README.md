@@ -116,8 +116,7 @@ same engine the parity tests check against the backend's:
   the device, for that viewer only.
 - **Open in Sandbox**: on a live match, copies it to the device at the minute it is at. The copy shows exactly what
   the live match showed, then every control works on it.
-- **Custom matches**: made, played and kept on the device. **What-If** also runs on the device. The server's own What-If
-  route takes questions of at most 500 characters and saves none of them.
+- **Custom matches**: made, played and kept on the device. **What-If** also runs on the device.
 - **StatsBomb imports**: `GET /statsbomb/seed` prepares any Open Data match for the device that asked, which then keeps
   and plays it; the server never lists it. One match is prepared at a time (a request that waits 30 s for its turn
   gets 503 with `Retry-After`), its files at most 15 MB and parsed in a worker thread, and the last 16 are kept.

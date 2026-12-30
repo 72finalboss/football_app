@@ -11,7 +11,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api import coach_broadcast_router, match_router, whatif_router, ws_router
+from app.api import coach_broadcast_router, match_router, ws_router
 from app.config import get_settings
 from app.engine.fitted_params import get_fitted_params
 from app.engine.trajectory import TrajectoryEngine
@@ -54,7 +54,7 @@ def create_app() -> FastAPI:
         description=(
             "StatsBomb-Calibrated Live Football Exact Scoreline & Tactical Analytics for Coaches & Broadcasters: "
             "Exact Scoreline Probability Distribution, Real Player-for-Player Roster Swaps, Geometric Shot xG, "
-            "5-Taker Markov Shootouts, Universal ESPN/StatsBomb Importer, 20s Real-Time Poller, and Chained What-If."
+            "5-Taker Markov Shootouts, Universal ESPN/StatsBomb Importer, and 20s Real-Time Poller."
         ),
         lifespan=lifespan,
     )
@@ -75,7 +75,6 @@ def create_app() -> FastAPI:
 
     application.include_router(match_router)
     application.include_router(coach_broadcast_router)
-    application.include_router(whatif_router)
     application.include_router(ws_router)
 
     health_engine = TrajectoryEngine()

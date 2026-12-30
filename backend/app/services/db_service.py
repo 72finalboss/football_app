@@ -1,4 +1,4 @@
-"""Async SQLAlchemy 2.0 database layer: Custom Matches, What-If Logs, and Coach/Caster Smart Alerts."""
+"""Async SQLAlchemy 2.0 database layer: Custom Matches and Coach/Caster Smart Alerts."""
 
 from __future__ import annotations
 
@@ -188,7 +188,7 @@ def _masked(raw_url: str) -> str:
 
 
 class DatabaseService:
-    """Manages async SQLAlchemy sessions and persistence for the prospective ledger, saved matches and What-If logs."""
+    """Manages async SQLAlchemy sessions and persistence for the prospective ledger and saved matches."""
 
     def __init__(self) -> None:
         self._engine: AsyncEngine | None = None
