@@ -12,7 +12,6 @@ import type {
   MatchSummary,
   ModelCalibrationReport,
   StatsBombSeasonEntry,
-  TeamPresetEntry,
   TeamSeasonStatsInput,
   TeamSide,
   TeamStrengthConvertResponse,
@@ -154,10 +153,5 @@ export const offlineAdapter = {
 
   statsBombSeasons(): StatsBombSeasonEntry[] {
     return STATSBOMB_SEASONS;
-  },
-
-  teamPresets(): TeamPresetEntry[] {
-    // Season records come only from the backend's OpenFootball feed: none are invented offline
-    return [];
   },
 };

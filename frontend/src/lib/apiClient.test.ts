@@ -12,6 +12,7 @@ import {
   fetchMatchList,
   fetchModelCalibration,
   fetchStatsBombCatalog,
+  fetchTeamPresets,
   fetchTrajectoryQuery,
   importEspnMatch,
   importStatsBombMatch,
@@ -97,9 +98,11 @@ describe("backend / offline seam", () => {
     await expect(fetchMatchList()).rejects.toMatchObject({ status: 500 });
   });
 
-  it("rejects when a season's matches cannot be loaded instead of calling the season empty", async () => {
+  it("rejects when a season's matches or clubs cannot be loaded instead of calling the season empty", async () => {
     fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
     await expect(fetchStatsBombCatalog(55, 282)).rejects.toMatchObject({ status: 0 });
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await expect(fetchTeamPresets("2026-27")).rejects.toMatchObject({ status: 0 });
   });
 
   it("treats an answer without JSON as no backend", async () => {

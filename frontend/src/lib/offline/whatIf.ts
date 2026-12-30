@@ -17,6 +17,7 @@ import type {
   WhatIfQueryRequest,
   WhatIfSimulationResponse,
 } from "@/types/match";
+import { withMatchNames } from "./countryNames";
 import { formatMinuteLabel, holdScoreSurvival, pyFixed, pyRound, trQuery, type EngineInputs } from "./engine";
 import { engineOf } from "./panels";
 
@@ -117,7 +118,7 @@ const SAME_TEAM =
   String.raw`|(?:(?:then|also|again|even|still|just|later|to|sau\s*đó|lại|còn|cũng|rồi|vẫn|chỉ)(?!\w)\s*)*` +
   String.raw`(?:(?:gets?|have|has|are|go|goes|sees?|receives?|picks?|manages?|plays?|loses?|reduced|down|bị|nhận|phải|được|để|chơi|đá|mất)` +
   String.raw`(?!\w).*)?)`;
-const BOTH_TEAMS = String.raw`\bboth\b|cả\s*hai|\bđều\b`;
+const BOTH_TEAMS = String.raw`\bboth\b|cả\s*hai|\bđều\b|\bcùng\s+ghi\b`;
 
 interface Teams {
   homeTeam: string;
@@ -169,9 +170,9 @@ function howMany(clause: string, what: string): number {
   return pyRe(String.raw`\b(?:twice|brace|couple)\b`).test(clause) ? 2 : 1;
 }
 
-/** `text` cut at its connectors ("vừa ... vừa ...", "và", "đồng thời", "and", "while", "if", "khi"). */
+/** `text` cut at its connectors ("vừa ... vừa ...", "và", "rồi", "đồng thời", "and", "while", "if", "khi"). */
 function clausesOf(text: string): string[] {
-  const cut = String.raw`\bvừa\b|\bvà\b|\bđồng thời\b|\bcùng lúc\b|\bnếu\b|\bkhi\b|\band\b|\bwhile\b|\bif\b|\bwhen\b|,|;`;
+  const cut = String.raw`\bvừa\b|\bvà\b|\bđồng thời\b|\bcùng lúc\b|\brồi\b|\bnếu\b|\bkhi\b|\band\b|\bwhile\b|\bif\b|\bwhen\b|,|;`;
   return text
     .split(pyRe(cut))
     .map((c) => c.trim())
@@ -347,7 +348,9 @@ export function parseWhatIfIntent(
     });
   }
 
-  let question = (req.question ?? "").trim().replace(/’/g, "'"); // a phone types 80’ and don’t
+  // a phone types 80’ and don’t, and some keyboards send an accent as a letter of its own (NFC joins them)
+  let question = (req.question ?? "").normalize("NFC").trim().replace(/’/g, "'");
+  question = withMatchNames(question, [t.homeTeam, t.awayTeam]);
   for (const [name, code] of [[t.homeTeam, t.homeShort], [t.awayTeam, t.awayShort]]) {
     if (!code) continue;
     const flags = CODES_AND_WORDS.includes(code.toLowerCase()) ? "gu" : "giu";

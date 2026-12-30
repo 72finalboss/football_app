@@ -281,16 +281,14 @@ export async function fetchStatsBombCatalog(
   );
 }
 
+/** Rejects when the backend cannot be reached, for the same reason: "0 clubs" would be wrong. */
 export async function fetchTeamPresets(
   season = "2026-27",
   league?: string
 ): Promise<TeamPresetEntry[]> {
   const qs = new URLSearchParams({ season });
   if (league) qs.set("league", league);
-  return withOffline(
-    () => fetchJsonWithTimeout<TeamPresetEntry[]>(`${API_BASE}/team-presets?${qs.toString()}`, undefined, 8000),
-    offlineAdapter.teamPresets
-  );
+  return fetchJsonWithTimeout<TeamPresetEntry[]>(`${API_BASE}/team-presets?${qs.toString()}`, undefined, 8000);
 }
 
 export interface StatsBombMatchRef {
