@@ -28,12 +28,12 @@ const WORD = "[\\p{L}\\p{N}_]";
 const NOT_WORD = "[^\\p{L}\\p{N}_]";
 const LEADING_NOT_WORD = new RegExp(`^${NOT_WORD}`, "u");
 
-function pyRe(source: string): RegExp {
+function pyRe(source: string, flags = "u"): RegExp {
   const converted = source
     .replace(/\\b(?=$|\||\))/g, `(?!${WORD})`)
     .replace(/\\b/g, `(?:^|${NOT_WORD})`)
     .replace(/\\w/g, WORD);
-  return new RegExp(converted, "u");
+  return new RegExp(converted, flags);
 }
 
 // every pattern starts with a word character, so a leading non-word character is the one a \b consumed
@@ -45,39 +45,71 @@ function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-const NUMBER_WORDS: [string, number][] = [
-  ["một", 1],
-  ["hai", 2],
-  ["ba", 3],
-  ["bốn", 4],
-  ["năm", 5],
-  ["one", 1],
-  ["two", 2],
-  ["three", 3],
-  ["a", 1],
-  ["an", 1],
-  ["another", 1],
-];
+/** Python's `re.sub(source, by, text)`: the character a \b consumed stays. */
+const pySub = (source: string, by: string, text: string, flags = "gu") =>
+  text.replace(pyRe(source, flags), (m) => (LEADING_NOT_WORD.test(m) ? m[0] : "") + by);
 
-const HOME_PATTERNS = [
-  String.raw`đội\s*chủ\s*nhà`,
-  String.raw`chủ\s*nhà`,
-  String.raw`đội\s*nhà`,
-  String.raw`\bchủ\b`,
-  String.raw`\bhome\s*team\b`,
-  String.raw`\bhome\s*side\b`,
-  String.raw`\bhosts?\b`,
-  String.raw`\bhome\b`,
-].map(pyRe);
-const AWAY_PATTERNS = [
-  String.raw`đội\s*khách`,
-  String.raw`\bkhách\b`,
-  String.raw`\baway\s*team\b`,
-  String.raw`\baway\s*side\b`,
-  String.raw`\bvisitors?\b`,
-  String.raw`\bvisiting\b`,
-  String.raw`\baway\b`,
-].map(pyRe);
+// The rules of backend/app/chatbot/intent_parser.py, name for name; what each is for is said there.
+const NUMBER_WORDS: Record<string, number> = Object.fromEntries(
+  ["một hai ba bốn năm sáu bảy tám chín mười", "one two three four five six seven eight nine ten"].flatMap((words) =>
+    words.split(" ").map((word, i) => [word, i + 1])
+  )
+);
+const RED_CARD =
+  String.raw`thẻ\s*đỏ|bị\s*đuổi|(?:mất|thiếu)\s*(?:\w+\s+)?người|10\s*người|red\s*card|sent\s*off|dismissed|(?:10|ten)\s*men` +
+  String.raw`|los(?:e|es|ing|t)\s+(?:\w+\s+)?(?:man|men|players?)\b|(?:a|one)\s+(?:man|player)\s+(?:down|less|short|light)\b`;
+const EQUALIZER =
+  String.raw`gỡ\s*h(?:òa|oà)|san\s*bằng|cân\s*bằng\s*t[ỉỷ]\s*số|về\s*vạch\s*xuất\s*phát|quân\s*bình` +
+  String.raw`|equaliz|equalis|level\s*the\s*score|draw\s*level`;
+const FALLS_BEHIND = String.raw`(?:falls?|goe?s?)\s*behind`;
+const CONCEDES =
+  String.raw`thủng\s*lưới|nhận\s+(?:\w+\s+){0,2}bàn\s*thua|bị\s*(?:ghi|dẫn\s*thêm|dẫn\s*trước|thủng)|phản\s*lưới` +
+  String.raw`|concede|let\s*in|own\s*goal|${FALLS_BEHIND}`;
+const TAKES_LEAD = String.raw`vươn\s*lên|dẫn\s*trước|takes?\s*the\s*lead|goe?s?\s*ahead`;
+const SCORES =
+  String.raw`ghi\s+(?:\w+\s+){0,3}bàn|lập\s*công|mở\s*t[ỉỷ]\s*số|nâng\s*cách\s*biệt|nới\s*rộng|rút\s*ngắn` +
+  String.raw`|scores?|nets?\s*a|pulls?\s*one\s*back|(?:double|extend|increase)s?\s+(?:the|their)\s+lead|${TAKES_LEAD}`;
+const EVENT = String.raw`${RED_CARD}|${EQUALIZER}|${CONCEDES}|${SCORES}`;
+const HOLDS =
+  String.raw`giữ\s*nguyên|giữ\s*sạch\s*lưới|bảo\s*toàn|tử\s*thủ|giữ\s*t[ỉỷ]\s*số|không\s*(?:thay\s*)?đổi` +
+  String.raw`|hold\s*(?:the\s*|this\s*)?(?:score|lead)|keep\s*(?:the\s*|this\s*|a\s*)?(?:score|lead|clean\s*sheet)|park\s*the\s*bus` +
+  String.raw`|(?:score(?:line)?\s*)?(?:is\s+(?:the\s+same|unchanged)|(?:doesn't|does\s+not|won't)\s+change)|score(?:line)?\s*(?:holds?|stays?|remains?)` +
+  String.raw`|nothing\s+(?:changes|happens)|(?:stays?|remains?)\s+(?:the\s+same(?:\s+score)?|at\s+|(?=\d+\s*[-–]\s*\d))`;
+const ASKED_FIRST = String.raw`^.*?\b(?:if|nếu)\b`;
+const ASKED_ABOUT =
+  String.raw`${ASKED_FIRST}|\bthì(?!\w)(?:(?!(?:nếu|khi)\b).)*` +
+  String.raw`|,\s*(?:then\s+)?(?:can|could|will|would|what|who|how|is|are|do|does)(?!\w).*`;
+const NOT =
+  String.raw`\b(?:no|not|never|nobody|no-one|neither|nor|without|cannot|\w+n't|(?:do|does|did|wo|ca)nt|miss(?:es|ed)?` +
+  String.raw`|(?:fail(?:s|ed)?|unable)\s+to|không|chưa|chẳng|bỏ\s*lỡ)` +
+  String.raw`(?:\s+(?!(?:but|and|if|when|still|only|mà|nhưng|và|nếu|khi|thì|vẫn|chỉ)\b)(?:\w|['-])+){0,4}?\s+`;
+const FORMATION = String.raw`\d+(?:\s*[-–:]\s*\d+){2,}`;
+const NO_EVENT =
+  String.raw`${FORMATION}|(?:goal|score)less|\bscores?\s+(?:no|nothing)\b` +
+  String.raw`|${NOT}(?:${HOLDS}|${EVENT})`;
+const NOBODY_SCORES =
+  String.raw`\b(?:nobody|no[\s-]*one|neither|no\s+(?:team|side))\s+(?:\w+\s+){0,3}score` +
+  String.raw`|(?:\bno|\bwithout|(?:is|are)n't)\s+(?:\w+\s+){0,2}goals?\b` +
+  String.raw`|(?:goal|score)less|(?:không|chưa|chẳng)\s+(?:có\s+|còn\s+)?(?:ai|đội\s*nào|bên\s*nào)\s+ghi` +
+  String.raw`|hai\s*đội\s+(?:đều\s+|cùng\s+)?(?:không|chưa|chẳng)\s+ghi|không\s*bàn\s*thắng` +
+  String.raw`|(?:không|chưa|chẳng)\s*(?:(?:có|còn|thêm)\s*)+bàn`;
+const CLEAN_SHEET = String.raw`(?:không|chưa|chẳng)\s*(?:bị\s*|để\s*)?thủng\s*lưới|(?:n't|not|never)\s+concede`;
+const MORE_THAN_A_MINUTE =
+  String.raw`${FORMATION}|${EVENT}|\blos\w*\s+(?:\w+\s+)?lead\b|\bleads?\s+by\b|\bgoals?\b|\bcards?\b|\bmen\b` +
+  String.raw`|penalt|injur(?!y\s*time)|substitut|\bsubs?\b|\bbrings?\s+on\b|vào\s*sân|formation|tactic|attack|\bvar\b|\bbàn\b|gỡ|thẻ|phạt` +
+  String.raw`|chấn\s*thương|thay\s*(?:\w+\s+)?người|sơ\s*đồ|đội\s*hình|chiến\s*thuật|tấn\s*công`;
+
+const SIDES: Record<TeamSide, [string, string]> = {
+  home: [String.raw`đội\s*(?:chủ\s*)?nhà|chủ\s*nhà|\bhome\s*(?:team|side)\b|\bhosts?\b`, String.raw`\bchủ\b|\bhome\b`],
+  away: [String.raw`đội\s*khách|\baway\s*(?:team|side)\b|\bvisit(?:ors?|ing)\b`, String.raw`\bkhách\b|\baway\b`],
+};
+const CODES_AND_WORDS = "and ban can con den for hai la man may min mot new nor per was".split(" ");
+const SAME_TEAM =
+  String.raw`(?:.*\b(?:they|he|she|we|họ)(?!\w).*` +
+  String.raw`|(?:(?:then|also|again|even|still|just|later|to|sau\s*đó|lại|còn|cũng|rồi|vẫn|chỉ)(?!\w)\s*)*` +
+  String.raw`(?:(?:gets?|have|has|are|go|goes|sees?|receives?|picks?|manages?|plays?|loses?|reduced|down|bị|nhận|phải|được|để|chơi|đá|mất)` +
+  String.raw`(?!\w).*)?)`;
+const BOTH_TEAMS = String.raw`\bboth\b|cả\s*hai|\bđều\b`;
 
 interface Teams {
   homeTeam: string;
@@ -97,31 +129,67 @@ export class WhatIfNotUnderstood extends Error {
   }
 }
 
-// "France win 5-0" / "Pháp thua 0-2" give the larger number to the winner; "win probability if it is 2-1" does not
-const LOSES = String.raw`\bthua\b|bị\s*dẫn|\blos(?:e|es|ing)\b|\blost\b|\bbeaten\b|\btrail(?:s|ing)?\b`;
-const WINS = String.raw`\bthắng\b|\bdẫn\b|\bwins?\b|\bwon\b|\bwinning\b|\bbeats?\b|\bleads?\b|\bleading\b`;
-const UP_TO_SCORE = String.raw`(?:(?!nếu|khi\s|if\s|when\s|prob|chance|odds|tỉ\s*số|tỷ\s*số)[^\d,;])*$`;
-// not the "10-15" of "10-15 phút nữa"
-const SCORE = pyRe(String.raw`\b(\d{1,2})\s*[-–:]\s*(\d{1,2})(?!\d|\s*(?:phút|minutes?|mins?|'|%))`);
+const notUnderstoodFor = (t: Teams) =>
+  new WhatIfNotUnderstood(
+    `Tôi chưa hiểu câu hỏi này. Hãy nêu một biến cố kèm tên đội (${t.homeTeam} hoặc ${t.awayTeam}), một tỉ số hoặc một phút, ví dụ: “${t.awayTeam} ghi bàn thì sao?”`,
+    `I didn't understand that. Name an event and its team (${t.homeTeam} or ${t.awayTeam}), a score or a minute, for example “What if ${t.awayTeam} score?”`
+  );
+
+const LOSES = String.raw`\bthua\b|bị\s*dẫn|\blos(?:e|es|ing)\b|\blost\b|\bbeaten\b|\btrail(?:s|ing)?\b|${FALLS_BEHIND}`;
+const WINS = String.raw`\bthắng\b|\bdẫn\b|\blật\s*ngược\b|\bwins?\b|\bwon\b|\bwinning\b|\bbeats?\b|\bleads?\b|\bleading\b|\bahead\b`;
+const UP_TO_SCORE = String.raw`(?:(?:\s+(?!khi\b|nếu\b|ở\b)\w+)?(?:\s+với)?\s+t[ỉỷ]\s*số)?(?:(?!nếu|khi\s|if\s|when\s|prob|chance|odds|t[ỉỷ]\s*số)[^\d,;])*$`;
+const SCORE = pyRe(String.raw`\b(\d{1,2})\s*[-–:]\s*(\d{1,2})(?!\d|\s*(?:(?:phút|minutes?|mins?)(?!\s*\d)|'|%))`);
 const LOSES_TO = pyRe(`(?:${LOSES})${UP_TO_SCORE}`);
 const WINS_TO = pyRe(`(?:${WINS})${UP_TO_SCORE}`);
+const UP_AFTER_SCORE = pyRe(String.raw`^\s*(?:up(?!\w|\s+(?:to|until|till)\b)|ahead\b)`);
+const DOWN_AFTER_SCORE = pyRe(String.raw`^\s*(?:down|behind)\b`);
+const SCORE_FOR = pyRe(String.raw`^\s*(?:to|for|cho|nghiêng\s*về)\s+(\S+(?:\s+\S+){0,2})`);
+
+// intent_parser._how_many
+function howMany(clause: string, what: string): number {
+  const number = `(\\d+|${Object.keys(NUMBER_WORDS).join("|")})`;
+  const kind = String.raw`(?:(?:more|own|late|quick|early|extra|further|straight|unanswered)\s*)?`;
+  const m =
+    pyRe(String.raw`\b${number}\s*${kind}(?:${what})`).exec(clause) ??
+    pyRe(String.raw`\bscore[sd]?\s+${number}(?!\w|\s*(?:[-–:']|min|phút))`).exec(clause);
+  if (m) return NUMBER_WORDS[m[1]] ?? Number(m[1]);
+  if (/hat[\s-]*trick/.test(clause)) return 3;
+  return pyRe(String.raw`\b(?:twice|brace|couple)\b`).test(clause) ? 2 : 1;
+}
+
+// intent_parser._clauses
+function clausesOf(text: string): string[] {
+  const cut = String.raw`\bvừa\b|\bvà\b|\bđồng thời\b|\bcùng lúc\b|\bnếu\b|\bkhi\b|\band\b|\bwhile\b|\bif\b|\bwhen\b|,|;`;
+  return text
+    .split(pyRe(cut))
+    .map((c) => c.trim())
+    .filter(Boolean);
+}
 
 // intent_parser._target_score
-function targetScore(text: string, subject: TeamSide | null, cur: MatchStateSnapshot): [number, number] | null {
+function targetScore(text: string, subject: TeamSide | null, cur: MatchStateSnapshot, t: Teams): [number, number] | null {
   const m = SCORE.exec(text);
   if (!m) return null;
   const s1 = Number(m[1]);
   const s2 = Number(m[2]);
   const before = text.slice(0, matchStart(m));
-  const loses = LOSES_TO.test(before);
-  const wins = !loses && WINS_TO.test(before);
+  const after = text.slice(m.index + m[0].length);
+  const scoreFor = SCORE_FOR.exec(after);
+  const winner = scoreFor ? detectTeam(scoreFor[1], t) : null;
+  const loses = !winner && (LOSES_TO.test(before) || DOWN_AFTER_SCORE.test(after));
+  const wins = !loses && (!!winner || WINS_TO.test(before) || UP_AFTER_SCORE.test(after));
+  const team = winner ?? subject;
   let options: [number, number][] = [
     [s1, s2],
     [s2, s1],
   ];
-  if (subject !== null && (wins || loses)) {
-    const homeWins = (subject === "home") === wins;
-    options = [homeWins ? [Math.max(s1, s2), Math.min(s1, s2)] : [Math.min(s1, s2), Math.max(s1, s2)]];
+  if (wins || loses) {
+    if (team) {
+      const homeWins = (team === "home") === wins;
+      options = [homeWins ? [Math.max(s1, s2), Math.min(s1, s2)] : [Math.min(s1, s2), Math.max(s1, s2)]];
+    } else if (!options.some(([h, a]) => h === cur.home_goals && a === cur.away_goals)) {
+      throw notUnderstoodFor(t);
+    }
   }
   const reachable = options.find(([h, a]) => h >= cur.home_goals && a >= cur.away_goals);
   if (reachable) return reachable;
@@ -135,27 +203,23 @@ function targetScore(text: string, subject: TeamSide | null, cur: MatchStateSnap
 
 // intent_parser._detect_team_in_text
 function detectTeam(text: string, t: Teams): TeamSide | null {
-  const low = text.toLowerCase();
-  const namePos = (name: string, short: string) => {
-    const at = name ? low.indexOf(name.toLowerCase()) : -1;
-    const m = short ? pyRe(String.raw`\b${escapeRegExp(short.toLowerCase())}\b`).exec(low) : null;
-    return Math.min(10_000, ...[at, m ? matchStart(m) : -1].filter((p) => p >= 0));
-  };
-  const hName = namePos(t.homeTeam, t.homeShort);
-  const aName = namePos(t.awayTeam, t.awayShort);
-  if (Math.min(hName, aName) < 10_000) return hName <= aName ? "home" : "away";
-  const firstHit = (patterns: RegExp[]) =>
-    Math.min(
-      10_000,
-      ...patterns.map((p) => {
-        const m = p.exec(low);
-        return m ? matchStart(m) : 10_000;
-      })
-    );
-  const hPos = firstHit(HOME_PATTERNS);
-  const aPos = firstHit(AWAY_PATTERNS);
-  if (hPos === 10_000 && aPos === 10_000) return null;
-  return hPos <= aPos ? "home" : "away";
+  const low = text.toLowerCase().replace(pyRe(String.raw`(?:\bagainst\b|vào\s*lưới).*`), "");
+  const wordsOf = (name: string): string[] => name.match(/[\p{L}\p{N}_]{4,}/gu) ?? [];
+  const [home, away] = [t.homeTeam.toLowerCase(), t.awayTeam.toLowerCase()];
+  const found: [boolean, number, TeamSide][] = [];
+  for (const [side, name, other] of [["home", home, away], ["away", away, home]] as const) {
+    const [called, shortWord] = SIDES[side];
+    // "Bayern" for Bayern Munich: a word of one name that the other name does not have
+    const own = wordsOf(name).filter((w) => !wordsOf(other).includes(w));
+    // of two names at one place the longer one is meant: "Nigeria" also starts with "Niger"
+    if (name && low.includes(name)) found.push([false, low.indexOf(name) - name.length / 1000, side]);
+    for (const pattern of [called, shortWord, ...own.map((w) => String.raw`\b${w}\b`)]) {
+      const m = pyRe(pattern).exec(low);
+      if (m) found.push([pattern === shortWord, matchStart(m) - (m.index + m[0].length - matchStart(m)) / 1000, side]);
+    }
+  }
+  found.sort((a, b) => Number(a[0]) - Number(b[0]) || a[1] - b[1]);
+  return found[0]?.[2] ?? null;
 }
 
 // intent_parser._extract_target_minute
@@ -164,9 +228,10 @@ function extractTargetMinute(text: string, current: number, totalMinutes: number
   const maxMin = totalMinutes + Math.max(0, addedTime);
   const relative = [
     String.raw`thêm\s*(\d{1,2})\s*(?:phút|'|p\b)`,
-    String.raw`(\d{1,2})\s*phút\s*nữa`,
+    String.raw`(\d{1,2})\s*phút\s*(?:nữa|tới)`,
     String.raw`(?:another|next|more|for)\s*(\d{1,2})\s*(?:minutes?|mins?|')`,
     String.raw`(\d{1,2})\s*more\s*(?:minutes?|mins?)`,
+    String.raw`\b(?:with)?in\s+(\d{1,2})\s*(?:minutes?|mins?)`,
   ];
   for (const pat of relative) {
     const m = pyRe(pat).exec(low);
@@ -179,24 +244,28 @@ function extractTargetMinute(text: string, current: number, totalMinutes: number
     String.raw`\b(\d{1,3})(?:st|nd|rd|th)\s*min`,
     String.raw`(?:đến|tới|trước|ở|tại|at|until|till|before|by)\s*(\d{1,3})\s*'`,
     String.raw`\b(\d{1,3})\s*'`,
+    String.raw`\b(?:đến|tới|lúc|at|until|till)\s+(\d{2,3})(?!\w|\s*(?:[-–:]\s*\d|%|men\b|players\b|người))`,
   ];
-  for (const pat of absolute) {
-    const m = pyRe(pat).exec(low);
-    if (m) {
-      const val = Number(m[1]);
-      if (val > Math.max(maxMin, current)) {
-        const end = formatMinuteLabel(maxMin, totalMinutes);
-        throw new WhatIfNotUnderstood(
-          `Trận này dự kiến kết thúc ở phút ${end}, nên không có phút ${m[1]}.`,
-          `This match is expected to end at ${end}, so there is no minute ${m[1]}.`
-        );
-      }
-      return [val, true];
+  const minutes = absolute.flatMap((pat) => [...low.matchAll(pyRe(pat, "gu"))].map((m) => Number(m[1])));
+  if (minutes.length > 0) {
+    const val = Math.max(...minutes); // "score at 70' and equalize at 80'": both have happened at 80'
+    if (val > Math.max(maxMin, current)) {
+      const end = formatMinuteLabel(maxMin, totalMinutes);
+      throw new WhatIfNotUnderstood(
+        `Trận này dự kiến kết thúc ở phút ${end}, nên không có phút ${val}.`,
+        `This match is expected to end at ${end}, so there is no minute ${val}.`
+      );
     }
+    return [val, true];
   }
-  if (low.includes("hết hiệp 1") || low.includes("half time") || low.includes("halftime")) return [45, true];
-  if (low.includes("cuối trận") || low.includes("end of the match")) return [totalMinutes, true];
-  return [Math.min(maxMin, pyRound(current, 1)), false];
+  if (pyRe(String.raw`(?:hết|kết\s*thúc)\s*hiệp\s*(?:1|một|đầu)|half[\s-]*time`).test(low)) return [45, true];
+  const now = Math.min(maxMin, pyRound(current, 1));
+  const lastMinutes = String.raw`(\d{1,2})\s*phút\s*cuối|\blast\s+(\d{1,2})\s*min|(\d{1,2})\s*min\w*\s*(?:left|to\s*(?:go|play)|remain)|còn\s*(\d{1,2})\s*phút`;
+  const last = pyRe(lastMinutes).exec(low)?.slice(1).find(Boolean);
+  if (last) return [Math.max(now, totalMinutes - Number(last)), true];
+  const end = String.raw`(?:cuối|hết|kết\s*thúc)\s*trận|phút\s*(?:cuối|chót)|(?:bù|hết)\s*giờ|end\s*of\s*the\s*(?:match|game)|full[\s-]*time|final\s*whistle|last[\s-]*minute|(?:stoppage|injury)\s*time`;
+  if (pyRe(end).test(low)) return [Math.max(now, totalMinutes), true];
+  return [now, false];
 }
 
 function extractThreshold(text: string): number | null {
@@ -263,8 +332,19 @@ export function parseWhatIfIntent(
     });
   }
 
-  const question = (req.question ?? "").trim();
-  const low = question.toLowerCase();
+  let question = (req.question ?? "").trim().replace(/’/g, "'"); // a phone types 80’ and don’t
+  for (const [name, code] of [[t.homeTeam, t.homeShort], [t.awayTeam, t.awayShort]]) {
+    if (!code) continue;
+    const flags = CODES_AND_WORDS.includes(code.toLowerCase()) ? "gu" : "giu";
+    question = pySub(String.raw`\b${escapeRegExp(code)}\b`, name, question, flags);
+  }
+  let low = question.toLowerCase();
+  // one name, not two clauses: "beat Bosnia and Herzegovina 2-0"
+  for (const name of [t.homeTeam.toLowerCase(), t.awayTeam.toLowerCase()])
+    low = low.split(name).join(name.split(" and ").join(" & "));
+  const supposed = pySub(ASKED_ABOUT, " ", low);
+  const happens = pySub(NO_EVENT, " ", supposed);
+  const notUnderstood = notUnderstoodFor(t);
   const [targetMin, explicit] = extractTargetMinute(question, current, totalMinutes, addedTime);
   const mentioned = detectTeam(question, t);
   const favored: TeamSide = mentioned ?? (cur.away_goals > cur.home_goals ? "away" : "home");
@@ -305,23 +385,14 @@ export function parseWhatIfIntent(
     });
   }
 
-  const holdKeywords = [
-    String.raw`giữ\s*nguyên`,
-    String.raw`bảo\s*toàn`,
-    String.raw`tử\s*thủ`,
-    String.raw`không\s*(?:có\s*thêm\s*bàn|thủng\s*lưới|bàn\s*thắng)`,
-    String.raw`giữ\s*tỉ\s*số`,
-    String.raw`giữ\s*tỷ\s*số`,
-    String.raw`hold\s*(?:the\s*|this\s*)?(?:score|lead)`,
-    String.raw`keep\s*(?:the\s*|this\s*)?(?:score|lead|clean\s*sheet)`,
-    String.raw`score(?:line)?\s*(?:holds?|stays?)`,
-    String.raw`park\s*the\s*bus`,
-  ];
-  let isHold = anyMatch(holdKeywords, low) || pyRe(String.raw`\bstays?\s+(?:at\s+|the\s+same|\d+\s*[-–]\s*\d+)`).test(low);
-  const held = isHold ? targetScore(low, mentioned, cur) : null;
-  // "it stays 2-0" at 1-0: a goal comes first
-  if (held && (held[0] !== cur.home_goals || held[1] !== cur.away_goals)) isHold = false;
-  if (isHold && !pyRe(String.raw`thẻ\s*đỏ|red\s*card|sent\s*off|gỡ\s*hòa|equaliz`).test(low)) {
+  const noGoal =
+    pyRe(CLEAN_SHEET).test(supposed) ||
+    clausesOf(supposed).some((c) => pyRe(NOBODY_SCORES).test(c) && detectTeam(c, t) === null);
+  const otherScore = (s: [number, number] | null) => s !== null && (s[0] !== cur.home_goals || s[1] !== cur.away_goals);
+  const events = pySub(HOLDS, " ", happens);
+  const isHold = (noGoal || pyRe(HOLDS).test(happens)) && !pyRe(EVENT).test(events);
+  // not "it stays 2-0" at 1-0: a goal comes first
+  if (isHold && !otherScore(targetScore(events, mentioned, cur, t))) {
     return spec({
       intent_type: "hold_score",
       target_minute: explicit && targetMin > current ? targetMin : Math.min(totalMinutes + addedTime, current + 15),
@@ -336,29 +407,33 @@ export function parseWhatIfIntent(
   let tHr = cur.home_reds;
   let tAr = cur.away_reds;
   const matched: ScenarioIntentType[] = [];
-  let clauses = low
-    .split(pyRe(String.raw`\bvừa\b|\bvà\b|\bđồng thời\b|\bcùng lúc\b|\band\b|\bwhile\b|,|;`))
-    .map((c) => c.trim())
-    .filter(Boolean);
-  if (clauses.length === 0) clauses = [low];
-  let active: TeamSide | null = mentioned;
+  let active: TeamSide | null = detectTeam(pyRe(ASKED_FIRST).exec(low)?.[0] ?? "", t);
+  // intent_parser.whose: the team named right before an event ("Argentina bị France ghi bàn"), or else the clause's
+  const whose = (event: string, clause: string): TeamSide => {
+    const before = clause.split(pyRe(event))[0].trim();
+    const team = detectTeam(before.split(/\s+/).slice(-2).join(" "), t) ?? active;
+    const someoneElse = detectTeam(clause, t) === null && !pyRe(`^${SAME_TEAM}$`).test(before);
+    if (!team || someoneElse || pyRe(BOTH_TEAMS).test(clause)) throw notUnderstood;
+    return team;
+  };
 
-  for (const clause of clauses) {
+  for (const clause of clausesOf(events)) {
     active = detectTeam(clause, t) ?? active;
 
-    if (pyRe(String.raw`thẻ\s*đỏ|bị\s*đuổi|mất\s*người|thiếu\s*người|10\s*người|red\s*card|sent\s*off|dismissed|10\s*men`).test(clause)) {
-      const count = pyRe(String.raw`(\d)\s*(?:thẻ\s*đỏ|red\s*cards?)`).exec(clause);
-      const delta = count ? Number(count[1]) : 1;
-      if ((active ?? "home") === "home") tHr += delta;
-      else tAr += delta;
+    if (pyRe(RED_CARD).test(clause)) {
+      let cards = howMany(clause, String.raw`thẻ\s*đỏ|red\s*cards?|players|men\b|cầu\s*thủ|người`);
+      if (cards === 10) cards = 1; // "10 người", "ten men" are the ones left
+      if (whose(RED_CARD, clause) === "home") tHr += cards;
+      else tAr += cards;
       matched.push("red_card");
       continue;
     }
 
-    if (pyRe(String.raw`gỡ\s*hòa|san\s*bằng|về\s*vạch\s*xuất\s*phát|quân\s*bình|equaliz|equalis|level\s*the\s*score|draw\s*level`).test(clause)) {
+    if (pyRe(EQUALIZER).test(clause)) {
       if (tHg > tAg) tAg = tHg;
       else if (tAg > tHg) tHg = tAg;
-      else {
+      else if (tHg === cur.home_goals && tAg === cur.away_goals) {
+        // not "France score and equalize"
         tHg += 1;
         tAg += 1;
       }
@@ -366,45 +441,26 @@ export function parseWhatIfIntent(
       continue;
     }
 
-    const score = targetScore(clause, active, cur);
+    const score = targetScore(clause, active, cur, t);
     if (score) {
       [tHg, tAg] = score;
       matched.push("score_change");
       continue;
     }
 
-    if (pyRe(String.raw`thủng\s*lưới|nhận\s*(?:thêm\s*)?(?:\d+\s*)?bàn\s*thua|bị\s*(?:ghi|dẫn\s*thêm|thủng)|concede|let\s*in`).test(clause)) {
-      const scorer: TeamSide = (active ?? "home") === "home" ? "away" : "home";
-      const num = pyRe(String.raw`(\d+)\s*(?:bàn|goals?)`).exec(clause);
-      const delta = num ? Number(num[1]) : 1;
-      if (scorer === "home") tHg += delta;
-      else tAg += delta;
-      matched.push("score_change");
-      continue;
-    }
-
-    if (
-      pyRe(
-        String.raw`ghi\s*(?:thêm\s*)?(?:\w+\s*)?bàn|mở\s*tỉ\s*số|mở\s*tỷ\s*số|vươn\s*lên|dẫn\s*trước|nâng\s*cách\s*biệt|nới\s*rộng|scores?|nets?\s*a|takes?\s*the\s*lead`
-      ).test(clause)
-    ) {
-      const num = pyRe(String.raw`(\d+)\s*(?:bàn|goals?)`).exec(clause);
-      let delta = 1;
-      if (num) delta = Number(num[1]);
-      else {
-        const word = NUMBER_WORDS.find(([w]) => pyRe(String.raw`\b${escapeRegExp(w)}\s*(?:bàn|goals?)\b`).test(clause));
-        if (word) delta = word[1];
-      }
-      if ((active ?? "home") === "home") tHg += delta;
-      else tAg += delta;
+    const conceded = pyRe(CONCEDES).test(clause);
+    if (conceded || pyRe(SCORES).test(clause)) {
+      const toHome = (whose(conceded ? CONCEDES : SCORES, clause) === "home") !== conceded;
+      let goals = howMany(clause, "bàn|goals?");
+      if (goals === 1 && pyRe(String.raw`\bgoals\b`).test(clause)) throw notUnderstood; // "a few goals"
+      // as many as it takes to be in front
+      if (pyRe(`${TAKES_LEAD}|${FALLS_BEHIND}`).test(clause)) goals = Math.max(1, goals + (toHome ? tAg - tHg : tHg - tAg));
+      if (toHome) tHg += goals;
+      else tAg += goals;
       matched.push("score_change");
     }
   }
 
-  const notUnderstood = new WhatIfNotUnderstood(
-    `Tôi chưa hiểu câu hỏi này. Hãy nêu một biến cố, một tỉ số hoặc một phút, ví dụ: “${t.awayTeam} ghi bàn thì sao?”`,
-    `I didn't understand that. Name an event, a score or a minute, for example “What if ${t.awayTeam} score?”`
-  );
   if (Math.max(tHg, tAg) > 15 || Math.max(tHr, tAr) > 5) throw notUnderstood;
   if (matched.length > 0) {
     return spec({
@@ -419,7 +475,7 @@ export function parseWhatIfIntent(
   }
 
   // only a minute asked about ("Còn phút 80 thì sao?"): the score as it is until then
-  if (!explicit) throw notUnderstood;
+  if (!explicit || pyRe(MORE_THAN_A_MINUTE).test(low) || otherScore(targetScore(low, mentioned, cur, t))) throw notUnderstood;
   return spec({
     intent_type: "hold_score",
     target_minute: targetMin,
@@ -590,8 +646,10 @@ export function runWhatIf(match: MatchSummary, req: WhatIfQueryRequest): WhatIfS
   const p = counterfactual.probabilities;
   const scTxt = counterfactual.scoreline_prediction?.most_likely_score.score ?? `${target.home_goals}-${target.away_goals}`;
   const pct = (v: number) => (v * 100).toFixed(1);
-  const ansVi = `Ở phút ${at} (tỉ số ${target.home_goals}–${target.away_goals}): ${match.home_team} thắng ${pct(p.home_win)}%, Hòa ${pct(p.draw)}%, ${match.away_team} thắng ${pct(p.away_win)}% · Tỉ số dự báo #1: ${scTxt}.`;
-  const ansEn = `At ${at} (score ${target.home_goals}–${target.away_goals}): ${match.home_team} win ${pct(p.home_win)}%, Draw ${pct(p.draw)}%, ${match.away_team} win ${pct(p.away_win)}% · #1 Predicted Score: ${scTxt}.`;
+  const score = `${target.home_goals}–${target.away_goals}`;
+  const holds = scenario.intent_type === "hold_score" && scenario.target_minute > current;
+  const ansVi = `${holds ? `Nếu giữ nguyên tỉ số ${score} đến phút ${at}` : `Ở phút ${at} (tỉ số ${score})`}: ${match.home_team} thắng ${pct(p.home_win)}%, Hòa ${pct(p.draw)}%, ${match.away_team} thắng ${pct(p.away_win)}% · Tỉ số dự báo #1: ${scTxt}.`;
+  const ansEn = `${holds ? `If the ${score} score holds until ${at}` : `At ${at} (score ${score})`}: ${match.home_team} win ${pct(p.home_win)}%, Draw ${pct(p.draw)}%, ${match.away_team} win ${pct(p.away_win)}% · #1 Predicted Score: ${scTxt}.`;
   const question = (req.question ?? "").trim();
   const lang = req.lang ?? "vi";
 
