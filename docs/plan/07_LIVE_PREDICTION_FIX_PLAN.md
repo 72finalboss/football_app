@@ -24,6 +24,8 @@ each fix will be proven.
   - Item 14 (scoring rose in 2026/27 and the priors lag behind): measured in PR F and not built; its test failed
     the first criterion set before it ran. The owner chose to leave it: the ratings catch up as the season goes
     (2026-12-18).
+  - Item 15 (the live scorecard is below the league average at 75'–90'): investigated on 2026-12-30. No model change
+    is recommended, and none was made.
   - PR G, item 6 fix 8 (live matches refreshed from league scoreboards between summaries): PR #24 (branch
     `fix/live-scoreboard-poll`), stacked on PR #23.
   - PR H, the coach lab's postures dropped (item 12): PR #25 (branch `fix/live-drop-postures`), stacked on PR #24.
@@ -1488,6 +1490,73 @@ The options, for the owner:
 - ship a short per-division factor anyway, accepting its cost in normal seasons.
 
 **The owner chose to leave it (2026-12-18).**
+
+---
+
+## 15. The live scorecard is below the league average at 75'–90'
+
+Investigated on 2026-12-30. Nothing in the model, its features, its settings or its scores was changed.
+
+### What the scorecard showed
+
+On 2026-12-30, for kick-offs from 18 to 29 December (1,454 in-play predictions, 177 matches), the app was better than
+the league-average baseline up to 75' and worse at 75'–90': a Brier gain of −0.0115 ± 0.0044 (236 predictions,
+132 matches). In stoppage it was level within the noise (−0.0022 ± 0.0018). The baseline is the same engine with the
+same score, clock and red cards. It differs in two things: it uses league-average pre-match rates, and no live
+statistics.
+
+### How it was checked
+
+- **Live matches rebuilt.** The 178 finished matches of those days, and the 3,616 from July to 17 December 2026, were
+  rebuilt from ESPN: goals and red cards from the scoreboards, shots from the timed commentary, one forecast every
+  five minutes.
+- **Same pre-match rates as the server.** With the app's own loaders, the rates equal the server's on 56 of the 57
+  matches that could be compared; the other one differs by 0.02 goals.
+- **Longer comparison.** The feed replay (item 5) with score, clock and red cards only, plus the 2026 matches: 18,872
+  matches from August 2024 to 17 December 2026, with the results known before each kick-off. The settings of the
+  club ratings were chosen on matches before July 2016.
+
+### What was measured
+
+Brier gain over the league average at 75'–90' (positive: the app is better; standard errors clustered by match):
+
+| Part | 18–29 December, 178 matches | July – 17 December, 2,868 matches with every shot timed |
+|---|---|---|
+| App in total | −0.0061 ± 0.0028 | +0.0053 ± 0.0010 |
+| Team ratings | −0.0053 ± 0.0025 | +0.0048 ± 0.0009 |
+| Shot counts | +0.0004 ± 0.0008 | +0.0003 ± 0.0002 |
+| Possession | −0.0013 ± 0.0007 | +0.0002 ± 0.0002 |
+
+- **It comes from the results, not from the live data.** Most of the dip is there with the score, clock and red cards
+  alone. A team led at 77.5' in 130 of the 178 matches; 21 of them did not win, against 13.4 expected.
+- **Over the 28 months the team ratings help at 75'–90':** +0.0028 ± 0.0004.
+- **A stretch like this is uncommon, not extraordinary.** Of all stretches of 178 consecutive matches in the 28 months,
+  25% are below zero and 2% are as low as this one. Cut into 106 separate blocks, one is lower. That at least one of
+  the six 15-minute groups falls this far below its own average happens in 4% of random sets of 178 matches.
+- **There is no Christmas effect.** 18–29 December gave +0.0026 ± 0.0037 in 2024 and +0.0040 ± 0.0027 in 2025.
+- **The model does not trust the ratings too much late on.** With weights from 0 to 1.5 on the team ratings at
+  75'–90', the served weight of 1 has the lowest Brier score (the 28 months, 16,245 matches without a red card).
+
+### What is not settled
+
+- **This season alone.** Against July – 17 December 2026 only, whose average gain is higher, a random set of 178
+  matches is this low about 4 times in 10,000. Something new in late December can't be ruled out.
+- **The size.** The scorecard shows about twice the dip of the rebuild. Which moments it happened to record explains
+  part of that: simulated, it gives −0.007, with a 95% range of −0.012 to −0.002. The rest was not explained; the
+  single predictions are only in the hosted database.
+- **Approximations.** ESPN times no shots, or not all of them, for 53 of the 178 matches (Belgium, Japan, Scotland,
+  Turkey, Saudi Arabia); their final totals were spread evenly over the match. Possession is the final figure, since
+  ESPN gives no history. Neither affects the team-ratings row.
+- **Leaders are rated slightly too high.** From August 2024 to June 2026, teams leading at 77.5' won 87.5% ± 0.3 of the
+  time; the app says 88.7% and the league-average forecast 87.9%. This is the late-leader effect of item 13, whose fix
+  failed its test.
+
+### Conclusion
+
+Leave the model as it is, and don't tune the late minutes on these 12 days. The long-run gain at 75'–90' is small next
+to the spread between matches: at +0.0028, about 1,200 matches are needed before it stands two standard errors above
+zero. Three in four matches played get a prediction in this group, so that is about 1,600 matches, or three and a half
+months at the pace of late December. Look again in April 2027.
 
 ---
 
