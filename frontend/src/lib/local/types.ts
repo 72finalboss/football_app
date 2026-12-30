@@ -28,8 +28,8 @@ export interface VarCheckpoint {
   /** The corrections by hand the change dropped: those after its minute (the match's own, from an older version). */
   statsEdits?: OfflineMatchSeed["statsEdits"];
   /**
-   * The feed's statistics the change dropped, and how many it kept before them. Not the whole history: it would be
-   * saved once per undo point (missing in matches saved by an older version).
+   * The feed's statistics after the change's minute, as they were, and how many came before them. Not the whole
+   * history: it would be saved once per undo point (missing in matches saved by an older version).
    */
   laterStats?: OfflineMatchSeed["statsHistory"];
   statsKept?: number;

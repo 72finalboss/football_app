@@ -215,6 +215,14 @@ describe("statistics corrected by hand", () => {
     expect(seen(65)).toEqual([3, 2, 0]);
     matches.varRollback(m.id);
     expect([39, 45, 55, 65].map(seen)).toEqual([[0, 0, 0], [3, 0, 0], [3, 2, 0], [3, 2, 1.5]]);
+
+    // a shot drops none, so undoing it brings none back
+    at(50);
+    matches.addShot(m.id, { team: "away", x: 8, y: 50, outcome: "saved" });
+    expect(seen(65)).toEqual([3, 2, 1.5]);
+    matches.updateStats(m.id, { ...at(60), home_xg: 0 });
+    matches.varRollback(m.id);
+    expect(seen(65)).toEqual([3, 2, 0]);
   });
 
   it("a shot logged in a sandbox is added to the feed's figures", () => {
@@ -234,6 +242,18 @@ describe("statistics corrected by hand", () => {
     // at every minute from its own on, until it is undone (the feed counted 8 shots at 60', 10 at 67')
     const homeShots = (minute: number) => matches.control(sb.id, "seek", { minute })!.match.live_stats.home_shots;
     expect([80, 75, 66].map(homeShots)).toEqual([11, 11, 8]);
+
+    // one logged earlier is one more in the feed's later figures as well, and drops no later shot
+    homeShots(50);
+    matches.addShot(sb.id, { team: "home", x: 92, y: 51, outcome: "saved" });
+    expect([80, 66, 50, 49].map(homeShots)).toEqual([12, 9, 7, 6]);
+    homeShots(85);
+    expect(matches.analytics(sb.id)!.shots).toHaveLength(2);
+    matches.addShot(sb.id, { team: "home", x: 92, y: 51, outcome: "saved" });
+    expect([85, 84].map(homeShots)).toEqual([13, 12]);
+    matches.varRollback(sb.id);
+    matches.varRollback(sb.id);
+    expect([80, 66, 50].map(homeShots)).toEqual([11, 8, 6]);
     matches.varRollback(sb.id);
     expect([80, 75, 66].map(homeShots)).toEqual([10, 10, 8]);
   });
@@ -332,7 +352,7 @@ describe("playback on the device", () => {
     expect(at(80)).toEqual({ ...copied, home_goals: copied.home_goals + 1 });
   });
 
-  it("goes on from an earlier minute when something is logged there: the feed's later figures never come", () => {
+  it("goes on from an earlier minute when a goal is logged there: the feed's later figures never come", () => {
     const live = sent("fixture-feed-live");
     const { matches } = setup();
     const sb = sandboxOf(live, "local-ffffffffffff", NOW);
@@ -373,16 +393,56 @@ describe("playback on the device", () => {
     }
   });
 
-  it("a replay goes on from a goal added in it (its later events are gone)", () => {
+  it("a replay's later shots go with its later goals, and stay with them, until the change is undone", () => {
     const { matches } = setup();
     const r = replayOf(sent("sb-3869685"), NOW); // WC 2022 final from 78' (2-0), before Mbappe's 80' and 81'
     matches.add(r);
-    matches.control(r.id, "seek", { minute: 85 });
-    expect(matches.fullState(r.id)!.match.state).toMatchObject({ home_goals: 2, away_goals: 2 });
-    matches.control(r.id, "seek", { minute: 78 });
-    matches.addEvent(r.id, { type: "goal", team: "home" });
-    matches.control(r.id, "seek", { minute: 85 });
-    expect(matches.fullState(r.id)!.match.state).toMatchObject({ home_goals: 3, away_goals: 0 });
+    const at = (minute: number) => {
+      const { state, live_stats } = matches.control(r.id, "seek", { minute })!.match;
+      return { state, live_stats, shots: matches.analytics(r.id)!.shots };
+    };
+    const real = at(85);
+    const early = at(78);
+    expect(real.state).toMatchObject({ home_goals: 2, away_goals: 2 });
+
+    // a goal or red card: the match goes on from there, without what came later in it
+    for (const type of ["goal", "red_card"] as const) {
+      at(78);
+      matches.addEvent(r.id, { type, team: "home" });
+      const now = at(85);
+      expect(now.state).toMatchObject({ home_goals: type === "goal" ? 3 : 2, away_goals: 0 });
+      expect(now.shots).toEqual(early.shots);
+      expect(now.live_stats).toMatchObject({ away_shots: early.live_stats.away_shots, away_xg: early.live_stats.away_xg });
+      matches.varRollback(r.id);
+      expect(at(85)).toEqual(real);
+    }
+
+    at(78);
+    matches.addShot(r.id, { team: "home", x: 92, y: 51, outcome: "goal" });
+    expect(at(85)).toMatchObject({ state: { home_goals: 3, away_goals: 0 }, shots: { length: early.shots.length + 1 } });
+    matches.varRollback(r.id);
+
+    // any other shot is only added
+    at(78);
+    matches.addShot(r.id, { team: "away", x: 8, y: 50, outcome: "saved" });
+    const now = at(85);
+    expect(now.state).toEqual(real.state);
+    expect(now.shots).toHaveLength(real.shots.length + 1);
+    expect(now.live_stats.away_shots).toBe(real.live_stats.away_shots + 1);
+    matches.varRollback(r.id);
+    expect(at(85)).toEqual(real);
+  });
+
+  it("keeps a goal and its shot together, also in stoppage time", () => {
+    const { matches } = setup();
+    const m = custom();
+    matches.add(m);
+    matches.control(m.id, "seek", { minute: 93.4 });
+    matches.addShot(m.id, { team: "away", x: 8, y: 50, outcome: "goal" }); // a goal at 90+3'
+    matches.control(m.id, "seek", { minute: 93 });
+    const state = matches.addEvent(m.id, { type: "goal", team: "home" })!.match.state;
+    expect(state).toMatchObject({ home_goals: 2, away_goals: 1 });
+    expect(matches.analytics(m.id)!.shots).toHaveLength(1);
   });
 
   it("saves a playing match's minute every few seconds and when it is closed", () => {
