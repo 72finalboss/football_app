@@ -1501,8 +1501,9 @@ Investigated on 2026-12-30. Nothing in the model, its features, its settings or 
 
 On 2026-12-30, for kick-offs from 18 to 29 December (1,454 in-play predictions, 177 matches), the app was better than
 the league-average baseline up to 75' and worse at 75'–90': a Brier gain of −0.0115 ± 0.0044 (236 predictions,
-132 matches). In stoppage it was level within the noise (−0.0022 ± 0.0018). The baseline is the same engine with the same score, clock and red cards. It differs in two things: it
-uses league-average pre-match rates, and no live statistics.
+132 matches). In stoppage it was level within the noise (−0.0022 ± 0.0018). The baseline is the same engine with the
+same score, clock and red cards. It differs in two things: it uses league-average pre-match rates, and no live
+statistics.
 
 ### How it was checked
 
