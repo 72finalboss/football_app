@@ -162,16 +162,21 @@ async def test_inverse_goals_and_inverse_minute_solvers() -> None:
     assert res_min.counterfactual.probabilities.home_win >= 0.85
 
 
-async def _ask(question: str, home: int = 0, away: int = 0) -> WhatIfSimulationResponse:
+ARG_FRA = ("Argentina", "France", "ARG", "FRA")
+
+
+async def _ask(
+    question: str, home: int = 0, away: int = 0, teams: tuple[str, str, str, str] = ARG_FRA
+) -> WhatIfSimulationResponse:
     return await run_what_if_simulation(
         engine=TrajectoryEngine(lambda_home_pre=1.55, lambda_away_pre=1.20),
         request=WhatIfQueryRequest(question=question),
         current_minute=60.0,
         current_state=MatchStateSnapshot(home_goals=home, away_goals=away, home_reds=0, away_reds=0),
-        home_team="Argentina",
-        away_team="France",
-        home_short="ARG",
-        away_short="FRA",
+        home_team=teams[0],
+        away_team=teams[1],
+        home_short=teams[2],
+        away_short=teams[3],
         added_time=4,
     )
 
@@ -186,6 +191,18 @@ async def _ask(question: str, home: int = 0, away: int = 0) -> WhatIfSimulationR
         ("What if it is 1-0 at 80'?", "It is 2–0, so the score cannot become 1–0"),
         ("What if France win 1-0?", "It is 2–0, so the score cannot become 0–1"),
         ("What if France score 20 goals?", "I didn't understand that"),
+        # a formation is no score, and what does not happen is no event
+        ("What if France switch to 4-3-3 at minute 70?", "I didn't understand that"),
+        ("What if France don’t score?", "I didn't understand that"),
+        ("Nếu Argentina không bị thẻ đỏ thì sao?", "I didn't understand that"),
+        # something the model does not know is not answered as if only its minute was asked about
+        ("Nếu đội khách thay người ở phút 70 thì sao?", "I didn't understand that"),
+        # nobody says whose goal or card it is
+        ("Nếu Pháp ghi bàn thì sao?", "I didn't understand that"),
+        ("What if there is a red card?", "I didn't understand that"),
+        ("What if both teams score?", "I didn't understand that"),
+        ("What if Messi scores against France?", "I didn't understand that"),
+        ("If they score, can France equalize?", "I didn't understand that"),
     ],
 )
 async def test_a_question_that_is_not_understood_is_not_answered_with_something_else(question: str, why: str) -> None:
@@ -204,11 +221,61 @@ async def test_a_question_that_is_not_understood_is_not_answered_with_something_
         ("What is France's win probability if it is 3-2 at 80'?", (3, 2)),  # a score is read home first
         ("What if the 0-0 score holds until minute 75?", (0, 0)),
         ("Giữ nguyên tỉ số thêm 10-15 phút nữa thì sao?", (0, 0)),
+        ("What if nobody scores until minute 80?", (0, 0)),
+        ("What if France score and hold the lead until 80'?", (0, 1)),
+        ("What are France's chances if Argentina score?", (1, 0)),
+        ("What are France's chances if they score?", (0, 1)),
+        ("Nếu Argentina bị France ghi bàn thì sao?", (0, 1)),
+        ("What if the hosts beat France 2-0?", (2, 0)),
+        ("Nếu tỉ số là 2-1 phút 85 thì sao?", (2, 1)),
+        ("Nếu France thắng với tỉ số 2-1 thì sao?", (1, 2)),
+        ("Khả năng thắng của France khi tỉ số 2-1?", (2, 1)),
+        ("What if it is 2-1 to France?", (1, 2)),
+        ("What if France score 2 more goals?", (0, 2)),
+        ("What if France score a hat-trick?", (0, 3)),
+        ("What if Argentina score and France equalize?", (1, 1)),
     ],
 )
 async def test_the_score_goes_to_the_team_named(question: str, score: tuple[int, int]) -> None:
     spec = (await _ask(question)).scenario
     assert (spec.target_home_goals, spec.target_away_goals) == score
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("question", "minute"),
+    [
+        ("What if France score at 80?", 80),
+        ("What if France score at 80’?", 80),
+        ("What if France score in 5 minutes?", 65),
+        ("What if France score with 5 minutes left?", 85),
+        ("Nếu France ghi bàn trong 10 phút cuối thì sao?", 80),
+        ("Nếu hết trận tỉ số là 1-1 thì sao?", 90),
+        ("What if France score at 70' and Argentina equalize at 80'?", 80),
+    ],
+)
+async def test_the_minute_asked_about(question: str, minute: float) -> None:
+    assert (await _ask(question)).scenario.target_minute == minute
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("teams", "question", "goals_and_reds"),
+    [
+        (("Niger", "Nigeria", "NIG", "NGA"), "What if Nigeria score?", (0, 1, 0, 0)),
+        (("Borussia Dortmund", "Bayern Munich", "BVB", "MUN"), "What if Bayern score?", (0, 1, 0, 0)),
+        (("Bosnia and Herzegovina", "France", "BIH", "FRA"), "What if France beat Bosnia and Herzegovina 2-0?", (0, 2, 0, 0)),
+        # codes that are also words: "man", "hai"
+        (("Manchester United", "Arsenal", "MAN", "ARS"), "What if Arsenal have a man sent off?", (0, 0, 0, 1)),
+        (("Brazil", "Haiti", "BRA", "HAI"), "Nếu Brazil bị hai thẻ đỏ thì sao?", (0, 0, 2, 0)),
+        (("Manchester United", "Arsenal", "MAN", "ARS"), "What if MAN score?", (1, 0, 0, 0)),
+    ],
+)
+async def test_the_right_team_is_found(
+    teams: tuple[str, str, str, str], question: str, goals_and_reds: tuple[int, int, int, int]
+) -> None:
+    spec = (await _ask(question, teams=teams)).scenario
+    assert (spec.target_home_goals, spec.target_away_goals, spec.target_home_reds, spec.target_away_reds) == goals_and_reds
 
 
 @pytest.mark.asyncio
