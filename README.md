@@ -59,9 +59,13 @@ thiết kế chứ không phải nguồn gốc của thiết kế.
 | Chênh lệch Elo tách rõ thắng và thua, không tách được hòa | Chủ nhà thắng 22% ở nhóm Elo thấp nhất, 74% ở nhóm cao nhất; với hòa, mọi đặc trưng có \|r\| ≤ 0.06 | Đánh giá bằng xác suất, không bằng một đáp án duy nhất |
 | Một số đặc trưng gần trùng nhau | 6 cặp có \|r\| > 0.8 | Dùng L2; bỏ bớt cột không đổi kết quả |
 
-| Lợi thế sân nhà giảm theo mùa | Dữ liệu thiếu theo đặc trưng |
-|---|---|
-| ![Kết quả theo mùa](backend/reports/process/img/3_seasons.png) | ![Tỷ lệ thiếu](backend/reports/process/img/4_missing.png) |
+**Kết quả theo mùa:** lợi thế sân nhà giảm dần.
+
+![Tỷ lệ chủ nhà thắng, hòa, khách thắng theo mùa](backend/reports/process/img/3_seasons.png)
+
+**Tỷ lệ giá trị thiếu theo đặc trưng** (tập huấn luyện, validation và kiểm tra):
+
+![Tỷ lệ giá trị thiếu theo đặc trưng](backend/reports/process/img/4_missing.png)
 
 Đủ biểu đồ (histogram, ma trận tương quan, nhịp ghi bàn, bù giờ): [bước 3](backend/reports/process/3_eda.md) và [bước 4](backend/reports/process/4_features.md).
 
@@ -152,9 +156,13 @@ Tham số được ước lượng bằng hợp lý cực đại trên tỷ số
 | *Tỷ lệ trung bình* | *1.0760* | *0.6510* | *43.7%* | *0.0181* |
 | Naive Bayes | 1.9287 | 0.7802 | 46.8% | 0.2049 |
 
-| Log-loss so với mô hình tốt nhất (khoảng tin cậy 95%) | Calibration: dự báo so với thực tế |
-|---|---|
-| ![So sánh mô hình](backend/reports/process/img/6_models.png) | ![Calibration](backend/reports/process/img/6_calibration.png) |
+**Chênh lệch log-loss so với mô hình tốt nhất** (khoảng tin cậy 95%, càng về bên phải càng kém):
+
+![Chênh lệch log-loss so với mô hình tốt nhất](backend/reports/process/img/6_models.png)
+
+**Calibration:** xác suất dự báo (trục ngang) so với tần suất thật (trục dọc); đường chéo là hoàn hảo.
+
+![Xác suất dự báo so với tần suất thật](backend/reports/process/img/6_calibration.png)
 
 - **Calibration tốt:** độ dốc hiệu chuẩn của mô hình tốt nhất là 0.98 / 1.05 / 0.99 cho thắng / hòa / thua (hoàn hảo là 1).
 - **Mô hình đơn giản thắng:** kết quả bóng đá rất nhiễu, nên các mô hình tuyến tính tốt ngang hoặc hơn cây và mạng nơ-ron. Naive Bayes đoán đúng 46.8%
