@@ -205,7 +205,7 @@ Phát lại 15,256 trận ESPN (8/2024 – 6/2026), chỉ dùng tỷ số, đồ
 ## 9. Kiến trúc hệ thống
 
 ```mermaid
-flowchart LR
+flowchart TB
     RAW["Dữ liệu thô<br/>football-data · StatsBomb · ESPN"] --> PIPE["Quy trình ML (Python)<br/>kiểm tra · EDA · huấn luyện · đánh giá"]
     PIPE --> PARAMS["calibrated_params.json"]
     PARAMS --> API["Backend FastAPI<br/>mô hình tiền trận + trong trận"]
