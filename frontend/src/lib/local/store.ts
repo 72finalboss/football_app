@@ -1,6 +1,7 @@
 // Keeps this device's matches across reloads and app restarts: one localStorage entry per match, so saving one match
 // rewrites only that match. Web, Android and iOS builds all keep localStorage in the app's own storage.
-import type { LocalMatch } from "./types";
+import type { OfflineMatchSeed, StatsEdit } from "@/lib/offline/match";
+import type { LocalMatch, VarCheckpoint } from "./types";
 
 const KEY_PREFIX = "liveprob.local.v1:";
 /** The most matches kept: past it, the match changed least recently is dropped. */
@@ -24,9 +25,39 @@ export interface LocalStore {
   remove(id: string): void;
 }
 
-function isLocalMatch(v: unknown): v is LocalMatch {
-  const m = v as LocalMatch | null;
+// Matches saved by an older version: some fields were missing, and there was one correction by hand, not a list
+type SavedEdits = { statsEdits?: StatsEdit | StatsEdit[] };
+type SavedSeed = Omit<OfflineMatchSeed, "statsEdits" | "shootoutWinner"> & Partial<Pick<OfflineMatchSeed, "shootoutWinner">> & SavedEdits;
+type SavedCheckpoint = Omit<VarCheckpoint, "statsEdits" | "laterStats" | "statsKept"> &
+  Partial<Pick<VarCheckpoint, "laterStats" | "statsKept">> &
+  SavedEdits;
+type SavedMatch = Omit<LocalMatch, "seed" | "original" | "varCheckpoints"> & {
+  seed: SavedSeed;
+  original: SavedSeed;
+  varCheckpoints: SavedCheckpoint[];
+};
+
+function isSavedMatch(v: unknown): v is SavedMatch {
+  const m = v as SavedMatch | null;
   return Boolean(m && typeof m.id === "string" && m.seed?.summary && m.original?.summary && Array.isArray(m.varCheckpoints));
+}
+
+/** A match as this version keeps it, whichever version saved it. Nothing else knows the older formats. */
+function upgraded(saved: SavedMatch): LocalMatch {
+  const edits = (of: SavedEdits): StatsEdit[] => [of.statsEdits ?? []].flat();
+  const seed = (s: SavedSeed): OfflineMatchSeed => ({ ...s, statsEdits: edits(s), shootoutWinner: s.shootoutWinner ?? null });
+  return {
+    ...saved,
+    seed: seed(saved.seed),
+    original: seed(saved.original),
+    varCheckpoints: saved.varCheckpoints.map((cp) => ({
+      ...cp,
+      statsEdits: edits(cp),
+      // an undo point that says nothing about the feed's statistics cut none: all of them stay
+      laterStats: cp.laterStats ?? [],
+      statsKept: cp.statsKept ?? Number.MAX_SAFE_INTEGER,
+    })),
+  };
 }
 
 export function createLocalStore(storage: KeyValueStorage | null): LocalStore {
@@ -43,7 +74,7 @@ export function createLocalStore(storage: KeyValueStorage | null): LocalStore {
   const read = (key: string): LocalMatch | null => {
     try {
       const parsed: unknown = JSON.parse(storage?.getItem(key) ?? "null");
-      return isLocalMatch(parsed) ? parsed : null;
+      return isSavedMatch(parsed) ? upgraded(parsed) : null;
     } catch {
       return null;
     }

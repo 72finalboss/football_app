@@ -23,16 +23,16 @@ export interface VarCheckpoint {
   shots: ShotEvent[];
   manualStateOverride: MatchStateSnapshot | null;
   manualStatsOverride: LiveTacticalStats | null;
-  /** as in the seed (missing in matches saved by an older version) */
+  /** as in the seed */
   overrideFrom?: number;
-  /** The corrections by hand the change dropped: those after its minute (the match's own, from an older version). */
-  statsEdits?: OfflineMatchSeed["statsEdits"];
+  /** The corrections by hand the change dropped: those after its minute. */
+  statsEdits: OfflineMatchSeed["statsEdits"];
   /**
    * The feed's statistics after the change's minute, as they were, and how many came before them. Not the whole
-   * history: it would be saved once per undo point (missing in matches saved by an older version).
+   * history: it would be saved once per undo point.
    */
-  laterStats?: OfflineMatchSeed["statsHistory"];
-  statsKept?: number;
+  laterStats: OfflineMatchSeed["statsHistory"];
+  statsKept: number;
 }
 
 /**

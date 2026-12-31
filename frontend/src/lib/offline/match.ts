@@ -55,8 +55,8 @@ export interface OfflineMatchSeed {
    * again the match is its events and earlier statistics. Missing: they describe the match now.
    */
   overrideFrom?: number;
-  /** The corrections made by hand (one, not a list, in matches saved by an older version): read with `statsEditsOf`. */
-  statsEdits?: StatsEdit | StatsEdit[];
+  /** The corrections made by hand. */
+  statsEdits: StatsEdit[];
   /** Per-minute passes, final-third entries and corners (backend minute_telemetry). */
   minuteTelemetry: Record<string, MinuteCounts>;
   /** A feed's statistics at each poll, in clock order (backend stats_history). */
@@ -65,8 +65,8 @@ export interface OfflineMatchSeed {
   roster: PlayerProfile[];
   substitutions: Substitution[];
   shootoutTakers: ShootoutTakers;
-  /** The side that won the shoot-out (backend shootout_winner); missing in matches saved by an older version. */
-  shootoutWinner?: TeamSide | null;
+  /** The side that won the shoot-out (backend shootout_winner). */
+  shootoutWinner: TeamSide | null;
   /** Scoring-rate multipliers from applied substitutions (backend manual_rate_mult_home / _away). */
   rateMult: { home: number; away: number };
   /** A feed match whose play is over with a shoot-out under way (backend ManagedMatch.shootout). */
@@ -99,6 +99,7 @@ export function seedFromApi(s: MatchSeed): OfflineMatchSeed {
     shots: s.shots,
     manualStateOverride: s.manual_state_override,
     manualStatsOverride: s.manual_stats_override,
+    statsEdits: [],
     minuteTelemetry: s.minute_telemetry,
     statsHistory: s.stats_history,
     roster: s.roster,
@@ -153,14 +154,9 @@ export function overridesApply(seed: OfflineMatchSeed): boolean {
   return seed.overrideFrom == null || seed.summary.current_minute >= seed.overrideFrom - 1e-9;
 }
 
-/** The hand corrections of a match or of an undo point. */
-export function statsEditsOf(of: Pick<OfflineMatchSeed, "statsEdits">): StatsEdit[] {
-  return [of.statsEdits ?? []].flat();
-}
-
 /** `stats` (at `minute`) with the hand corrections made by then. */
 function withEdits<T extends LiveTacticalStats | null>(seed: OfflineMatchSeed, stats: T, minute: number): T {
-  const deltas = statsEditsOf(seed).filter((e) => e.from <= minute + 1e-9).map((e) => e.delta);
+  const deltas = seed.statsEdits.filter((e) => e.from <= minute + 1e-9).map((e) => e.delta);
   if (!stats || !deltas.length) return stats;
   const out: LiveTacticalStats = { ...stats };
   for (const [k, d] of deltas.flatMap((delta) => Object.entries(delta) as [keyof LiveTacticalStats, number][])) {
@@ -493,7 +489,7 @@ export class MatchSnapshot {
   }
 
   private get shootoutWinner(): TeamSide | null {
-    return this.shootoutReached ? (this.seed.shootoutWinner ?? null) : null;
+    return this.shootoutReached ? this.seed.shootoutWinner : null;
   }
 
   /** backend ManagedMatch.to_full_state. */

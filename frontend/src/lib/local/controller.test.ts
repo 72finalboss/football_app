@@ -194,7 +194,7 @@ describe("statistics corrected by hand", () => {
     expect(plain(100).away_shots).toBe(later.away_shots + 2);
     plain(78);
     matches.updateStats(r.id, now);
-    expect(matches.get(r.id)!.seed.statsEdits).toBeUndefined();
+    expect(matches.get(r.id)!.seed.statsEdits).toEqual([]);
     expect(plain(100)).toEqual(later);
   });
 
@@ -507,6 +507,13 @@ describe("a sandbox of a live match", () => {
   });
 });
 
+/** The app opened on a device that has `match` in its storage. */
+function saved(match: { id: string; [older: string]: unknown }) {
+  const storage = new MemoryStorage();
+  storage.setItem(`liveprob.local.v1:${match.id}`, JSON.stringify(match));
+  return setup(storage);
+}
+
 describe("keeping matches on the device", () => {
   it("survives a reload", () => {
     const { storage, matches } = setup();
@@ -519,12 +526,11 @@ describe("keeping matches on the device", () => {
   });
 
   it("goes on with a match an older version saved: one correction, not a list, in it and in its undo points", () => {
-    const { matches } = setup();
     const m = custom();
     const { shots, manualStateOverride, manualStatsOverride } = m.seed;
     const statsEdits = { from: 30, delta: { home_shots: 2 } };
     const undoPoint = { labelVi: "", labelEn: "", events: [], shots, manualStateOverride, manualStatsOverride, statsEdits };
-    matches.add({ ...m, seed: { ...m.seed, statsEdits }, varCheckpoints: [undoPoint] });
+    const { matches } = saved({ ...m, seed: { ...m.seed, statsEdits }, varCheckpoints: [undoPoint] });
     const at = (minute: number) => matches.control(m.id, "seek", { minute })!.match.live_stats;
     matches.updateStats(m.id, { ...at(60), home_corners: 1 });
     expect(at(40)).toMatchObject({ home_shots: 2, home_corners: 0 });
@@ -543,6 +549,23 @@ describe("keeping matches on the device", () => {
     const shot = matches.addShot(r.id, { team: "home", x: 92, y: 51, outcome: "saved" })!.match.live_stats;
     expect(shot.home_shots).toBe(manualStatsOverride.home_shots + 1);
     expect(matches.query(r.id, { minute: 40 })).toEqual(before);
+  });
+
+  it("undoes a goal of an older version under a newer one, and keeps the feed's statistics", () => {
+    const m = sandboxOf(sent("fixture-feed-live"), "local-aaaaaaaaaaaa", NOW);
+    const { allEvents, shots, manualStateOverride, manualStatsOverride, statsHistory } = m.seed;
+    // the older version cut no statistics after a goal, and its undo point does not mention them
+    const undoPoint = { labelVi: "", labelEn: "", events: allEvents, shots, manualStateOverride, manualStatsOverride };
+    const first = saved({ ...m, varCheckpoints: [undoPoint] }).matches;
+    first.control(m.id, "seek", { minute: 30 });
+    first.addEvent(m.id, { type: "goal", team: "home" });
+    const now = first.get(m.id)!;
+    expect(now.seed.statsHistory.length).toBeLessThan(statsHistory.length);
+    // as the version in between saved it: the newer undo point holds what its goal cut, the older one is as it was
+    const { matches } = saved({ ...now, varCheckpoints: [undoPoint, now.varCheckpoints[1]] });
+    matches.varRollback(m.id);
+    matches.varRollback(m.id);
+    expect(matches.get(m.id)!.seed.statsHistory).toEqual(statsHistory);
   });
 
   it(`keeps at most ${MAX_LOCAL_MATCHES} matches, dropping the one changed least recently`, () => {
