@@ -635,7 +635,7 @@ and (c) remove the mismatch but won't move accuracy much.
 
 ### As implemented (branch `fix/live-holdouts-ledger`)
 
-All of these are report only, in `scripts/holdout_report.py`; the README has the tables.
+All of these are report only, in `scripts/holdout_report.py`; [`LIVE_MODEL.md`](../LIVE_MODEL.md) has the tables.
 
 - **Fix 1:** the holdout is also scored at 80', 85', 88' and 90'+1 to 90'+5 (`late_checkpoints`).
   - A 90'+k checkpoint exists only for matches still being played then. It uses the stoppage known at that moment

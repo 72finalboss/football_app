@@ -4,7 +4,7 @@
 The calibration dataset stops at FD_HISTORY_END (2026-07-01). This script reads results played after it:
   * the 2026/27 seasons of the 18 main European divisions (football-data.co.uk mmz4281/2627/*.csv),
   * the post-July-2026 rows of the single-file leagues (MLS, Brazil, Argentina, Japan, Scandinavia, ...).
-Download them first into backend/.statsbomb_cache/new_matches_2026_27/ (see the README section "New matches").
+Download them first into backend/.statsbomb_cache/new_matches_2026_27/ (see "New matches" in docs/LIVE_MODEL.md).
 
 Each match is predicted the way the app predicts it: ClubRatingsIndex.predict_ids with only results dated before
 kick-off (earlier 2026/27 rounds included, as the app's auto-sync would have them). Nothing is refit: the

@@ -2,7 +2,7 @@
 
 How LiveProb gets from raw files to a tested model, step by step: what each step does, how to run it, why each choice was made, and
 what is known to be wrong. It covers the **pre-match model comparison** in full, and the raw data (steps 1 to 3) of the **live model**.
-The live model is fitted by `backend/scripts/fit_and_backtest.py`; its accuracy is in the [README](../README.md).
+The live model is fitted by `backend/scripts/fit_and_backtest.py`; its accuracy is in [`LIVE_MODEL.md`](LIVE_MODEL.md).
 
 The app itself shows the forecasts of its own pre-match model ("the app's own model" in the reports: Elo and Poisson ratings). The other
 algorithms are trained to compare with it; the best of them is only slightly better and is not in the app.
