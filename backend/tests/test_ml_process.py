@@ -14,7 +14,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import ml_process  # noqa: E402
-from process import calibration, checks, common, evaluate, refits, sources  # noqa: E402
+from process import calibration, charts, checks, common, evaluate, features, refits, sources  # noqa: E402
 from process.statsbomb_check import check_statsbomb_match  # noqa: E402
 
 from app.engine.club_ratings import ClubResult, parse_football_data_csv, read_football_data_csv  # noqa: E402
@@ -286,3 +286,17 @@ def test_recalibration_copes_with_extreme_forecasts() -> None:
     hit = np.array([0.0, 1.0, 1.0, 0.0] * 275)  # right half of the time
     fit = calibration.recalibration(p, hit)
     assert fit is not None and abs(fit["slope"]) < 0.05
+
+
+def test_a_histogram_counts_every_known_value_once() -> None:
+    values = np.array([0.5, 1.5, 1.5, 99.0, -99.0, np.nan, 0.5, 0.5])
+    train = np.array([True] * 6 + [False] * 2)
+    h = features.histogram(values, {"train": train, "test": ~train}, 0, 3, 1)
+    assert h["edges"] == [0, 1, 2, 3]
+    assert h["train"]["share"] == [0.4, 0.4, 0.2]  # the end bins hold what lies beyond them, the gap is left out
+    assert h["test"] == {"mean": 0.5, "share": [1, 0, 0]}
+
+
+def test_the_heatmap_shows_every_feature_and_the_histograms_have_bins() -> None:
+    assert sorted(features.HEATMAP_ORDER) == sorted(features.N)
+    assert list(features.BINS) == list(charts.HISTOGRAMS)

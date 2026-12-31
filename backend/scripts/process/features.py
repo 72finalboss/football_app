@@ -140,8 +140,31 @@ def worked_example(X: np.ndarray, fit: np.ndarray, row: int, names: tuple[str, .
     return out
 
 
+# The columns of the histograms: lowest edge, highest edge, bin width, in the unit people read (Elo points, not points / 400)
+BINS = {
+    "home_gf5": (-0.1, 3.5, 0.2), "home_pts20": (0.025, 2.875, 0.15), "home_shots20_for": (5, 21, 1), "home_sot20_for": (1.5, 10, 0.5),
+    "elo_diff": (-500, 500, 50), "home_log_rest_days": (1, 5, 0.25), "home_season_matches": (0, 46, 2), "div_prev_draw_rate": (0.18, 0.36, 0.01),
+}  # fmt: skip
+
+
+def histogram(values: np.ndarray, splits: dict[str, np.ndarray], low: float, high: float, width: float) -> dict[str, Any]:
+    """Share of the matches of each split per bin. Missing values are left out; the end bins hold everything beyond them too."""
+    edges = np.arange(low, high + width / 2, width)
+    out: dict[str, Any] = {"edges": [round(float(e), 3) for e in edges]}
+    for name, rows in splits.items():
+        v = values[rows & ~np.isnan(values)]
+        counts = np.histogram(np.clip(v, edges[0], edges[-1] - 1e-9), edges)[0]
+        out[name] = {"mean": round(float(v.mean()), 3), "share": [round(float(c), 4) for c in counts / len(v)]}
+    return out
+
+
+PER_TEAM_ORDER = ("gf5", "ga5", "pts5", "gf20", "ga20", "pts20", "venue_gf10", "venue_ga10", "venue_pts10", "shots20_for", "shots20_against",
+                  "sot20_for", "sot20_against", "log_matches", "season_matches", "log_rest_days", "tier_change")  # fmt: skip
+HEATMAP_ORDER = [f"{side}_{c}" for side in ("home", "away") for c in PER_TEAM_ORDER] + ["elo_diff", "elo_level", "div_prev_home_goals", "div_prev_away_goals", "div_prev_draw_rate"]  # what belongs together stands together
+
+
 def describe(data: dict[str, np.ndarray]) -> dict[str, Any]:
-    """Missing values, overlap between columns, change from training to test, and the link with the result."""
+    """Missing values, spread and overlap of the columns, change from training to test, and the link with the result."""
     X, S, y = data["X"], data["stack"], data["y"]
     season = np.array([cm.season_of(date.fromordinal(int(d))) for d in data["day"]])
     splits = {"train": season < cm.VAL_START.year, "validation": (season >= cm.VAL_START.year) & (season < cm.TEST_START.year), "test": season >= cm.TEST_START.year}
@@ -150,6 +173,8 @@ def describe(data: dict[str, np.ndarray]) -> dict[str, Any]:
     drift = (np.nanmean(X[te], 0) - mean) / sd
     r = np.ma.corrcoef(np.ma.masked_invalid(X[tr]), rowvar=False).filled(np.nan)
     pairs = [[N[j], N[i], round(float(r[i, j]), 3)] for i in range(len(N)) for j in range(i) if abs(r[i, j]) > 0.8]
+    order = [N.index(c) for c in HEATMAP_ORDER]
+    distributions = {c: histogram(X[:, N.index(c)] * (400 if c == "elo_diff" else 1), {"train": tr, "test": te}, *bins) for c, bins in BINS.items()}
 
     def with_result(i: int, target: np.ndarray) -> float:
         ok = ~np.isnan(X[tr, i])
@@ -183,6 +208,7 @@ def describe(data: dict[str, np.ndarray]) -> dict[str, Any]:
     return {
         "matches": {k: int(m.sum()) for k, m in splits.items()}, "rows_with_a_gap": {k: round(float(np.isnan(X[m]).any(1).mean()), 4) for k, m in splits.items()},
         "columns": columns, "example": {"day": date.fromordinal(int(data["day"][0])).isoformat(), "division": str(data["division"][0]), "values": worked_example(X, tr, 0)},
+        "distributions": distributions, "correlation_train": {"columns": HEATMAP_ORDER, "r": [[round(float(r[i, j]), 2) for j in order[:k]] for k, i in enumerate(order)]},
         "pairs_over_0.8": sorted(pairs, key=lambda p: -abs(p[2])), "elo_tenths_train": elo, "goal_dispersion_train": poisson,
         "long_gaps": {"over_days": LONG_GAP, "matches": {k: int((long & m).sum()) for k, m in splits.items()}, "longest_days": round(float(rest.max())),
                       "divisions": dict(zip(names.tolist(), n_long.tolist(), strict=True))},
@@ -209,6 +235,7 @@ def run() -> None:
     low, high = d["elo_tenths_train"][0], d["elo_tenths_train"][-1]
     spread = d["goal_dispersion_train"]
     away = d["long_gaps"]
+    shot_means = d["distributions"]["home_sot20_for"]
 
     def dictionary(names: list[str]) -> list[list[Any]]:
         rows = []
@@ -272,15 +299,27 @@ In {sum(away["matches"].values())} matches ({away["matches"]["test"]} in the tes
 a division that is not in the data: they did play, but the data does not show it. They are in {len(away["divisions"])} of the 18 divisions. **So:** the values are kept.
 The column is a logarithm, which already holds them in ({away["longest_days"]:,} days becomes {math.log1p(away["longest_days"]):.1f}, a normal week {math.log1p(7):.1f}).
 
+## How the values are spread
+
+![Histograms]({charts.save(charts.feature_histograms(d["distributions"]), "4_histograms")})
+
+Eight of the {len(N)} columns: six of the home team, two of the match. Form, points and the Elo gap have one hump and hardly move from training to test. Shots on target do move:
+{shot_means["train"]["mean"]:.2f} per match in training, {shot_means["test"]["mean"]:.2f} in the test seasons ("Change from training to test" below). Rest days keep a second hump around
+90 days, the summer break. **So:** no value is cut off or transformed further, and the models that need one scale get standardised columns.
+
+## Which columns say the same
+
+![Correlation]({charts.save(charts.correlation_heatmap(d["correlation_train"]), "4_correlation")})
+
+{len(d["pairs_over_0.8"])} pairs of columns say nearly the same (|r| > 0.8, outlined): {"; ".join(f"`{a}` and `{b}` ({r:.2f})" for a, b, r in d["pairs_over_0.8"])}.
+**So:** the linear models use L2 regularisation. In step 6, dropping one of each pair changes the scores by no more than chance.
+
 ## What the columns say about the result
 
 ![Elo and results]({charts.save(charts.elo_and_results(d["elo_tenths_train"]), "4_elo")})
 
 The Elo gap orders matches well: from {low["HDA"][0]:.0%} home wins in the lowest tenth to {high["HDA"][0]:.0%} in the highest. `{by_result}` has the strongest link with
 winning (r = {columns[by_result]["r_with_home_minus_away_win"]:+.2f}). No single column says much about draws (strongest: `{by_draw}`, r = {columns[by_draw]["r_with_draw"]:+.2f}), one reason why no model predicts them well.
-
-{len(d["pairs_over_0.8"])} pairs of columns say nearly the same (|r| > 0.8): {"; ".join(f"`{a}` and `{b}` ({r:.2f})" for a, b, r in d["pairs_over_0.8"])}.
-**So:** the linear models use L2 regularisation. In step 6, dropping one of each pair changes the scores by no more than chance.
 
 ## Change from training to test
 

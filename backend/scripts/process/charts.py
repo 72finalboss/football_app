@@ -10,8 +10,9 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
+from matplotlib.colors import LinearSegmentedColormap  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
-from matplotlib.ticker import PercentFormatter  # noqa: E402
+from matplotlib.ticker import MaxNLocator, PercentFormatter  # noqa: E402
 
 from process.common import REPORTS  # noqa: E402
 
@@ -267,4 +268,71 @@ def elo_and_results(tenths: list[dict[str, Any]], vi: bool = False) -> Figure:
     ax.set_title("Kết quả theo chênh lệch Elo, tập train (10 nhóm bằng nhau)" if vi else "Results by Elo gap, training matches (10 equal groups)")
     ax.set_xlabel("Elo đội nhà trừ Elo đội khách" if vi else "Home Elo minus away Elo")
     ax.grid(axis="x", visible=False)
+    return fig
+
+
+HISTOGRAMS = {
+    "home_gf5": ("Goals scored, last 5", "Bàn ghi, 5 trận"), "home_pts20": ("Points, last 20", "Điểm, 20 trận"),
+    "home_shots20_for": ("Shots, last 20", "Cú sút, 20 trận"), "home_sot20_for": ("Shots on target, last 20", "Sút trúng đích, 20 trận"),
+    "elo_diff": ("Elo gap, home minus away", "Chênh lệch Elo, nhà trừ khách"), "home_log_rest_days": ("Rest days (log scale)", "Ngày nghỉ (thang log)"),
+    "home_season_matches": ("Matches this season", "Số trận đã đá mùa này"), "div_prev_draw_rate": ("Division's draws, last season", "Tỷ lệ hòa của giải, mùa trước"),
+}  # fmt: skip
+REST_DAYS = (3, 7, 14, 30, 90)
+
+
+def feature_histograms(distributions: dict[str, Any], vi: bool = False) -> Figure:
+    """The home team's columns and the two per match, training against test; each panel has its own vertical scale."""
+    fig, axes = plt.subplots(2, 4, figsize=(9.5, 4.9), layout="constrained")
+    for ax, (column, names) in zip(axes.flat, HISTOGRAMS.items(), strict=True):
+        d = distributions[column]
+        edges = d["edges"]
+        gap = 0.06 * (edges[1] - edges[0])
+        ax.bar(edges[:-1], d["train"]["share"], width=edges[1] - edges[0] - gap, align="edge", color="#D8C9A3", label="Train 2005–2014" if vi else "Training 2005–2014")
+        ax.stairs(d["test"]["share"], edges, color=INK, lw=1.4, label="Test 2016–2026")
+        means = [d[k]["mean"] for k in ("train", "test")]
+        word = "trung bình" if vi else "mean"
+        if column == "home_log_rest_days":  # back from the logarithm to days
+            word, shown = "trung bình nhân" if vi else "geometric mean", [f"{math.expm1(m):.1f}" for m in means]
+        else:
+            shown = [f"{m:.1%}" if column == "div_prev_draw_rate" else f"{m:.0f}".replace("-", "−") if column == "elo_diff" else f"{m:.2f}" for m in means]
+        ax.set_title(f"{names[vi]}\n{word} {' → '.join(shown)}", fontsize=8.5)
+        ax.yaxis.set_major_locator(MaxNLocator(5, steps=[1, 2, 5, 10]))
+        ax.yaxis.set_major_formatter(PercentFormatter(1, 0))
+        ax.tick_params(labelsize=8)
+        ax.grid(axis="x", visible=False)
+        if column == "home_log_rest_days":
+            ax.set_xticks([math.log1p(n) for n in REST_DAYS], [str(n) for n in REST_DAYS])
+        if column == "div_prev_draw_rate":
+            ax.xaxis.set_major_formatter(PercentFormatter(1, 0))
+    fig.supylabel("Tỷ lệ số trận" if vi else "Share of matches", fontsize=9, color=MUTED)
+    handles, labels = axes.flat[0].get_legend_handles_labels()
+    fig.legend(handles[::-1], labels[::-1], loc="outside lower center", ncols=2)
+    return fig
+
+
+CORRELATION = LinearSegmentedColormap.from_list("correlation", [AWAY, "#F1F1EF", ACCENT])  # blue: opposite, grey: unrelated, orange: together
+
+
+def correlation_heatmap(correlation: dict[str, Any], vi: bool = False) -> Figure:
+    """Each column with those before it (the other half would be the mirror image); pairs above 0.8 are outlined."""
+    names, r = correlation["columns"], correlation["r"]
+    n = len(names)
+    fig, ax = plt.subplots(figsize=(9.5, 8.6), layout="constrained")
+    shown = [[r[i][j] if j < i else math.nan for j in range(n)] for i in range(n)]
+    image = ax.pcolormesh(shown, cmap=CORRELATION, vmin=-1, vmax=1, edgecolors="white", linewidth=0.8)
+    for i in range(n):
+        for j in range(i):
+            if abs(r[i][j]) > 0.8:
+                ax.add_patch(plt.Rectangle((j, i), 1, 1, fill=False, ec=INK, lw=1.4))
+    middle = [i + 0.5 for i in range(n)]
+    ax.set_yticks(middle[1:], names[1:], fontsize=7)
+    ax.set_xticks(middle[:-1], names[:-1], fontsize=7, rotation=90)
+    ax.invert_yaxis()
+    ax.grid(visible=False)
+    ax.tick_params(length=0)
+    ax.spines[["left", "bottom"]].set_visible(False)
+    bar = fig.colorbar(image, ax=ax, shrink=0.45, aspect=22, pad=0.01, ticks=[-1, -0.5, 0, 0.5, 1])
+    bar.outline.set_visible(False)
+    bar.ax.tick_params(length=0, labelsize=8)
+    ax.set_title("Tương quan giữa các đặc trưng, tập train (khung đen: |r| > 0,8)" if vi else "Correlation between the columns, training matches (outlined: |r| > 0.8)")
     return fig
