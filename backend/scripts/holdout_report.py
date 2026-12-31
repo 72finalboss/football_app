@@ -601,7 +601,7 @@ def _diff(d: dict[str, Any]) -> str:
 
 
 def markdown(blocks: dict[str, Any]) -> str:
-    """The README's tables."""
+    """The tables of docs/LIVE_MODEL.md."""
     lines = ["", "Holdout log-loss by input level, checkpoints 0'-75':", "", "| Inputs | Log-loss | vs full data |", "|---|---|---|"]
     for s in blocks["by_input_profile"]["profiles"].values():
         lines.append(f"| {s['label']} | {_ll(s)} | {_diff(s['vs_full']) if 'vs_full' in s else '—'} |")
