@@ -4,12 +4,9 @@ import type { components } from "./api.gen";
 
 type Schemas = components["schemas"];
 
-// A model used both in requests and responses gets an `-Input` schema (defaulted fields optional) and an `-Output`
-// schema (every field present). These names are the response shapes; a response object is a valid request body too.
-export type KnockoutConfig = Schemas["KnockoutConfig-Output"];
-export type LiveTacticalStats = Schemas["LiveTacticalStats-Output"];
-export type PlayerProfile = Schemas["PlayerProfile-Output"];
-
+export type KnockoutConfig = Schemas["KnockoutConfig"];
+export type LiveTacticalStats = Schemas["LiveTacticalStats"];
+export type PlayerProfile = Schemas["PlayerProfile"];
 export type MatchEvent = Schemas["MatchEvent"];
 export type MatchStateSnapshot = Schemas["MatchStateSnapshot"];
 export type MatchRadarSummary = Schemas["MatchRadarSummary"];
@@ -27,15 +24,12 @@ export type SyncCompetition = Schemas["SyncCompetition"];
 export type MatchSummary = Schemas["MatchSummary"];
 export type PreMatchPriorInfo = Schemas["PreMatchPriorInfo"];
 export type MatchFullStateResponse = Schemas["MatchFullStateResponse"];
-export type CustomMatchCreateRequest = Schemas["CustomMatchCreateRequest"];
 export type TeamStrengthConvertResponse = Schemas["TeamStrengthConvertResponse"];
 export type ExternalSyncRequest = Schemas["ExternalSyncRequest"];
 export type StatsBombSeasonEntry = Schemas["StatsBombSeasonEntry"];
 export type StatsBombCatalogEntry = Schemas["StatsBombCatalogEntry"];
-export type StatsBombImportRequest = Schemas["StatsBombImportRequest"];
 export type TeamPresetEntry = Schemas["TeamPresetEntry"];
 export type ShotEvent = Schemas["ShotEvent"];
-export type ShotLogCreateRequest = Schemas["ShotLogCreateRequest"];
 export type MomentumBarPoint = Schemas["MomentumBarPoint"];
 export type PlayerWPAEntry = Schemas["PlayerWPAEntry"];
 export type PenaltyTakerEntry = Schemas["PenaltyTakerEntry"];
@@ -49,16 +43,11 @@ export type MatchAnalyticsResponse = Schemas["MatchAnalyticsResponse"];
 export type SubstitutionImpactOption = Schemas["SubstitutionImpactOption"];
 export type PlayerSwapRecommendation = Schemas["PlayerSwapRecommendation"];
 export type SwapSimulateRequest = Schemas["SwapSimulateRequest"];
-export type RosterUpdateRequest = Schemas["RosterUpdateRequest"];
 export type CoachDecisionLabResponse = Schemas["CoachDecisionLabResponse"];
 export type MatchSeed = Schemas["MatchSeed"];
-export type MatchControlRequest = Schemas["MatchControlRequest"];
-export type MatchEventCreateRequest = Schemas["MatchEventCreateRequest"];
 export type NextGoalSwingPreview = Schemas["NextGoalSwingPreview"];
 export type CasterTalkingPoint = Schemas["CasterTalkingPoint"];
 export type BroadcastCasterDeskResponse = Schemas["BroadcastCasterDeskResponse"];
-export type AlertRuleCreateRequest = Schemas["AlertRuleCreateRequest"];
-export type AlertRuleResponse = Schemas["AlertRuleResponse"];
 export type CalibrationReliabilityBin = Schemas["CalibrationReliabilityBin"];
 export type CheckpointAccuracyItem = Schemas["CheckpointAccuracyItem"];
 export type ModelCalibrationReport = Schemas["ModelCalibrationReport"];
@@ -73,13 +62,85 @@ export type TeamSide = MatchEvent["team"];
 export type MatchStatus = MatchSummary["status"];
 export type ShotOutcome = ShotEvent["outcome"];
 export type PlayerPosition = PlayerProfile["position"];
-export type AlertMetric = AlertRuleResponse["metric"];
 export type PitchZoneKey = PitchZoneMetric["zone"];
 export type TalkingPointCategory = CasterTalkingPoint["category"];
 
 export type Language = "vi" | "en";
 
-// What-If runs on the device only (lib/offline/whatIf.ts): these types are the app's own, not the backend's
+// From here on the app's own types, not the backend's: what a viewer makes or changes stays on the device.
+
+/** A player as entered: what is left out gets its usual value. */
+export type PlayerProfileInput = Partial<PlayerProfile> &
+  Pick<PlayerProfile, "player_id" | "name" | "team" | "xg_per90" | "xa_per90" | "penalty_conversion" | "gk_penalty_save_pct">;
+
+/** A custom match, from season records or from pre-match expected goals typed in. */
+export interface CustomMatchCreateRequest {
+  home_team: string;
+  away_team: string;
+  league_vi?: string;
+  league_en?: string;
+  lambda_home_pre?: number | null;
+  lambda_away_pre?: number | null;
+  home_season_stats?: TeamSeasonStatsInput | null;
+  away_season_stats?: TeamSeasonStatsInput | null;
+  initial_minute?: number;
+  home_goals?: number;
+  away_goals?: number;
+  home_reds?: number;
+  away_reds?: number;
+  added_time?: number;
+  auto_tick?: boolean;
+  knockout?: Partial<KnockoutConfig> | null;
+  roster?: PlayerProfileInput[] | null;
+  roster_csv?: string | null;
+}
+
+/** A shot tapped on the pitch. */
+export interface ShotLogCreateRequest
+  extends Partial<Pick<ShotEvent, "player" | "outcome" | "is_header" | "is_set_piece" | "is_penalty" | "under_pressure">> {
+  minute?: number | null;
+  team: TeamSide;
+  x: number;
+  y: number;
+}
+
+export interface RosterUpdateRequest {
+  roster?: PlayerProfileInput[] | null;
+  csv_text?: string | null;
+}
+
+export type AlertMetric =
+  | "home_win_prob"
+  | "draw_prob"
+  | "away_win_prob"
+  | "goal_next_10m"
+  | "home_concede_10m"
+  | "away_concede_10m"
+  | "extra_time_prob";
+
+export interface AlertRuleCreateRequest {
+  match_id: string;
+  metric: AlertMetric;
+  operator: "lt" | "gt";
+  /** a probability inside (0, 1) */
+  threshold: number;
+  note?: string;
+}
+
+export interface AlertRuleResponse {
+  id: number;
+  match_id: string;
+  metric: AlertMetric;
+  operator: "lt" | "gt";
+  threshold: number;
+  note: string;
+  triggered: boolean;
+  triggered_minute: number | null;
+  current_value: number | null;
+  created_at: string;
+}
+
+// What-If (lib/offline/whatIf.ts)
 export type ScenarioIntentType =
   | "equalizer"
   | "hold_score"

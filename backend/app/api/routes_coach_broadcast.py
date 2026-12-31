@@ -4,25 +4,19 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Query
 
-from app.api.read_only import ALERTS_ON_DEVICE, READ_ONLY_RESPONSES, read_only_error
 from app.engine.fitted_params import get_fitted_params
 from app.schemas.analytics_schema import (
-    AlertRuleCreateRequest,
-    AlertRuleResponse,
     BroadcastCasterDeskResponse,
     CalibrationReliabilityBin,
     CheckpointAccuracyItem,
     CoachDecisionLabResponse,
-    KnockoutUpdateRequest,
     MatchAnalyticsResponse,
     ModelCalibrationReport,
     PlayerSwapRecommendation,
     ProspectiveScorecardResponse,
-    RosterUpdateRequest,
-    ShotLogCreateRequest,
     SwapSimulateRequest,
 )
-from app.schemas.match_schema import LiveTacticalStats, TeamSide
+from app.schemas.match_schema import TeamSide
 from app.services.db_service import db_service
 from app.services.live_feed_ingestor import live_match_manager
 from app.services.prospective_ledger import (
@@ -33,6 +27,11 @@ from app.services.prospective_ledger import (
 )
 
 router = APIRouter(prefix="/api/v1", tags=["coach-broadcast"])
+
+READ_ONLY_MATCH = (
+    "read_only_match: matches on the server are shared by every viewer and cannot be changed. "
+    "Open the match in a sandbox to play with it on your own device."
+)
 
 
 @router.get("/model/calibration", response_model=ModelCalibrationReport)
@@ -117,18 +116,6 @@ async def get_coach_decision_lab(
     return match.to_coach_lab(focus_side=side)
 
 
-@router.post("/matches/{match_id}/shots", deprecated=True, responses=READ_ONLY_RESPONSES)
-async def log_pitch_shot_event(match_id: str, payload: ShotLogCreateRequest) -> None:
-    """Retired: a shot is logged on the device, in its own copy of the match (403 for every server match)."""
-    raise read_only_error(match_id)
-
-
-@router.post("/matches/{match_id}/roster", deprecated=True, responses=READ_ONLY_RESPONSES)
-async def update_match_squad_roster(match_id: str, payload: RosterUpdateRequest) -> None:
-    """Retired: a line-up is uploaded on the device, in its own copy of the match (403 for every server match)."""
-    raise read_only_error(match_id)
-
-
 @router.post("/matches/{match_id}/simulate-swap", response_model=PlayerSwapRecommendation)
 async def simulate_player_for_player_swap(
     match_id: str,
@@ -137,7 +124,7 @@ async def simulate_player_for_player_swap(
     """Preview any Starter Out -> Bench Player In substitution pair. Applying one (`apply_to_match`) is done on the
     device, in its own copy of the match: 403 here."""
     if payload.apply_to_match:
-        raise read_only_error(match_id)
+        raise HTTPException(status_code=403, detail=READ_ONLY_MATCH)
     res = await live_match_manager.simulate_swap(match_id, payload)
     if res is None:
         raise HTTPException(status_code=404, detail="Match or specified player IDs not found")
@@ -151,37 +138,3 @@ async def get_broadcast_caster_desk(match_id: str) -> BroadcastCasterDeskRespons
     if match is None:
         raise HTTPException(status_code=404, detail=f"Match '{match_id}' not found")
     return match.to_broadcast_desk()
-
-
-@router.post("/matches/{match_id}/stats", deprecated=True, responses=READ_ONLY_RESPONSES)
-async def update_match_live_stats(match_id: str, payload: LiveTacticalStats) -> None:
-    """Retired: live statistics are edited on the device, in its own copy of the match (403 for every server match)."""
-    raise read_only_error(match_id)
-
-
-@router.post("/matches/{match_id}/knockout", deprecated=True, responses=READ_ONLY_RESPONSES)
-async def configure_match_knockout(match_id: str, payload: KnockoutUpdateRequest) -> None:
-    """Retired: the knockout set-up is edited on the device, in its own copy of the match (403 for every server
-    match)."""
-    raise read_only_error(match_id)
-
-
-_ALERTS_GONE: dict[int | str, dict[str, str]] = {410: {"description": "Alert rules are kept and checked on the device"}}
-
-
-@router.get("/alerts", response_model=list[AlertRuleResponse], deprecated=True, responses=_ALERTS_GONE)
-async def list_alerts(match_id: str | None = Query(default=None)) -> list[AlertRuleResponse]:
-    """Retired: a viewer's alert rules are kept and checked on their device, so nobody else's fire for them (410)."""
-    raise HTTPException(status_code=410, detail=ALERTS_ON_DEVICE)
-
-
-@router.post("/alerts", response_model=AlertRuleResponse, deprecated=True, responses=_ALERTS_GONE)
-async def create_alert(payload: AlertRuleCreateRequest) -> AlertRuleResponse:
-    """Retired: alert rules are kept and checked on the device (410)."""
-    raise HTTPException(status_code=410, detail=ALERTS_ON_DEVICE)
-
-
-@router.delete("/alerts/{alert_id}", deprecated=True, responses=_ALERTS_GONE)
-async def delete_alert(alert_id: int) -> dict[str, bool]:
-    """Retired: alert rules are kept and checked on the device (410)."""
-    raise HTTPException(status_code=410, detail=ALERTS_ON_DEVICE)

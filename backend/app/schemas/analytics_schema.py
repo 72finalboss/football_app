@@ -7,7 +7,6 @@ from pydantic import Field
 
 from app.schemas.base import ApiModel
 from app.schemas.match_schema import (
-    KnockoutConfig,
     LiveTacticalStats,
     MatchEvent,
     MatchProbabilities,
@@ -39,21 +38,6 @@ class ShotEvent(ApiModel):
     under_pressure: bool = False
     wpa_swing: float = 0.0
     xg_source: str = "statsbomb"
-
-
-class ShotLogCreateRequest(ApiModel):
-    """Tap-on-Pitch Geometric Logistic Shot Logger request."""
-
-    minute: float | None = Field(default=None, ge=0.0, le=128.0)
-    team: TeamSide
-    player: str = ""
-    x: float = Field(..., ge=0.0, le=100.0)
-    y: float = Field(..., ge=0.0, le=100.0)
-    outcome: ShotOutcome = "saved"
-    is_header: bool = False
-    is_set_piece: bool = False
-    is_penalty: bool = False
-    under_pressure: bool = False
 
 
 class MomentumBarPoint(ApiModel):
@@ -252,13 +236,6 @@ class SwapSimulateRequest(ApiModel):
     apply_to_match: bool = False
 
 
-class RosterUpdateRequest(ApiModel):
-    """Update squad player profiles via structured JSON or CSV roster lines."""
-
-    roster: list[PlayerProfile] | None = None
-    csv_text: str | None = None
-
-
 class CoachDecisionLabResponse(ApiModel):
     """Coach's Sideline War Room: Real Starter->Sub Swaps from the feed's line-up, with the coach call they imply."""
 
@@ -334,46 +311,6 @@ class BroadcastCasterDeskResponse(ApiModel):
     talking_points: list[CasterTalkingPoint]
     briefing_markdown_vi: str
     briefing_markdown_en: str
-
-
-AlertMetric = Literal[
-    "home_win_prob",
-    "draw_prob",
-    "away_win_prob",
-    "goal_next_10m",
-    "home_concede_10m",
-    "away_concede_10m",
-    "extra_time_prob",
-]
-
-
-class AlertRuleCreateRequest(ApiModel):
-    """Create a custom Coach/Caster live tactical threshold alert rule."""
-
-    match_id: str
-    metric: AlertMetric
-    operator: Literal["lt", "gt"]
-    threshold: float = Field(..., gt=0.0, lt=1.0)  # a probability strictly inside (0, 1) can fire
-    note: str = ""
-
-
-class AlertRuleResponse(ApiModel):
-    """Persisted Coach/Caster alert rule with live trigger status."""
-
-    id: int
-    match_id: str
-    metric: AlertMetric
-    operator: Literal["lt", "gt"]
-    threshold: float
-    note: str
-    triggered: bool = False
-    triggered_minute: float | None = None
-    current_value: float | None = None
-    created_at: str
-
-
-class KnockoutUpdateRequest(KnockoutConfig):
-    """Request to configure knockout / 2-leg settings on an active match."""
 
 
 class CalibrationReliabilityBin(ApiModel):

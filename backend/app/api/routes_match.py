@@ -6,33 +6,22 @@ import httpx
 from fastapi import APIRouter, Body, HTTPException, Query, Response
 from pydantic import AwareDatetime
 
-from app.api.read_only import (
-    CUSTOM_MATCH_ON_DEVICE,
-    READ_ONLY_RESPONSES,
-    STATSBOMB_IMPORT_ON_DEVICE,
-    read_only_error,
-)
 from app.engine.competitions import DEFAULT_SYNC_SLUGS, ESPN_SYNC_COMPETITIONS
 from app.engine.strength_model import compute_lambdas_from_season_stats
 from app.schemas.analytics_schema import MatchSeed
 from app.schemas.match_schema import (
-    CustomMatchCreateRequest,
     ESPNImportRequest,
     ExternalSyncRequest,
     LiveFeedStatus,
-    MatchControlRequest,
-    MatchEventCreateRequest,
     MatchFullStateResponse,
     MatchSummary,
     StatsBombCatalogEntry,
-    StatsBombImportRequest,
     StatsBombSeasonEntry,
     SyncCompetition,
     TeamPresetEntry,
     TeamStrengthConvertRequest,
     TeamStrengthConvertResponse,
     TrajectoryQueryResult,
-    VarRollbackRequest,
 )
 from app.services.live_feed import FeedUnavailableError
 from app.services.live_feed_ingestor import StatsBombBusyError, live_match_manager
@@ -177,23 +166,6 @@ async def get_statsbomb_match_seed(
     return Response(content=body, media_type="application/json", headers={"Cache-Control": "public, max-age=86400"})
 
 
-@router.post("/statsbomb/import", deprecated=True, responses={410: {"description": "Imported on the device"}})
-async def import_statsbomb_open_data_match(payload: StatsBombImportRequest) -> None:
-    """Retired: an imported StatsBomb match is played and kept on the device that imported it (410); its data comes
-    from `GET /statsbomb/seed`."""
-    raise HTTPException(status_code=410, detail=STATSBOMB_IMPORT_ON_DEVICE)
-
-
-@router.post(
-    "/matches/custom",
-    deprecated=True,
-    responses={410: {"description": "Custom matches are created and kept on the device"}},
-)
-async def create_custom_match(payload: CustomMatchCreateRequest) -> None:
-    """Retired: a custom match is created, played and kept on the device, so nobody else sees it (410)."""
-    raise HTTPException(status_code=410, detail=CUSTOM_MATCH_ON_DEVICE)
-
-
 @router.post("/strength/convert", response_model=TeamStrengthConvertResponse)
 async def convert_team_strength_ratings(payload: TeamStrengthConvertRequest) -> TeamStrengthConvertResponse:
     """Convert two season records (MP, GF, GA) into pre-match expected goals, kick-off 1X2 & likeliest scores."""
@@ -243,22 +215,3 @@ async def query_match_trajectory(
     if res is None:
         raise HTTPException(status_code=404, detail=f"Match '{match_id}' not found")
     return res
-
-
-@router.post("/matches/{match_id}/events", deprecated=True, responses=READ_ONLY_RESPONSES)
-async def log_match_event(match_id: str, payload: MatchEventCreateRequest) -> None:
-    """Retired: a goal or red card is added on the device, in its own copy of the match (403 for every server
-    match)."""
-    raise read_only_error(match_id)
-
-
-@router.post("/matches/{match_id}/var-rollback", deprecated=True, responses=READ_ONLY_RESPONSES)
-async def rollback_var_event(match_id: str, payload: VarRollbackRequest | None = Body(default=None)) -> None:
-    """Retired: VAR undo is done on the device, in its own copy of the match (403 for every server match)."""
-    raise read_only_error(match_id)
-
-
-@router.post("/matches/{match_id}/control", deprecated=True, responses=READ_ONLY_RESPONSES)
-async def control_match_playback(match_id: str, payload: MatchControlRequest) -> None:
-    """Retired: play, pause, seek, speed and reset run on each viewer's device (403 for every server match)."""
-    raise read_only_error(match_id)
