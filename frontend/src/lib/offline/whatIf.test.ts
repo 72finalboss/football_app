@@ -37,7 +37,7 @@ const QUESTIONS = [
   "Nếu không ai ghi bàn thì sao?", "What if France score and nobody else scores?", "What if France don’t score?", "Nếu France không ghi được bàn nào đến phút 80?",
   "Nếu đội khách không bị thủng lưới thì sao?", "What if there is no red card?", "What if France score but Argentina don't?",
   // whose goal or card it is, and how many
-  "Nếu Pháp ghi bàn thì sao?", "What if they win 5-0?", "What are France's chances if Argentina score?", "Nếu Argentina ghi bàn thì France có gỡ hòa được không?",
+  "Nếu Pháp ghi bàn thì sao?", "Nếu Đức ghi bàn thì sao?", "Nếu Argentina bị Pháp ghi bàn thì sao?", "Pháp thua 2-4 thì sao?", "Pháp với Argentina cùng ghi bàn thì sao?", "Nếu Pháp gỡ hòa rồi ghi thêm 1 bàn thì sao?", "What if they win 5-0?", "What are France's chances if Argentina score?", "Nếu Argentina ghi bàn thì France có gỡ hòa được không?",
   "Nếu Argentina bị France ghi bàn thì sao?", "What if France score 2 more goals?", "Nếu đội khách bị hai thẻ đỏ thì sao?", "Nếu Argentina chỉ còn 10 người thì sao?",
   "What if France score an own goal?", "What if France take the lead?", "Nếu Argentina bị dẫn trước thì sao?", "What if France go 4-2 up?", "What if it is 4-2 to France?",
   "What if the hosts beat France 4-2?", "What are France's chances if they score?", "If they score, can France equalize?", "If Mbappé scores, can Argentina still win?",
@@ -56,6 +56,14 @@ const NAMES = [
   ["Borussia Dortmund", "Bayern Munich", "BVB", "BAY", "What if Bayern score?"], ["Real Madrid", "Real Sociedad", "RMA", "RSO", "What if Real score?"],
   ["Manchester United", "Manchester City", "MAN", "MNC", "What if Man City have a man sent off?"], ["Brazil", "Haiti", "BRA", "HAI", "Nếu Brazil bị hai thẻ đỏ thì sao?"],
   ["Bosnia and Herzegovina", "France", "BIH", "FRA", "What if France beat Bosnia and Herzegovina 2-0?"],
+  // Vietnamese names of countries
+  ["England", "Germany", "ENG", "GER", "Nếu Anh ghi bàn thì sao?"], ["England", "Germany", "ENG", "GER", "Nếu đức thắng 2-0 thì sao?"],
+  ["England", "Germany", "ENG", "GER", "Nếu Đức bị thẻ đỏ và Anh ghi 2 bàn ở phút 70 thì sao?"], ["England", "Germany", "ENG", "GER", "Anh ấy ghi bàn thì sao?"], ["England", "Germany", "ENG", "GER", "Anh ơi nếu ghi bàn phút 80 thì sao?"],
+  ["England", "Germany", "ENG", "GER", "nếu anh ghi bàn thì sao?"], ["Spain", "Portugal", "ESP", "POR", "Nếu Bồ Đào Nha thắng Tây Ban Nha 2-1 thì sao?"],
+  ["Netherlands", "Czechia", "NED", "CZE", "Nếu Cộng hoà Séc thủng lưới thì sao?"], ["North Korea", "South Korea", "PRK", "KOR", "Nếu Bắc Triều Tiên dẫn trước thì sao?"],
+  ["North Korea", "South Korea", "PRK", "KOR", "Nếu Hàn Quốc ghi bàn thì sao?"], ["Republic of Ireland", "Northern Ireland", "IRL", "NIR", "Nếu Bắc Ireland ghi bàn thì sao?"],
+  ["Saudi Arabia", "Türkiye", "KSA", "TUR", "Nếu Ả-rập Xê-út thua Thổ Nhĩ Kỳ 0-3 thì sao?"], ["United States", "Japan", "USA", "JPN", "Nếu Nam Mỹ ghi bàn thì sao?"],
+  ["United States", "Japan", "USA", "JPN", "Cập nhật giúp tôi: nếu Mỹ ghi bàn thì sao?"], ["Canada Women's", "France Women's", "CAN", "FRA", "Nếu Pháp ghi thêm 1 bàn thì sao?"],
 ];
 const ARG_FRA = ["Argentina", "France", "ARG", "FRA"];
 
@@ -106,7 +114,7 @@ describe("what a question is understood as", () => {
     // something the model does not know is not answered as if only its minute was asked about
     ["Nếu đội khách thay người ở phút 70 thì sao?", "I didn't understand that"],
     // nobody says whose goal or card it is
-    ["Nếu Pháp ghi bàn thì sao?", "I didn't understand that"],
+    ["Nếu Đức ghi bàn thì sao?", "I didn't understand that"],
     ["What if there is a red card?", "I didn't understand that"],
     ["What if both teams score?", "I didn't understand that"],
     ["What if Argentina and France both score?", "I didn't understand that"],

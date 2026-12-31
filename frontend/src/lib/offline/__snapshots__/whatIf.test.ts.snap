@@ -54,6 +54,12 @@ exports[`what a question is understood as > "Nếu Argentina bị France ghi bà
 
 exports[`what a question is understood as > "Nếu Argentina bị France ghi bàn thì sao?" at 2-0 1`] = `"score_change 2-1, reds 0-0, at 60', home"`;
 
+exports[`what a question is understood as > "Nếu Argentina bị Pháp ghi bàn thì sao?" at 0-0 1`] = `"score_change 0-1, reds 0-0, at 60', home"`;
+
+exports[`what a question is understood as > "Nếu Argentina bị Pháp ghi bàn thì sao?" at 1-2 1`] = `"score_change 1-3, reds 0-1, at 60', home"`;
+
+exports[`what a question is understood as > "Nếu Argentina bị Pháp ghi bàn thì sao?" at 2-0 1`] = `"score_change 2-1, reds 0-0, at 60', home"`;
+
 exports[`what a question is understood as > "Nếu Argentina bị dẫn trước thì sao?" at 0-0 1`] = `"score_change 0-1, reds 0-0, at 60', home"`;
 
 exports[`what a question is understood as > "Nếu Argentina bị dẫn trước thì sao?" at 1-2 1`] = `"score_change 1-3, reds 0-1, at 60', home"`;
@@ -102,17 +108,23 @@ exports[`what a question is understood as > "Nếu France thắng đậm với t
 
 exports[`what a question is understood as > "Nếu France thắng đậm với tỉ số 4-2 thì sao?" at 2-0 1`] = `"score_change 2-4, reds 0-0, at 60', away"`;
 
-exports[`what a question is understood as > "Nếu Pháp ghi bàn thì sao?" at 0-0 1`] = `"refused: I didn't understand that"`;
+exports[`what a question is understood as > "Nếu Pháp ghi bàn thì sao?" at 0-0 1`] = `"score_change 0-1, reds 0-0, at 60', away"`;
 
-exports[`what a question is understood as > "Nếu Pháp ghi bàn thì sao?" at 1-2 1`] = `"refused: I didn't understand that"`;
+exports[`what a question is understood as > "Nếu Pháp ghi bàn thì sao?" at 1-2 1`] = `"score_change 1-3, reds 0-1, at 60', away"`;
 
-exports[`what a question is understood as > "Nếu Pháp ghi bàn thì sao?" at 2-0 1`] = `"refused: I didn't understand that"`;
+exports[`what a question is understood as > "Nếu Pháp ghi bàn thì sao?" at 2-0 1`] = `"score_change 2-1, reds 0-0, at 60', away"`;
 
 exports[`what a question is understood as > "Nếu Pháp ghi bàn ở phút 97 thì sao?" at 0-0 1`] = `"refused: This match is expected to end at 90+4', so there is no minute 97."`;
 
 exports[`what a question is understood as > "Nếu Pháp ghi bàn ở phút 97 thì sao?" at 1-2 1`] = `"refused: This match is expected to end at 90+4', so there is no minute 97."`;
 
 exports[`what a question is understood as > "Nếu Pháp ghi bàn ở phút 97 thì sao?" at 2-0 1`] = `"refused: This match is expected to end at 90+4', so there is no minute 97."`;
+
+exports[`what a question is understood as > "Nếu Pháp gỡ hòa rồi ghi thêm 1 bàn thì sao?" at 0-0 1`] = `"compound 1-2, reds 0-0, at 60', away"`;
+
+exports[`what a question is understood as > "Nếu Pháp gỡ hòa rồi ghi thêm 1 bàn thì sao?" at 1-2 1`] = `"compound 2-3, reds 0-1, at 60', away"`;
+
+exports[`what a question is understood as > "Nếu Pháp gỡ hòa rồi ghi thêm 1 bàn thì sao?" at 2-0 1`] = `"compound 2-3, reds 0-0, at 60', away"`;
 
 exports[`what a question is understood as > "Nếu giữ nguyên tỉ số 2-0 này đến phút 75 thì sao?" at 0-0 1`] = `"score_change 2-0, reds 0-0, at 75', no team"`;
 
@@ -144,6 +156,12 @@ exports[`what a question is understood as > "Nếu tỉ số lên 3-2 thì sao?"
 
 exports[`what a question is understood as > "Nếu tỉ số lên 3-2 thì sao?" at 2-0 1`] = `"score_change 3-2, reds 0-0, at 60', no team"`;
 
+exports[`what a question is understood as > "Nếu Đức ghi bàn thì sao?" at 0-0 1`] = `"refused: I didn't understand that"`;
+
+exports[`what a question is understood as > "Nếu Đức ghi bàn thì sao?" at 1-2 1`] = `"refused: I didn't understand that"`;
+
+exports[`what a question is understood as > "Nếu Đức ghi bàn thì sao?" at 2-0 1`] = `"refused: I didn't understand that"`;
+
 exports[`what a question is understood as > "Nếu đến phút 80 thì tỉ số là 3-2?" at 0-0 1`] = `"refused: I didn't understand that"`;
 
 exports[`what a question is understood as > "Nếu đến phút 80 thì tỉ số là 3-2?" at 1-2 1`] = `"refused: I didn't understand that"`;
@@ -173,6 +191,18 @@ exports[`what a question is understood as > "Nếu đội khách thay người �
 exports[`what a question is understood as > "Nếu đội khách thay người ở phút 70 thì sao?" at 1-2 1`] = `"refused: I didn't understand that"`;
 
 exports[`what a question is understood as > "Nếu đội khách thay người ở phút 70 thì sao?" at 2-0 1`] = `"refused: I didn't understand that"`;
+
+exports[`what a question is understood as > "Pháp thua 2-4 thì sao?" at 0-0 1`] = `"score_change 4-2, reds 0-0, at 60', away"`;
+
+exports[`what a question is understood as > "Pháp thua 2-4 thì sao?" at 1-2 1`] = `"score_change 4-2, reds 0-1, at 60', away"`;
+
+exports[`what a question is understood as > "Pháp thua 2-4 thì sao?" at 2-0 1`] = `"score_change 4-2, reds 0-0, at 60', away"`;
+
+exports[`what a question is understood as > "Pháp với Argentina cùng ghi bàn thì sao?" at 0-0 1`] = `"refused: I didn't understand that"`;
+
+exports[`what a question is understood as > "Pháp với Argentina cùng ghi bàn thì sao?" at 1-2 1`] = `"refused: I didn't understand that"`;
+
+exports[`what a question is understood as > "Pháp với Argentina cùng ghi bàn thì sao?" at 2-0 1`] = `"refused: I didn't understand that"`;
 
 exports[`what a question is understood as > "Until what minute must the home team hold on to exceed 85% win probability?" at 0-0 1`] = `"inverse_minute 0-0, reds 0-0, 60' to 90', home over 0.85"`;
 
@@ -474,10 +504,40 @@ exports[`what a question is understood as > Bosnia and Herzegovina - France (BIH
 
 exports[`what a question is understood as > Brazil - Haiti (BRA, HAI): "Nếu Brazil bị hai thẻ đỏ thì sao?" 1`] = `"red_card 0-0, reds 2-0, at 60', home"`;
 
+exports[`what a question is understood as > Canada Women's - France Women's (CAN, FRA): "Nếu Pháp ghi thêm 1 bàn thì sao?" 1`] = `"score_change 0-1, reds 0-0, at 60', away"`;
+
+exports[`what a question is understood as > England - Germany (ENG, GER): "Anh ơi nếu ghi bàn phút 80 thì sao?" 1`] = `"refused: I didn't understand that"`;
+
+exports[`what a question is understood as > England - Germany (ENG, GER): "Anh ấy ghi bàn thì sao?" 1`] = `"refused: I didn't understand that"`;
+
+exports[`what a question is understood as > England - Germany (ENG, GER): "Nếu Anh ghi bàn thì sao?" 1`] = `"score_change 1-0, reds 0-0, at 60', home"`;
+
+exports[`what a question is understood as > England - Germany (ENG, GER): "Nếu Đức bị thẻ đỏ và Anh ghi 2 bàn ở phút 70 thì sao?" 1`] = `"compound 2-0, reds 0-1, at 70', home"`;
+
+exports[`what a question is understood as > England - Germany (ENG, GER): "Nếu đức thắng 2-0 thì sao?" 1`] = `"score_change 0-2, reds 0-0, at 60', away"`;
+
+exports[`what a question is understood as > England - Germany (ENG, GER): "nếu anh ghi bàn thì sao?" 1`] = `"refused: I didn't understand that"`;
+
 exports[`what a question is understood as > Guinea - Guinea-Bissau (GUI, GNB): "What if Guinea score?" 1`] = `"score_change 1-0, reds 0-0, at 60', home"`;
 
 exports[`what a question is understood as > Manchester United - Manchester City (MAN, MNC): "What if Man City have a man sent off?" 1`] = `"red_card 0-0, reds 0-1, at 60', away"`;
 
+exports[`what a question is understood as > Netherlands - Czechia (NED, CZE): "Nếu Cộng hoà Séc thủng lưới thì sao?" 1`] = `"score_change 1-0, reds 0-0, at 60', away"`;
+
 exports[`what a question is understood as > Niger - Nigeria (NIG, NGA): "What if Nigeria score?" 1`] = `"score_change 0-1, reds 0-0, at 60', away"`;
 
+exports[`what a question is understood as > North Korea - South Korea (PRK, KOR): "Nếu Bắc Triều Tiên dẫn trước thì sao?" 1`] = `"score_change 1-0, reds 0-0, at 60', home"`;
+
+exports[`what a question is understood as > North Korea - South Korea (PRK, KOR): "Nếu Hàn Quốc ghi bàn thì sao?" 1`] = `"score_change 0-1, reds 0-0, at 60', away"`;
+
 exports[`what a question is understood as > Real Madrid - Real Sociedad (RMA, RSO): "What if Real score?" 1`] = `"refused: I didn't understand that"`;
+
+exports[`what a question is understood as > Republic of Ireland - Northern Ireland (IRL, NIR): "Nếu Bắc Ireland ghi bàn thì sao?" 1`] = `"score_change 0-1, reds 0-0, at 60', away"`;
+
+exports[`what a question is understood as > Saudi Arabia - Türkiye (KSA, TUR): "Nếu Ả-rập Xê-út thua Thổ Nhĩ Kỳ 0-3 thì sao?" 1`] = `"score_change 0-3, reds 0-0, at 60', home"`;
+
+exports[`what a question is understood as > Spain - Portugal (ESP, POR): "Nếu Bồ Đào Nha thắng Tây Ban Nha 2-1 thì sao?" 1`] = `"score_change 1-2, reds 0-0, at 60', away"`;
+
+exports[`what a question is understood as > United States - Japan (USA, JPN): "Cập nhật giúp tôi: nếu Mỹ ghi bàn thì sao?" 1`] = `"score_change 1-0, reds 0-0, at 60', home"`;
+
+exports[`what a question is understood as > United States - Japan (USA, JPN): "Nếu Nam Mỹ ghi bàn thì sao?" 1`] = `"refused: I didn't understand that"`;

@@ -66,7 +66,10 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
   const [league, setLeague] = useState("UEFA Champions League");
   const [mode, setMode] = useState<"season" | "xg">("season");
   const [presetSeason, setPresetSeason] = useState<"2026-27" | "2025-26">("2026-27");
-  const [clubPresets, setClubPresets] = useState<TeamPresetEntry[]>([]);
+  // one value, as in the import window: a list that failed to load is not taken for a season without clubs
+  const [clubPresets, setClubPresets] = useState<TeamPresetEntry[] | "loading" | "failed">("loading");
+  const [presetRetries, setPresetRetries] = useState(0);
+  const clubs = typeof clubPresets === "string" ? [] : clubPresets;
 
   const [homeMP, setHomeMP] = useState("28");
   const [homeGF, setHomeGF] = useState("64");
@@ -100,18 +103,22 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
   useEffect(() => {
     if (!open || mode !== "season") return;
     let active = true;
+    setClubPresets("loading");
     void fetchTeamPresets(presetSeason)
       .then((items) => {
         if (active) setClubPresets(items);
       })
-      .catch((err: unknown) => console.warn("Team presets failed to load.", err));
+      .catch((err: unknown) => {
+        console.warn("Team presets failed to load.", err);
+        if (active) setClubPresets("failed");
+      });
     return () => {
       active = false;
     };
-  }, [open, mode, presetSeason]);
+  }, [open, mode, presetSeason, presetRetries]);
 
   const applyClubPreset = (side: "home" | "away", teamId: string) => {
-    const found = clubPresets.find((c) => c.team_id === teamId);
+    const found = clubs.find((c) => c.team_id === teamId);
     if (!found) return;
     if (side === "home") {
       setHomeTeam(found.team_name);
@@ -313,8 +320,8 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#646B78]">
                       {lang === "vi"
-                        ? `Điền nhanh CLB Top-5 (${clubPresets.length} đội OpenFootball)`
-                        : `Quick-Fill Top-5 Club Stats (${clubPresets.length} OpenFootball Clubs)`}
+                        ? `Điền nhanh CLB Top-5${clubs.length ? ` (${clubs.length} đội OpenFootball)` : ""}`
+                        : `Quick-Fill Top-5 Club Stats${clubs.length ? ` (${clubs.length} OpenFootball Clubs)` : ""}`}
                     </span>
                     <div className="flex items-center gap-1 text-[10px] font-mono">
                       {(["2026-27", "2025-26"] as const).map((s) => (
@@ -333,42 +340,71 @@ export function CustomMatchModal({ open, onClose }: CustomMatchModalProps) {
                       ))}
                     </div>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <select
-                      id="home-club-preset-select"
-                      defaultValue=""
-                      onChange={(e) => {
-                        applyClubPreset("home", e.target.value);
-                      }}
-                      className="rounded-lg px-2.5 py-1.5 bg-[#090A0C] border border-white/[0.1] text-[#D1D5DB] text-[11px] focus:outline-none focus:border-white/30"
-                    >
-                      <option value="">
-                        {lang === "vi" ? "— Chọn CLB Chủ Nhà —" : "— Pick Home Club —"}
-                      </option>
-                      {clubPresets.map((c) => (
-                        <option key={c.team_id} value={c.team_id}>
-                          {c.team_name} ({c.league_name}: {c.matches_played}MP · {c.goals_for}:{c.goals_against})
+                  {clubs.length === 0 && (
+                    <div className="flex items-center justify-between gap-3 text-[11px] text-[#646B78]">
+                      <p role="status">
+                        {clubPresets === "loading"
+                          ? lang === "vi"
+                            ? "Đang tải danh sách CLB..."
+                            : "Loading clubs..."
+                          : clubPresets === "failed"
+                          ? lang === "vi"
+                            ? "Không tải được danh sách CLB từ máy chủ. Bạn vẫn có thể tự nhập số liệu bên dưới."
+                            : "The club list could not be loaded from the server. You can still type the numbers below."
+                          : lang === "vi"
+                          ? "Chưa có số liệu CLB cho mùa này. Bạn có thể tự nhập bên dưới."
+                          : "No club numbers for this season yet. You can type them below."}
+                      </p>
+                      {clubPresets === "failed" && (
+                        <button
+                          type="button"
+                          id="club-presets-retry-btn"
+                          onClick={() => setPresetRetries(presetRetries + 1)}
+                          className="px-3 py-1.5 rounded-full btn-editorial-ghost text-[11px] font-medium shrink-0"
+                        >
+                          {lang === "vi" ? "Thử lại" : "Try again"}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {clubs.length > 0 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <select
+                        id="home-club-preset-select"
+                        defaultValue=""
+                        onChange={(e) => {
+                          applyClubPreset("home", e.target.value);
+                        }}
+                        className="rounded-lg px-2.5 py-1.5 bg-[#090A0C] border border-white/[0.1] text-[#D1D5DB] text-[11px] focus:outline-none focus:border-white/30"
+                      >
+                        <option value="">
+                          {lang === "vi" ? "— Chọn CLB Chủ Nhà —" : "— Pick Home Club —"}
                         </option>
-                      ))}
-                    </select>
-                    <select
-                      id="away-club-preset-select"
-                      defaultValue=""
-                      onChange={(e) => {
-                        applyClubPreset("away", e.target.value);
-                      }}
-                      className="rounded-lg px-2.5 py-1.5 bg-[#090A0C] border border-white/[0.1] text-[#D1D5DB] text-[11px] focus:outline-none focus:border-white/30"
-                    >
-                      <option value="">
-                        {lang === "vi" ? "— Chọn CLB Đội Khách —" : "— Pick Away Club —"}
-                      </option>
-                      {clubPresets.map((c) => (
-                        <option key={c.team_id} value={c.team_id}>
-                          {c.team_name} ({c.league_name}: {c.matches_played}MP · {c.goals_for}:{c.goals_against})
+                        {clubs.map((c) => (
+                          <option key={c.team_id} value={c.team_id}>
+                            {c.team_name} ({c.league_name}: {c.matches_played}MP · {c.goals_for}:{c.goals_against})
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        id="away-club-preset-select"
+                        defaultValue=""
+                        onChange={(e) => {
+                          applyClubPreset("away", e.target.value);
+                        }}
+                        className="rounded-lg px-2.5 py-1.5 bg-[#090A0C] border border-white/[0.1] text-[#D1D5DB] text-[11px] focus:outline-none focus:border-white/30"
+                      >
+                        <option value="">
+                          {lang === "vi" ? "— Chọn CLB Đội Khách —" : "— Pick Away Club —"}
                         </option>
-                      ))}
-                    </select>
-                  </div>
+                        {clubs.map((c) => (
+                          <option key={c.team_id} value={c.team_id}>
+                            {c.team_name} ({c.league_name}: {c.matches_played}MP · {c.goals_for}:{c.goals_against})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
