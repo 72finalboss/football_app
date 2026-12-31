@@ -37,6 +37,8 @@ phải xảy ra khoảng 60% số lần. Vì vậy chỉ số chính là log-los
 | [martj42/international_results](https://github.com/martj42/international_results) | Kết quả các trận đội tuyển quốc gia | 50,093 trận | Sức mạnh đội tuyển quốc gia |
 | [openfootball](https://github.com/openfootball) | Phút ghi bàn của các giải; kết quả cúp châu Âu | 207 file | Phút ghi bàn; so sức mạnh giữa các giải |
 
+- **Không mô hình nào học từ dữ liệu cá cược.** Tỷ lệ cược không có trong đặc trưng, huấn luyện, chọn siêu tham số hay ứng dụng. File của
+  football-data.co.uk có sẵn các cột này; nhóm chỉ đọc chúng khi kiểm tra dữ liệu và làm mốc đối chiếu lúc đánh giá ([mục 7](#7-kết-quả)).
 - **Tập tiền trận:** 18 hạng đấu của 11 nước (Anh 3 hạng; Đức, Ý, Tây Ban Nha, Pháp, Scotland mỗi nước 2; Hà Lan, Bỉ, Bồ Đào Nha,
   Thổ Nhĩ Kỳ, Hy Lạp mỗi nước 1), 21 mùa từ 2005/06 đến 2025/26. Mỗi dòng là một trận, nhãn là kết quả sau 90 phút.
 - **Phân phối nhãn:** chủ nhà thắng 44.6%, hòa 26.7%, khách thắng 28.7%; trung bình 2.63 bàn mỗi trận.
