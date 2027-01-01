@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 from datetime import date, timedelta
 from pathlib import Path
@@ -14,7 +15,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 import ml_process  # noqa: E402
-from process import calibration, charts, checks, common, evaluate, features, refits, sources  # noqa: E402
+from process import calibration, charts, checks, common, evaluate, features, refits, sources, vietnamese  # noqa: E402
 from process.statsbomb_check import check_statsbomb_match  # noqa: E402
 
 from app.engine.club_ratings import ClubResult, parse_football_data_csv, read_football_data_csv  # noqa: E402
@@ -300,3 +301,36 @@ def test_a_histogram_counts_every_known_value_once() -> None:
 def test_the_heatmap_shows_every_feature_and_the_histograms_have_bins() -> None:
     assert sorted(features.HEATMAP_ORDER) == sorted(features.N)
     assert list(features.BINS) == list(charts.HISTOGRAMS)
+
+
+# ------------------------------------------------------------------------------------- the reports in Vietnamese
+
+
+def _report(file: str) -> str:
+    return (common.REPORTS / file).read_text(encoding="utf-8")
+
+
+def _numbers(text: str) -> list[str]:
+    """Every decimal, percentage and number with a thousands separator, outside link targets."""
+    return sorted(re.findall(r"[-+]?\d+\.\d+%?|[-+]?\d+%|\d{1,3}(?:,\d{3})+", re.sub(r"\]\([^)]*\)", "]", text)))
+
+
+@pytest.mark.parametrize("name", vietnamese.PAGES)
+def test_the_vietnamese_report_is_current_and_has_the_same_numbers(name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    results = {page.split("_")[1]: common.read_report(page) for page in vietnamese.PAGES if page != "7_summary"}
+    english, saved = _report(f"{name}.md"), _report(f"{name}.vi.md")
+    monkeypatch.setattr(common, "REPORTS", tmp_path)
+    common.write_markdown(name, vietnamese.PAGES[name](results), vi=True)
+    assert _report(f"{name}.vi.md") == saved, "out of date: run `python scripts/ml_process.py summary`"
+    assert _numbers(saved) == _numbers(english)
+    assert [line.count("|") for line in saved.splitlines() if line.startswith("|")] == [line.count("|") for line in english.splitlines() if line.startswith("|")]
+
+
+def test_the_vietnamese_reports_draw_every_chart_they_show() -> None:
+    shown = [img for name in vietnamese.PAGES for img in re.findall(r"\]\(img/(.+?)\.png\)", _report(f"{name}.vi.md"))]
+    assert sorted(shown) == sorted(vietnamese.CHARTS) and all((common.REPORTS / "img" / f"{img}.png").exists() for img in shown)
+
+
+def test_a_text_without_a_translation_stops_the_step() -> None:
+    with pytest.raises(common.StepFailed, match="no Vietnamese text"):
+        vietnamese.translated(vietnamese.DECISIONS, "Kept: a new reason.")

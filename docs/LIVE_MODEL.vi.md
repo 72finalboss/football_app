@@ -41,11 +41,11 @@ Bản ngắn gọn ở [README](../README.md); cách so sánh các mô hình ti�
 - **Màn hình đồ họa phát sóng OBS / vMix (`/broadcast`)**: Đồ họa Lower-Third trực tiếp (hiển thị cả `#1 Predicted FT Score`) hỗ trợ nền tối, **Chroma Green (`#00FF00`)** và **trong suốt (`Transparent`)**.
 
 ## So sánh các thuật toán học máy (1X2 tiền trận)
-**Cách làm, từng bước** (nguồn, kiểm tra, EDA, đặc trưng, huấn luyện, đánh giá, các quyết định và giới hạn đã biết): [`docs/PROCESS.vi.md`](PROCESS.vi.md). Lần chạy cuối: [tóm tắt (tiếng Anh)](../backend/reports/process/7_summary.md). Toàn bộ quy trình bằng tiếng Việt: [notebook](../backend/notebooks/prematch_process_vi.ipynb).
+**Cách làm, từng bước** (nguồn, kiểm tra, EDA, đặc trưng, huấn luyện, đánh giá, các quyết định và giới hạn đã biết): [`docs/PROCESS.vi.md`](PROCESS.vi.md). Lần chạy cuối: [tóm tắt](../backend/reports/process/7_summary.vi.md). Toàn bộ quy trình bằng tiếng Việt: [notebook](../backend/notebooks/prematch_process_vi.ipynb).
 
-`scripts/compare_ml_algorithms.py` huấn luyện mọi thuật toán trên cùng các đặc trưng không rò rỉ (Elo của CLB; phong độ bàn thắng / điểm trong 5 và 20 trận giải gần nhất; cú sút và sút trúng đích trong 20 trận gần nhất; phong độ theo loại sân; số ngày nghỉ; thăng hạng; trung bình của giải ở mùa trước — tất cả từ các trận trước giờ bóng lăn) cho 18 hạng đấu châu Âu. Siêu tham số được chọn trên 2014/15–2015/16; mỗi mùa kiểm tra 2016/17–2025/26 (`62,144` trận) được dự báo bởi mô hình huấn luyện lại trên mọi mùa trước đó. Tỷ lệ cược không bao giờ là đặc trưng. Báo cáo: `backend/reports/ml_algorithm_comparison.json`; điểm của mọi mô hình nằm trong bảng của [bước 6](../backend/reports/process/6_evaluate.md).
+`scripts/compare_ml_algorithms.py` huấn luyện mọi thuật toán trên cùng các đặc trưng không rò rỉ (Elo của CLB; phong độ bàn thắng / điểm trong 5 và 20 trận giải gần nhất; cú sút và sút trúng đích trong 20 trận gần nhất; phong độ theo loại sân; số ngày nghỉ; thăng hạng; trung bình của giải ở mùa trước — tất cả từ các trận trước giờ bóng lăn) cho 18 hạng đấu châu Âu. Siêu tham số được chọn trên 2014/15–2015/16; mỗi mùa kiểm tra 2016/17–2025/26 (`62,144` trận) được dự báo bởi mô hình huấn luyện lại trên mọi mùa trước đó. Tỷ lệ cược không bao giờ là đặc trưng. Báo cáo: `backend/reports/ml_algorithm_comparison.json`; điểm của mọi mô hình nằm trong bảng của [bước 6](../backend/reports/process/6_evaluate.vi.md).
 
-**Ứng dụng chạy prior ứng dụng ("The app's own model" trong bảng đó), không phải mô hình xếp chồng đứng đầu bảng.** Các mô hình khác chỉ được huấn luyện để
+**Ứng dụng chạy prior ứng dụng ("Mô hình của ứng dụng" trong bảng đó), không phải mô hình xếp chồng đứng đầu bảng.** Các mô hình khác chỉ được huấn luyện để
 so sánh với nó. Mô hình tốt nhất hơn `0.0013` log-loss, một mức cải thiện nhỏ, và chỉ phủ 18 hạng đấu này; xếp hạng của
 ứng dụng phủ 29 hạng đấu, các cúp châu Âu và đội tuyển quốc gia.
 

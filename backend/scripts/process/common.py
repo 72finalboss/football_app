@@ -34,7 +34,13 @@ def write_report(name: str, data: dict[str, Any], markdown: str) -> None:
     """`reports/process/<name>.json` for the next steps and the notebook, `<name>.md` for people."""
     REPORTS.mkdir(parents=True, exist_ok=True)
     (REPORTS / f"{name}.json").write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
-    (REPORTS / f"{name}.md").write_text(markdown.strip() + "\n", encoding="utf-8", newline="\n")
+    write_markdown(name, markdown)
+
+
+def write_markdown(name: str, text: str, vi: bool = False) -> None:
+    """One language of a report; its first line links the other one (step 7 writes the Vietnamese files)."""
+    path, links = (f"{name}.vi.md", f"**Tiếng Việt** · [English]({name}.md)") if vi else (f"{name}.md", f"[Tiếng Việt]({name}.vi.md) · **English**")
+    (REPORTS / path).write_text(f"{links}\n\n{text.strip()}\n", encoding="utf-8", newline="\n")
 
 
 def read_report(name: str) -> dict[str, Any]:
