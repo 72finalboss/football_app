@@ -211,7 +211,7 @@ def reliability(models: dict[str, Any], vi: bool = False) -> Figure:
 ABLATION_VI = {
     "no_shot_features": "Bỏ 8 đặc trưng cú sút", "train_on_complete_rows": "Chỉ học từ trận đủ dữ liệu", "no_missing_flags": "Bỏ cờ báo thiếu",
     "division_one_hot": "Thêm hạng đấu (18 cột 0/1)", "league_relative_shots": "Chia cú sút cho trung bình của giải",
-    "drop_6_correlated": "Bỏ 1 cột trong mỗi cặp |r| > 0,8", "division_median_fill": "Điền trung vị theo hạng đấu",
+    "drop_6_correlated": "Bỏ 1 cột trong mỗi cặp |r| > 0.8", "division_median_fill": "Điền trung vị theo hạng đấu",
     "mean_fill": "Điền trung bình thay vì trung vị", "no_scaling": "Không chuẩn hóa", "raw_inconsistent_shots": "Giữ 6 dòng cú sút vô lý",
 }  # fmt: skip
 
@@ -334,5 +334,5 @@ def correlation_heatmap(correlation: dict[str, Any], vi: bool = False) -> Figure
     bar = fig.colorbar(image, ax=ax, shrink=0.45, aspect=22, pad=0.01, ticks=[-1, -0.5, 0, 0.5, 1])
     bar.outline.set_visible(False)
     bar.ax.tick_params(length=0, labelsize=8)
-    ax.set_title("Tương quan giữa các đặc trưng, tập train (khung đen: |r| > 0,8)" if vi else "Correlation between the columns, training matches (outlined: |r| > 0.8)")
+    ax.set_title("Tương quan giữa các đặc trưng, tập train (khung đen: |r| > 0.8)" if vi else "Correlation between the columns, training matches (outlined: |r| > 0.8)")
     return fig

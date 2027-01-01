@@ -30,7 +30,7 @@ python scripts/ml_process.py sources --record   # after a deliberate change of t
 | 4 features | Builds the 39 features; rebuilds eight match days from the past alone | a value is out of range, or a row depends on a later result | [4_features](../backend/reports/process/4_features.md) |
 | 5 train | Tunes, refits and forecasts with every algorithm; records the run | the split, features or settings differ from `protocol.json`, or the raw files from their record | [5_train](../backend/reports/process/5_train.md) |
 | 6 evaluate | Scores, calibration, one-change-at-a-time tests of the preprocessing, sensitivity | the results come from different versions, or a refit does not reproduce the comparison | [6_evaluate](../backend/reports/process/6_evaluate.md) |
-| 7 summary | Puts the six results on one page | two reports disagree | [7_summary](../backend/reports/process/7_summary.md) |
+| 7 summary | Puts the six results on one page; writes all seven reports in Vietnamese | two reports disagree | [7_summary](../backend/reports/process/7_summary.md) |
 
 The raw files are not in the repository (their terms are in step 1). `fit_and_backtest.py` downloads what is missing into
 `backend/.statsbomb_cache/`. Features and trained models are kept between runs under a version made of everything they depend on

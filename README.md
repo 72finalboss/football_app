@@ -47,7 +47,7 @@ phải xảy ra khoảng 60% số lần. Vì vậy chỉ số chính là log-los
 - **Phân phối nhãn:** chủ nhà thắng 44.6%, hòa 26.7%, khách thắng 28.7%; trung bình 2.63 bàn mỗi trận.
 - **Phiên bản:** cả 3,868 file thô có mã SHA-256 trong [`data_manifest.sha256`](backend/data_manifest.sha256). Quy trình dừng nếu một file thay đổi.
 - **Điều khoản:** dữ liệu thô không nằm trong repo, trừ 5 trận StatsBomb đã chuyển đổi cho ứng dụng và một file kiểm thử. Điều khoản của
-  từng nguồn: [báo cáo bước 1 (tiếng Anh)](backend/reports/process/1_sources.md).
+  từng nguồn: [báo cáo bước 1](backend/reports/process/1_sources.vi.md).
 
 ## 3. Khám phá dữ liệu (EDA)
 
@@ -66,13 +66,13 @@ thiết kế chứ không phải nguồn gốc của thiết kế.
 
 **Kết quả theo mùa:** lợi thế sân nhà giảm dần.
 
-![Tỷ lệ chủ nhà thắng, hòa, khách thắng theo mùa](backend/reports/process/img/3_seasons.png)
+![Tỷ lệ chủ nhà thắng, hòa, khách thắng theo mùa](backend/reports/process/img/3_seasons_vi.png)
 
 **Tỷ lệ giá trị thiếu theo đặc trưng** (tập huấn luyện, validation và kiểm tra):
 
-![Tỷ lệ giá trị thiếu theo đặc trưng](backend/reports/process/img/4_missing.png)
+![Tỷ lệ giá trị thiếu theo đặc trưng](backend/reports/process/img/4_missing_vi.png)
 
-Đủ biểu đồ (histogram, ma trận tương quan, nhịp ghi bàn, bù giờ): [bước 3](backend/reports/process/3_eda.md) và [bước 4](backend/reports/process/4_features.md) (tiếng Anh).
+Đủ biểu đồ (histogram, ma trận tương quan, nhịp ghi bàn, bù giờ): [bước 3](backend/reports/process/3_eda.vi.md) và [bước 4](backend/reports/process/4_features.vi.md).
 
 ## 4. Tiền xử lý
 
@@ -161,13 +161,13 @@ Tham số được ước lượng bằng hợp lý cực đại trên tỷ số
 | *Tỷ lệ trung bình* | *1.0760* | *0.6510* | *43.7%* | *0.0181* |
 | Naive Bayes | 1.9287 | 0.7802 | 46.8% | 0.2049 |
 
-**Chênh lệch log-loss so với mô hình tốt nhất** (khoảng tin cậy 95%, càng về bên phải càng kém):
+**Chênh lệch log-loss so với mô hình tốt nhất** (khoảng tin cậy 95%, càng về bên phải càng kém; "Mô hình của ứng dụng" trong biểu đồ là prior ứng dụng):
 
-![Chênh lệch log-loss so với mô hình tốt nhất](backend/reports/process/img/6_models.png)
+![Chênh lệch log-loss so với mô hình tốt nhất](backend/reports/process/img/6_models_vi.png)
 
 **Calibration:** xác suất dự báo (trục ngang) so với tần suất thật (trục dọc); đường chéo là hoàn hảo.
 
-![Xác suất dự báo so với tần suất thật](backend/reports/process/img/6_calibration.png)
+![Xác suất dự báo so với tần suất thật](backend/reports/process/img/6_calibration_vi.png)
 
 - **Calibration tốt:** độ dốc hiệu chuẩn của mô hình tốt nhất là 0.98 / 1.05 / 0.99 cho thắng / hòa / thua (hoàn hảo là 1).
 - **Mô hình đơn giản thắng:** kết quả bóng đá rất nhiễu, nên các mô hình tuyến tính tốt ngang hoặc hơn cây và mạng nơ-ron. Naive Bayes đoán đúng 46.8%
@@ -278,7 +278,7 @@ Không có dữ liệu thô vẫn đọc được mọi báo cáo và chạy đ�
 | Tài liệu | Nội dung |
 |---|---|
 | [`docs/PROCESS.vi.md`](docs/PROCESS.vi.md) | Quy trình dữ liệu và ML từng bước, các quyết định và lý do |
-| [Tóm tắt lần chạy cuối (tiếng Anh)](backend/reports/process/7_summary.md) | Kết quả 7 bước, dẫn tới từng báo cáo |
+| [Tóm tắt lần chạy cuối](backend/reports/process/7_summary.vi.md) | Kết quả 7 bước, dẫn tới từng báo cáo |
 | [Notebook tiếng Việt](backend/notebooks/prematch_process_vi.ipynb) | Toàn bộ quy trình tiền trận kèm biểu đồ |
 | [`docs/LIVE_MODEL.vi.md`](docs/LIVE_MODEL.vi.md) | Chi tiết mô hình của ứng dụng, độ chính xác theo phút và theo nguồn dữ liệu |
 | [`docs/OPERATIONS.vi.md`](docs/OPERATIONS.vi.md) | Triển khai lên Render, build Android/iOS, nguồn dữ liệu trực tiếp |

@@ -11,7 +11,7 @@
 4. features  the feature matrix, and proof that no row has seen a later result (10 minutes when anything changed)
 5. train     tune, refit and forecast every test season with every algorithm (4 minutes when anything changed)
 6. evaluate  how good the forecasts are, and what they depend on
-7. summary   that all reports agree, on one page
+7. summary   that all reports agree, on one page; also writes every report in Vietnamese (`<name>.vi.md`)
 
 The raw files are not in the repository; `scripts/fit_and_backtest.py` downloads them into `.statsbomb_cache/`.
 """

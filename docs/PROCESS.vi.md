@@ -6,10 +6,10 @@ LiveProb đi từ file thô đến một mô hình đã kiểm tra như thế n�
 là chưa đúng. Tài liệu này nói đầy đủ về phần **so sánh các mô hình tiền trận**, và về dữ liệu thô (bước 1 đến 3) của **mô hình trong trận**.
 Mô hình trong trận được ước lượng bằng `backend/scripts/fit_and_backtest.py`; độ chính xác của nó ở [`LIVE_MODEL.vi.md`](LIVE_MODEL.vi.md).
 
-Ứng dụng hiển thị dự báo của mô hình tiền trận riêng của nó ("prior ứng dụng", trong các báo cáo tiếng Anh là "the app's own model": xếp hạng
+Ứng dụng hiển thị dự báo của mô hình tiền trận riêng của nó ("prior ứng dụng", trong các báo cáo là "mô hình của ứng dụng": xếp hạng
 Elo và Poisson). Các thuật toán khác được huấn luyện để so sánh với nó; thuật toán tốt nhất chỉ hơn một chút và không có trong ứng dụng.
 
-Kết quả: [tóm tắt lần chạy cuối](../backend/reports/process/7_summary.md) (các báo cáo từng bước chỉ có bản tiếng Anh). Toàn bộ quy trình
+Kết quả: [tóm tắt lần chạy cuối](../backend/reports/process/7_summary.vi.md). Toàn bộ quy trình
 bằng tiếng Việt kèm mọi biểu đồ: [`prematch_process_vi.ipynb`](../backend/notebooks/prematch_process_vi.ipynb).
 
 ## Các bước
@@ -24,13 +24,13 @@ python scripts/ml_process.py sources --record   # sau khi chủ động thay fil
 
 | Bước | Làm gì | Dừng khi | Báo cáo |
 |---|---|---|---|
-| 1 sources | So từng file thô với mã kiểm tra đã ghi; liệt kê địa chỉ, điều khoản và phiên bản | một file bị thiếu, mới thêm hoặc đã thay đổi | [1_sources](../backend/reports/process/1_sources.md) |
-| 2 checks | Kiểm tra từng dòng thô và đếm xem mỗi dòng không dùng đã đi đâu | có lỗi chưa ghi trong `known_issues.json`, hoặc có dòng không rõ lý do bị loại | [2_checks](../backend/reports/process/2_checks.md) |
-| 3 eda | Mô tả các trận thô và hệ quả cho thiết kế | | [3_eda](../backend/reports/process/3_eda.md) |
-| 4 features | Tạo 39 đặc trưng; dựng lại tám ngày thi đấu chỉ từ quá khứ | một giá trị nằm ngoài khoảng cho phép, hoặc một dòng phụ thuộc vào kết quả xảy ra sau | [4_features](../backend/reports/process/4_features.md) |
-| 5 train | Chọn siêu tham số, huấn luyện lại và dự báo với mọi thuật toán; ghi lại lần chạy | cách chia, đặc trưng hoặc thiết lập khác `protocol.json`, hoặc file thô khác bản đã ghi | [5_train](../backend/reports/process/5_train.md) |
-| 6 evaluate | Điểm số, calibration, thử đổi từng bước tiền xử lý một, độ nhạy | các kết quả đến từ những phiên bản khác nhau, hoặc huấn luyện lại không cho ra đúng kết quả so sánh | [6_evaluate](../backend/reports/process/6_evaluate.md) |
-| 7 summary | Gom sáu kết quả vào một trang | hai báo cáo mâu thuẫn nhau | [7_summary](../backend/reports/process/7_summary.md) |
+| 1 sources | So từng file thô với mã kiểm tra đã ghi; liệt kê địa chỉ, điều khoản và phiên bản | một file bị thiếu, mới thêm hoặc đã thay đổi | [1_sources](../backend/reports/process/1_sources.vi.md) |
+| 2 checks | Kiểm tra từng dòng thô và đếm xem mỗi dòng không dùng đã đi đâu | có lỗi chưa ghi trong `known_issues.json`, hoặc có dòng không rõ lý do bị loại | [2_checks](../backend/reports/process/2_checks.vi.md) |
+| 3 eda | Mô tả các trận thô và hệ quả cho thiết kế | | [3_eda](../backend/reports/process/3_eda.vi.md) |
+| 4 features | Tạo 39 đặc trưng; dựng lại tám ngày thi đấu chỉ từ quá khứ | một giá trị nằm ngoài khoảng cho phép, hoặc một dòng phụ thuộc vào kết quả xảy ra sau | [4_features](../backend/reports/process/4_features.vi.md) |
+| 5 train | Chọn siêu tham số, huấn luyện lại và dự báo với mọi thuật toán; ghi lại lần chạy | cách chia, đặc trưng hoặc thiết lập khác `protocol.json`, hoặc file thô khác bản đã ghi | [5_train](../backend/reports/process/5_train.vi.md) |
+| 6 evaluate | Điểm số, calibration, thử đổi từng bước tiền xử lý một, độ nhạy | các kết quả đến từ những phiên bản khác nhau, hoặc huấn luyện lại không cho ra đúng kết quả so sánh | [6_evaluate](../backend/reports/process/6_evaluate.vi.md) |
+| 7 summary | Gom sáu kết quả vào một trang; viết cả bảy báo cáo bằng tiếng Việt | hai báo cáo mâu thuẫn nhau | [7_summary](../backend/reports/process/7_summary.vi.md) |
 
 File thô không nằm trong repo (điều khoản của chúng ở bước 1). `fit_and_backtest.py` tải những gì còn thiếu vào
 `backend/.statsbomb_cache/`. Đặc trưng và mô hình đã huấn luyện được giữ lại giữa các lần chạy, dưới một mã phiên bản tạo từ mọi thứ chúng

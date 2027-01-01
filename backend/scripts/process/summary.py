@@ -1,10 +1,10 @@
-"""Step 7: one page over all steps, after checking that they tell the same story."""
+"""Step 7: one page over all steps, after checking that they tell the same story, and every report in Vietnamese."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from process import charts
+from process import charts, vietnamese
 from process.common import StepFailed, read_report, table, write_report
 
 
@@ -58,4 +58,5 @@ The reports were checked against each other: same matches, same feature version 
 The models were trained on {run_["started"][:10]} from git commit `{(run_["commit"] or "unknown")[:10]}`; [step 5](5_train.md) has the full run record.
 """
     write_report("7_summary", {"feature_key": features["feature_key"], "model_key": r["train"]["model_key"], "steps": {name: text for _, name, text in rows}}, md)
-    print("  six reports agree")
+    vietnamese.write_all(r)
+    print("  six reports agree; all seven written in Vietnamese too")
