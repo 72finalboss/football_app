@@ -239,7 +239,11 @@ cd football_app
 docker compose up --build -d
 ```
 
-**Cách 2: chạy trực tiếp** (Python 3.12, Node.js 20), mỗi phần trong một cửa sổ lệnh:
+Nếu Docker báo tên `liveprob-...` hoặc cổng 3000, 8000, 6379 đang được dùng thì một bản tải trước đó vẫn đang chạy: chạy `docker compose down`
+trong thư mục của bản đó rồi thử lại (lệnh này xóa cả các trận đã lưu trong bản đó).
+
+**Cách 2: chạy trực tiếp** (Python 3.12, Node.js 22), mỗi phần trong một cửa sổ lệnh. Trên Windows, dùng Command Prompt (`cmd`): PowerShell
+mặc định chặn `activate` và `npm`, trừ khi đã chạy `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 
 ```bash
 # Backend
@@ -271,7 +275,7 @@ Cần khoảng 7 GB dữ liệu thô không có trong repo. `fit_and_backtest.py
 (`calibrated_params.json`). `ml_process.py` dừng ở bước 1 nếu có file thiếu hoặc khác bản đã ghi; cách xử lý ở [`docs/PROCESS.vi.md`](docs/PROCESS.vi.md).
 Không có dữ liệu thô vẫn đọc được mọi báo cáo và chạy được kiểm thử.
 
-**Kiểm thử:** `pytest` trong `backend/`; `npm run lint` và `npm test` trong `frontend/`.
+**Kiểm thử:** trong `backend/`, `pip install -r requirements-research.txt` (một lần) rồi `pytest`; trong `frontend/`, `npm run lint` và `npm test`.
 
 ## 11. Tài liệu chi tiết
 

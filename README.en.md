@@ -239,7 +239,11 @@ cd football_app
 docker compose up --build -d
 ```
 
-**Option 2: run it directly** (Python 3.12, Node.js 20), each part in its own terminal:
+If Docker says that a `liveprob-...` name or port 3000, 8000 or 6379 is already in use, an earlier copy is still running: run `docker compose down`
+in that copy's folder and try again (this also deletes the matches saved in that copy).
+
+**Option 2: run it directly** (Python 3.12, Node.js 22), each part in its own terminal. On Windows, use Command Prompt (`cmd`): by default PowerShell
+blocks `activate` and `npm`, unless you have run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 
 ```bash
 # Backend
@@ -271,7 +275,7 @@ This needs about 7 GB of raw data that is not in the repository. `fit_and_backte
 (`calibrated_params.json`). `ml_process.py` stops at step 1 if a file is missing or differs from the recorded one; what to do then is in [`docs/PROCESS.md`](docs/PROCESS.md).
 Without the raw data you can still read every report and run the tests.
 
-**Tests:** `pytest` in `backend/`; `npm run lint` and `npm test` in `frontend/`.
+**Tests:** in `backend/`, `pip install -r requirements-research.txt` (once), then `pytest`; in `frontend/`, `npm run lint` and `npm test`.
 
 ## 11. Detailed documents
 
