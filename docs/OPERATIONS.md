@@ -1,7 +1,9 @@
+[Tiếng Việt](OPERATIONS.vi.md) · **English**
+
 # Running and hosting LiveProb
 
 How to run, test, build and host the app, and what runs on the server and on the viewer's device. The short version is in the
-[README](../README.md); the models are in [`PROCESS.md`](PROCESS.md) (pre-match) and [`LIVE_MODEL.md`](LIVE_MODEL.md) (live).
+[README](../README.en.md); the models are in [`PROCESS.md`](PROCESS.md) (pre-match) and [`LIVE_MODEL.md`](LIVE_MODEL.md) (live).
 
 ## Run, test and build
 
@@ -9,7 +11,7 @@ How to run, test, build and host the app, and what runs on the server and on the
 ```bash
 docker compose up --build -d
 ```
-- **Web & PWA App**: `http://localhost:3000` (`/broadcast` cho OBS Broadcast Overlay Studio)
+- **Web & PWA App**: `http://localhost:3000` (`/broadcast` for the OBS Broadcast Overlay Studio)
 - **FastAPI Swagger Docs**: `http://localhost:8000/docs`
 
 ### Local development, calibration and tests
@@ -109,8 +111,8 @@ written.
 
 ## Live feeds and imports
 
-- **Nguồn tỉ số trực tiếp & trạng thái**: Thứ tự ưu tiên: scoreboard công khai của ESPN (đầy đủ sự kiện, thẻ đỏ, thống kê) → `football-data.org` (token miễn phí, đặt `FOOTBALL_DATA_API_TOKEN` trong `backend/.env`, xem `backend/.env.example`) cho các giải ESPN không trả lời → API-Football (`FOOTBALL_API_KEY`). Hai nguồn sau chỉ có tỉ số & thời gian; một trận đang theo dõi từ chúng tự chuyển sang ESPN (giữ nguyên `match_id`) khi ESPN hoạt động trở lại. Máy chủ tự đồng bộ lịch hôm nay mỗi `60s`; nếu không nguồn nào hoạt động (ví dụ ESPN trả về `HTTP 403` với một số mạng), trang chủ hiển thị lý do và cách khắc phục (`GET /api/v1/live-feed/status`) thay vì âm thầm hiển thị dữ liệu demo.
-- **20-Second Real-Time Live Polling**: Trận đấu đang diễn ra (`in-play`) từ ESPN tự động cập nhật tỉ số, thẻ đỏ, thay người, thống kê và tính lại dự báo tỉ số chung cuộc mỗi **20 giây** qua WebSocket (Redis cache `1h` chỉ áp dụng cho lịch thi đấu chưa đá / đã kết thúc & bảng xếp hạng). Giữa hai lần tải bản tin đầy đủ của trận (`summary`, tải lại sau mỗi 50 giây), đồng hồ và thống kê lấy từ bảng tỉ số của giải (`scoreboard`, một yêu cầu cho mọi trận của giải) khi bảng này cho cùng tỉ số và thẻ đỏ; có bàn thắng, thẻ đỏ hay hết trận thì bản tin được tải ngay. Vì vậy thay người có thể đến chậm khoảng một phút.
-- **32 Giải Đấu ESPN Toàn Cầu + Nhập ESPN ID / URL Bất Kỳ**: Đồng bộ Big-5 Châu Âu, **UEFA Champions League / Europa / Conference**, Eredivisie, Primeira Liga, Championship, Premiership, Super Lig, Copa Libertadores, AFC Champions League, MLS, Brasileirão, J1 League, Saudi Pro League, Euro, Copa América, Nations League & Vòng loại World Cup, hoặc dán trực tiếp bất kỳ **ESPN Event ID / URL** nào (`soccer/all/summary?event={id}`).
-- **Kho Hudl / StatsBomb Open Data 80 Mùa Giải (`3,961` Trận)**: Duyệt, tìm kiếm và nhập trực tiếp mọi trận đấu trong 80 mùa giải công khai kèm hệ số $(\lambda_H^0, \lambda_A^0)$ thực tế tính từ giải đấu.
-- **OpenFootball Big-5 Club Quick-Fill & Empirical Season Stats (`MP/GF/GA`)**: Điền nhanh thông số thực tế **`MP, GF, GA`** của các CLB Ngoại Hạng Anh, La Liga, Bundesliga, Serie A, Ligue 1 mùa **`2026-27` / `2025-26`** từ `openfootball/football.json` (chỉ số liệu thật; không truy cập được thì danh sách trống, không có số liệu dự phòng tự đặt), kèm đội hình CSV. λ₀ của trận tự tạo đến từ mô hình mùa giải đã hiệu chỉnh (co về trung bình `12` trận, cùng mô hình fallback walk-forward); để trống = số bàn trung bình đã hiệu chỉnh.
+- **Live score sources & status**: In order of priority: ESPN's public scoreboard (full events, red cards, statistics) → `football-data.org` (free token, set `FOOTBALL_DATA_API_TOKEN` in `backend/.env`, see `backend/.env.example`) for the leagues ESPN does not answer → API-Football (`FOOTBALL_API_KEY`). The last two only have the score & the clock; a match being followed from them switches to ESPN by itself (keeping its `match_id`) once ESPN works again. The server syncs today's schedule every `60s`; if no source works (for example, ESPN answers some networks with `HTTP 403`), the home page shows the reason and how to fix it (`GET /api/v1/live-feed/status`) instead of silently showing demo data.
+- **Live updates every 20 seconds**: Matches in play (`in-play`) from ESPN update their score, red cards, substitutions and statistics, and recompute the final score forecast, every **20 seconds** over the WebSocket (the `1h` Redis cache applies only to fixtures not yet played / finished & standings). Between two downloads of a match's full report (`summary`, downloaded again every 50 seconds), the clock and statistics come from the league's scoreboard (`scoreboard`, one request for all the league's matches) as long as it gives the same score and red cards; on a goal, a red card or the end of the match the report is downloaded at once. Substitutions can therefore arrive about a minute late.
+- **32 ESPN competitions worldwide + import of any ESPN ID / URL**: Syncs the European Big-5, **UEFA Champions League / Europa / Conference**, Eredivisie, Primeira Liga, Championship, Premiership, Super Lig, Copa Libertadores, AFC Champions League, MLS, Brasileirão, J1 League, Saudi Pro League, Euro, Copa América, Nations League & World Cup qualifiers, or paste any **ESPN Event ID / URL** directly (`soccer/all/summary?event={id}`).
+- **Hudl / StatsBomb Open Data library, 80 seasons (`3,961` matches)**: Browse, search and import any match of the 80 public seasons, with real $(\lambda_H^0, \lambda_A^0)$ values computed from its competition.
+- **OpenFootball Big-5 club quick-fill & real season figures (`MP/GF/GA`)**: Fills in the real **`MP, GF, GA`** of the Premier League, La Liga, Bundesliga, Serie A and Ligue 1 clubs for **`2026-27` / `2025-26`** from `openfootball/football.json` (real figures only; if it cannot be reached the list is empty, with no invented fallback figures), plus line-ups from CSV. The λ₀ of a custom match comes from the calibrated season model (shrunk to the average with a weight of `12` matches, the same model as the walk-forward fallback); left empty = the calibrated average goals.

@@ -1,3 +1,5 @@
+[Tiếng Việt](PROCESS.vi.md) · **English**
+
 # The data and ML process
 
 How LiveProb gets from raw files to a tested model, step by step: what each step does, how to run it, why each choice was made, and
@@ -82,4 +84,4 @@ known, so that check supports the choice but could not have made it.
 2. Look at the training seasons only (steps 3 and 4).
 3. Choose on validation. Do not look at the test seasons to choose.
 4. Confirm once on matches played after the last choice (`scripts/predict_new_matches.py`).
-5. Change `protocol.json` or `known_issues.json` where it applies, add a row to the decisions above, and rerun `scripts/ml_process.py`.
+5. Change `protocol.json` or `known_issues.json` where it applies, add a row to the decisions above (in both languages), and rerun `scripts/ml_process.py`.
