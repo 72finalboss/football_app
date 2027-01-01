@@ -16,12 +16,11 @@ docker compose up --build -d
 
 ### Local development, calibration and tests
 ```bash
-# Backend (tests + ruff)
-cd backend && pip install -r requirements.txt && pytest -v && ruff check .
+# Backend (tests + ruff). requirements-research.txt: scikit-learn, xgboost and matplotlib, for the tests and the last three scripts below; the app does not need them
+cd backend && pip install -r requirements.txt -r requirements-research.txt && pytest -v && ruff check .
 python3 scripts/fit_and_backtest.py   # Re-run StatsBomb MLE calibration & holdout backtest (~35 min with the caches; downloads the 2024/25 ESPN scoreboards for the stoppage table, goal timing and club-name aliases if missing; ends with the report below)
 python3 scripts/holdout_report.py --collect --write  # report-only holdouts (see "In-play accuracy by input level" in docs/LIVE_MODEL.md)
 python3 scripts/eda_report.py   # data report -> backend/reports/eda.md: goals, results, stoppage and goal timing by competition and season, training vs holdout mix, missing shot counts, feed team names the ratings don't resolve
-pip install -r requirements-research.txt   # optional: scikit-learn, xgboost and matplotlib for the three scripts below
 python3 scripts/ml_process.py             # the data and ML process in 7 steps, from raw files to reports (see docs/PROCESS.md)
 python3 scripts/compare_ml_algorithms.py  # 8 ML algorithms vs the app prior, same leak-free features & 2016-2026 test seasons
 python3 scripts/predict_new_matches.py    # score matches played after the dataset cutoff (see "New matches" in docs/LIVE_MODEL.md)

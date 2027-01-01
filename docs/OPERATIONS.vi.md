@@ -16,12 +16,11 @@ docker compose up --build -d
 
 ### Phát triển trên máy, hiệu chỉnh và kiểm thử
 ```bash
-# Backend (kiểm thử + ruff)
-cd backend && pip install -r requirements.txt && pytest -v && ruff check .
+# Backend (kiểm thử + ruff). requirements-research.txt: scikit-learn, xgboost và matplotlib, cho các bài kiểm thử và ba script cuối bên dưới; ứng dụng không cần chúng
+cd backend && pip install -r requirements.txt -r requirements-research.txt && pytest -v && ruff check .
 python3 scripts/fit_and_backtest.py   # Ước lượng lại bằng hợp lý cực đại trên StatsBomb & kiểm định holdout (~35 phút khi đã có cache; tải bảng tỷ số ESPN 2024/25 cho bảng bù giờ, nhịp ghi bàn và tên CLB nếu còn thiếu; kết thúc bằng báo cáo ở dòng dưới)
 python3 scripts/holdout_report.py --collect --write  # các holdout chỉ để báo cáo (xem "Độ chính xác trong trận theo mức dữ liệu đầu vào" trong docs/LIVE_MODEL.vi.md)
 python3 scripts/eda_report.py   # báo cáo dữ liệu -> backend/reports/eda.md: bàn thắng, kết quả, bù giờ và nhịp ghi bàn theo giải và mùa, thành phần tập huấn luyện so với holdout, số cú sút bị thiếu, tên đội của nguồn mà xếp hạng không nhận ra
-pip install -r requirements-research.txt   # tùy chọn: scikit-learn, xgboost và matplotlib cho ba script bên dưới
 python3 scripts/ml_process.py             # quy trình dữ liệu và ML 7 bước, từ file thô đến báo cáo (xem docs/PROCESS.vi.md)
 python3 scripts/compare_ml_algorithms.py  # 8 thuật toán ML so với prior ứng dụng, cùng đặc trưng không rò rỉ & các mùa kiểm tra 2016-2026
 python3 scripts/predict_new_matches.py    # chấm các trận đá sau mốc cắt của bộ dữ liệu (xem "Các trận mới" trong docs/LIVE_MODEL.vi.md)

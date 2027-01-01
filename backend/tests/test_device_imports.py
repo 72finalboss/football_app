@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import gzip
 import json
+import threading
 import time
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -141,44 +142,36 @@ def test_an_oversized_download_is_cut_off(monkeypatch: pytest.MonkeyPatch, tmp_p
 async def test_one_build_at_a_time_and_the_server_keeps_answering(
     statsbomb_files: dict[str, int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """While a slow parse runs in its worker thread, the event loop never stalls and answers at once; a second import
-    waits its turn and is told to come back (503, Retry-After) once it has waited too long."""
+    """While a slow parse runs in its worker thread, the server answers other requests; a second import waits its turn and
+    is told to come back (503, Retry-After) once it has waited too long. The parse lasts until the test has both
+    answers, so the result does not depend on how fast the machine is."""
     parse = sb._parse_match_files
+    parsing, answered, parsed = threading.Event(), threading.Event(), threading.Event()
 
     def slow_parse(*args: Any) -> Any:
-        end = time.perf_counter() + 1.5  # CPU-bound, holding the GIL between switches like a real parse
-        while time.perf_counter() < end:
-            sum(i * i for i in range(2000))
+        parsing.set()
+        end = time.perf_counter() + 10  # a parse that blocks the event loop never sees the answers
+        while not answered.is_set() and time.perf_counter() < end:
+            sum(i * i for i in range(2000))  # CPU-bound, holding the GIL between switches like a real parse
+        parsed.set()
         return parse(*args)
 
     monkeypatch.setattr(sb, "_parse_match_files", slow_parse)
-    monkeypatch.setattr(ingestor, "STATSBOMB_BUILD_WAIT_SECONDS", 0.5)
+    monkeypatch.setattr(ingestor, "STATSBOMB_BUILD_WAIT_SECONDS", 0.3)
     live_match_manager._sb_build = asyncio.Semaphore(1)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         first = asyncio.create_task(client.get(f"/api/v1/statsbomb/seed?statsbomb_match_id={SB_ID}&competition_id={COMP}"))
-        stalls: list[float] = []
-
-        async def ticker() -> None:  # the longest the loop went without running anything else
-            last = time.perf_counter()
-            while not first.done():
-                await asyncio.sleep(0.05)
-                now = time.perf_counter()
-                stalls.append(now - last - 0.05)
-                last = now
-
-        ticking = asyncio.create_task(ticker())
-        await asyncio.sleep(0.3)
-        t0 = time.perf_counter()
-        health = await client.get("/api/v1/health")
-        assert health.status_code == 200
-        assert time.perf_counter() - t0 < 1.0
-        busy = await client.get(f"/api/v1/statsbomb/seed?statsbomb_match_id={SB_ID + 1}&competition_id={COMP}")
-        assert busy.status_code == 503
-        assert busy.headers["retry-after"] == "30"
+        try:
+            assert await asyncio.to_thread(parsing.wait, 10)
+            health = await client.get("/api/v1/health")
+            assert health.status_code == 200 and not parsed.is_set()
+            busy = await client.get(f"/api/v1/statsbomb/seed?statsbomb_match_id={SB_ID + 1}&competition_id={COMP}")
+            assert busy.status_code == 503 and not parsed.is_set()
+            assert busy.headers["retry-after"] == "30"
+        finally:
+            answered.set()
         assert (await first).status_code == 200
-        await ticking
-        assert len(stalls) > 10 and max(stalls) < 0.5
 
 
 async def test_only_the_last_built_matches_are_kept(statsbomb_files: dict[str, int]) -> None:
