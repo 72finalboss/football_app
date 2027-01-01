@@ -1,3 +1,6 @@
+[![Tiếng Việt (đang xem)](https://img.shields.io/badge/Ti%E1%BA%BFng_Vi%E1%BB%87t-137A4B?style=for-the-badge)](README.md)
+[![English](https://img.shields.io/badge/English-9CA3AF?style=for-the-badge)](README.en.md)
+
 # Dự đoán xác suất thắng/tỷ số bóng đá có calibration
 
 Đồ án môn NT120 · Nhóm 13
@@ -44,7 +47,7 @@ phải xảy ra khoảng 60% số lần. Vì vậy chỉ số chính là log-los
 - **Phân phối nhãn:** chủ nhà thắng 44.6%, hòa 26.7%, khách thắng 28.7%; trung bình 2.63 bàn mỗi trận.
 - **Phiên bản:** cả 3,868 file thô có mã SHA-256 trong [`data_manifest.sha256`](backend/data_manifest.sha256). Quy trình dừng nếu một file thay đổi.
 - **Điều khoản:** dữ liệu thô không nằm trong repo, trừ 5 trận StatsBomb đã chuyển đổi cho ứng dụng và một file kiểm thử. Điều khoản của
-  từng nguồn: [báo cáo bước 1](backend/reports/process/1_sources.md).
+  từng nguồn: [báo cáo bước 1 (tiếng Anh)](backend/reports/process/1_sources.md).
 
 ## 3. Khám phá dữ liệu (EDA)
 
@@ -69,7 +72,7 @@ thiết kế chứ không phải nguồn gốc của thiết kế.
 
 ![Tỷ lệ giá trị thiếu theo đặc trưng](backend/reports/process/img/4_missing.png)
 
-Đủ biểu đồ (histogram, ma trận tương quan, nhịp ghi bàn, bù giờ): [bước 3](backend/reports/process/3_eda.md) và [bước 4](backend/reports/process/4_features.md).
+Đủ biểu đồ (histogram, ma trận tương quan, nhịp ghi bàn, bù giờ): [bước 3](backend/reports/process/3_eda.md) và [bước 4](backend/reports/process/4_features.md) (tiếng Anh).
 
 ## 4. Tiền xử lý
 
@@ -202,7 +205,7 @@ Phát lại 15,256 trận ESPN (8/2024 – 6/2026), chỉ dùng tỷ số, đồ
 - **Tập kiểm tra đã được xem nhiều lần** trong lúc phát triển. Bằng chứng sạch hơn là các trận mới và trang `/scorecard`.
 - **Gợi ý thay người** chỉ là ước lượng, chưa được kiểm chứng trên kết quả thật.
 
-Đầy đủ các quyết định và giới hạn đã biết: [`docs/PROCESS.md`](docs/PROCESS.md).
+Đầy đủ các quyết định và giới hạn đã biết: [`docs/PROCESS.vi.md`](docs/PROCESS.vi.md).
 
 ## 9. Kiến trúc hệ thống
 
@@ -265,7 +268,7 @@ python scripts/fit_and_backtest.py   # ước lượng lại mô hình của ứ
 ```
 
 Cần khoảng 7 GB dữ liệu thô không có trong repo. `fit_and_backtest.py` tải phần lớn dữ liệu còn thiếu, và **ghi đè** tham số của ứng dụng
-(`calibrated_params.json`). `ml_process.py` dừng ở bước 1 nếu có file thiếu hoặc khác bản đã ghi; cách xử lý ở [`docs/PROCESS.md`](docs/PROCESS.md).
+(`calibrated_params.json`). `ml_process.py` dừng ở bước 1 nếu có file thiếu hoặc khác bản đã ghi; cách xử lý ở [`docs/PROCESS.vi.md`](docs/PROCESS.vi.md).
 Không có dữ liệu thô vẫn đọc được mọi báo cáo và chạy được kiểm thử.
 
 **Kiểm thử:** `pytest` trong `backend/`; `npm run lint` và `npm test` trong `frontend/`.
@@ -274,10 +277,10 @@ Không có dữ liệu thô vẫn đọc được mọi báo cáo và chạy đ�
 
 | Tài liệu | Nội dung |
 |---|---|
-| [`docs/PROCESS.md`](docs/PROCESS.md) | Quy trình dữ liệu và ML từng bước, các quyết định và lý do |
-| [Tóm tắt lần chạy cuối](backend/reports/process/7_summary.md) | Kết quả 7 bước, dẫn tới từng báo cáo |
+| [`docs/PROCESS.vi.md`](docs/PROCESS.vi.md) | Quy trình dữ liệu và ML từng bước, các quyết định và lý do |
+| [Tóm tắt lần chạy cuối (tiếng Anh)](backend/reports/process/7_summary.md) | Kết quả 7 bước, dẫn tới từng báo cáo |
 | [Notebook tiếng Việt](backend/notebooks/prematch_process_vi.ipynb) | Toàn bộ quy trình tiền trận kèm biểu đồ |
-| [`docs/LIVE_MODEL.md`](docs/LIVE_MODEL.md) | Chi tiết mô hình của ứng dụng, độ chính xác theo phút và theo nguồn dữ liệu |
-| [`docs/OPERATIONS.md`](docs/OPERATIONS.md) | Triển khai lên Render, build Android/iOS, nguồn dữ liệu trực tiếp |
+| [`docs/LIVE_MODEL.vi.md`](docs/LIVE_MODEL.vi.md) | Chi tiết mô hình của ứng dụng, độ chính xác theo phút và theo nguồn dữ liệu |
+| [`docs/OPERATIONS.vi.md`](docs/OPERATIONS.vi.md) | Triển khai lên Render, build Android/iOS, nguồn dữ liệu trực tiếp |
 
 Dữ liệu sự kiện: Hudl StatsBomb Open Data. Kết quả và tỷ lệ cược: football-data.co.uk. Dữ liệu mở (CC0): martj42/international_results, openfootball.
